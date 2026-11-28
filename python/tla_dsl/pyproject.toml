@@ -10,7 +10,7 @@ requires = [
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ascend-catlass-dsl"
+name = "ascend-catlass"
 description = "Ascend CATLASS Python (Tla IR / Python catlass), nested under the CATLASS repository."
 readme = "README.md"
 requires-python = ">=3.10,<3.14"

@@ -16,7 +16,7 @@ nav_order: 10
 Official wheel packages are published to PyPI and can be installed directly with pip:
 
 ```bash
-pip install ascend-catlass-dsl
+pip install ascend-catlass
 # Check whether the installation succeeded
 python -c "import catlass"
 ```

@@ -388,7 +388,7 @@ _prepare_tla_dsl() {
     # Locate the wheel produced by the Release build.
     local wheel
     wheel="$(find "${CATLASS_DSL_DIR}/dist" -maxdepth 1 -type f \
-        -name 'ascend_catlass_dsl-*.whl' -printf '%T@ %p\n' 2>/dev/null \
+        -name 'ascend_catlass-*.whl' -printf '%T@ %p\n' 2>/dev/null \
         | sort -nr | head -n 1 | cut -d' ' -f2-)"
     if [[ -z "${wheel}" || ! -f "${wheel}" ]]; then
         echo "error: Release wheel was not produced under ${CATLASS_DSL_DIR}/dist" >&2

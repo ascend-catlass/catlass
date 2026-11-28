@@ -16,7 +16,7 @@ nav_order: 10
 正式版本的 wheel 包会上传到 PyPI，可直接通过 pip 安装：
 
 ```bash
-pip install ascend-catlass-dsl
+pip install ascend-catlass
 # 检查是否安装成功
 python -c "import catlass"
 ```

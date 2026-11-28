@@ -44,7 +44,7 @@ def test_repeated_editable_install_isolates_python_from_project_pythonpath(
         'printf \'%s\\t%s\\t%s\\n\' "$PWD" "$*" "${PYTHONPATH-}" '
         '>> "$BUILD_TEST_LOG"\n'
         'if [[ "$*" == "setup.py build_ext --inplace" ]]; then\n'
-        "  mkdir -p ascend_catlass_dsl.egg-info\n"
+        "  mkdir -p ascend_catlass.egg-info\n"
         "fi\n",
         encoding="utf-8",
     )
