@@ -59,11 +59,13 @@ lit -sv csrc/mlir/build/tests/lit
 | `ENABLE_CPU_TRACE_INTRINSIC` | `OFF` | 启用 CPU trace intrinsic |
 | `CATLASS_INCLUDE_DIR` | `/path/to/catlass/include` | CATLASS 公共头文件目录 |
 
-例如关闭 HIVM template bitcode：
+例如启用 CPU trace intrinsic：
 
 ```bash
-CMAKE_ARGS="-DBISHENGIR_BUILD_TEMPLATE=OFF" ./build.sh
+CMAKE_ARGS="-DENABLE_CPU_TRACE_INTRINSIC=ON" ./build.sh
 ```
+
+CMake 侧的 bc 相关规则只安装 stub 源码与头文件；`.cpp` → `.bc` 不在 CMake/Ninja 目标中完成，需要时用 `python -m catlass.bc_compile --force`（见 [bc 接入指南](../feature_development/bc_backend_integration.md)）。
 
 Release wheel 使用相同的路径准备逻辑：
 

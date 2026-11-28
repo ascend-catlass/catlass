@@ -238,9 +238,9 @@ command = [
 
 ## The bc Build Flow (`bisheng` + `llvm-link`)
 
-The bc build rules are in [csrc/mlir/bc/CMakeLists.txt](../../../../csrc/mlir/bc/CMakeLists.txt), in two steps:
+[csrc/mlir/bc/CMakeLists.txt](../../../../csrc/mlir/bc/CMakeLists.txt) **only installs stub sources and related headers into the wheel prefix**; the actual `.cpp` → `.bc` compilation happens at runtime in [bc_compile.py](../../../../catlass/bc_compile.py) (or manually via `python -m catlass.bc_compile`). Conceptually there are still two steps:
 
-**Step 1: each `.cpp` -> a single `.bc`** (`compile_single_cpp_to_bc`)
+**Step 1: each `.cpp` -> a single `.bc`** (`bc_compile` invokes `bisheng` per stub)
 
 ```bash
 bisheng -O2 -x cce --cce-auto-sync=off --cce-aicore-only --cce-generic-addrspace=off \
@@ -256,7 +256,7 @@ bisheng -O2 -x cce --cce-auto-sync=off --cce-aicore-only --cce-generic-addrspace
 - `--cce-aicore-arch=dav-c310-{cube,vec}` specifies the core type and decides which intrinsic set the AscendC API expands into.
 - `-mllvm -disable-llvm-optzns` turns off LLVM optimization, keeping "raw" linkable bitcode, and leaves optimization to be done uniformly by hivmc at the end.
 
-**Step 2: `llvm-link` merges into `meta_op.*.bc`** (`add_custom_llvm_link_command` / `link_all_to_meta_op`)
+**Step 2: `llvm-link` merges into `meta_op.*.bc`** (`bc_compile` links per core type)
 
 ```bash
 llvm-link dma.aic.c310.bc mmad.aic.c310.bc mutex.aic.c310.bc ... \
@@ -264,7 +264,7 @@ llvm-link dma.aic.c310.bc mmad.aic.c310.bc mutex.aic.c310.bc ... \
 ```
 
 - Merge all stub bc of the same core type into a single `meta_op.{aic,aiv}.c310.bc`, which is exactly the file that hivmc's `--link-aicore-bitcode` consumes.
-- The artifact lands in `csrc/mlir/build/bc/meta_op.{aic,aiv}.c310.bc`.
+- Artifacts land in the BC cache directory (default `~/.cache/catlass/bc/<cache_key>/`; trust the CLI `cache : …` line), for example `meta_op.{aic,aiv}.c310.bc`.
 
 ---
 
@@ -274,7 +274,7 @@ Having understood the bc integration mechanism, adding a new route (for example 
 
 1. **Route table**: add a match in `getCopyRouteCallee` (lines 606–733) of [TlaTensorToMemref.cpp](../../../../csrc/mlir/lib/Passes/TlaTensorToMemref.cpp) that returns the new stub name `copy_<src>_<slayout>_to_<dst>_<dlayout>_<elemSuffix>`.
 2. **Stub implementation**: add `void _mlir_ciface_copy_<...>(...)` in [csrc/mlir/bc/Cube/dma.cpp](../../../../csrc/mlir/bc/Cube/dma.cpp) (or Vector/dma.cpp) that delegates to the corresponding `Catlass::Gemm::Tile::*Tla` template; if the template does not exist, first implement it under [include/catlass/gemm/tile/ascend950/](../../../../../../include/catlass/gemm/tile/ascend950/) — **this is exactly where the reuse value of the C++ library lies: in most cases the template already exists and only a layer of stub wrapping is needed.**
-3. **Rebuild bc**: `ninja -C csrc/mlir/build bishengir_template_bitcode` (or a full `./build.sh`) so that `meta_op.*.c310.bc` contains the new stub.
+3. **Rebuild bc**: in an environment with CATLASS Python installed, run `python -m catlass.bc_compile --force` so the cached `meta_op.*.c310.bc` includes the new stub (artifact path is the CLI `cache : …` line).
 
 If the route belongs to the existing legal set, the frontend route table in [core_api.py](../../../../catlass/core_api.py) (lines 3796–3800) and `CopyOp::verify` in [TlaOps.cpp](../../../../csrc/mlir/lib/Dialect/Tla/IR/TlaOps.cpp) (lines 594–638) need no change; if it is an entirely new address-space pair, both must be updated in sync.
 
@@ -298,7 +298,8 @@ If the route belongs to the existing legal set, the frontend route table in [cor
 | C++ move templates | [include/catlass/gemm/tile/ascend950/](../../../../../../include/catlass/gemm/tile/ascend950/) | `copy_gm_to_l1.hpp`, `copy_l0c_to_gm.hpp`, etc. |
 | stub implementation (cube) | [csrc/mlir/bc/Cube/dma.cpp](../../../../csrc/mlir/bc/Cube/dma.cpp) | GM->L1 stub from line 131 |
 | stub implementation (vector) | [csrc/mlir/bc/Vector/dma.cpp](../../../../csrc/mlir/bc/Vector/dma.cpp) | - |
-| bc build rules | [csrc/mlir/bc/CMakeLists.txt](../../../../csrc/mlir/bc/CMakeLists.txt) | `compile_single_cpp_to_bc` / `link_all_to_meta_op` |
+| bc stub install | [csrc/mlir/bc/CMakeLists.txt](../../../../csrc/mlir/bc/CMakeLists.txt) | install stubs / headers into the wheel prefix |
+| bc compile entry | [bc_compile.py](../../../../catlass/bc_compile.py) | `python -m catlass.bc_compile [--force]` |
 | bc runtime linking | [execution.py](../../../../catlass/execution.py) | `_build_hivmc_a5_command` 1832; `_resolve_hivm_template_bitcode` 2003 |
 | IR form samples | [tests/lit/copy/copy-l0c-to-gm-atomic-f32.mlir](../../../../tests/lit/copy/copy-l0c-to-gm-atomic-f32.mlir), [tests/lit/tensor/make-tensor-copy-gm-l1-zn.mlir](../../../../tests/lit/tensor/make-tensor-copy-gm-l1-zn.mlir) | `copy-l0c-to-gm-atomic-f32.mlir`, `make-tensor-copy-gm-l1-zn.mlir` |
 

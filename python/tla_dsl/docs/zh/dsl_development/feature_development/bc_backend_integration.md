@@ -238,9 +238,9 @@ command = [
 
 ## bc 的构建流程（`bisheng` + `llvm-link`）
 
-bc 的构建规则在 [csrc/mlir/bc/CMakeLists.txt](../../../../csrc/mlir/bc/CMakeLists.txt)，分两步：
+[csrc/mlir/bc/CMakeLists.txt](../../../../csrc/mlir/bc/CMakeLists.txt) **只负责把 stub 源码与相关头文件 install 进 wheel 前缀**；真正的 `.cpp` → `.bc` 编译在运行时由 [bc_compile.py](../../../../catlass/bc_compile.py) 完成（也可手动 `python -m catlass.bc_compile`）。概念上仍分两步：
 
-**第一步：每个 `.cpp` -> 单个 `.bc`**（`compile_single_cpp_to_bc`）
+**第一步：每个 `.cpp` -> 单个 `.bc`**（`bc_compile` 内对每个 stub 调 `bisheng`）
 
 ```bash
 bisheng -O2 -x cce --cce-auto-sync=off --cce-aicore-only --cce-generic-addrspace=off \
@@ -256,7 +256,7 @@ bisheng -O2 -x cce --cce-auto-sync=off --cce-aicore-only --cce-generic-addrspace
 - `--cce-aicore-arch=dav-c310-{cube,vec}` 指定核类型，决定 AscendC API 展开成哪套 intrinsic。
 - `-mllvm -disable-llvm-optzns` 关掉 LLVM 优化，保留可链接的"原始" bitcode，优化留给最后 hivmc 统一做。
 
-**第二步：`llvm-link` 合并成 `meta_op.*.bc`**（`add_custom_llvm_link_command` / `link_all_to_meta_op`）
+**第二步：`llvm-link` 合并成 `meta_op.*.bc`**（`bc_compile` 内按核类型链接）
 
 ```bash
 llvm-link dma.aic.c310.bc mmad.aic.c310.bc mutex.aic.c310.bc ... \
@@ -264,7 +264,7 @@ llvm-link dma.aic.c310.bc mmad.aic.c310.bc mutex.aic.c310.bc ... \
 ```
 
 - 把同核类型所有 stub bc 合并成单个 `meta_op.{aic,aiv}.c310.bc`，这就是 hivmc `--link-aicore-bitcode` 实际吃的文件。
-- 产物落在 `csrc/mlir/build/bc/meta_op.{aic,aiv}.c310.bc`。
+- 产物落在 BC 缓存目录（默认 `~/.cache/catlass/bc/<cache_key>/`；以 CLI 打印的 `cache : …` 为准），例如 `meta_op.{aic,aiv}.c310.bc`。
 
 ---
 
@@ -274,7 +274,7 @@ llvm-link dma.aic.c310.bc mmad.aic.c310.bc mutex.aic.c310.bc ... \
 
 1. **路由表**：在 [TlaTensorToMemref.cpp](../../../../csrc/mlir/lib/Passes/TlaTensorToMemref.cpp) 的 `getCopyRouteCallee`（606–733 行）加一条匹配，返回新 stub 名 `copy_<src>_<slayout>_to_<dst>_<dlayout>_<elemSuffix>`。
 2. **stub 实现**：在 [csrc/mlir/bc/Cube/dma.cpp](../../../../csrc/mlir/bc/Cube/dma.cpp)（或 Vector/dma.cpp）加 `void _mlir_ciface_copy_<...>(...)`，委托给对应的 `Catlass::Gemm::Tile::*Tla` 模板；若模板不存在则先在 [include/catlass/gemm/tile/ascend950/](../../../../../../include/catlass/gemm/tile/ascend950/) 下实现--**这正是 C++ 库复用价值所在：多数情况模板已存在，只需加一层 stub 包装。**
-3. **重建 bc**：`ninja -C csrc/mlir/build bishengir_template_bitcode`（或 `./build.sh` 全量），让 `meta_op.*.c310.bc` 包含新 stub。
+3. **重建 bc**：在已安装 CATLASS Python 的环境中执行 `python -m catlass.bc_compile --force`，让缓存中的 `meta_op.*.c310.bc` 包含新 stub（产物路径见命令输出的 `cache : …`）。
 
 前端 [core_api.py](../../../../catlass/core_api.py) 的路由表（3796–3800 行）和 [TlaOps.cpp](../../../../csrc/mlir/lib/Dialect/Tla/IR/TlaOps.cpp) 的 `CopyOp::verify`（594–638 行）如果路由属于已有合法集合则无需改动；若是全新地址空间对，需同步更新这两处。
 
@@ -298,7 +298,8 @@ llvm-link dma.aic.c310.bc mmad.aic.c310.bc mutex.aic.c310.bc ... \
 | C++ 搬运模板 | [include/catlass/gemm/tile/ascend950/](../../../../../../include/catlass/gemm/tile/ascend950/) | `copy_gm_to_l1.hpp`、`copy_l0c_to_gm.hpp` 等 |
 | stub 实现（cube） | [csrc/mlir/bc/Cube/dma.cpp](../../../../csrc/mlir/bc/Cube/dma.cpp) | GM->L1 stub 131 行起 |
 | stub 实现（vector） | [csrc/mlir/bc/Vector/dma.cpp](../../../../csrc/mlir/bc/Vector/dma.cpp) | - |
-| bc 构建规则 | [csrc/mlir/bc/CMakeLists.txt](../../../../csrc/mlir/bc/CMakeLists.txt) | `compile_single_cpp_to_bc` / `link_all_to_meta_op` |
+| bc stub 安装 | [csrc/mlir/bc/CMakeLists.txt](../../../../csrc/mlir/bc/CMakeLists.txt) | install stub / 头文件到 wheel 前缀 |
+| bc 编译入口 | [bc_compile.py](../../../../catlass/bc_compile.py) | `python -m catlass.bc_compile [--force]` |
 | bc 运行时链接 | [execution.py](../../../../catlass/execution.py) | `_build_hivmc_a5_command` 1832；`_resolve_hivm_template_bitcode` 2003 |
 | IR 形态样例 | [tests/lit/copy/copy-l0c-to-gm-atomic-f32.mlir](../../../../tests/lit/copy/copy-l0c-to-gm-atomic-f32.mlir)、[tests/lit/tensor/make-tensor-copy-gm-l1-zn.mlir](../../../../tests/lit/tensor/make-tensor-copy-gm-l1-zn.mlir) | `copy-l0c-to-gm-atomic-f32.mlir`、`make-tensor-copy-gm-l1-zn.mlir` |
 

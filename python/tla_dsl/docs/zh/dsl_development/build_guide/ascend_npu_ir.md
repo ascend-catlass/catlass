@@ -6,7 +6,7 @@ nav_order: 40
 
 CATLASS Python 基于 AscendNPU-IR 的 Dialect 构建 TLA Dialect。构建所需的源码头文件、生成头文件、静态库、MLIR CMake 包和 Python bindings 均来自 AscendNPU-IR。
 
-AscendNPU-IR 的版本以 CATLASS 锁定的 revision 为准（即 `.gitmodules` 中 `python/tla_dsl/3rdparty/AscendNPU-IR` 指向的提交 `stable@693abf31…`）。具体的环境版本要求统一见[环境准备](environment.md#构建环境要求)。
+AscendNPU-IR 的版本以 CATLASS 父仓库中的子模块 gitlink 为准（路径 `python/tla_dsl/3rdparty/AscendNPU-IR`，当前为 `stable@693abf31…`）。`.gitmodules` 只记录子模块 URL 与跟踪分支 `stable`，不锁具体 commit。具体的环境版本要求统一见[环境准备](environment.md#构建环境要求)。
 
 ## 获取源码
 
@@ -19,7 +19,7 @@ git submodule sync --recursive
 git submodule update --init --recursive python/tla_dsl/3rdparty/AscendNPU-IR
 ```
 
-确认检出的提交与 CATLASS 在父仓库中记录的子模块指针（gitlink，即 `.gitmodules` 锁定的 `stable@693abf31…`）一致：
+确认检出的提交与 CATLASS 父仓库记录的子模块 gitlink（当前为 `stable@693abf31…`）一致：
 
 ```bash
 git submodule status python/tla_dsl/3rdparty/AscendNPU-IR

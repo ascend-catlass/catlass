@@ -59,11 +59,13 @@ Pass configuration options to the build system through `CMAKE_ARGS`:
 | `ENABLE_CPU_TRACE_INTRINSIC` | `OFF` | Enable the CPU trace intrinsic |
 | `CATLASS_INCLUDE_DIR` | `/path/to/catlass/include` | CATLASS common header directory |
 
-For example, to disable the HIVM template bitcode:
+For example, to enable the CPU trace intrinsic:
 
 ```bash
-CMAKE_ARGS="-DBISHENGIR_BUILD_TEMPLATE=OFF" ./build.sh
+CMAKE_ARGS="-DENABLE_CPU_TRACE_INTRINSIC=ON" ./build.sh
 ```
+
+CMake only installs bc stub sources and headers; `.cpp` → `.bc` is not a CMake/Ninja target. Rebuild with `python -m catlass.bc_compile --force` when needed (see the [bc integration guide](../feature_development/bc_backend_integration.md)).
 
 The Release wheel uses the same path preparation logic:
 

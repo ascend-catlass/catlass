@@ -6,7 +6,7 @@ nav_order: 40
 
 CATLASS Python builds the TLA Dialect on top of the AscendNPU-IR Dialect. The source headers, generated headers, static libraries, MLIR CMake packages, and Python bindings required for the build all come from AscendNPU-IR.
 
-The AscendNPU-IR version is the revision locked by CATLASS (that is, the commit `feature/regbase@a07821269…` pointed to by `python/tla_dsl/3rdparty/AscendNPU-IR` in `.gitmodules`). For specific environment version requirements, see [Environment Preparation](environment.md#build-environment-requirements).
+The AscendNPU-IR version is the submodule gitlink recorded in the CATLASS parent repository (path `python/tla_dsl/3rdparty/AscendNPU-IR`, currently `stable@693abf31…`). `.gitmodules` only records the submodule URL and tracking branch `stable`; it does not pin a commit. For specific environment version requirements, see [Environment Preparation](environment.md#build-environment-requirements).
 
 ## Getting the Source Code
 
@@ -19,7 +19,7 @@ git submodule sync --recursive
 git submodule update --init --recursive python/tla_dsl/3rdparty/AscendNPU-IR
 ```
 
-Confirm that the checked-out commit matches the submodule pointer recorded by CATLASS in the parent repository (the gitlink, that is, the `feature/regbase@a07821269…` locked in `.gitmodules`):
+Confirm that the checked-out commit matches the submodule gitlink recorded by CATLASS in the parent repository (currently `stable@693abf31…`):
 
 ```bash
 git submodule status python/tla_dsl/3rdparty/AscendNPU-IR
@@ -33,7 +33,11 @@ The compatibility scope of CATLASS Python is determined by the fixed AscendNPU-I
 First confirm that Clang, Clang++, lld, CMake, and Ninja are available, for example that `command -v clang clang++ lld cmake ninja` produces no output (meaning they are all in `PATH`), or use `clang --version`, `clang++ --version`, `cmake --version`, and `ninja --version` to check the versions. The following commands are executed in the AscendNPU-IR source root directory:
 
 ```bash
-cd /path/to/catlass/python/tla_dsl/3rdparty/AscendNPU-IR
+export CATLASS_DSL_ASCENDNPU_IR_ROOT="/path/to/catlass/python/tla_dsl/3rdparty/AscendNPU-IR"
+
+bash /path/to/catlass/python/tla_dsl/tools/patches/apply_patch.sh
+
+cd $CATLASS_DSL_ASCENDNPU_IR_ROOT
 ./build-tools/build.sh \
   --c-compiler /path/to/clang \
   --cxx-compiler /path/to/clang++ \
@@ -48,8 +52,8 @@ cd /path/to/catlass/python/tla_dsl/3rdparty/AscendNPU-IR
   --disable-bishengir-werror \
   --build-triton \
   --enable-lld \
-  --build ./build \
-  --apply-patches
+  --bishengir-publish OFF \
+  --build ./build
 ```
 
 Replace `/path/to/clang` and `/path/to/clang++` with the actual compiler paths, for example the results of `$(command -v clang-19)` and `$(command -v clang++-19)`. `-j 128` is only an example; adjust it based on available CPU, memory, and disk I/O, since too much concurrency exhausts resources.
@@ -59,12 +63,17 @@ Replace `/path/to/clang` and `/path/to/clang++` with the actual compiler paths, 
 Still in the AscendNPU-IR source root directory, run:
 
 ```bash
-test -f build/install/include/bishengir/Dialect/HIVM/IR/HIVM.h
-test -f build/install/include/bishengir/Interfaces/BiShengIREnums.h.inc
-test -f third-party/llvm-project/mlir/cmake/modules/AddMLIRPython.cmake
-test -f build/install/lib/cmake/mlir/MLIRConfig.cmake
-test -f build/install/lib/cmake/llvm/LLVMConfig.cmake
-test -f build/install/lib/libMLIRHIVMDialect.a
+install_paths=(
+  build/install/include/bishengir/Dialect/HIVM/IR/HIVM.h
+  build/install/include/bishengir/Interfaces/BiShengIREnums.h.inc
+  build/install/lib/cmake/mlir/MLIRConfig.cmake
+  build/install/lib/cmake/llvm/LLVMConfig.cmake
+  build/install/lib/libBiShengIRHIVMDialect.a
+  build/install/lib/libMLIRHIVMAVEToStandard.a
+)
+for p in "${install_paths[@]}"; do
+  [[ -e "$p" ]] && echo "OK   $p" || echo "MISS $p"
+done
 ```
 
 Export the current build tree as:

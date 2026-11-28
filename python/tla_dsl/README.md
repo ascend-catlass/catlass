@@ -41,7 +41,7 @@ CATLASS Python 各版本支持的硬件平台及所需的最低 CANN 版本如�
 
 - CPU 架构：`aarch64` / `x86_64`
 - 系统：CANN 支持的 Linux
-- 软件依赖：Python `>= 3.10, < 3.14`、CMake `>= 3.28, < 4.0`、Ninja `>= 1.12`、Clang / Clang++ `>= 10`（构建 AscendNPU-IR 时；推荐 19）、lld、lit、FileCheck 与 LLVM 配套、AscendNPU-IR `feature/regbase@a07821269…`
+- 软件依赖：Python `>= 3.10, < 3.14`、CMake `>= 3.28, < 4.0`、Ninja `>= 1.12`、Clang / Clang++ `>= 10`（构建 AscendNPU-IR 时；推荐 19）、lld、lit、FileCheck 与 LLVM 配套、AscendNPU-IR `stable@693abf31…`
 
 完整的环境要求与安装方式见[环境准备](docs/zh/dsl_development/build_guide/environment.md)。
 
