@@ -77,6 +77,11 @@ def dynamic_quant_kernel(
     block_num = tla.arch.block_num()
 
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         for row in tla.range(block_idx, m, block_num):
             row_offset = row.to(tla.Int64) * tla.Int64(N)
             gm_row_x = tla.make_tensor(gm_x + row_offset, row_layout)

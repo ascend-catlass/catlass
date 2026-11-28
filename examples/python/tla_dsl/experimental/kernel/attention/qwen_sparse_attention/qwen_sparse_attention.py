@@ -141,6 +141,11 @@ def qwen_sparse_attention_kernel(
 
     # 消费侧预置 token：首个 tile 的 producer 不会阻塞。
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         tla.cross_core_set_flag(s_free, tla.pipes.VECTOR)
         tla.cross_core_set_flag(o_free, tla.pipes.VECTOR)
 

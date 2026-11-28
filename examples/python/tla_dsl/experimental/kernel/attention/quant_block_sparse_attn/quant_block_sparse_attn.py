@@ -850,6 +850,11 @@ def quant_block_sparse_attention_kernel(
     split_o = tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_N)
     padready = tla.cross_flag("pad_ready")
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         # Partial Q/K/V copies leave some MX scale bytes untouched. E8M0
         # 0xff is NaN, so zero data alone does not make padding harmless.
         m_p1.lock(pipe=tla.pipes.VECTOR)

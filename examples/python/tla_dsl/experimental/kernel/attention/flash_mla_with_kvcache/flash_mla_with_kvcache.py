@@ -277,6 +277,11 @@ def flash_mla_with_kvcache_kernel(
     )
 
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         # ub_o 只在核内清零一次：每个 task 的第一次累加都会被
         # dm = exp(floor - tile_max) = 0 覆盖，但**核内第一个 task** 若某些行
         # 在该 tile 全被 mask（此时 dm=1），acc_old*1 会读到 UB 未初始化值
@@ -1801,6 +1806,11 @@ def flash_mla_kvsplit_reduce_kernel(
             ),
         )
         with tla.vector():
+            tla.arch.set_ctrl(
+                tla.params.CTRLValue(
+                    saturation_strategy=tla.params.OverrideStrategy.USE_API
+                )
+            )
             # ---------------- 权重（每 task 一次，lane 维 = head）
             mtx_l.lock(pipe=tla.pipes.MTE2)
             for ic in tla.range_constexpr(kvsplit):
