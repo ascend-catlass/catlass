@@ -825,6 +825,11 @@ def gmm_swiglu_mx_quant_kernel(
             m_start = m_start + current_m
 
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         core_num = tla.arch.block_num()
         core_idx = tla.arch.block_idx()
         sub_idx = tla.arch.sub_block_idx()
@@ -1230,6 +1235,7 @@ def gmm_swiglu_mx_quant_kernel(
                                                     round_mode=tla.params.RoundMode.CAST_RINT,
                                                 )).to(tla.Float32, tla.params.CastParams(
                                                     reg_slot=tla.params.RegSlot.ZERO,
+                                                    sat_mode=tla.params.SatMode.UNKNOWN,
                                                     round_mode=tla.params.RoundMode.CAST_NONE,
                                                 ))
                                                 s_bf16 = tla.shift_right(s_bf.bitcast(tla.Int32), 16)
