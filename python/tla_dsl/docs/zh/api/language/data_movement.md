@@ -35,15 +35,38 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 - `dst`（`Tensor`）：目的 tile。必填。
 - `src`（`Tensor`）：源 tile。必填。
 - `params`（`CopyParams | None`）：通路参数：`CopyL0C2DstParams`、
-  `CopyGmToUbParams`、`CopyUbToGmParams` 或 `CopyPadParams`。默认 `None`（精确字节拷贝 /
-  无 pad / fixpipe 默认行为）。
-  - `CopyL0C2DstParams`：L0C → GM/L1/UB 的 fixpipe 选项（`unit_flag`、
-    `relu_enable`、`quant_mode`、`quant_scale`、`quant_offset`、
-    `quant_tensor`、`l0c2ub_mode`、`atomic_mode`）。支持组合见下方
-    Cube fixpipe 通路表。
-  - `CopyGmToUbParams`：GM → UB 载入选项。`compact=True` 将目的端各行紧密排列。
-  - `CopyUbToGmParams`：UB → GM 写回选项。字段为 `compact`（`bool`，默认
-    `False`）和 `atomic_mode`（`AtomicMode`，默认 `NONE`）。
+  `CopyGmToUbParams`、`CopyUbToGmParams` 或 `CopyPadParams`。默认 `None`
+  （精确字节拷贝 / 无 pad / fixpipe 默认行为）。各类字段见下。
+  - `CopyL0C2DstParams`：L0C → GM/L1/UB 的 fixpipe 选项。支持的
+    dtype/quant/relu/split 组合见下方 Cube fixpipe 通路表。字段：
+    - `unit_flag`（`int`，默认 `0`）：编译期标志，仅允许 `{0, 0b11}`。
+      与 `tla.mmad` / `tla.mmad_mx` 的 `unit_flag`（另允许 `0b10`）不同。
+    - `relu_enable`（`bool`，默认 `False`）：在通路表允许的路由上，
+      quant 之后可选做 ReLU。
+    - `quant_mode`（`QuantMode`，默认 `NO_QUANT`）：见下表。
+    - `quant_scale`（`float | tla.Float32 | None`，默认 `None`）：
+      `quant_mode` 为 `PER_TENSOR` 时必填。可为 Python `float` 或运行期
+      `tla.Float32` 标量。
+    - `quant_offset`（`int | tla.Int32 | None`，默认 `None`）：仅在
+      `PER_TENSOR` 下有意义。可为 Python `int` 或运行期 `tla.Int32`。
+      二者均须落在有符号 9bit Offset 域 `[-256, 255]`（前端检查静态 `int`；
+      运行期值由调用方保证，越界会在 Fixpipe 编码中按 9bit 截断）。一旦设置，
+      目的元素类型须为 `i8` 或 `u8`。
+    - `quant_tensor`（`Tensor | None`，默认 `None`）：`quant_mode` 为
+      `PER_CHANNEL` 时必填（dequant 参数 tile）。
+    - `l0c2ub_mode`（`L0C2UBMode`，默认 `NO_SPLIT_VEC_0`）：L0C→UB 的
+      split 选择，对应 fixpipe 表的 `split_mode` 列（见下表）。
+    - `atomic_mode`（`AtomicMode`，默认 `NONE`）：L0C→GM **随路**原子写回
+      （转换 / quant / ReLU 之后）；无需 `tla.arch.set_ctrl`。细则见约束与
+      `AtomicMode` 表；枚举同 `CopyUbToGmParams.atomic_mode`。
+  - `CopyGmToUbParams`：GM → UB 载入选项。字段：
+    - `compact`（`bool`，默认 `False`）：Ascend 950 上为 `True` 时，按有效
+      行宽紧密排列目的 UB 行（见约束说明）。须匹配 RowMajor extent/类型。
+  - `CopyUbToGmParams`：UB → GM 写回选项。字段：
+    - `atomic_mode`（`AtomicMode`，默认 `NONE`）：**随路**原子写回（无需
+      `tla.arch.set_ctrl`）；见下方 `AtomicMode` 表。
+    - `compact`（`bool`，默认 `False`）：Ascend 950 上为 `True` 时写回紧密
+      UB 行（见约束说明）。与非 `NONE` 的 `atomic_mode` **互斥**。
   - `CopyPadParams`：开启 DataCopyPad（`isPad=true`；GM→UB 或
     GM→L1 VectorLayout→VectorLayout）。支持的通路与 dtype 见下方
     CopyPad 通路表。可选字段（可同时设置，各自默认 `0`）：
@@ -63,17 +86,45 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
   GM 目的上；不存在 GM→GM 拷贝路由。默认 `None`（省略 hint，BC 使用
   NORMAL）。非 GM 路由上显式传入任意值（含 `NORMAL`）都会报错，应省略该参数。
 
+`CopyL0C2DstParams.quant_mode` 取值：
+
+| 取值 | 含义 |
+|---|---|
+| `NO_QUANT` | 不做随路 quant |
+| `PER_TENSOR` | 须提供 `quant_scale`；可选 `quant_offset` |
+| `PER_CHANNEL` | 须提供 `quant_tensor` |
+
+`CopyL0C2DstParams.l0c2ub_mode` 取值：
+
+| 取值 | 含义 |
+|---|---|
+| `NO_SPLIT_VEC_0` | 不拆分，vector slot 0 |
+| `NO_SPLIT_VEC_1` | 不拆分，vector slot 1 |
+| `SPLIT_M` | 沿 M 拆分 |
+| `SPLIT_N` | 沿 N 拆分 |
+
+`AtomicMode` 取值（`CopyL0C2DstParams.atomic_mode` /
+`CopyUbToGmParams.atomic_mode`）：
+
+| 取值 | 含义 |
+|---|---|
+| `NONE` | 本次不改 CTRL，沿用当前原子状态（kernel 入口关闭原子；**不是**强制普通覆盖写） |
+| `ADD` | 随路与 GM 旧值原子加；编译器在本次搬运前后自动开关原子 |
+| `MAX` | 随路与 GM 旧值原子取最大；编译器在本次搬运前后自动开关原子 |
+| `MIN` | 随路与 GM 旧值原子取最小；编译器在本次搬运前后自动开关原子 |
+
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.cube()` 或 `tla.vector()` 内调用。
 - 拷贝大小按各 tile 的 `origin_shape`。
-- UB 到 GM 和 L0C 到 GM 的搬运可通过 `params.atomic_mode`
-  指定本次写回的运算。`AtomicMode.ADD`、`MAX`、`MIN` 分别将写入值与 GM 旧值相加、
-  取最大值或取最小值。显式指定上述操作时，拷贝在写回后关闭原子写入。
-  默认的 `NONE` 沿用当前 CTRL 原子状态。Kernel 入口关闭原子写入。
-  若通过 `tla.arch.set_ctrl` 开启原子写入，须先设置 `atomic_format=AtomicFormat.DISABLED`，再执行需要覆盖 GM 原值的拷贝。
-  原子写回支持的 GM 元素类型为
+- UB→GM / L0C→GM 可用 `params.atomic_mode` 做**随路**原子写回
+  （`ADD` / `MAX` / `MIN`）：编译器在本次搬运前后自动开关原子，
+  **无需** `tla.arch.set_ctrl`。默认 `NONE`（或省略 `params`）**不改** CTRL，
+  沿用当前原子状态。Kernel 入口关闭原子，故未手动改 CTRL 时 `NONE`/两参
+  copy 为覆盖写。若曾用 `tla.arch.set_ctrl` 打开原子，后续 `NONE`/省略
+  `params` 的 copy 仍会沿用；要恢复覆盖写，须将 `atomic_format` 设为
+  `AtomicFormat.DISABLED`。原子写回支持的 GM 元素类型为
   i8、i16、i32、f16、bf16 和 f32。L0C 搬出的值先经过所选的类型转换、量化或 ReLU，再参与原子运算。
   UB 到 GM 搬运可省略 `params`，或传入 `CopyUbToGmParams`。该参数对象的
   `atomic_mode` 必须是 `AtomicMode` 枚举成员，默认值为 `AtomicMode.NONE`。
@@ -419,7 +470,7 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
     - `post_mode`（`str`）：`POST_MODE_NORMAL` 或 `POST_MODE_UPDATE`。
     - `post_update_stride`（`Any`）：MaskReg UPDATE 的非负步长，单位为字节。
       默认值为 `0`，载入掩码后返回同一地址的 tile。
-- `mask`（`MaskSSA | None`）：`BlockLoadParams` 在两种 post 模式下均可使用的谓词。
+- `mask`（`MaskSSA | None`）：`BlockLoadParams` 在两种 post 模式下均可使用的 mask。
   32 字节 DataBlock 内只要有一个元素启用，就载入整块。只有块内全部元素被屏蔽时，
   对应的结果块才置零。每个启用块的全部 32 字节都须在 UB 内可读。默认 `None` 启用全部块。
 
@@ -428,6 +479,7 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func(mode="simd")` 内调用；源 tile 须位于 UB。
 - 实际读取范围须位于可用 UB 地址空间内。
+- 结果宽度（向量载入）：默认对齐 ``DIST_NORM``（及对应的非对齐单寄存器载入）跟随源 tile 的 ``origin_shape``。其他**向量载入**分布——包括 ``DIST_BLK``、``DIST_BRC_*``、``DIST_US_B*`` / ``DIST_DS_B*``、``DIST_UNPACK_*``、``DIST_E2B_*``、``DIST_DINTLV_*`` 以及 ``BlockLoadParams``——在源 tile ``origin_shape`` 更小时仍返回**满 VL** 寄存器；双向量 ``DIST_DINTLV_*`` 返回两个满宽向量。不适用于 ``MaskLoadParams``。普通 ``MaskLoadDist.DIST_NORM``（默认 ``MaskLoadParams()``）按 UB 元素类型的物理 VL lane 数定宽（``256 / sizeof(T)``），例如 ``UInt8`` → ``mask<256>``、``UInt16`` → ``mask<128>``，与更小的 tile ``origin_shape`` 无关；``MaskLoadDist.DIST_US`` / ``DIST_DS`` 的 mask 宽度在静态 tile-shape 乘积属于 ``{32,64,128,256}`` 时取该乘积，否则为 256（见下文 ``DIST_US`` / ``DIST_DS`` mask 约束）。
 - Mask 载入 `DIST_NORM` 要求 UB 元素类型为 b8/b16/b32/b64 标量。
 - 带位宽后缀的分布模式通常使用对应的元素存储位宽。对齐载入还支持 `UInt32` 搭配
   `DIST_BRC_B8/B16` 或 `DIST_DINTLV_B16`、`UInt8` 搭配 `DIST_UNPACK_B16`、
@@ -542,7 +594,9 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
       | 取值 | 含义 |
       | --- | --- |
       | `DIST_NORM` | 按元素类型选择位宽并连续写回 |
-      | `DIST_NORM_B8/B16/B32` | 显式选择硬件写回位宽 |
+      | `DIST_NORM_B8` | 显式 8bit 硬件写回位宽 |
+      | `DIST_NORM_B16` | 显式 16bit 硬件写回位宽 |
+      | `DIST_NORM_B32` | 显式 32bit 硬件写回位宽 |
       | `DIST_PACK_B16` | AscendC 同类型 PK_B16（b16→b16，或先验 cast 后的 b8→b8） |
       | `DIST_PACK_B32` | AscendC 同类型 PK_B32（b32→b32，或先验 cast 后的 b16→b16） |
       | `DIST_PACK_B64` | 写入 i64、u64 或 f64 lane 的低 32 位 |
@@ -583,41 +637,20 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
     b32 写入 8 字节，要求 `dst` 起始地址按 8 字节对齐。
     返回的 tile 从原 `dst` 的起始地址向后推进写入的字节数，可直接用于下一次写回。
     其指针类型沿用 `dst`，包括对齐声明。调用方须保证实际地址满足使用该 tile 的各项操作的对齐要求。
-- `mask`（`MaskSSA | None`）：vector 写回的可选谓词；`UnalignStoreParams`、
-  `MaskStoreParams`、`UnalignMaskStoreParams`、first-element 和交织模式均不接受此参数。
-  默认 `None`。`DIST_PACK4_B32` 的 mask
-  按源 lane 计数，1/2/4 字节源元素每个目标字节分别对应 4/2/1 个源 lane。
-  省略 mask 时按目标有效长度推导；显式 mask 不再受该长度限制。
-  被 mask 屏蔽的目标字节保持原值。
+- `mask`（`MaskSSA | None`）：vector 写回的可选 mask；`UnalignStoreParams`、`MaskStoreParams`、`UnalignMaskStoreParams`，以及 `StoreDist.DIST_FIRST_ELEMENT_B8` / `DIST_FIRST_ELEMENT_B16` / `DIST_FIRST_ELEMENT_B32` 与 `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32` 均不接受此参数。默认 `None`。mask 按**源**向量 lane 计数，并按目标**元素**计量：`DIST_PACK4_B32` 每个目标元素对应 **4** 个源 lane（1/2/4 字节元素类型）；同类型 `DIST_PACK_B16` / `DIST_PACK_B32` / `DIST_PACK_B64` 每个目标元素对应 **2** 个源 lane（因此显式 VL32 mask 写入 16 个打包元素，而非 32 个）。省略 mask 时按 `目标有效 lane ×` 该因子推导（再按寄存器容量截断）；显式 mask 不再裁到目标长度。被 mask 屏蔽的目标元素保持原值。
 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func(mode="simd")` 内调用；目标 tile 须位于 UB。
 
-- 显式 `DIST_NORM_B8/B16/B32` 要求源向量与 UB tile 的元素类型一致。对于 8、16、32 位元素，
-  写回位宽可等于或小于元素位宽。指令按所选写回位宽读取原始谓词位，也适用于显式传入的
-  `mask=`。例如 B16 读取第 0、2、4 等位。使用较窄分布时，按元素位宽生成的默认谓词
-  只原位写回各有效元素的低位。对 `UInt32`，默认谓词使用第 0、4、8 等位，因此 B16
-  写回每个有效 `UInt32` 元素的低 16 位。仅置位元素位宽有效位的显式谓词效果相同。
-  从 UB 读出的谓词若设置了其他位，也可能启用元素内的其他写回位置。
-  对于 64 位元素，`DIST_NORM_B32` 写回每个有效元素的两个 32 位字。
-- `DIST_PACK4_B32` 在两种 post 模式下均要求源和目标的元素类型相同，支持 1、2 或 4 字节元素。
-  将较宽寄存器的原始字节写回 UB 时，可先用 `bitcast` 将寄存器重解释为与目标相同的字节类型，例如 `UInt8`。
-  该模式向按 32 字节对齐的地址最多写入 64 字节。
-  处理 FP32→FP8 结果时，写回前使用 `RegSlot.ZERO` 将转换结果放入寄存器字节位置
-  0、4、…、252。
-- `DIST_PACK_B16`、`DIST_PACK_B32` 和 `DIST_PACK_B64` 要求源和目标元素类型匹配。
-  B16 支持 1 字节或 2 字节元素，B32 支持 2 字节或 4 字节元素，B64 支持 8 字节元素。
-  每个目标元素可容纳两个有效源 lane。
-- `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32` 要求 `value` 为
-  同类型满 VL 双向量二元组，且与目标元素类型匹配。在 NORMAL 模式下，
-  `DIST_INTLV_B8` 也接受 `UInt16`，`DIST_INTLV_B16` 也接受 `UInt32`。
-  这些模式拒绝谓词 `mask`。
-- first-element 模式要求被写值与目标 tile 的元素宽度匹配后缀
-  （b8 → 1 字节，b16 → 2 字节，b32 → 4 字节）；传入谓词 `mask` 会报错。
-- `UnalignStoreParams` 在 NORMAL 模式下按目标有效长度写回，最多写入一个向量的元素。
-  在 UPDATE 模式下，有效步长同时决定写回元素数和地址推进量。
+- 显式 `DIST_NORM_B8` / `DIST_NORM_B16` / `DIST_NORM_B32` 要求源向量与 UB tile 的元素类型一致。对于 8、16、32 位元素，写回位宽可等于或小于元素位宽。指令按所选写回位宽读取原始 mask 位，也适用于显式传入的 `mask=`。例如 B16 读取第 0、2、4 等位。使用较窄分布时，按元素位宽生成的默认 mask 只原位写回各有效元素的低位。对 `UInt32`，默认 mask 使用第 0、4、8 等位，因此 B16 写回每个有效 `UInt32` 元素的低 16 位。仅置位元素位宽有效位的显式 mask 效果相同。从 UB 读出的 mask 若设置了其他位，也可能启用元素内的其他写回位置。对于 64 位元素，`DIST_NORM_B32` 写回每个有效元素的两个 32 位字。
+- `DIST_PACK4_B32` 在两种 post 模式下均要求源和目标的元素类型相同，支持 1、2 或 4 字节元素。将较宽寄存器的原始字节写回 UB 时，可先用 `bitcast` 将寄存器重解释为与目标相同的字节类型，例如 `UInt8`。该模式向按 32 字节对齐的地址最多写入 64 字节。处理 FP32→FP8 结果时，写回前使用 `RegSlot.ZERO` 将转换结果放入寄存器字节位置 0、4、…、252。
+- `DIST_PACK_B16`、`DIST_PACK_B32` 和 `DIST_PACK_B64` 要求源和目标元素类型匹配。B16 支持 1 字节或 2 字节元素，B32 支持 2 字节或 4 字节元素，B64 支持 8 字节元素。每个目标元素可容纳两个有效源 lane。
+- `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32` 要求 `value` 为同类型满 VL 双向量二元组，且与目标元素类型匹配。在 NORMAL 模式下，`DIST_INTLV_B8` 也接受 `UInt16`，`DIST_INTLV_B16` 也接受 `UInt32`。这些模式拒绝 `mask`。
+- `DIST_FIRST_ELEMENT_B8` / `DIST_FIRST_ELEMENT_B16` / `DIST_FIRST_ELEMENT_B32`
+  要求被写值与目标 tile 的元素宽度匹配后缀（b8 → 1 字节，b16 → 2 字节，b32 → 4 字节）；传入 `mask` 会报错。
+- `UnalignStoreParams` 在 NORMAL 模式下按目标有效长度写回，最多写入一个向量的元素。在 UPDATE 模式下，有效步长同时决定写回元素数和地址推进量。
 
 ```python
 with tla.vec.func(mode="simd"):

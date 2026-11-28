@@ -883,7 +883,7 @@ with tla.vec.func(mode="simd"):
 
 Description:
 
-Element-wise vector maximum, or the maximum of two per-thread scalars.
+SIMD vector maximum, or SIMT scalar maximum.
 
 Prototype:
 
@@ -895,21 +895,23 @@ Parameters:
 
 - `lhs` (`VectorSSA | Numeric | bool | int | float`): Left-hand operand. Required.
 - `rhs` (`VectorSSA | Numeric | bool | int | float`): Right-hand operand. Required.
-- `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Vector form only. Optional, default `None`.
+- `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. SIMD only. Optional, default `None`.
 
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`.
-- Inside a `tla.vec.func(mode="simt")` region two scalar operands emit
-  the per-thread `tla.simt_max`; outside one, scalars keep reaching the
-  scalar form of the vector op.
-- The per-thread form needs both operands of the same type, and rejects
-  unsigned integers and `Bool`; use signed integers or floats.
-- The vector–vector and vector–scalar forms accept `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
-- A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
-- In the vector–scalar form, a typed scalar must match the vector element type.
+- SIMD (`mode="simd"`): at least one operand must be `VectorSSA`
+  (vector–vector or vector–scalar); two bare scalars are rejected.
+  Accepts `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
+  In vector–scalar, a typed scalar must match the vector element type;
   Python literals are materialized in the vector element type.
+  A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+- SIMT (`mode="simt"`): two scalar operands emit `tla.simt_max`
+  (same typed signed integers or floats; unsigned / `Bool` rejected).
+- For runtime scalar bounds in the kernel body, use Python ``max`` /
+  ``min`` (operands must share one `Numeric` type after conversion);
+  do not use ``tla.max``.
 
 Example:
 
@@ -926,7 +928,7 @@ with tla.vec.func(mode="simd"):
 
 Description:
 
-Element-wise vector minimum, or the minimum of two per-thread scalars.
+SIMD vector minimum, or SIMT scalar minimum.
 
 Prototype:
 
@@ -938,21 +940,23 @@ Parameters:
 
 - `lhs` (`VectorSSA | Numeric | bool | int | float`): Left-hand operand. Required.
 - `rhs` (`VectorSSA | Numeric | bool | int | float`): Right-hand operand. Required.
-- `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Vector form only. Optional, default `None`.
+- `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. SIMD only. Optional, default `None`.
 
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`.
-- Inside a `tla.vec.func(mode="simt")` region two scalar operands emit
-  the per-thread `tla.simt_min`; outside one, scalars keep reaching the
-  scalar form of the vector op.
-- The per-thread form needs both operands of the same type, and rejects
-  unsigned integers and `Bool`; use signed integers or floats.
-- The vector–vector and vector–scalar forms accept `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
-- A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
-- In the vector–scalar form, a typed scalar must match the vector element type.
+- SIMD (`mode="simd"`): at least one operand must be `VectorSSA`
+  (vector–vector or vector–scalar); two bare scalars are rejected.
+  Accepts `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
+  In vector–scalar, a typed scalar must match the vector element type;
   Python literals are materialized in the vector element type.
+  A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+- SIMT (`mode="simt"`): two scalar operands emit `tla.simt_min`
+  (same typed signed integers or floats; unsigned / `Bool` rejected).
+- For runtime scalar bounds in the kernel body, use Python ``min`` /
+  ``max`` (operands must share one `Numeric` type after conversion);
+  do not use ``tla.min``.
 
 Example:
 

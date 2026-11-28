@@ -173,6 +173,7 @@ HOST_ENTRY_OVERRIDES: dict[str, dict[str, object]] = {
         "params": [
             ParamInfo("fn", "Callable[..., Any] | None", "positional", "None"),
             ParamInfo("auto_sync", "str | None", "keyword_only", "None"),
+            ParamInfo("core_ratio", "Any | None", "keyword_only", "None"),
         ],
         "returns": ("TlaJitFunction | Callable[[Callable[..., Any]], TlaJitFunction]"),
     },
@@ -275,16 +276,38 @@ Constraints:
 
 Example:
     ```python
+    # tx/ty: length-64 GM Float16 tensors from from_dlpack (RowMajor).
+    # load/store require UB tiles; stage GM through UB before the epilogue.
     def abs_epilogue(value):
         return tla.abs(value)
 
     @tla.kernel
     def transform(src: tla.Tensor, dst: tla.Tensor, epilogue: tla.Constexpr) -> None:
-        tile = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+        ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+        vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
+        src_gm = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+        dst_gm = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
+        src_ub = tla.make_tensor_like(
+            tla.allocate(64, tla.Float16, tla.AddressSpace.ub, 256),
+            src_gm,
+            tla.arch.RowMajor,
+        )
+        dst_ub = tla.make_tensor_like(
+            tla.allocate(64, tla.Float16, tla.AddressSpace.ub, 256),
+            dst_gm,
+            tla.arch.RowMajor,
+        )
         with tla.vector():
+            tla.copy(src_ub, src_gm)
+            tla.set_flag(ub_loaded)
+            tla.wait_flag(ub_loaded)
             with tla.vec.func(mode="simd"):
-                dst_tile = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
+                tile = tla.tile_view(src_ub, tla.make_shape(64), tla.make_coord(0))
+                dst_tile = tla.tile_view(dst_ub, tla.make_shape(64), tla.make_coord(0))
                 dst_tile.store(epilogue(tile.load()))
+            tla.set_flag(vec_done)
+            tla.wait_flag(vec_done)
+            tla.copy(dst_gm, dst_ub)
 
     compiled_ep = tla.compile(transform, tx, ty, abs_epilogue, options="--npu-arch 3510")
     compiled_ep(tx, ty, block_num=1)  # abs_epilogue omitted at launch

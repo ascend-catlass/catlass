@@ -49,14 +49,31 @@ tla.mmad(acc: Tensor, lhs: Tensor, rhs: Tensor, init_c: bool | Bool | None = Non
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.cube()` 内调用；`acc`/`lhs`/`rhs` 须为匹配的 L0 tile。
-- 支持的元素类型通路包括 `f16`/`bf16`/`f32`、`hif8`/`hif8` 配对，以及任意 `f8e4m3fn` / `f8e5m2` 操作数配对，累加到 L0C 上的 fp32。
+- 累加 dtype 支持 fp32/i32；支持的 (`lhs`, `rhs`, `acc`) 组合见下表。
+- `f8e4m3fn` / `f8e5m2` 既可走普通 `tla.mmad`（无 scale），也可走 microscaling 的
+  `tla.mmad_mx`（须带 scale）。
 - `init_c` 仅接受 Python `bool` 或 `i1` SSA 值。
+- 编译期 `unit_flag` 须为 `0b00` / `0b10` / `0b11` 之一（与 `CopyL0C2DstParams.unit_flag` 仅允许 `0`/`3` 不同）。
 - GEMV 形式：`lhs` 为携带单行 K 个元素的一维 `VectorLayout` tile，`rhs` 仍为 `nZ`，
   `acc` 仍为 `L0Clayout` 且 M = 1。
 - 若设置 `bias`：tile 须在 `biasbuf`、rank-1 `VectorLayout`、元素类型与 `acc` 一致、
   长度 `N` 与 `acc` 的 N 匹配；经 `GM`→`L1`→`biasbuf` 的 `tla.copy` 搬入（见 `copy`）。
   此时忽略 `init_c`。
 - 不接受未知关键字参数；传入则报错。
+
+支持的 mmad dtype
+
+| lhs | rhs | acc |
+| --- | --- | --- |
+| `bf16` | `bf16` | `f32` |
+| `f16` | `f16` | `f32` |
+| `f32` | `f32` | `f32` |
+| `f8e4m3fn` | `f8e4m3fn` | `f32` |
+| `f8e4m3fn` | `f8e5m2` | `f32` |
+| `f8e5m2` | `f8e4m3fn` | `f32` |
+| `f8e5m2` | `f8e5m2` | `f32` |
+| `hif8` | `hif8` | `f32` |
+| `i8` | `i8` | `i32` |
 
 调用示例：
 
@@ -106,10 +123,24 @@ tla.mmad_mx(acc: Tensor, lhs: Tensor, rhs: Tensor, init_c: bool | Bool | None = 
 - 须在 `tla.cube()` 内调用；`acc`/`lhs`/`rhs` 须为匹配的 L0 tile。
 - 操作数须为 `f8e4m3fn`/`f8e5m2` 配对，或 `f4e2m1`/`f4e1m2` 配对；
   同一对内两种格式可混用，累加器为 fp32。
+- `f8e4m3fn` / `f8e5m2` 走 `tla.mmad_mx` 时必须带 scale（普通无 scale 路径用 `tla.mmad`）。
 - 两个操作数都必须经 `tla.copy(..., scale=...)` 加载。
 - 若设置 `bias`：tile 须在 `biasbuf`、rank-1 `VectorLayout`、元素类型 f32、
   长度 `N` 与 `acc` 的 N 匹配；经 `GM`→`L1`→`biasbuf` 的 `tla.copy` 搬入（见 `copy`）。
   此时忽略 `init_c`。
+
+支持的 mmad_mx dtype
+
+| lhs | rhs | acc |
+| --- | --- | --- |
+| `f4e1m2` | `f4e1m2` | `f32` |
+| `f4e1m2` | `f4e2m1` | `f32` |
+| `f4e2m1` | `f4e1m2` | `f32` |
+| `f4e2m1` | `f4e2m1` | `f32` |
+| `f8e4m3fn` | `f8e4m3fn` | `f32` |
+| `f8e4m3fn` | `f8e5m2` | `f32` |
+| `f8e5m2` | `f8e4m3fn` | `f32` |
+| `f8e5m2` | `f8e5m2` | `f32` |
 
 调用示例：
 

@@ -65,7 +65,7 @@ def from_dlpack(
 | `tensor_dlpack` | 实现 `__dlpack__` 的对象。**Ascend/NPU** 缓冲区可用于启动 kernel。CPU 缓冲区（如 PyTorch 张量和 NumPy 数组）仅提供 `tla.compile` 所需的元数据，返回的张量 `data_ptr == 0`。 |
 | `layout_tag` | 必填的 `tla.arch` 布局标签。对于四维预打包 NZ 视图，`from_dlpack` 按此标签校验导出的形状和步长。 |
 | `origin_shape` | 以 Python 元组表示的逻辑形状，例如 `(M, N)`。线性布局可从输入推导。一维预打包 NZ 缓冲区须显式传入，四维预打包 NZ 视图默认使用填充后的尺寸。 |
-| `assumed_align` | **预留参数**。当前传入值不影响实际行为 |
+| `assumed_align` | 假定指针对齐（字节）。省略时按元素存储位宽推导；进入指针类型与特化键，调用方须保证真实缓冲满足该对齐 |
 | `stream` | 传给框架的 `__dlpack__(stream=...)`，只影响转换时框架侧是否做流同步；默认 `-1` 表示不做同步 |
 | `element_type` | 可选，指定 TLA 元素类型。默认 `None`，使用 DLPack 元素类型。 |
 

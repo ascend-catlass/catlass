@@ -54,11 +54,13 @@ Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.cube()`; `acc`/`lhs`/`rhs` must be matching L0 tiles.
-- Supported accumulating dtypes are fp32/i32, supported (`lhs`, `rhs`, `acc`) dtype
-  conbinations are as fllows.
-- The `f8e4m3fn` and `f8e5m2` matmul both support non-MxScale matmul and MxScale matmul,
-  in the tla.mmad op scale is unsupported.
+- Supported accumulating dtypes are fp32/i32; supported (`lhs`, `rhs`, `acc`) dtype
+  combinations are as follows.
+- `f8e4m3fn` / `f8e5m2` may use plain `tla.mmad` (no scale) or microscaling
+  `tla.mmad_mx` (scale required).
 - `init_c` accepts only a Python `bool` or an `i1` SSA value.
+- Compile-time `unit_flag` must be one of `0b00`, `0b10`, `0b11` (distinct from
+  `CopyL0C2DstParams.unit_flag`, which only allows `0`/`3`).
 - GEMV form: `lhs` is a 1-D `VectorLayout` tile carrying the K elements of
   a single row, `rhs` stays `nZ`, and `acc` stays `L0Clayout` with M = 1;
 - When `bias` is set: tile must live in `biasbuf` with rank-1 `VectorLayout`,
@@ -134,8 +136,7 @@ Constraints:
 - Must be called inside `tla.cube()`; `acc`/`lhs`/`rhs` must be matching L0 tiles.
 - Operands must be an `f8e4m3fn`/`f8e5m2` pair or an `f4e2m1`/`f4e1m2`
   pair; either pair may mix its two formats, and the accumulator is fp32.
-- The `f8e4m3fn` and `f8e5m2` matmul both support non-MxScale matmul and MxScale matmul,
-  in the tla.mmad_mx op scale is needed.
+- For `f8e4m3fn` / `f8e5m2`, `tla.mmad_mx` requires scale (use `tla.mmad` for the no-scale path).
 - Both operands must have been loaded by `tla.copy(..., scale=...)`.
 - When `bias` is set: tile must live in `biasbuf` with rank-1 `VectorLayout`,
   element type f32 matching `acc`, and length `N` matching `acc`'s N; stage

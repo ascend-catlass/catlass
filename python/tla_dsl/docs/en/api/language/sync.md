@@ -107,12 +107,18 @@ Parameters:
 
 - `cross_flag_value` (`CrossFlagLike`): Cross-core flag from `tla.cross_flag`. Required.
 - `pipe` (`PipeLike`): Pipe that issues the set. Required.
-- `aiv_id` (`int | None`): Target AIV id; omit for broadcast/default routing. Optional, default `None`.
+- `aiv_id` (`int | None`): Target AIV id. Optional, default `None`.
+  For `mode=4`, pass a compile-time `0` or `1`. For modes `0`/`1`/`2`,
+  must be omitted (`None`).
 
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
-- Must be called inside `tla.cube()` or `tla.vector()`; when `mode=4`, `aiv_id` must be 0 or 1.
+- Must be called inside `tla.cube()` or `tla.vector()`.
+- When the flag's `mode=4`, `aiv_id` must be a compile-time `0` or `1`
+  (`None` is rejected). Modes `0`/`1`/`2` require `aiv_id=None`.
+- Under `@tla.kernel(core_ratio=tla.arch.C1V1)`, mode-4 flags accept
+  only `aiv_id=0` (not `1`).
 
 Example:
 
@@ -143,16 +149,21 @@ Parameters:
 - `cross_flag_value` (`CrossFlagLike`): Cross-core flag from `tla.cross_flag`. Required.
 - `pipe` (`PipeLike`): Pipe that performs the wait. Required.
   Use `tla.pipes.SCALAR` for `PIPE_S`, `tla.pipes.VECTOR` for `PIPE_V`, etc.
-- `aiv_id` (`int | None`): Target AIV id; omit for broadcast/default routing. Optional, default `None`.
+- `aiv_id` (`int | None`): Target AIV id. Optional, default `None`.
+  For `mode=4`, pass a compile-time `0` or `1`. For modes `0`/`1`/`2`,
+  must be omitted (`None`).
 
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
-- Must be called inside `tla.cube()` or `tla.vector()`; when `mode=4`, `aiv_id` must be 0 or 1.
-- Under `@tla.kernel(core_ratio=tla.arch.C1V1)`, Ascend 950 CV 1:1
-  handshakes expect `pipe=tla.pipes.SCALAR` (`PIPE_S`), matching AscendC
-  SyncAll. The compiler does not rewrite a wrong wait pipe; the caller
-  must pass `SCALAR` explicitly (see
+- Must be called inside `tla.cube()` or `tla.vector()`.
+- When the flag's `mode=4`, `aiv_id` must be a compile-time `0` or `1`
+  (`None` is rejected). Modes `0`/`1`/`2` require `aiv_id=None`.
+- Under `@tla.kernel(core_ratio=tla.arch.C1V1)`, mode-4 flags accept
+  only `aiv_id=0` (not `1`). Ascend 950 CV 1:1 handshakes also expect
+  `pipe=tla.pipes.SCALAR` (`PIPE_S`), matching AscendC SyncAll. The
+  compiler does not rewrite a wrong wait pipe; the caller must pass
+  `SCALAR` explicitly (see
   `python/tla_dsl/tests/end_to_end/basic_mixed_core_ratio_11.py`).
 
 Example:

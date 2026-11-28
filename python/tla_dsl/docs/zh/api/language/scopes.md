@@ -168,11 +168,8 @@ tla.vec.func(*, mode: str = 'simd', thread_block_dim: int | tuple[int, int, int]
 
 参数说明：
 
-- `mode`（`str`）：`simd`（默认，寄存器 vector / mask）或 `simt`（逐线程）。
-  可选，默认 `"simd"`。
-- `thread_block_dim`（`int | tuple[int, int, int] | list[int] | None`）：SIMT
-  thread-block 形状；仅在 `mode="simt"` 时有效。传入 `int n` 表示 `(n, 1, 1)`。
-  可选，默认 `None`。
+- `mode`（`str`）：`simd`（默认，寄存器 vector / mask）或 `simt`（SIMT）。可选，默认 `"simd"`。
+- `thread_block_dim`（`int | tuple[int, int, int] | list[int] | None`）：SIMT thread-block 形状；仅在 `mode="simt"` 时有效。传入 `int n` 表示 `(n, 1, 1)`。可选，默认 `None`。
 
 约束说明：
 
@@ -182,16 +179,29 @@ tla.vec.func(*, mode: str = 'simd', thread_block_dim: int | tuple[int, int, int]
 - `mode` 须为 `"simd"` 或 `"simt"`。
 - `thread_block_dim` 在 `mode="simt"` 时必填，在 `mode="simd"` 时禁止。
 - `thread_block_dim` 各分量须为正，乘积不超过 2048。
-- SIMT 区域可从 kernel 体捕获标量运行期值，以及通过 `t.ptr` /
-  `t.ptr_with_coord` 读取的 tensor 指针；`index` 类型的捕获会被拒绝。
-- SIMT：片上 scratch 用 `tla.allocate` 在区域外分配；用
-  `tla.arch.thread_idx` / `thread_block_dim` 索引，用 `tla.arch.sync_threads`
-  同步。
+- SIMT 区域可从 kernel 体捕获标量运行期值，以及通过 `t.ptr` / `t.ptr_with_coord` 读取的 tensor 指针；`index` 类型的捕获会被拒绝。
+- SIMT：片上 scratch 用 `tla.allocate` 在区域外分配；用 `tla.arch.thread_idx` / `thread_block_dim` 索引，用 `tla.arch.sync_threads` 同步。
+- `mode="simt"`：前端拒绝在区域内创建 tensor/view（`allocate` / `make_tensor` / `make_tensor_like` / `get_tile` / `tile_view` 须在区域外）。`mode="simd"`：前端**不**拒绝区域内的 `make_tensor` / `get_tile` / `tile_view`，可以编译通过；推荐把持久访存基址放在 `tla.vec.func` **外**建好（通常 `tla.allocate` 再 `tla.make_tensor`，或区域外 `get_tile`），以便 lowering 使用稳定基址，区域内再用 `tla.tile_view`（或继续构造）取工作窗口。
 
 调用示例：
 
 ```python
+# 推荐：持久基址在 vec.func 外；区内用 tile_view 取窗。
+# mode="simd" 下 make_tensor / get_tile 也可编译（与 simt 不同）。
+ub_ptr = tla.allocate(256, tla.Float32, tla.AddressSpace.ub, 256)
+base_ub = tla.make_tensor(
+    ub_ptr,
+    tla.make_layout(
+        tla.make_shape(256),
+        tla.make_stride(1),
+        layoutTag=tla.arch.RowMajor,
+    ),
+)
 with tla.vector():
     with tla.vec.func(mode="simd"):
+        view = tla.tile_view(
+            base_ub, tla.make_shape(64), tla.make_coord(0))
+        x_reg = view.load()
+        # `y_reg` 表示已有的向量寄存器；此处省略其生成过程。
         z = tla.add(x_reg, y_reg)
 ```

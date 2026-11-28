@@ -1320,7 +1320,13 @@ class VectorSSA(_RegisterSSA):
 
         Parameters:
             - `dst_type` (`type[Numeric]`): Target type from the supported conversion table.
-            - `params` (`CastParams`): Required. Sets `round_mode`, `sat_mode`, and `reg_slot`.
+            - `params` (`CastParams`): Required. Defaults match `CastParams()`:
+              - `reg_slot` (`RegSlot`, default `ZERO`): see Register slot above.
+              - `sat_mode` (`SatMode`, default `UNKNOWN`): see Saturation modes
+                above. Configurable routes need an explicit `SAT`/`NOSAT` and
+                usually `CTRLValue.saturation_strategy=USE_API`.
+              - `round_mode` (`RoundMode`, default `CAST_NONE`): see Rounding
+                modes / Default rounding with `CAST_NONE` above.
             - `mask` (`MaskSSA | None`): Selects the source positions to convert. The default
               `None` enables all mask positions. The conversion fills unselected destination
               positions with zero. When packing 4-bit values, the even positions of a mask
@@ -8269,17 +8275,48 @@ def copy(
         - `dst` (`Tensor`): Destination tile. Required.
         - `src` (`Tensor`): Source tile. Required.
         - `params` (`CopyParams | None`): Path-specific params:
-          `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`, or `CopyPadParams`.
-          Default `None` (exact-byte copy / no pad / default fixpipe).
-          - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options
-            (`unit_flag`, `relu_enable`, `quant_mode`, `quant_scale`,
-            `quant_offset`, `quant_tensor`, `l0c2ub_mode`, `atomic_mode`).
-            See the Cube fixpipe table for supported combinations.
-          - `CopyGmToUbParams`: GM → UB load options. Set `compact=True`
-            to pack the destination rows.
+          `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`, or
+          `CopyPadParams`. Default `None` (exact-byte copy / no pad /
+          default fixpipe). Field details for each class follow.
+          - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options. Supported
+            dtype/quant/relu/split combinations are listed in the Cube
+            fixpipe table below. Fields:
+            - `unit_flag` (`int`, default `0`): compile-time flag in
+              `{0, 0b11}` only. Distinct from `tla.mmad` /
+              `tla.mmad_mx` `unit_flag`, which also allows `0b10`.
+            - `relu_enable` (`bool`, default `False`): optional ReLU after
+              quant on routes that allow it (see the fixpipe table).
+            - `quant_mode` (`QuantMode`, default `NO_QUANT`): see table below.
+            - `quant_scale` (`float | tla.Float32 | None`, default `None`):
+              required when `quant_mode` is `PER_TENSOR`. Accepts a Python
+              `float` or a runtime `tla.Float32` scalar.
+            - `quant_offset` (`int | tla.Int32 | None`, default `None`):
+              only meaningful with `PER_TENSOR`. Accepts a Python `int` or
+              a runtime `tla.Int32` scalar. Both must fit the signed 9-bit
+              Offset field `[-256, 255]` (the frontend checks static `int`;
+              runtime values are the caller's responsibility — out-of-range
+              values are truncated to 9 bits in the Fixpipe encoding). When
+              set, destination element type must be `i8` or `u8`.
+            - `quant_tensor` (`Tensor | None`, default `None`): required
+              when `quant_mode` is `PER_CHANNEL` (dequant parameters tile).
+            - `l0c2ub_mode` (`L0C2UBMode`, default `NO_SPLIT_VEC_0`):
+              L0C→UB split selection; maps to the fixpipe table
+              `split_mode` column (see table below).
+            - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy L0C→GM
+              atomic writeback after conversion / quant / ReLU (no
+              `tla.arch.set_ctrl` needed). See Constraints / `AtomicMode`
+              table; same enum as `CopyUbToGmParams.atomic_mode`.
+          - `CopyGmToUbParams`: GM → UB load options. Fields:
+            - `compact` (`bool`, default `False`): when `True` on Ascend
+              950, pack destination UB rows to the valid width (see
+              Constraints). Requires matching RowMajor extents/types.
           - `CopyUbToGmParams`: UB → GM writeback options. Fields:
-            `compact` (`bool`, default `False`) and
-            `atomic_mode` (`AtomicMode`, default `NONE`).
+            - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy atomic
+              writeback (no `tla.arch.set_ctrl` needed); see `AtomicMode`
+              table below.
+            - `compact` (`bool`, default `False`): when `True` on Ascend
+              950, store packed UB rows (see Constraints). Mutually
+              exclusive with a non-`NONE` `atomic_mode`.
           - `CopyPadParams`: enables DataCopyPad (`isPad=true`) on GM→UB or
             GM→L1 VectorLayout→VectorLayout (cube). Supported routes/dtypes
             are listed in the CopyPad table below. Optional fields
@@ -8305,23 +8342,51 @@ def copy(
           On non-GM routes any explicit value (including `NORMAL`) is rejected;
           omit the argument instead.
 
+        `CopyL0C2DstParams.quant_mode` values:
+
+        | Value | Meaning |
+        |---|---|
+        | `NO_QUANT` | No on-the-fly quant |
+        | `PER_TENSOR` | Requires `quant_scale`; optional `quant_offset` |
+        | `PER_CHANNEL` | Requires `quant_tensor` |
+
+        `CopyL0C2DstParams.l0c2ub_mode` values:
+
+        | Value | Meaning |
+        |---|---|
+        | `NO_SPLIT_VEC_0` | No split, vector slot 0 |
+        | `NO_SPLIT_VEC_1` | No split, vector slot 1 |
+        | `SPLIT_M` | Split along M |
+        | `SPLIT_N` | Split along N |
+
+        `AtomicMode` values (`CopyL0C2DstParams.atomic_mode` /
+        `CopyUbToGmParams.atomic_mode`):
+
+        | Value | Meaning |
+        |---|---|
+        | `NONE` | Do not change CTRL for this copy (follow current atomic state; kernel entry disables atomics — not a forced plain overwrite) |
+        | `ADD` | Per-copy atomic add with old GM value; compiler enables then disables around this copy |
+        | `MAX` | Per-copy atomic max with old GM value; compiler enables then disables around this copy |
+        | `MIN` | Per-copy atomic min with old GM value; compiler enables then disables around this copy |
+
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.cube()` or `tla.vector()`.
         - Copy size follows each tile's `origin_shape`.
-        - UB-to-GM and L0C-to-GM copies accept
-          `params.atomic_mode`. Use `AtomicMode.ADD`, `MAX`, or `MIN` to combine
-          this write with the old GM value. The copy disables atomic writes
-          after an explicitly requested operation. The default, `NONE`, uses
-          the current CTRL atomic state. Kernel entry disables atomic writes.
-          When enabling atomic writes with `tla.arch.set_ctrl`, set
-          `atomic_format=AtomicFormat.DISABLED` before a copy that must overwrite GM.
-          The GM element type must be i8, i16, i32, f16, bf16, or f32 for atomic
-          writes. For L0C, conversion, quantization, and ReLU take effect before
-          the atomic operation.
-          For UB-to-GM, supply `CopyUbToGmParams` or omit `params`. Within
-          that parameter object, `atomic_mode` must be an `AtomicMode` member
-          and defaults to `AtomicMode.NONE`.
+        - UB→GM / L0C→GM support **per-copy** atomics via `params.atomic_mode`
+          (`ADD` / `MAX` / `MIN`): the compiler enables the atomic for this
+          copy and disables it afterward. No `tla.arch.set_ctrl` is required
+          before or after. Default `NONE` (or omitting `params`) does **not**
+          change CTRL — it follows the current atomic state. Kernel entry
+          disables atomics, so with no prior `set_ctrl` a `NONE`/two-arg copy
+          overwrites GM. If atomics were turned on with `tla.arch.set_ctrl`,
+          a later `NONE`/omitted-`params` copy still inherits that state; set
+          `atomic_format=AtomicFormat.DISABLED` to restore overwrite.
+          Atomic GM element types: i8, i16, i32, f16, bf16, f32. For L0C,
+          conversion / quant / ReLU run before the atomic op.
+          For UB→GM, supply `CopyUbToGmParams` or omit `params`. Within that
+          object, `atomic_mode` must be an `AtomicMode` member and defaults
+          to `AtomicMode.NONE`.
         - When `params` is `CopyPadParams`: see the CopyPad coverage table
           below. Side counts must not be bool/tla.Bool/i1; a static side
           count must satisfy pad bytes ≤ 32B; with static extents, dst
@@ -9300,11 +9365,17 @@ def cross_core_set_flag(
         Parameters:
         - `cross_flag_value` (`CrossFlagLike`): Cross-core flag from `tla.cross_flag`. Required.
         - `pipe` (`PipeLike`): Pipe that issues the set. Required.
-        - `aiv_id` (`int | None`): Target AIV id; omit for broadcast/default routing. Optional, default `None`.
+        - `aiv_id` (`int | None`): Target AIV id. Optional, default `None`.
+          For `mode=4`, pass a compile-time `0` or `1`. For modes `0`/`1`/`2`,
+          must be omitted (`None`).
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
-        - Must be called inside `tla.cube()` or `tla.vector()`; when `mode=4`, `aiv_id` must be 0 or 1.
+        - Must be called inside `tla.cube()` or `tla.vector()`.
+        - When the flag's `mode=4`, `aiv_id` must be a compile-time `0` or `1`
+          (`None` is rejected). Modes `0`/`1`/`2` require `aiv_id=None`.
+        - Under `@tla.kernel(core_ratio=tla.arch.C1V1)`, mode-4 flags accept
+          only `aiv_id=0` (not `1`).
 
         Example:
         ```python
@@ -9345,15 +9416,20 @@ def cross_core_wait_flag(
         - `cross_flag_value` (`CrossFlagLike`): Cross-core flag from `tla.cross_flag`. Required.
         - `pipe` (`PipeLike`): Pipe that performs the wait. Required.
           Use `tla.pipes.SCALAR` for `PIPE_S`, `tla.pipes.VECTOR` for `PIPE_V`, etc.
-        - `aiv_id` (`int | None`): Target AIV id; omit for broadcast/default routing. Optional, default `None`.
+        - `aiv_id` (`int | None`): Target AIV id. Optional, default `None`.
+          For `mode=4`, pass a compile-time `0` or `1`. For modes `0`/`1`/`2`,
+          must be omitted (`None`).
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
-        - Must be called inside `tla.cube()` or `tla.vector()`; when `mode=4`, `aiv_id` must be 0 or 1.
-        - Under `@tla.kernel(core_ratio=tla.arch.C1V1)`, Ascend 950 CV 1:1
-          handshakes expect `pipe=tla.pipes.SCALAR` (`PIPE_S`), matching AscendC
-          SyncAll. The compiler does not rewrite a wrong wait pipe; the caller
-          must pass `SCALAR` explicitly (see
+        - Must be called inside `tla.cube()` or `tla.vector()`.
+        - When the flag's `mode=4`, `aiv_id` must be a compile-time `0` or `1`
+          (`None` is rejected). Modes `0`/`1`/`2` require `aiv_id=None`.
+        - Under `@tla.kernel(core_ratio=tla.arch.C1V1)`, mode-4 flags accept
+          only `aiv_id=0` (not `1`). Ascend 950 CV 1:1 handshakes also expect
+          `pipe=tla.pipes.SCALAR` (`PIPE_S`), matching AscendC SyncAll. The
+          compiler does not rewrite a wrong wait pipe; the caller must pass
+          `SCALAR` explicitly (see
           `python/tla_dsl/tests/end_to_end/basic_mixed_core_ratio_11.py`).
 
         Example:
@@ -10129,7 +10205,7 @@ def _vec_func(
 
         Parameters:
         - `mode` (`str`): `simd` (default, register-vector / mask) or `simt`
-          (per-thread). Optional, default `"simd"`.
+          (SIMT). Optional, default `"simd"`.
         - `thread_block_dim` (`int | tuple[int, int, int] | list[int] | None`):
           SIMT thread-block shape; only valid with `mode="simt"`. An `int n`
           means `(n, 1, 1)`. Optional, default `None`.
@@ -10149,11 +10225,36 @@ def _vec_func(
         - SIMT: allocate on-chip scratch with `tla.allocate` outside the region;
           index work with `tla.arch.thread_idx` / `thread_block_dim`, sync with
           `tla.arch.sync_threads`.
+        - With `mode="simt"`, building tensors/views inside the region is
+          rejected by the frontend (`allocate` / `make_tensor` /
+          `make_tensor_like` / `get_tile` / `tile_view` must stay outside).
+          With `mode="simd"`, the frontend does **not** reject
+          `make_tensor` / `get_tile` / `tile_view` inside the region; they
+          compile. Prefer creating durable load/store bases **outside**
+          `tla.vec.func` (`tla.allocate` then `tla.make_tensor`, or an
+          outside `get_tile`) so lowering keeps a stable base address, and
+          use `tla.tile_view` (or further construction) inside for working
+          windows.
 
         Example:
         ```python
+        # Recommended: durable base outside; window with tile_view inside.
+        # make_tensor / get_tile also compile inside mode="simd" (unlike simt).
+        ub_ptr = tla.allocate(256, tla.Float32, tla.AddressSpace.ub, 256)
+        base_ub = tla.make_tensor(
+            ub_ptr,
+            tla.make_layout(
+                tla.make_shape(256),
+                tla.make_stride(1),
+                layoutTag=tla.arch.RowMajor,
+            ),
+        )
         with tla.vector():
             with tla.vec.func(mode="simd"):
+                view = tla.tile_view(
+                    base_ub, tla.make_shape(64), tla.make_coord(0))
+                x_reg = view.load()
+                # `y_reg` stands for an existing vector register.
                 z = tla.add(x_reg, y_reg)
 
         with tla.vector():
@@ -10454,11 +10555,13 @@ def mmad(
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.cube()`; `acc`/`lhs`/`rhs` must be matching L0 tiles.
-        - Supported accumulating dtypes are fp32/i32, supported (`lhs`, `rhs`, `acc`) dtype
-          conbinations are as fllows.
-        - The `f8e4m3fn` and `f8e5m2` matmul both support non-MxScale matmul and MxScale matmul,
-          in the tla.mmad op scale is unsupported.
+        - Supported accumulating dtypes are fp32/i32; supported (`lhs`, `rhs`, `acc`) dtype
+          combinations are as follows.
+        - `f8e4m3fn` / `f8e5m2` may use plain `tla.mmad` (no scale) or microscaling
+          `tla.mmad_mx` (scale required).
         - `init_c` accepts only a Python `bool` or an `i1` SSA value.
+        - Compile-time `unit_flag` must be one of `0b00`, `0b10`, `0b11` (distinct from
+          `CopyL0C2DstParams.unit_flag`, which only allows `0`/`3`).
         - GEMV form: `lhs` is a 1-D `VectorLayout` tile carrying the K elements of
           a single row, `rhs` stays `nZ`, and `acc` stays `L0Clayout` with M = 1;
         - When `bias` is set: tile must live in `biasbuf` with rank-1 `VectorLayout`,
@@ -10595,8 +10698,7 @@ def mmad_mx(
         - Must be called inside `tla.cube()`; `acc`/`lhs`/`rhs` must be matching L0 tiles.
         - Operands must be an `f8e4m3fn`/`f8e5m2` pair or an `f4e2m1`/`f4e1m2`
           pair; either pair may mix its two formats, and the accumulator is fp32.
-        - The `f8e4m3fn` and `f8e5m2` matmul both support non-MxScale matmul and MxScale matmul,
-          in the tla.mmad_mx op scale is needed.
+        - For `f8e4m3fn` / `f8e5m2`, `tla.mmad_mx` requires scale (use `tla.mmad` for the no-scale path).
         - Both operands must have been loaded by `tla.copy(..., scale=...)`.
         - When `bias` is set: tile must live in `biasbuf` with rank-1 `VectorLayout`,
           element type f32 matching `acc`, and length `N` matching `acc`'s N; stage
@@ -10687,6 +10789,10 @@ def full(
         - A runtime scalar must be the element type or its broadcast carrier:
           Bool/hif8/e8m0/fp4x2 broadcast an i8 byte, unsigned broadcasts the
           same-width signless integer, and every other type broadcasts itself.
+        - For `f16` / `bf16` vectors, pass the runtime scalar via a tensor
+          element read (`tensor[i]`). Do not combine a 16-bit float kernel
+          scalar ABI parameter with SIMD helper scalar calls; use the tensor
+          element path instead (see `tests/end_to_end/full_scalar_broadcast_op.py`).
         - `f4e2m1x2` / `f4e1m2x2` take one packed pair byte (low nibble first),
           not two independent FP4 values. `hif8` takes an explicit encoded byte
           (there is no host encoder). `f8e8m0` takes a power of two in
@@ -12461,7 +12567,7 @@ def interleave(
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
-        - Must be called inside `tla.vec.func()`; inputs must match type. MaskSSA supports only mask<64>, mask<128>, and mask<256>.
+        - Must be called inside `tla.vec.func()`; inputs must match type. MaskSSA supports only mask<64>, mask<128>, and mask<256>. mask<32>/b64 is unsupported.
         - VectorSSA supports i8/i16/i32, u8/u16/u32, and f16/bf16/f32.
         - Use MaskSSA for predicate rearrangement. The b64 RegTraitNumTwo form is unsupported.
 
@@ -13369,25 +13475,27 @@ def _vector_max(
     """Directory: SIMD Vector Compute / Basic Arithmetic
 
     Description:
-        Element-wise vector maximum, or the maximum of two per-thread scalars.
+        SIMD vector maximum, or SIMT scalar maximum.
 
         Parameters:
         - `lhs` (`VectorSSA | Numeric | bool | int | float`): Left-hand operand. Required.
         - `rhs` (`VectorSSA | Numeric | bool | int | float`): Right-hand operand. Required.
-        - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Vector form only. Optional, default `None`.
+        - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. SIMD only. Optional, default `None`.
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`.
-        - Inside a `tla.vec.func(mode="simt")` region two scalar operands emit
-          the per-thread `tla.simt_max`; outside one, scalars keep reaching the
-          scalar form of the vector op.
-        - The per-thread form needs both operands of the same type, and rejects
-          unsigned integers and `Bool`; use signed integers or floats.
-        - The vector–vector and vector–scalar forms accept `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
-        - A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
-        - In the vector–scalar form, a typed scalar must match the vector element type.
+        - SIMD (`mode="simd"`): at least one operand must be `VectorSSA`
+          (vector–vector or vector–scalar); two bare scalars are rejected.
+          Accepts `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
+          In vector–scalar, a typed scalar must match the vector element type;
           Python literals are materialized in the vector element type.
+          A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+        - SIMT (`mode="simt"`): two scalar operands emit `tla.simt_max`
+          (same typed signed integers or floats; unsigned / `Bool` rejected).
+        - For runtime scalar bounds in the kernel body, use Python ``max`` /
+          ``min`` (operands must share one `Numeric` type after conversion);
+          do not use ``tla.max``.
 
         Example:
         ```python
@@ -13418,25 +13526,27 @@ def _vector_min(
     """Directory: SIMD Vector Compute / Basic Arithmetic
 
     Description:
-        Element-wise vector minimum, or the minimum of two per-thread scalars.
+        SIMD vector minimum, or SIMT scalar minimum.
 
         Parameters:
         - `lhs` (`VectorSSA | Numeric | bool | int | float`): Left-hand operand. Required.
         - `rhs` (`VectorSSA | Numeric | bool | int | float`): Right-hand operand. Required.
-        - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Vector form only. Optional, default `None`.
+        - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. SIMD only. Optional, default `None`.
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`.
-        - Inside a `tla.vec.func(mode="simt")` region two scalar operands emit
-          the per-thread `tla.simt_min`; outside one, scalars keep reaching the
-          scalar form of the vector op.
-        - The per-thread form needs both operands of the same type, and rejects
-          unsigned integers and `Bool`; use signed integers or floats.
-        - The vector–vector and vector–scalar forms accept `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
-        - A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
-        - In the vector–scalar form, a typed scalar must match the vector element type.
+        - SIMD (`mode="simd"`): at least one operand must be `VectorSSA`
+          (vector–vector or vector–scalar); two bare scalars are rejected.
+          Accepts `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
+          In vector–scalar, a typed scalar must match the vector element type;
           Python literals are materialized in the vector element type.
+          A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+        - SIMT (`mode="simt"`): two scalar operands emit `tla.simt_min`
+          (same typed signed integers or floats; unsigned / `Bool` rejected).
+        - For runtime scalar bounds in the kernel body, use Python ``min`` /
+          ``max`` (operands must share one `Numeric` type after conversion);
+          do not use ``tla.min``.
 
         Example:
         ```python
@@ -13968,14 +14078,39 @@ def histograms(
         - `dst` (`VectorSSA`): ``i16``/``ui16`` accumulator (128 lanes). Required.
           Accumulates onto the prior ``dst`` value. For a fresh histogram, pass
           ``tla.full(0, dtype=...)`` first.
-        - `params` (`HistogramsParams`): ``mode`` (BIN0/BIN1) and ``type``
-          (FREQUENCY/ACCUMULATE). Required.
+        - `params` (`HistogramsParams`): Required. Fields:
+          - `mode` (`HistogramsBinType`): value-range slice / half-range (`BIN0` / `BIN1`; see tables below).
+          - `type` (`HistogramsType`): `FREQUENCY` or `ACCUMULATE` (see tables below).
         - `mask` (`MaskSSA`): Optional lane mask; default all-true.
+
+        `HistogramsParams.mode` values:
+
+        | Value | Meaning |
+        |---|---|
+        | `BIN0` | Low half / CDF slice for ``n ∈ [0, 127]`` |
+        | `BIN1` | High half / CDF slice (see mode × type table) |
+
+        `HistogramsParams.type` values:
+
+        | Value | Meaning |
+        |---|---|
+        | `FREQUENCY` | Per-value counts in one half-range |
+        | `ACCUMULATE` | CDF over full u8, then split into halves |
+
+        Mode × type (masked ``src`` lanes only; result added onto prior
+        ``dst``). Comparisons treat each source element as an **unsigned
+        byte** (`u8`); an ``i8`` source is allowed but uses its underlying
+        byte (for example ``i8(-1)`` → 255):
+
+        | `type` \\ `mode` | `BIN0` | `BIN1` |
+        |---|---|---|
+        | `FREQUENCY` | ``dst[v] += #{src == v}`` for ``v ∈ [0, 127]`` | ``dst[v - 128] += #{src == v}`` for ``v ∈ [128, 255]`` |
+        | `ACCUMULATE` | ``dst[n] += #{src <= n}`` for ``n ∈ [0, 127]`` | ``dst[n] += #{src <= 128 + n}`` for ``n ∈ [0, 127]`` (includes low-half inputs; **not** ``[128, 255]``-only) |
 
         Constraints:
         - Must be called inside `@tla.kernel` and `tla.vec.func()`.
-        - FREQUENCY: half-range per-value counts. ACCUMULATE: CDF over u8 then
-          split; under ACCUMULATE, ``BIN1`` is not ``[128,255]``-only.
+        - Under ``ACCUMULATE``, ``BIN1`` is a CDF prefix through ``128 + n``,
+          not a high-half-only bucket (see the mode × type table).
 
         Example:
         ```python
@@ -14474,30 +14609,54 @@ def gather(
         Two forms:
 
         - **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` is ``i32`` indices.
-          Optional ``mask``.
+          Optional ``mask``. The result's **logical valid lane count** is the
+          product of ``x``'s ``origin_shape`` (source tile view), **not** the
+          index vector length. That count is not a Python-accessible
+          ``VectorSSA`` attribute. A dynamic ``origin_shape`` keeps a dynamic
+          valid width. Pass a logical ``tla.tile_view`` when only a prefix of
+          a larger allocation should define that logical window.
         - **Reg→Reg**: ``x`` is ``VectorSSA``; ``y`` is an integer index
           vector with the same element bit-width as ``x`` (``i8``/``u8``,
           ``i16``/``u16``, or ``i32``/``u32``); ``result[i] = x[y[i] % VL]``.
           ``y`` may have more valid lanes than ``x``; extra index lanes are
-          ignored and the result keeps ``x``'s valid lane count. No ``mask``.
+          ignored and the result keeps ``x``'s logical valid lane count. No
+          ``mask``. Source element types include integer and
+          ``f16``/``bf16``/``f32`` (see Constraints).
 
         Parameters:
         - `x` (`Tensor | VectorSSA`): Source tile (UB) or source register. Required.
         - `y` (`VectorSSA`): Index vector register. Required.
         - `mask` (`MaskSSA | None`): Optional execution mask for UB→Reg only;
-          `None` means all lanes enabled. Optional, default `None`.
+          `None` means all lanes enabled. Optional, default `None`. An
+          explicit mask is checked against the **physical** mask lane count
+          for the result element type (for example ``f32`` → 64 lanes), not
+          against ``origin_shape`` product. Use
+          ``tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)`` to
+          enable the first 16 of those 64 lanes when
+          ``origin_shape=(16,)``.
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`.
         - Tensor source must reside in UB.
+        - UB→Reg: the logical valid lane count comes from ``x.origin_shape``.
+          When that product is static it must lie in
+          ``1 .. 256 / sizeof(element)`` (register capacity for the result
+          dtype); use ``tla.tile_view`` on a larger UB buffer to stay within
+          the limit. An omitted mask does not clip the gather to that logical
+          width (lowering uses an all-true mask). ``tla.tile_view`` alone sets
+          the logical window and does not replace an explicit prefix mask when
+          you need fewer active mask lanes.
         - For Reg→Reg, the index vector must have at least as many valid lanes
           as ``x``; a wider index is allowed and its extra lanes are ignored.
 
         Example:
         ```python
         with tla.vec.func(mode="simd"):
-            vals = tla.gather(ub_tile, idx_i32)
+            # Logical valid width 16 from tile_view; physical f32 mask still 64.
+            x16 = tla.tile_view(ub_f32, tla.make_shape(16), tla.make_coord(0))
+            m16 = tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)
+            vals = tla.gather(x16, idx_i32, mask=m16)
             w_brc = tla.gather(w, idx_u16)  # Reg→Reg
         ```
     """
@@ -15815,8 +15974,10 @@ def arch_set_ctrl(value, *, start_bit=None, end_bit=None, loc=None):
         On Ascend 950 (arch 3510), call inside `tla.cube()` or `tla.vector()` and outside `tla.vec.func()`.
         Casts preserve the current saturation strategy [60]. Select `USE_API` explicitly to use instruction saturation.
         E4M3 matrix inputs can select E4M3 interpretation [45].
-        GM copies with the default `atomic_mode=NONE` use the current CTRL atomic state.
-        Set `atomic_format=AtomicFormat.DISABLED` to disable atomics enabled by this API.
+        Prefer `tla.copy(..., params=...atomic_mode=ADD|MAX|MIN)` for per-copy
+        GM atomics (compiler enables/disables around that copy). Manual atomic
+        CTRL set here persists: a later copy with default `atomic_mode=NONE`
+        inherits it. Set `atomic_format=AtomicFormat.DISABLED` to restore overwrite.
         MMAD parameters also control compute order [51] and HF32 settings [46:47], which this setter does not expose.
         Raw writes require both endpoints and a fitting integer. Use a semantic patch
         without endpoints. Writes selecting bit 48 clean and invalidate the atomic cache domain

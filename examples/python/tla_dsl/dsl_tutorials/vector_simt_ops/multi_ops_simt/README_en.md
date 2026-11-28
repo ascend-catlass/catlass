@@ -64,6 +64,13 @@ All inputs are built on the Host side, with deliberately small ranges so that ev
 
 This example runs on a single block (`block_num=1`) with 128 threads, which stride over the array with `tla.range(tid, N_ELE, nthreads)`. It contains no multi-core partitioning and no pipeline optimization. For multi-core partitioning, see [multiple_blocks_simt](../multiple_blocks_simt/README_en.md).
 
+Usage constraints:
+
+- Element types: floating-point kernels use `f32`/`f16`/`bf16`; integer kernels use `i32`/`i16`/`i8`. Inputs are rank-1 `(n,)` with `1 ≤ n ≤ 65535`.
+- Floating-point kernels: `gm_e` is 4 (a non-zero power of two so division is exact); `gm_g` is in `[-2, 2]` (`(idx % 5) - 2`, to keep `exp` in range for `f16`/`bf16`); `gm_h` is in `[1, 11]` (`(idx % 11) + 1`, for `log`).
+- Integer kernels: no `gm_g`/`gm_h`; `gm_e` is fixed to 2.
+- `gm_a`–`gm_d` use small ranges so every intermediate fits in `i8`. The integer reference does not wrap on `i8`, while the device wraps on overflow; treat that as type semantics, not a precision bug.
+
 Precision conventions:
 
 - The arithmetic half is compared **exactly**. The divisor is a power of two and the operands are small integers, so the result is bit-identical for every type.

@@ -52,7 +52,7 @@ $$
 - 同一 Kernel 内，相同 source 只能使用同一组规范化、有序的 `include_dirs`；不同 Kernel 可以分别配置。
 - `include_dirs` 可按顺序指定用户头文件搜索目录；相对路径按 extern 声明文件所在目录解析。
 - 外部函数声明只支持位置固定、无默认值的参数。参数类型支持 `tla.Pointer[dtype, address_space]`、具体的 TLA 数值类型（如 `tla.Int32`）和 `tla.VectorSSA[dtype]`。返回类型为 `None` 或一个 `tla.VectorSSA[dtype]`。
-- 寄存器 dtype 支持 `Float16`、`BFloat16`、`Float32` 和 `Int8/16/32/64`、`UInt8/16/32/64`，有效 lane 数必须为 `256 / sizeof(dtype)`。每个参数和返回值独立声明 dtype；外部实现须填满返回寄存器。Int64/UInt64 寄存器可由 extern 返回，现有 tensor API 不支持直接 load。
+- 寄存器 dtype 支持 `Float16`、`BFloat16`、`Float32` 和 `Int8/16/32/64`、`UInt8/16/32/64`，有效 lane 数必须为 `256 / sizeof(dtype)`。每个参数和返回值独立声明 dtype；外部实现须填满返回寄存器。Int64/UInt64 寄存器可由 extern 返回；也可对 UB 上的 b64 元素做 `Tensor.load`（对齐 `DIST_NORM`，或完整 32 lane 的未对齐加载）。本样例用 uint8 载体验证 ABI，与上述 b64 加载路径无关。
 - 指针参数传入显式指针（例如 `tensor.ptr`）。参数个数、数据类型和指针地址空间须与声明匹配。
 - 寄存器参数和结果在同一 SIMD VF 内使用；该 VF 必须有显式 tensor 访存或 extern 指针参数。外部入口使用对应的 `vector_half`、`vector_bfloat16_t`、`vector_float` 或 `vector_int8_t` / `vector_int16_t` / `vector_int32_t` / `vector_int64_t`、`vector_uint8_t` / `vector_uint16_t` / `vector_uint32_t` / `vector_uint64_t` 按值传参和返回，并标注 `always_inline`。整数 signedness 在 TLA 类型检查时保留，LLVM 向量 ABI 使用 signless 整数。
 - 外部函数必须在一个 `tla.vector()` 或 `tla.cube()` 区域内调用，可以在 `tla.vec.func(mode="simd")` 中调用，不可在simt vf中调用。

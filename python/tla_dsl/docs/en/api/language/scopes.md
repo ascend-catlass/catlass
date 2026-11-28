@@ -168,7 +168,7 @@ tla.vec.func(*, mode: str = 'simd', thread_block_dim: int | tuple[int, int, int]
 Parameters:
 
 - `mode` (`str`): `simd` (default, register-vector / mask) or `simt`
-  (per-thread). Optional, default `"simd"`.
+  (SIMT). Optional, default `"simd"`.
 - `thread_block_dim` (`int | tuple[int, int, int] | list[int] | None`):
   SIMT thread-block shape; only valid with `mode="simt"`. An `int n`
   means `(n, 1, 1)`. Optional, default `None`.
@@ -189,12 +189,37 @@ Constraints:
 - SIMT: allocate on-chip scratch with `tla.allocate` outside the region;
   index work with `tla.arch.thread_idx` / `thread_block_dim`, sync with
   `tla.arch.sync_threads`.
+- With `mode="simt"`, building tensors/views inside the region is
+  rejected by the frontend (`allocate` / `make_tensor` /
+  `make_tensor_like` / `get_tile` / `tile_view` must stay outside).
+  With `mode="simd"`, the frontend does **not** reject
+  `make_tensor` / `get_tile` / `tile_view` inside the region; they
+  compile. Prefer creating durable load/store bases **outside**
+  `tla.vec.func` (`tla.allocate` then `tla.make_tensor`, or an
+  outside `get_tile`) so lowering keeps a stable base address, and
+  use `tla.tile_view` (or further construction) inside for working
+  windows.
 
 Example:
 
 ```python
+# Recommended: durable base outside; window with tile_view inside.
+# make_tensor / get_tile also compile inside mode="simd" (unlike simt).
+ub_ptr = tla.allocate(256, tla.Float32, tla.AddressSpace.ub, 256)
+base_ub = tla.make_tensor(
+    ub_ptr,
+    tla.make_layout(
+        tla.make_shape(256),
+        tla.make_stride(1),
+        layoutTag=tla.arch.RowMajor,
+    ),
+)
 with tla.vector():
     with tla.vec.func(mode="simd"):
+        view = tla.tile_view(
+            base_ub, tla.make_shape(64), tla.make_coord(0))
+        x_reg = view.load()
+        # `y_reg` stands for an existing vector register.
         z = tla.add(x_reg, y_reg)
 
 with tla.vector():

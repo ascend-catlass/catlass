@@ -49,6 +49,10 @@ Constraints:
 - A runtime scalar must be the element type or its broadcast carrier:
   Bool/hif8/e8m0/fp4x2 broadcast an i8 byte, unsigned broadcasts the
   same-width signless integer, and every other type broadcasts itself.
+- For `f16` / `bf16` vectors, pass the runtime scalar via a tensor
+  element read (`tensor[i]`). Do not combine a 16-bit float kernel
+  scalar ABI parameter with SIMD helper scalar calls; use the tensor
+  element path instead (see `tests/end_to_end/full_scalar_broadcast_op.py`).
 - `f4e2m1x2` / `f4e1m2x2` take one packed pair byte (low nibble first),
   not two independent FP4 values. `hif8` takes an explicit encoded byte
   (there is no host encoder). `f8e8m0` takes a power of two in

@@ -142,7 +142,13 @@ tla.VectorSSA.to(dst_type: Any, params: CastParams, mask: Any | None = None) -> 
 参数说明：
 
 - `dst_type`（`type[Numeric]`）为支持列表中的目标类型。
-- `params`（`CastParams`）为必填参数，用来设置 `round_mode`、`sat_mode` 和 `reg_slot`。
+- `params`（`CastParams`）为必填。默认与 `CastParams()` 一致：
+  - `reg_slot`（`RegSlot`，默认 `ZERO`）：见上文寄存器 slot 说明。
+  - `sat_mode`（`SatMode`，默认 `UNKNOWN`）：见上文饱和模式。可配置饱和的
+    通路须显式 `SAT`/`NOSAT`，通常还要
+    `CTRLValue.saturation_strategy=USE_API`。
+  - `round_mode`（`RoundMode`，默认 `CAST_NONE`）：见上文舍入模式 /
+    `CAST_NONE` 默认舍入说明。
 - `mask`（`MaskSSA | None`）按源位置选择参与转换的元素。默认值 `None` 启用掩码的所有位置。未选中的目标位置填零。
   打包四位值时，可传入对应 128 个源元素的掩码，由偶数位置选择元素对。也可以用 `dtype=tla.UInt32` 创建掩码，64 个位置各选择一对元素。
 

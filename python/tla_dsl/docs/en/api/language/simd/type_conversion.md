@@ -150,7 +150,13 @@ tla.VectorSSA.to(dst_type: Any, params: CastParams, mask: Any | None = None) -> 
 Parameters:
 
 - `dst_type` (`type[Numeric]`): Target type from the supported conversion table.
-- `params` (`CastParams`): Required. Sets `round_mode`, `sat_mode`, and `reg_slot`.
+- `params` (`CastParams`): Required. Defaults match `CastParams()`:
+  - `reg_slot` (`RegSlot`, default `ZERO`): see Register slot above.
+  - `sat_mode` (`SatMode`, default `UNKNOWN`): see Saturation modes
+    above. Configurable routes need an explicit `SAT`/`NOSAT` and
+    usually `CTRLValue.saturation_strategy=USE_API`.
+  - `round_mode` (`RoundMode`, default `CAST_NONE`): see Rounding
+    modes / Default rounding with `CAST_NONE` above.
 - `mask` (`MaskSSA | None`): Selects the source positions to convert. The default
   `None` enables all mask positions. The conversion fills unselected destination
   positions with zero. When packing 4-bit values, the even positions of a mask

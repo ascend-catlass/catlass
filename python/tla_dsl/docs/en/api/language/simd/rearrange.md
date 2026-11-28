@@ -121,7 +121,7 @@ Parameters:
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
-- Must be called inside `tla.vec.func()`; inputs must match type. MaskSSA supports only mask<64>, mask<128>, and mask<256>.
+- Must be called inside `tla.vec.func()`; inputs must match type. MaskSSA supports only mask<64>, mask<128>, and mask<256>. mask<32>/b64 is unsupported.
 - VectorSSA supports i8/i16/i32, u8/u16/u32, and f16/bf16/f32.
 - Use MaskSSA for predicate rearrangement. The b64 RegTraitNumTwo form is unsupported.
 

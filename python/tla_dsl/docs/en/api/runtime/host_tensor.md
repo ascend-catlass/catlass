@@ -118,7 +118,11 @@ Parameters:
   GM MxScale infers this pair from a 2-D input when omitted.
   CPU-only samples can use `None` for a dynamic extent. Four-dimensional
   views still have their actual export geometry checked.
-- *`assumed_align`* (`int | None`): Reserved; currently unused.
+- *`assumed_align`* (`int | None`): Assumed pointer alignment in bytes.
+  Optional. When omitted, defaults from the element storage width.
+  The value enters the pointer type descriptor and the specialization
+  cache key; the caller must ensure the live buffer meets that
+  alignment. It does not relocate the buffer.
 - *`stream`* (`int | None`): Passed to `__dlpack__(stream=...)`. Default
   `-1` (no stream sync). `None` omits the `stream` argument.
 - *`element_type`* (`type | None`): Optional override for the element
@@ -220,7 +224,11 @@ Parameters:
   for nested NZFamily layouts.
 - *`coord`* (`int | tuple | None`): Coordinate tree. Optional; derived
   from the layout when omitted (typically zeros).
-- *`assumed_align`* (`int | None`): Reserved; currently unused.
+- *`assumed_align`* (`int | None`): Assumed pointer alignment in bytes.
+  Optional. When omitted, defaults from the element storage width.
+  The value enters the pointer type descriptor and the specialization
+  cache key; the caller must ensure any later bound buffer meets that
+  alignment. It does not relocate storage.
 
 Constraints:
 

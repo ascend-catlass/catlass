@@ -81,9 +81,11 @@ pre-initialization value until explicitly written.
 In functions that access CTRL explicitly, plain `tla.mmad` with two E4M3 inputs
 selects E4M3 interpretation (CTRL[45]).
 
-Copies to GM with the default `atomic_mode=NONE` use the current atomic state.
-If you enable atomic writes with `tla.arch.set_ctrl`, set
-`atomic_format=AtomicFormat.DISABLED` before an overwrite.
+Prefer `tla.copy` with `params.atomic_mode=ADD|MAX|MIN` for per-copy GM
+atomics (compiler enables/disables around that copy; no `set_ctrl` needed).
+Copies with default `atomic_mode=NONE` follow the current atomic state. If
+atomics were enabled via `tla.arch.set_ctrl`, set
+`atomic_format=AtomicFormat.DISABLED` to restore overwrite.
 
 ---
 

@@ -103,22 +103,45 @@ class CatlassBaseDSL(BaseDSL):
 
             Example:
             ```python
+            # tx/ty: length-64 GM Float16 tensors from from_dlpack (RowMajor).
+            # There is no GM→GM copy route; stage through UB.
             @tla.kernel
             def copy_kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
+                ub_ready = tla.flag("ub_ready", tla.pipes.MTE2, tla.pipes.MTE3)
+                src_gm = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+                dst_gm = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
+                ub = tla.make_tensor_like(
+                    tla.allocate(64, tla.Float16, tla.AddressSpace.ub, 256),
+                    src_gm,
+                    tla.arch.RowMajor,
+                )
                 with tla.vector():
-                    tla.copy(dst, src)
+                    tla.copy(ub, src_gm)
+                    tla.set_flag(ub_ready)
+                    tla.wait_flag(ub_ready)
+                    tla.copy(dst_gm, ub)
 
             @tla.kernel(auto_sync="v0")
             def copy_kernel_auto(src: tla.Tensor, dst: tla.Tensor) -> None:
+                src_gm = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+                dst_gm = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
+                ub = tla.make_tensor_like(
+                    tla.allocate(64, tla.Float16, tla.AddressSpace.ub, 256),
+                    src_gm,
+                    tla.arch.RowMajor,
+                )
                 with tla.vector():
-                    tla.copy(dst, src)
+                    tla.copy(ub, src_gm)
+                    tla.copy(dst_gm, ub)
 
             @tla.kernel(core_ratio=tla.arch.C1V1)
-            def fused_mix(...):
+            def fused_mix(a: tla.Tensor, b: tla.Tensor, c: tla.Tensor) -> None:
                 with tla.cube():
-                    ...
+                    # Cube-side work for this MIX kernel omitted.
+                    pass
                 with tla.vector():
-                    ...
+                    # Vector-side work for this MIX kernel omitted.
+                    pass
 
             compiled = tla.compile(copy_kernel, tx, ty, options="--npu-arch 3510")
             compiled(tx, ty, block_num=1)
@@ -179,8 +202,9 @@ class CatlassBaseDSL(BaseDSL):
 
             @tla.kernel
             def k(src: tla.Tensor, dst: tla.Tensor) -> None:
-                ...
+                # Prior kernel setup omitted (produce runtime scalar/vector `x`).
                 y = apply_abs(x)  # named call; inlined at compile time
+                # Use of `y` / write-back to `dst` omitted.
 
             compiled = tla.compile(k, tx, ty, options="--npu-arch 3510")
             compiled(tx, ty, block_num=1)

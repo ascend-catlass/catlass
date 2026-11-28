@@ -251,10 +251,23 @@ Python 的 36 个内置关键字全部列出如下，按功能分类。两个支
 | 进入编译的内置函数 | 支持情况 | 进入编译的方式 | 参考 |
 | --- | --- | --- | --- |
 | `any()`/`all()`/`bool()` | 部分支持（要求单参数且无关键字） | 重定向到NPU实现 | `ast_preprocessor.py:35-41`、`tla_ast_decorators.py:533-550` |
-| `min()`/`max()` | 部分支持（要求无关键字） | 重定向到NPU实现 | `ast_preprocessor.py:35-41`、`tla_ast_decorators.py:559-567` |
+| `min()`/`max()` | 部分支持（要求无关键字） | 编译为运行期标量选择 | `ast_preprocessor.py:153-159`、`tla_ast_decorators.py:864-945` |
 | `abs(x)` | 支持 | 经 `__abs__` 生成NPU运算 | `typing.py:804-821` |
 | `pow(x, y)` | 部分支持（仅浮点，同 `**`） | 经 `__pow__` 生成NPU运算 | `typing.py:861` |
 | `range()` | 部分支持（边界须为编译期常数） | 参与编译期循环展开 | `ast_preprocessor.py:305-474` |
+
+kernel 体内的**运行期标量**上下界请用 Python `min` / `max`（见下例），不要用 `tla.min` / `tla.max`。操作数转为 `Numeric` 后须同类型；若一侧写成带类型常量（如 `tla.Int64(64)`），另一侧也须是同类型的 `Int64`（例如 `count` 为 `tla.Int64` 时：`min(count, tla.Int64(64))`）。
+`tla.min` / `tla.max` 是 `tla.vec.func` 内的 SIMD / SIMT 接口，不能当通用标量 `min`/`max` 用（见 [基础算术](../../api/language/simd/arithmetic.md)）。
+
+### 运行期标量 `min` / `max`
+
+```python
+@tla.kernel
+def group_bound_kernel(full_groups: int, my_start: int, groups_per_block: int) -> None:
+    # Python 内置 min/max → 运行期标量选择
+    end = min(full_groups, my_start + groups_per_block)
+    # 后续计算省略。
+```
 
 ## 实例
 

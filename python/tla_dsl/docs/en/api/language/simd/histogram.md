@@ -34,15 +34,40 @@ Parameters:
 - `dst` (`VectorSSA`): ``i16``/``ui16`` accumulator (128 lanes). Required.
   Accumulates onto the prior ``dst`` value. For a fresh histogram, pass
   ``tla.full(0, dtype=...)`` first.
-- `params` (`HistogramsParams`): ``mode`` (BIN0/BIN1) and ``type``
-  (FREQUENCY/ACCUMULATE). Required.
+- `params` (`HistogramsParams`): Required. Fields:
+  - `mode` (`HistogramsBinType`): value-range slice / half-range (`BIN0` / `BIN1`; see tables below).
+  - `type` (`HistogramsType`): `FREQUENCY` or `ACCUMULATE` (see tables below).
 - `mask` (`MaskSSA`): Optional lane mask; default all-true.
+
+`HistogramsParams.mode` values:
+
+| Value | Meaning |
+|---|---|
+| `BIN0` | Low half / CDF slice for ``n ∈ [0, 127]`` |
+| `BIN1` | High half / CDF slice (see mode × type table) |
+
+`HistogramsParams.type` values:
+
+| Value | Meaning |
+|---|---|
+| `FREQUENCY` | Per-value counts in one half-range |
+| `ACCUMULATE` | CDF over full u8, then split into halves |
+
+Mode × type (masked ``src`` lanes only; result added onto prior
+``dst``). Comparisons treat each source element as an **unsigned
+byte** (`u8`); an ``i8`` source is allowed but uses its underlying
+byte (for example ``i8(-1)`` → 255):
+
+| `type` \ `mode` | `BIN0` | `BIN1` |
+|---|---|---|
+| `FREQUENCY` | ``dst[v] += #{src == v}`` for ``v ∈ [0, 127]`` | ``dst[v - 128] += #{src == v}`` for ``v ∈ [128, 255]`` |
+| `ACCUMULATE` | ``dst[n] += #{src <= n}`` for ``n ∈ [0, 127]`` | ``dst[n] += #{src <= 128 + n}`` for ``n ∈ [0, 127]`` (includes low-half inputs; **not** ``[128, 255]``-only) |
 
 Constraints:
 
 - Must be called inside `@tla.kernel` and `tla.vec.func()`.
-- FREQUENCY: half-range per-value counts. ACCUMULATE: CDF over u8 then
-  split; under ACCUMULATE, ``BIN1`` is not ``[128,255]``-only.
+- Under ``ACCUMULATE``, ``BIN1`` is a CDF prefix through ``128 + n``,
+  not a high-half-only bucket (see the mode × type table).
 
 Example:
 

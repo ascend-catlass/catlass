@@ -915,7 +915,7 @@ class _Tensor(TensorABC):
                 - `post_update_stride` (`Any`): Nonnegative byte stride for
                   MaskReg UPDATE. With the default `0`, the operation loads
                   the mask and returns a tile at the same address.
-            - `mask` (`MaskSSA | None`): Optional predicate for `BlockLoadParams`
+            - `mask` (`MaskSSA | None`): Optional mask for `BlockLoadParams`
               in both post modes. The load reads an entire 32-byte DataBlock
               when any element in that block is enabled. It zeroes the result
               for a block only when all its elements are disabled. Every
@@ -926,6 +926,21 @@ class _Tensor(TensorABC):
             - Must be called inside a `@tla.kernel`-decorated kernel function.
             - Must be called inside `tla.vec.func(mode="simd")`; source tile must be UB.
             - The actual read range must stay within the usable UB address space.
+            - Result width (vector loads): default aligned ``DIST_NORM`` (and
+              matching unalign single-register loads) follow the source tile's
+              ``origin_shape``. Other **vector-load** distributions -- including
+              ``DIST_BLK``, ``DIST_BRC_*``, ``DIST_US_B*`` / ``DIST_DS_B*``,
+              ``DIST_UNPACK_*``, ``DIST_E2B_*``, ``DIST_DINTLV_*``, and
+              ``BlockLoadParams`` -- return **full-VL** register(s) regardless of
+              a smaller tile ``origin_shape``. Dual ``DIST_DINTLV_*`` returns two
+              full vectors. This does not apply to ``MaskLoadParams``. Ordinary
+              ``MaskLoadDist.DIST_NORM`` (default ``MaskLoadParams()``) sets mask
+              width from the UB element type's physical VL lane count
+              (``256 / sizeof(T)``), e.g. ``UInt8`` → ``mask<256>``, ``UInt16`` →
+              ``mask<128>``, independent of a smaller tile ``origin_shape``.
+              ``MaskLoadDist.DIST_US`` / ``DIST_DS`` mask width follows the static
+              tile-shape product when it is in ``{32,64,128,256}``, otherwise 256
+              (see the ``DIST_US`` / ``DIST_DS`` mask constraint below).
             - Mask load ``DIST_NORM`` requires a b8/b16/b32/b64 scalar UB element type.
             - Width-suffixed distributions generally use the corresponding element
               storage width. Aligned loads also support `UInt32` with
@@ -1370,7 +1385,9 @@ class _Tensor(TensorABC):
                   | Value | Meaning |
                   |---|---|
                   | `DIST_NORM` | Contiguous store with width selected from the element type |
-                  | `DIST_NORM_B8/B16/B32` | Select an explicit hardware store width |
+                  | `DIST_NORM_B8` | Explicit 8-bit hardware store width |
+                  | `DIST_NORM_B16` | Explicit 16-bit hardware store width |
+                  | `DIST_NORM_B32` | Explicit 32-bit hardware store width |
                   | `DIST_PACK_B16` | AscendC same-type PK_B16 (b16→b16, or b8→b8 after prior cast) |
                   | `DIST_PACK_B32` | AscendC same-type PK_B32 (b32→b32, or b16→b16 after prior cast) |
                   | `DIST_PACK_B64` | Pack the low 32 bits of i64, u64 or f64 lanes |
@@ -1423,33 +1440,39 @@ class _Tensor(TensorABC):
                 It retains the pointer type of `dst`, including its alignment
                 declaration. The caller must ensure that the actual address
                 meets the alignment required by each operation using the tile.
-            - `mask` (`MaskSSA | None`): Optional predicate for vector stores;
+            - `mask` (`MaskSSA | None`): Optional mask for vector stores;
               rejected by `UnalignStoreParams`, `MaskStoreParams`,
-              `UnalignMaskStoreParams`, first-element and interleaved modes.
-              Default `None`. For `DIST_PACK4_B32`, masks use source lanes:
-              4/2/1 lanes per destination byte for 1/2/4-byte sources.
-              An omitted mask follows the destination's valid length;
-              an explicit mask is not clipped to that length. Masked-out
-              destination bytes remain unchanged.
+              `UnalignMaskStoreParams`, and `StoreDist.DIST_FIRST_ELEMENT_B8`
+              / `DIST_FIRST_ELEMENT_B16` / `DIST_FIRST_ELEMENT_B32` as well as
+              `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32`.
+              Default `None`. Masks use **source** vector lanes. Count by
+              destination **element**: `DIST_PACK4_B32` uses **4** source lanes
+              per destination element (1-/2-/4-byte element types); same-type
+              `DIST_PACK_B16` / `DIST_PACK_B32` / `DIST_PACK_B64` use **2** source
+              lanes per destination element (so an explicit VL32 mask writes 16
+              packed elements, not 32). An omitted mask follows
+              `dest_valid_lanes ×` that factor (then clipped to register
+              capacity); an explicit mask is not clipped to the destination
+              length. Masked-out destination elements remain unchanged.
 
             Constraints:
             - Must be called inside a `@tla.kernel`-decorated kernel function.
             - Must be called inside `tla.vec.func(mode="simd")`; destination tile must be UB.
 
-            - Explicit `DIST_NORM_B8/B16/B32` requires matching vector and UB
-              element types. For 8-, 16-, and 32-bit elements, the selected
-              width can equal or be smaller than the element width. The
-              instruction samples raw predicate bits at the selected store
-              width, including for an explicit `mask=`. For example, B16
-              samples bits 0, 2, 4, and so on. With a narrower distribution,
-              the implicit predicate generated at the element width writes
-              only the low bits of each enabled element in place. For `UInt32`,
-              the implicit predicate uses bits 0, 4, 8, and so on, so B16
-              writes the low 16 bits of each enabled `UInt32`. An explicit
-              mask with only element-width lane bits set has the same effect.
-              A mask loaded from UB with additional bits set can enable other
-              slots within an element. For 64-bit elements, `DIST_NORM_B32`
-              writes both 32-bit words of each enabled element.
+            - Explicit `DIST_NORM_B8` / `DIST_NORM_B16` / `DIST_NORM_B32`
+              require matching vector and UB element types. For 8-, 16-, and
+              32-bit elements, the selected width can equal or be smaller than
+              the element width. The instruction samples raw mask bits at the
+              selected store width, including for an explicit `mask=`. For
+              example, B16 samples bits 0, 2, 4, and so on. With a narrower
+              distribution, the implicit mask generated at the element width
+              writes only the low bits of each enabled element in place. For
+              `UInt32`, the implicit mask uses bits 0, 4, 8, and so on, so B16
+              writes the low 16 bits of each enabled `UInt32`. An explicit mask
+              with only element-width lane bits set has the same effect. A mask
+              loaded from UB with additional bits set can enable other slots
+              within an element. For 64-bit elements, `DIST_NORM_B32` writes
+              both 32-bit words of each enabled element.
             - `DIST_PACK4_B32` requires matching 1-, 2-, or 4-byte source and
               destination element types in both post modes. To store raw bytes
               from a wider register, bitcast it to a matching byte type such
@@ -1465,10 +1488,11 @@ class _Tensor(TensorABC):
               two-vector `value` tuple of identical full-VL registers matching
               the destination element type. In NORMAL mode, `DIST_INTLV_B8`
               also accepts `UInt16`, and `DIST_INTLV_B16` also accepts `UInt32`.
-              Predicate masks are rejected.
-            - First-element modes require the stored value and the dest tile to
-              use the suffix-matching element width (b8 → 1-byte, b16 → 2-byte,
-              b32 → 4-byte); passing a predicate mask raises an error.
+              `mask` is rejected.
+            - `DIST_FIRST_ELEMENT_B8` / `DIST_FIRST_ELEMENT_B16` /
+              `DIST_FIRST_ELEMENT_B32` require the stored value and the dest
+              tile to use the suffix-matching element width (b8 → 1-byte,
+              b16 → 2-byte, b32 → 4-byte); passing `mask` raises an error.
             - `UnalignStoreParams` in NORMAL mode writes up to one vector of
               elements using the destination's valid length. In UPDATE mode,
               the effective stride sets both the write length and pointer advance.

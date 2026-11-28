@@ -248,10 +248,29 @@ Support for built-in functions can be seen as a whitelist: only the built-in fun
 | Built-in function entering compilation | Support | How it enters compilation | Reference |
 | --- | --- | --- | --- |
 | `any()`/`all()`/`bool()` | Partially supported (requires a single argument and no keywords) | redirected to an NPU implementation | `ast_preprocessor.py:35-41`, `tla_ast_decorators.py:533-550` |
-| `min()`/`max()` | Partially supported (keywords are not allowed) | redirected to an NPU implementation | `ast_preprocessor.py:35-41`, `tla_ast_decorators.py:559-567` |
+| `min()`/`max()` | Partially supported (keywords are not allowed) | lowered to a runtime scalar select | `ast_preprocessor.py:153-159`, `tla_ast_decorators.py:864-945` |
 | `abs(x)` | Supported | generates an NPU operation through `__abs__` | `typing.py:804-821` |
 | `pow(x, y)` | Partially supported (float only, same as `**`) | generates an NPU operation through `__pow__` | `typing.py:861` |
 | `range()` | Partially supported (bounds must be compile-time constants) | participates in compile-time loop expansion | `ast_preprocessor.py:305-474` |
+
+Use Python `min` / `max` for **runtime scalar** bounds in the kernel body
+(see the example below); do not use `tla.min` / `tla.max`. Operands must
+share one `Numeric` type after conversion: if one side is a typed constant
+such as `tla.Int64(64)`, the other must also be `Int64` (e.g. when `count`
+is already `tla.Int64`, write `min(count, tla.Int64(64))`).
+`tla.min` / `tla.max` are SIMD / SIMT APIs inside `tla.vec.func`, not a
+general scalar `min`/`max` (see
+[Basic Arithmetic](../../api/language/simd/arithmetic.md)).
+
+### Runtime scalar `min` / `max`
+
+```python
+@tla.kernel
+def group_bound_kernel(full_groups: int, my_start: int, groups_per_block: int) -> None:
+    # Python built-in min/max → runtime scalar select
+    end = min(full_groups, my_start + groups_per_block)
+    # Further compute omitted.
+```
 
 ## Examples
 

@@ -45,9 +45,10 @@ tla.full(value: bool | int | float | Numeric | VectorSSA, dtype: type[Numeric], 
   Host `Numeric`、运行期标量 SSA（如 kernel 标量实参或 tensor `[]` 取值），
   或单 lane vector 片段。运行期标量须为目标元素类型或其广播载体：
   Bool、`hif8`、`f8e8m0`、`f4e2m1x2`/`f4e1m2x2` 经 `i8` 字节载体广播，
-  无符号整型经同宽 signless 载体广播，其余类型直接广播自身。16 位浮点
-  vector 的标量经 tensor `[]` 取值传入，勿使用 16 位浮点 kernel 标量 ABI
-  形参——与 SIMD helper 标量调用组合会触发设备崩溃。
+  无符号整型经同宽 signless 载体广播，其余类型直接广播自身。对 `f16`/`bf16`
+  vector，运行期标量须经 tensor 元素读取（`tensor[i]`）传入，不要把 16 位浮点
+  kernel 标量 ABI 形参与 SIMD helper 的标量调用组合使用（见
+  `tests/end_to_end/full_scalar_broadcast_op.py`）。
 - `f4e2m1x2` / `f4e1m2x2` 的标量是一个已编码的 pair 字节（低半字节在前），
   不是两个独立的 FP4 值；`hif8` 须显式给出编码字节（暂无 Host 编码器）；
   `f8e8m0` 须为可表示范围内（2⁻¹²⁷ ~ 2¹²⁷）的 2 的整数次幂，例如 0.5、

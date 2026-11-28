@@ -34,17 +34,48 @@ Parameters:
 - `dst` (`Tensor`): Destination tile. Required.
 - `src` (`Tensor`): Source tile. Required.
 - `params` (`CopyParams | None`): Path-specific params:
-  `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`, or `CopyPadParams`.
-  Default `None` (exact-byte copy / no pad / default fixpipe).
-  - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options
-    (`unit_flag`, `relu_enable`, `quant_mode`, `quant_scale`,
-    `quant_offset`, `quant_tensor`, `l0c2ub_mode`, `atomic_mode`).
-    See the Cube fixpipe table for supported combinations.
-  - `CopyGmToUbParams`: GM → UB load options. Set `compact=True`
-    to pack the destination rows.
+  `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`, or
+  `CopyPadParams`. Default `None` (exact-byte copy / no pad /
+  default fixpipe). Field details for each class follow.
+  - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options. Supported
+    dtype/quant/relu/split combinations are listed in the Cube
+    fixpipe table below. Fields:
+    - `unit_flag` (`int`, default `0`): compile-time flag in
+      `{0, 0b11}` only. Distinct from `tla.mmad` /
+      `tla.mmad_mx` `unit_flag`, which also allows `0b10`.
+    - `relu_enable` (`bool`, default `False`): optional ReLU after
+      quant on routes that allow it (see the fixpipe table).
+    - `quant_mode` (`QuantMode`, default `NO_QUANT`): see table below.
+    - `quant_scale` (`float | tla.Float32 | None`, default `None`):
+      required when `quant_mode` is `PER_TENSOR`. Accepts a Python
+      `float` or a runtime `tla.Float32` scalar.
+    - `quant_offset` (`int | tla.Int32 | None`, default `None`):
+      only meaningful with `PER_TENSOR`. Accepts a Python `int` or
+      a runtime `tla.Int32` scalar. Both must fit the signed 9-bit
+      Offset field `[-256, 255]` (the frontend checks static `int`;
+      runtime values are the caller's responsibility — out-of-range
+      values are truncated to 9 bits in the Fixpipe encoding). When
+      set, destination element type must be `i8` or `u8`.
+    - `quant_tensor` (`Tensor | None`, default `None`): required
+      when `quant_mode` is `PER_CHANNEL` (dequant parameters tile).
+    - `l0c2ub_mode` (`L0C2UBMode`, default `NO_SPLIT_VEC_0`):
+      L0C→UB split selection; maps to the fixpipe table
+      `split_mode` column (see table below).
+    - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy L0C→GM
+      atomic writeback after conversion / quant / ReLU (no
+      `tla.arch.set_ctrl` needed). See Constraints / `AtomicMode`
+      table; same enum as `CopyUbToGmParams.atomic_mode`.
+  - `CopyGmToUbParams`: GM → UB load options. Fields:
+    - `compact` (`bool`, default `False`): when `True` on Ascend
+      950, pack destination UB rows to the valid width (see
+      Constraints). Requires matching RowMajor extents/types.
   - `CopyUbToGmParams`: UB → GM writeback options. Fields:
-    `compact` (`bool`, default `False`) and
-    `atomic_mode` (`AtomicMode`, default `NONE`).
+    - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy atomic
+      writeback (no `tla.arch.set_ctrl` needed); see `AtomicMode`
+      table below.
+    - `compact` (`bool`, default `False`): when `True` on Ascend
+      950, store packed UB rows (see Constraints). Mutually
+      exclusive with a non-`NONE` `atomic_mode`.
   - `CopyPadParams`: enables DataCopyPad (`isPad=true`) on GM→UB or
     GM→L1 VectorLayout→VectorLayout (cube). Supported routes/dtypes
     are listed in the CopyPad table below. Optional fields
@@ -70,24 +101,52 @@ Parameters:
   On non-GM routes any explicit value (including `NORMAL`) is rejected;
   omit the argument instead.
 
+`CopyL0C2DstParams.quant_mode` values:
+
+| Value | Meaning |
+|---|---|
+| `NO_QUANT` | No on-the-fly quant |
+| `PER_TENSOR` | Requires `quant_scale`; optional `quant_offset` |
+| `PER_CHANNEL` | Requires `quant_tensor` |
+
+`CopyL0C2DstParams.l0c2ub_mode` values:
+
+| Value | Meaning |
+|---|---|
+| `NO_SPLIT_VEC_0` | No split, vector slot 0 |
+| `NO_SPLIT_VEC_1` | No split, vector slot 1 |
+| `SPLIT_M` | Split along M |
+| `SPLIT_N` | Split along N |
+
+`AtomicMode` values (`CopyL0C2DstParams.atomic_mode` /
+`CopyUbToGmParams.atomic_mode`):
+
+| Value | Meaning |
+|---|---|
+| `NONE` | Do not change CTRL for this copy (follow current atomic state; kernel entry disables atomics — not a forced plain overwrite) |
+| `ADD` | Per-copy atomic add with old GM value; compiler enables then disables around this copy |
+| `MAX` | Per-copy atomic max with old GM value; compiler enables then disables around this copy |
+| `MIN` | Per-copy atomic min with old GM value; compiler enables then disables around this copy |
+
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.cube()` or `tla.vector()`.
 - Copy size follows each tile's `origin_shape`.
-- UB-to-GM and L0C-to-GM copies accept
-  `params.atomic_mode`. Use `AtomicMode.ADD`, `MAX`, or `MIN` to combine
-  this write with the old GM value. The copy disables atomic writes
-  after an explicitly requested operation. The default, `NONE`, uses
-  the current CTRL atomic state. Kernel entry disables atomic writes.
-  When enabling atomic writes with `tla.arch.set_ctrl`, set
-  `atomic_format=AtomicFormat.DISABLED` before a copy that must overwrite GM.
-  The GM element type must be i8, i16, i32, f16, bf16, or f32 for atomic
-  writes. For L0C, conversion, quantization, and ReLU take effect before
-  the atomic operation.
-  For UB-to-GM, supply `CopyUbToGmParams` or omit `params`. Within
-  that parameter object, `atomic_mode` must be an `AtomicMode` member
-  and defaults to `AtomicMode.NONE`.
+- UB→GM / L0C→GM support **per-copy** atomics via `params.atomic_mode`
+  (`ADD` / `MAX` / `MIN`): the compiler enables the atomic for this
+  copy and disables it afterward. No `tla.arch.set_ctrl` is required
+  before or after. Default `NONE` (or omitting `params`) does **not**
+  change CTRL — it follows the current atomic state. Kernel entry
+  disables atomics, so with no prior `set_ctrl` a `NONE`/two-arg copy
+  overwrites GM. If atomics were turned on with `tla.arch.set_ctrl`,
+  a later `NONE`/omitted-`params` copy still inherits that state; set
+  `atomic_format=AtomicFormat.DISABLED` to restore overwrite.
+  Atomic GM element types: i8, i16, i32, f16, bf16, f32. For L0C,
+  conversion / quant / ReLU run before the atomic op.
+  For UB→GM, supply `CopyUbToGmParams` or omit `params`. Within that
+  object, `atomic_mode` must be an `AtomicMode` member and defaults
+  to `AtomicMode.NONE`.
 - When `params` is `CopyPadParams`: see the CopyPad coverage table
   below. Side counts must not be bool/tla.Bool/i1; a static side
   count must satisfy pad bytes ≤ 32B; with static extents, dst
@@ -460,7 +519,7 @@ Parameters:
     - `post_update_stride` (`Any`): Nonnegative byte stride for
       MaskReg UPDATE. With the default `0`, the operation loads
       the mask and returns a tile at the same address.
-- `mask` (`MaskSSA | None`): Optional predicate for `BlockLoadParams`
+- `mask` (`MaskSSA | None`): Optional mask for `BlockLoadParams`
   in both post modes. The load reads an entire 32-byte DataBlock
   when any element in that block is enabled. It zeroes the result
   for a block only when all its elements are disabled. Every
@@ -472,6 +531,21 @@ Constraints:
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func(mode="simd")`; source tile must be UB.
 - The actual read range must stay within the usable UB address space.
+- Result width (vector loads): default aligned ``DIST_NORM`` (and
+  matching unalign single-register loads) follow the source tile's
+  ``origin_shape``. Other **vector-load** distributions -- including
+  ``DIST_BLK``, ``DIST_BRC_*``, ``DIST_US_B*`` / ``DIST_DS_B*``,
+  ``DIST_UNPACK_*``, ``DIST_E2B_*``, ``DIST_DINTLV_*``, and
+  ``BlockLoadParams`` -- return **full-VL** register(s) regardless of
+  a smaller tile ``origin_shape``. Dual ``DIST_DINTLV_*`` returns two
+  full vectors. This does not apply to ``MaskLoadParams``. Ordinary
+  ``MaskLoadDist.DIST_NORM`` (default ``MaskLoadParams()``) sets mask
+  width from the UB element type's physical VL lane count
+  (``256 / sizeof(T)``), e.g. ``UInt8`` → ``mask<256>``, ``UInt16`` →
+  ``mask<128>``, independent of a smaller tile ``origin_shape``.
+  ``MaskLoadDist.DIST_US`` / ``DIST_DS`` mask width follows the static
+  tile-shape product when it is in ``{32,64,128,256}``, otherwise 256
+  (see the ``DIST_US`` / ``DIST_DS`` mask constraint below).
 - Mask load ``DIST_NORM`` requires a b8/b16/b32/b64 scalar UB element type.
 - Width-suffixed distributions generally use the corresponding element
   storage width. Aligned loads also support `UInt32` with
@@ -614,7 +688,9 @@ Parameters:
       | Value | Meaning |
       |---|---|
       | `DIST_NORM` | Contiguous store with width selected from the element type |
-      | `DIST_NORM_B8/B16/B32` | Select an explicit hardware store width |
+      | `DIST_NORM_B8` | Explicit 8-bit hardware store width |
+      | `DIST_NORM_B16` | Explicit 16-bit hardware store width |
+      | `DIST_NORM_B32` | Explicit 32-bit hardware store width |
       | `DIST_PACK_B16` | AscendC same-type PK_B16 (b16→b16, or b8→b8 after prior cast) |
       | `DIST_PACK_B32` | AscendC same-type PK_B32 (b32→b32, or b16→b16 after prior cast) |
       | `DIST_PACK_B64` | Pack the low 32 bits of i64, u64 or f64 lanes |
@@ -667,34 +743,40 @@ Parameters:
     It retains the pointer type of `dst`, including its alignment
     declaration. The caller must ensure that the actual address
     meets the alignment required by each operation using the tile.
-- `mask` (`MaskSSA | None`): Optional predicate for vector stores;
+- `mask` (`MaskSSA | None`): Optional mask for vector stores;
   rejected by `UnalignStoreParams`, `MaskStoreParams`,
-  `UnalignMaskStoreParams`, first-element and interleaved modes.
-  Default `None`. For `DIST_PACK4_B32`, masks use source lanes:
-  4/2/1 lanes per destination byte for 1/2/4-byte sources.
-  An omitted mask follows the destination's valid length;
-  an explicit mask is not clipped to that length. Masked-out
-  destination bytes remain unchanged.
+  `UnalignMaskStoreParams`, and `StoreDist.DIST_FIRST_ELEMENT_B8`
+  / `DIST_FIRST_ELEMENT_B16` / `DIST_FIRST_ELEMENT_B32` as well as
+  `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32`.
+  Default `None`. Masks use **source** vector lanes. Count by
+  destination **element**: `DIST_PACK4_B32` uses **4** source lanes
+  per destination element (1-/2-/4-byte element types); same-type
+  `DIST_PACK_B16` / `DIST_PACK_B32` / `DIST_PACK_B64` use **2** source
+  lanes per destination element (so an explicit VL32 mask writes 16
+  packed elements, not 32). An omitted mask follows
+  `dest_valid_lanes ×` that factor (then clipped to register
+  capacity); an explicit mask is not clipped to the destination
+  length. Masked-out destination elements remain unchanged.
 
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func(mode="simd")`; destination tile must be UB.
 
-- Explicit `DIST_NORM_B8/B16/B32` requires matching vector and UB
-  element types. For 8-, 16-, and 32-bit elements, the selected
-  width can equal or be smaller than the element width. The
-  instruction samples raw predicate bits at the selected store
-  width, including for an explicit `mask=`. For example, B16
-  samples bits 0, 2, 4, and so on. With a narrower distribution,
-  the implicit predicate generated at the element width writes
-  only the low bits of each enabled element in place. For `UInt32`,
-  the implicit predicate uses bits 0, 4, 8, and so on, so B16
-  writes the low 16 bits of each enabled `UInt32`. An explicit
-  mask with only element-width lane bits set has the same effect.
-  A mask loaded from UB with additional bits set can enable other
-  slots within an element. For 64-bit elements, `DIST_NORM_B32`
-  writes both 32-bit words of each enabled element.
+- Explicit `DIST_NORM_B8` / `DIST_NORM_B16` / `DIST_NORM_B32`
+  require matching vector and UB element types. For 8-, 16-, and
+  32-bit elements, the selected width can equal or be smaller than
+  the element width. The instruction samples raw mask bits at the
+  selected store width, including for an explicit `mask=`. For
+  example, B16 samples bits 0, 2, 4, and so on. With a narrower
+  distribution, the implicit mask generated at the element width
+  writes only the low bits of each enabled element in place. For
+  `UInt32`, the implicit mask uses bits 0, 4, 8, and so on, so B16
+  writes the low 16 bits of each enabled `UInt32`. An explicit mask
+  with only element-width lane bits set has the same effect. A mask
+  loaded from UB with additional bits set can enable other slots
+  within an element. For 64-bit elements, `DIST_NORM_B32` writes
+  both 32-bit words of each enabled element.
 - `DIST_PACK4_B32` requires matching 1-, 2-, or 4-byte source and
   destination element types in both post modes. To store raw bytes
   from a wider register, bitcast it to a matching byte type such
@@ -710,10 +792,11 @@ Constraints:
   two-vector `value` tuple of identical full-VL registers matching
   the destination element type. In NORMAL mode, `DIST_INTLV_B8`
   also accepts `UInt16`, and `DIST_INTLV_B16` also accepts `UInt32`.
-  Predicate masks are rejected.
-- First-element modes require the stored value and the dest tile to
-  use the suffix-matching element width (b8 → 1-byte, b16 → 2-byte,
-  b32 → 4-byte); passing a predicate mask raises an error.
+  `mask` is rejected.
+- `DIST_FIRST_ELEMENT_B8` / `DIST_FIRST_ELEMENT_B16` /
+  `DIST_FIRST_ELEMENT_B32` require the stored value and the dest
+  tile to use the suffix-matching element width (b8 → 1-byte,
+  b16 → 2-byte, b32 → 4-byte); passing `mask` raises an error.
 - `UnalignStoreParams` in NORMAL mode writes up to one vector of
   elements using the destination's valid length. In UPDATE mode,
   the effective stride sets both the write length and pointer advance.

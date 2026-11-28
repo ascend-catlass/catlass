@@ -382,6 +382,7 @@ mutex 形式的同步，适合规则的搬运-计算流水。限制：
   只支持 0 或 3；
 - 同一条指令按条件选中多个 buffer 时，各分支的 allocation 加锁顺序必须一致；
 - UB 的 `tla.scalar_load`/`scalar_store` 必须放进 `tla.vec.func`；
+- `tla.vec.func`：`mode="simt"` 下前端拒绝在区域内建 tensor/view；`mode="simd"` 下 `make_tensor` / `get_tile` / `tile_view` 不被前端拒绝，但推荐把持久基址放在区域外、区内用 `tla.tile_view` 取窗（见 [作用域](../../api/language/scopes.md)）；
 - `tla.print_tensor` / `tla.debug_print` 不参与自动同步。
 
 设计细节与静态分析约束见

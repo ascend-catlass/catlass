@@ -766,7 +766,7 @@ with tla.vec.func(mode="simd"):
 
 功能说明：
 
-vector 逐元素最大值。
+SIMD 向量最大值，或 SIMT 标量最大值。
 
 函数原型：
 
@@ -778,15 +778,15 @@ tla.max(lhs: VectorSSA | Numeric | bool | int | float, rhs: VectorSSA | Numeric 
 
 - `lhs`（`VectorSSA | Numeric | bool | int | float`）：左操作数。必填。
 - `rhs`（`VectorSSA | Numeric | bool | int | float`）：右操作数。必填。
-- `mask`（`MaskSSA | None`）：可选执行掩码；`None` 表示全有效。可选，默认 `None`。
+- `mask`（`MaskSSA | None`）：可选执行掩码；`None` 表示全有效。仅 SIMD。可选，默认 `None`。
 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用。
-- vector–vector 和 vector–scalar 形态均支持 `f16/bf16/f32` 和 8、16、32、64 位有符号或无符号整数。
-- 64 位向量占用一个 256 字节寄存器，最多有 32 个有效通道。
-- 向量–标量形式要求带类型的标量与向量元素类型一致。Python 字面量按向量元素类型生成。
+- SIMD（`mode="simd"`）：至少一侧须为 `VectorSSA`（vector–vector 或 vector–scalar）；两个裸标量会被拒绝。支持 `f16/bf16/f32` 和 8、16、32、64 位有符号或无符号整数。vector–scalar 要求带类型的标量与向量元素类型一致；Python 字面量按向量元素类型生成。64 位向量占用一个 256 字节寄存器，最多有 32 个有效通道。
+- SIMT（`mode="simt"`）：两个标量操作数生成 `tla.simt_max`（同类型有符号整数或浮点；拒绝无符号 / `Bool`）。
+- 内核里做运行期标量上下界时请用 Python `max` / `min`（转换为 `Numeric` 后须同类型），不要用 `tla.max`。
 
 调用示例：
 
@@ -803,7 +803,7 @@ with tla.vec.func(mode="simd"):
 
 功能说明：
 
-vector 逐元素最小值。
+SIMD 向量最小值，或 SIMT 标量最小值。
 
 函数原型：
 
@@ -815,15 +815,15 @@ tla.min(lhs: VectorSSA | Numeric | bool | int | float, rhs: VectorSSA | Numeric 
 
 - `lhs`（`VectorSSA | Numeric | bool | int | float`）：左操作数。必填。
 - `rhs`（`VectorSSA | Numeric | bool | int | float`）：右操作数。必填。
-- `mask`（`MaskSSA | None`）：可选执行掩码；`None` 表示全有效。可选，默认 `None`。
+- `mask`（`MaskSSA | None`）：可选执行掩码；`None` 表示全有效。仅 SIMD。可选，默认 `None`。
 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用。
-- vector–vector 和 vector–scalar 形态均支持 `f16/bf16/f32` 和 8、16、32、64 位有符号或无符号整数。
-- 64 位向量占用一个 256 字节寄存器，最多有 32 个有效通道。
-- 向量–标量形式要求带类型的标量与向量元素类型一致。Python 字面量按向量元素类型生成。
+- SIMD（`mode="simd"`）：至少一侧须为 `VectorSSA`（vector–vector 或 vector–scalar）；两个裸标量会被拒绝。支持 `f16/bf16/f32` 和 8、16、32、64 位有符号或无符号整数。vector–scalar 要求带类型的标量与向量元素类型一致；Python 字面量按向量元素类型生成。64 位向量占用一个 256 字节寄存器，最多有 32 个有效通道。
+- SIMT（`mode="simt"`）：两个标量操作数生成 `tla.simt_min`（同类型有符号整数或浮点；拒绝无符号 / `Bool`）。
+- 内核里做运行期标量上下界时请用 Python `min` / `max`（转换为 `Numeric` 后须同类型），不要用 `tla.min`。
 
 调用示例：
 

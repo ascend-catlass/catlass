@@ -424,6 +424,7 @@ Limits:
 - When one instruction conditionally selects several buffers, every branch must lock
   allocations in the same order;
 - UB `tla.scalar_load`/`scalar_store` must be placed inside `tla.vec.func`;
+- `tla.vec.func`: with `mode="simt"` the frontend rejects building tensors/views inside the region; with `mode="simd"` `make_tensor` / `get_tile` / `tile_view` are not frontend-rejected, but prefer durable bases outside and windows via `tla.tile_view` inside (see [Scopes](../../api/language/scopes.md));
 - `tla.print_tensor` / `tla.debug_print` are not automatically synchronized.
 
 Design details and static-analysis constraints are in the

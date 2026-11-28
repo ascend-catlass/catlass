@@ -96,7 +96,7 @@ artifact(tiling, block_num=1)
 函数原型：
 
 ```python
-tla.kernel(fn: Callable[..., Any] | None = None, *, auto_sync: str | None = None) -> TlaJitFunction | Callable[[Callable[..., Any]], TlaJitFunction]
+tla.kernel(fn: Callable[..., Any] | None = None, *, auto_sync: str | None = None, core_ratio: Any | None = None) -> TlaJitFunction | Callable[[Callable[..., Any]], TlaJitFunction]
 ```
 
 参数说明：
@@ -106,12 +106,21 @@ tla.kernel(fn: Callable[..., Any] | None = None, *, auto_sync: str | None = None
 - *`auto_sync`*（`str | None`）：可选。`"v0"` 为受支持的 `tla.copy`、
   `tla.mmad` 和 `tla.vec.func` 访存启用实验性自动核内同步；默认 `None`
   （同步仍由用户显式控制）。
+- *`core_ratio`*：可选。MIX kernel 的 AIC:AIV 比例，仅接受
+  `tla.arch.C1V1`（1:1）或 `tla.arch.C1V2`（1:2）。省略时 MIX 默认 1:2；
+  非 MIX kernel 不得设置。
 
 约束说明：
 
 - 被装饰的函数不能用 Python 的 `async def` 定义。
-- 关键字选项有白名单：当前仅支持 `auto_sync`。
+- 关键字选项有白名单：当前支持 `auto_sync` 与 `core_ratio`。
 - `auto_sync` 只能是 `"v0"` 或 `None`。
+- 设置 `core_ratio` 时须为 `tla.arch.C1V1` 或 `tla.arch.C1V2`。
+- 使用 `core_ratio=tla.arch.C1V1` 时，程序员须自行遵守 Ascend 950 CV 1:1
+  约定（编译器不改写 pipe / 数据通路）：cube 结果经 L0C→GM→UB 中转
+  （紧耦合 L0C→UB 非法）；`cross_core_wait_flag` 须用 `tla.pipes.SCALAR`
+  （`PIPE_S`）；mode-4 flag 仅可用 `aiv_id=0`。在 wait 上写 `VECTOR`/`FIX`
+  不会被静默纠正，可能导致握手失败。
 - 使用 `auto_sync="v0"` 时：
   - 只生成单个 AIC 或 AIV 内部不同硬件流水之间的核内同步。AIC/AIV
     核间同步和 `tla.vec.func` 内部需要的线程级同步仍由开发者显式处理。
@@ -146,15 +155,45 @@ tla.kernel(fn: Callable[..., Any] | None = None, *, auto_sync: str | None = None
 调用示例：
 
 ```python
+# tx/ty：来自 from_dlpack 的长度 64、Float16、RowMajor 的 GM 张量。
+# 不存在 GM→GM 拷贝路由，须经 UB 中转。
 @tla.kernel
 def copy_kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
+    ub_ready = tla.flag("ub_ready", tla.pipes.MTE2, tla.pipes.MTE3)
+    src_gm = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+    dst_gm = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
+    ub = tla.make_tensor_like(
+        tla.allocate(64, tla.Float16, tla.AddressSpace.ub, 256),
+        src_gm,
+        tla.arch.RowMajor,
+    )
     with tla.vector():
-        tla.copy(dst, src)
+        tla.copy(ub, src_gm)
+        tla.set_flag(ub_ready)
+        tla.wait_flag(ub_ready)
+        tla.copy(dst_gm, ub)
 
 @tla.kernel(auto_sync="v0")
 def copy_kernel_auto(src: tla.Tensor, dst: tla.Tensor) -> None:
+    src_gm = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+    dst_gm = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
+    ub = tla.make_tensor_like(
+        tla.allocate(64, tla.Float16, tla.AddressSpace.ub, 256),
+        src_gm,
+        tla.arch.RowMajor,
+    )
     with tla.vector():
-        tla.copy(dst, src)
+        tla.copy(ub, src_gm)
+        tla.copy(dst_gm, ub)
+
+@tla.kernel(core_ratio=tla.arch.C1V1)
+def fused_mix(a: tla.Tensor, b: tla.Tensor, c: tla.Tensor) -> None:
+    with tla.cube():
+        # 此处省略该 MIX kernel 的 cube 侧计算。
+        pass
+    with tla.vector():
+        # 此处省略该 MIX kernel 的 vector 侧计算。
+        pass
 
 compiled = tla.compile(copy_kernel, tx, ty, options="--npu-arch 3510")
 compiled(tx, ty, block_num=1)
@@ -203,8 +242,9 @@ def apply_abs(value):
 
 @tla.kernel
 def k(src: tla.Tensor, dst: tla.Tensor) -> None:
-    ...
+    # 此处省略前面的 kernel 准备（得到运行期标量/向量 `x`）。
     y = apply_abs(x)  # 按名调用，compile 时内联
+    # 此处省略对 `y` 的后续使用 / 写回 `dst`。
 
 compiled = tla.compile(k, tx, ty, options="--npu-arch 3510")
 compiled(tx, ty, block_num=1)
@@ -237,16 +277,38 @@ compiled(tx, ty, block_num=1)
 调用示例：
 
 ```python
+# tx/ty：来自 from_dlpack 的长度 64、Float16、RowMajor 的 GM 张量。
+# load/store 要求 UB；先经 UB 中转再执行 epilogue。
 def abs_epilogue(value):
     return tla.abs(value)
 
 @tla.kernel
 def transform(src: tla.Tensor, dst: tla.Tensor, epilogue: tla.Constexpr) -> None:
-    tile = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+    ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
+    src_gm = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+    dst_gm = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
+    src_ub = tla.make_tensor_like(
+        tla.allocate(64, tla.Float16, tla.AddressSpace.ub, 256),
+        src_gm,
+        tla.arch.RowMajor,
+    )
+    dst_ub = tla.make_tensor_like(
+        tla.allocate(64, tla.Float16, tla.AddressSpace.ub, 256),
+        dst_gm,
+        tla.arch.RowMajor,
+    )
     with tla.vector():
+        tla.copy(src_ub, src_gm)
+        tla.set_flag(ub_loaded)
+        tla.wait_flag(ub_loaded)
         with tla.vec.func(mode="simd"):
-            dst_tile = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
+            tile = tla.tile_view(src_ub, tla.make_shape(64), tla.make_coord(0))
+            dst_tile = tla.tile_view(dst_ub, tla.make_shape(64), tla.make_coord(0))
             dst_tile.store(epilogue(tile.load()))
+        tla.set_flag(vec_done)
+        tla.wait_flag(vec_done)
+        tla.copy(dst_gm, dst_ub)
 
 compiled_ep = tla.compile(transform, tx, ty, abs_epilogue, options="--npu-arch 3510")
 compiled_ep(tx, ty, block_num=1)  # 不再传 abs_epilogue
@@ -288,7 +350,8 @@ tla.extern(*, source: str, name: str | None = None, include_dirs: str | os.PathL
   8/16/32/64 位元素分别对应 256/128/64/32 个 lane，共 256 字节。
   参数与返回值可以使用不同 dtype；外部实现须填满返回寄存器的全部 lane。
 - 寄存器参数和结果必须在同一个 SIMD VF 内使用，返回值可继续参与 TLA 运算。
-  `Int64`/`UInt64` 寄存器可由另一个 extern 返回；现有 tensor API 不支持直接 load 这些寄存器类型。
+  `Int64`/`UInt64` 寄存器可由另一个 extern 返回；也可对 UB 上的 b64 元素做
+  `Tensor.load`（对齐 `DIST_NORM`，或完整 32 lane 的未对齐加载）。
 - 调用必须位于恰好一个 `tla.cube()` 或 `tla.vector()` 区域内。
   含 extern 调用的 SIMD VF 必须有显式 tensor 访存，或至少有一次 extern 调用传入
   `tla.Pointer`。普通 `Int64` 参数按标量处理。编译器为该区域生成 VF 函数，生成失败时报错。

@@ -98,7 +98,7 @@ cf = tla.cross_flag("aic_aiv", mode=2)
 
 功能说明：
 
-从指定 `pipe` 置位跨核 flag；`mode=4` 时需提供 `aiv_id`（0 或 1）。
+从指定 `pipe` 置位跨核 flag；`mode=4` 时必须提供编译期 `aiv_id`（0 或 1）；`mode` 为 0/1/2 时不得传入 `aiv_id`。
 
 函数原型：
 
@@ -110,12 +110,14 @@ tla.cross_core_set_flag(cross_flag_value: CrossFlagLike, pipe: PipeLike, aiv_id:
 
 - `cross_flag_value`（`CrossFlagLike`）：由 `tla.cross_flag` 得到的跨核 flag。必填。
 - `pipe`（`PipeLike`）：设置 flag 的 pipe。必填。
-- `aiv_id`（`int | None`）：目标 AIV 编号；缺省表示广播/默认路由。可选，默认 `None`。
+- `aiv_id`（`int | None`）：目标 AIV 编号。可选，默认 `None`。`mode=4` 时须传入编译期 `0` 或 `1`；`mode` 为 0/1/2 时必须省略（`None`）。
 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- 须在 `tla.cube()` 或 `tla.vector()` 内调用；`mode=4` 时 `aiv_id` 须为 0 或 1。
+- 须在 `tla.cube()` 或 `tla.vector()` 内调用。
+- flag 的 `mode=4` 时，`aiv_id` 必须是编译期 `0` 或 `1`（不可为 `None`）；`mode` 为 0/1/2 时要求 `aiv_id=None`。
+- 在 `@tla.kernel(core_ratio=tla.arch.C1V1)` 下，mode-4 flag 仅接受 `aiv_id=0`（不能为 `1`）。
 
 调用示例：
 
@@ -133,7 +135,7 @@ with tla.cube():
 
 功能说明：
 
-在指定 `pipe` 上等待跨核 flag；`mode=4` 时需提供 `aiv_id`（0 或 1）。
+在指定 `pipe` 上等待跨核 flag；`mode=4` 时必须提供编译期 `aiv_id`（0 或 1）；`mode` 为 0/1/2 时不得传入 `aiv_id`。
 
 函数原型：
 
@@ -144,19 +146,24 @@ tla.cross_core_wait_flag(cross_flag_value: CrossFlagLike, pipe: PipeLike, aiv_id
 参数说明：
 
 - `cross_flag_value`（`CrossFlagLike`）：由 `tla.cross_flag` 得到的跨核 flag。必填。
-- `pipe`（`PipeLike`）：执行 wait 的 pipe。必填。
-- `aiv_id`（`int | None`）：目标 AIV 编号；缺省表示广播/默认路由。可选，默认 `None`。
+- `pipe`（`PipeLike`）：执行 wait 的 pipe。必填。使用 `tla.pipes.SCALAR` 表示 `PIPE_S`，`tla.pipes.VECTOR` 表示 `PIPE_V`，以此类推。
+- `aiv_id`（`int | None`）：目标 AIV 编号。可选，默认 `None`。`mode=4` 时须传入编译期 `0` 或 `1`；`mode` 为 0/1/2 时必须省略（`None`）。
 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- 须在 `tla.cube()` 或 `tla.vector()` 内调用；`mode=4` 时 `aiv_id` 须为 0 或 1。
+- 须在 `tla.cube()` 或 `tla.vector()` 内调用。
+- flag 的 `mode=4` 时，`aiv_id` 必须是编译期 `0` 或 `1`（不可为 `None`）；`mode` 为 0/1/2 时要求 `aiv_id=None`。
+- 在 `@tla.kernel(core_ratio=tla.arch.C1V1)` 下，mode-4 flag 仅接受 `aiv_id=0`（不能为 `1`）。Ascend 950 的 CV 1:1 握手还要求 `pipe=tla.pipes.SCALAR`（`PIPE_S`），与 AscendC SyncAll 一致。编译器不会改写错误的 wait pipe；调用方必须显式传入 `SCALAR`（参见 `python/tla_dsl/tests/end_to_end/basic_mixed_core_ratio_11.py`）。
 
 调用示例：
 
 ```python
 with tla.vector():
+    # 默认 MIX 1:2 常在 VECTOR 上 wait：
     tla.cross_core_wait_flag(cf, tla.pipes.VECTOR)
+    # CV 1:1（core_ratio=C1V1）：在 SCALAR / PIPE_S 上 wait，且仅 aiv_id=0：
+    # tla.cross_core_wait_flag(cf, tla.pipes.SCALAR, aiv_id=0)
 ```
 
 ---

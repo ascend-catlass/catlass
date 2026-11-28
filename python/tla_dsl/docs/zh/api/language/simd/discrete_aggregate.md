@@ -48,7 +48,7 @@ tla.VectorSSA.reduce(kind: ReductionOp, *, mode: ReduceMode = ReduceMode.INTER_B
 - `kind`（`ReductionOp`）：归约种类（`ADD`、`MAX` 或 `MIN`）。
   `PAIR_WISE` 仅接受 `ADD`。必填。
 - `mode`（`ReduceMode`）：归约范围。可选，默认 `ReduceMode.INTER_BLOCK`。
-- `mask`（`MaskSSA`）：谓词哪些 lane 参与。必填。
+- `mask`（`MaskSSA`）：哪些 lane 参与。必填。
 - `init_value`：预留；当前仅支持 `None`。可选，默认 `None`。
 - `reduction_profile`：预留；当前仅支持 `None`。可选，默认 `None`。
 
@@ -100,7 +100,15 @@ with tla.vec.func(mode="simd"):
 两种形态：
 
 - **UB→Reg**：`x` 为 UB 上的 `Tensor`；`y` 为 `i32` 索引；可选 `mask`。
-- **Reg→Reg**：`x` 为 `VectorSSA`；`y` 为与 `x` 元素位宽相同的整数索引（`i8`/`u8`、`i16`/`u16` 或 `i32`/`u32`）；`result[i] = x[y[i] % VL]`。`y` 的有效 lane 数可以多于 `x`，多出的索引不参与结果，结果保留 `x` 的有效 lane 数。无 `mask`。
+  结果的**逻辑有效 lane 数**取自 `x` 的 `origin_shape` 乘积（源 tile 视图），
+  **不是**索引向量长度。该计数不是可从 Python 读取的 `VectorSSA` 属性。
+  动态 `origin_shape` 对应动态有效宽。若只需更大分配的前缀作逻辑窗口，
+  请用逻辑 `tla.tile_view`。
+- **Reg→Reg**：`x` 为 `VectorSSA`；`y` 为与 `x` 元素位宽相同的整数索引
+  （`i8`/`u8`、`i16`/`u16` 或 `i32`/`u32`）；`result[i] = x[y[i] % VL]`。
+  `y` 的有效 lane 数可以多于 `x`，多出的索引不参与结果，结果保留 `x` 的
+  **逻辑**有效 lane 数。无 `mask`。源元素类型含整数与
+  `f16`/`bf16`/`f32`（见约束说明）。
 
 函数原型：
 
@@ -112,20 +120,24 @@ tla.gather(x: Tensor | VectorSSA, y: VectorSSA, *, mask: MaskSSA | None = None) 
 
 - `x`（`Tensor | VectorSSA`）：源 tile（UB）或源寄存器。必填。
 - `y`（`VectorSSA`）：索引 vector 寄存器。必填。
-- `mask`（`MaskSSA | None`）：仅 UB→Reg 可选执行掩码；`None` 表示全有效。可选，默认 `None`。
+- `mask`（`MaskSSA | None`）：仅 UB→Reg 可选执行掩码；`None` 表示全有效。可选，默认 `None`。显式 mask 按结果元素类型的**物理** mask lane 数校验（例如 `f32` → 64 lane），**不是**按 `origin_shape` 乘积。当 `origin_shape=(16,)` 时，可用 `tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)` 打开这 64 个物理 lane 中的前 16 个。
 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用。
 - Tensor 源须位于 UB。
-- Reg→Reg 形态下，`y` 的有效 lane 数须不少于 `x`；更宽的索引允许，多余 lane 被忽略。
+- UB→Reg：逻辑有效宽来自 `x.origin_shape`。该乘积为静态时须落在 `1 .. 256 / sizeof(元素)`（结果 dtype 的寄存器容量）；更大 UB 缓冲请用 `tla.tile_view` 裁到上限内。省略 mask 不会把 gather 裁到该逻辑宽（lowering 使用全有效 mask）。仅用 `tla.tile_view` 缩小只设定逻辑窗口，若还需要更少的有效 mask lane，仍须显式前缀 mask。
+- Reg→Reg：`y` 的有效 lane 数须不少于 `x`；更宽的索引允许，多余 lane 被忽略。
 
 调用示例：
 
 ```python
 with tla.vec.func(mode="simd"):
-    vals = tla.gather(ub_tile, idx_i32)
+    # tile_view 逻辑宽 16；物理 f32 mask 仍为 64。
+    x16 = tla.tile_view(ub_f32, tla.make_shape(16), tla.make_coord(0))
+    m16 = tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)
+    vals = tla.gather(x16, idx_i32, mask=m16)
     w_brc = tla.gather(w, idx_u16)  # Reg→Reg
 ```
 
@@ -154,7 +166,7 @@ tla.scatter(dst: Tensor, src: VectorSSA, indices: VectorSSA, *, mask: MaskSSA | 
   i8/u8/i16/u16/i32/u32/i64/u64/f16/bf16/f32。
 - `indices`（`VectorSSA`）：无符号元素偏移；8/16 位数据使用 u16，
   32 位数据使用 u32，64 位数据使用 u32 或 u64。
-- `mask`（`MaskSSA | None`）：8/16 位数据使用 128 lane 谓词，
+- `mask`（`MaskSSA | None`）：8/16 位数据使用 128 lane mask，
   32 位使用 64 lane，64 位使用 32 lane。`None` 表示全部有效；
   被屏蔽的目标元素保留原值。
 

@@ -48,13 +48,14 @@ tla.from_dlpack(tensor_dlpack: object, *, layout_tag: Any, origin_shape: Any | N
   `(M, N)`。四维预打包 NZ 视图默认使用填充后的尺寸，可传入 `(M, N)` 保留填充前的
   逻辑尺寸。GM MxScale 省略时可从二维输入推导。CPU 编译样本可用 `None` 表示动态维，
   四维视图仍会校验导出的实际布局。
-- *`assumed_align`*（`int | None`）：预留参数，当前无实际效果。
+- *`assumed_align`*（`int | None`）：假定指针对齐（字节）。可选；省略时按元素存储位宽推导。
+  该值进入指针类型描述符与特化缓存键，调用方须保证真实缓冲满足该对齐；不会搬移缓冲。
 - *`stream`*（`int | None`）：传给 `__dlpack__(stream=...)`。默认 `-1`（不做流同步）。
   `None` 表示省略 `stream` 参数。
 - *`element_type`*（`type | None`）：可选，覆盖从 DLPack 推导出的元素类型。默认 `None`，
   沿用 DLPack 类型。DLPack 无法表达实际类型（如 FP8）时，可传入 `tla.Float8E4M3FN` 或
-  `Float8E5M2`。存储位宽须一致；`Float4E1M2` / `Float4E2M1` / `Int4` 按每个整型字节
-  打包两个元素时除外。`Bool` 占一个字节。
+  `Float8E5M2`。存储位宽须一致；`Float4E1M2` / `Float4E2M1` 按每个整型字节
+  打包两个逻辑元素时除外。`Bool` 占一个字节。
 
 约束说明：
 
@@ -182,7 +183,8 @@ tla.make_fake_tensor(dtype: Any, shape: Any, stride: Any, *, layout_tag: Any | N
 - *`addrspace`*：地址空间。可选，默认 `AddressSpace.gm`。
 - *`origin_shape`*（`int | tuple | None`）：逻辑形状。线性布局默认为 `shape`，嵌套 NZFamily 布局默认为填充后的 `(M, N)`。
 - *`coord`*（`int | tuple | None`）：坐标树。可选；省略时由 layout 推导（通常为零）。
-- *`assumed_align`*（`int | None`）：预留参数，当前无实际效果。
+- *`assumed_align`*（`int | None`）：假定指针对齐（字节）。可选；省略时按元素存储位宽推导。
+  该值进入指针类型描述符与特化缓存键，后续绑定的真实缓冲须满足该对齐；不会搬移存储。
 
 约束说明：
 

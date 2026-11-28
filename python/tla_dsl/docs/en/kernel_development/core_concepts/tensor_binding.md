@@ -64,7 +64,7 @@ def from_dlpack(
 | `tensor_dlpack` | An object implementing `__dlpack__`. An **Ascend/NPU** buffer produces a launchable binding. CPU buffers such as PyTorch tensors and NumPy arrays provide metadata for `tla.compile` with `data_ptr == 0`. |
 | `layout_tag` | Required `tla.arch` layout tag. For a 4D packed NZ view, `from_dlpack` checks the exported shape and strides against this tag. |
 | `origin_shape` | Logical shape as a Python tuple (for example, `(M, N)`). Linear layouts can derive it from the input. Flat packed NZ buffers require it. Four-dimensional packed NZ views default to the padded dimensions. |
-| `assumed_align` | **Reserved parameter**. The value passed currently does not affect actual behavior |
+| `assumed_align` | Assumed pointer alignment in bytes. When omitted, derived from the element storage width. Enters the pointer type and specialization key; the caller must ensure the live buffer meets that alignment |
 | `stream` | Passed to the framework's `__dlpack__(stream=...)`; it only affects whether the framework side performs stream synchronization during conversion; the default `-1` means no synchronization |
 | `element_type` | Optional TLA element type override. The default `None` uses the DLPack type. |
 

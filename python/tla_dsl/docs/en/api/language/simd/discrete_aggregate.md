@@ -106,12 +106,19 @@ Gather vector values by indices from a UB tile or a register.
 Two forms:
 
 - **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` is ``i32`` indices.
-  Optional ``mask``.
+  Optional ``mask``. The result's **logical valid lane count** is the
+  product of ``x``'s ``origin_shape`` (source tile view), **not** the
+  index vector length. That count is not a Python-accessible
+  ``VectorSSA`` attribute. A dynamic ``origin_shape`` keeps a dynamic
+  valid width. Pass a logical ``tla.tile_view`` when only a prefix of
+  a larger allocation should define that logical window.
 - **Reg→Reg**: ``x`` is ``VectorSSA``; ``y`` is an integer index
   vector with the same element bit-width as ``x`` (``i8``/``u8``,
   ``i16``/``u16``, or ``i32``/``u32``); ``result[i] = x[y[i] % VL]``.
   ``y`` may have more valid lanes than ``x``; extra index lanes are
-  ignored and the result keeps ``x``'s valid lane count. No ``mask``.
+  ignored and the result keeps ``x``'s logical valid lane count. No
+  ``mask``. Source element types include integer and
+  ``f16``/``bf16``/``f32`` (see Constraints).
 
 Prototype:
 
@@ -124,13 +131,27 @@ Parameters:
 - `x` (`Tensor | VectorSSA`): Source tile (UB) or source register. Required.
 - `y` (`VectorSSA`): Index vector register. Required.
 - `mask` (`MaskSSA | None`): Optional execution mask for UB→Reg only;
-  `None` means all lanes enabled. Optional, default `None`.
+  `None` means all lanes enabled. Optional, default `None`. An
+  explicit mask is checked against the **physical** mask lane count
+  for the result element type (for example ``f32`` → 64 lanes), not
+  against ``origin_shape`` product. Use
+  ``tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)`` to
+  enable the first 16 of those 64 lanes when
+  ``origin_shape=(16,)``.
 
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`.
 - Tensor source must reside in UB.
+- UB→Reg: the logical valid lane count comes from ``x.origin_shape``.
+  When that product is static it must lie in
+  ``1 .. 256 / sizeof(element)`` (register capacity for the result
+  dtype); use ``tla.tile_view`` on a larger UB buffer to stay within
+  the limit. An omitted mask does not clip the gather to that logical
+  width (lowering uses an all-true mask). ``tla.tile_view`` alone sets
+  the logical window and does not replace an explicit prefix mask when
+  you need fewer active mask lanes.
 - For Reg→Reg, the index vector must have at least as many valid lanes
   as ``x``; a wider index is allowed and its extra lanes are ignored.
 
@@ -138,7 +159,10 @@ Example:
 
 ```python
 with tla.vec.func(mode="simd"):
-    vals = tla.gather(ub_tile, idx_i32)
+    # Logical valid width 16 from tile_view; physical f32 mask still 64.
+    x16 = tla.tile_view(ub_f32, tla.make_shape(16), tla.make_coord(0))
+    m16 = tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)
+    vals = tla.gather(x16, idx_i32, mask=m16)
     w_brc = tla.gather(w, idx_u16)  # Reg→Reg
 ```
 
