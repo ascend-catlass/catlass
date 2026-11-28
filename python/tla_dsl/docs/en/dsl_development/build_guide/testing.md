@@ -55,7 +55,7 @@ python examples/python/tla_dsl/tla/kernel/matmul/basic_mmad/basic_matmul.py \
     --device 0 \
     --m 256 --n 512 --k 128 \
     --layout-a row --layout-b col \
-    --dtype-a f16 --dtype-b f16 --dtype-c f32
+    --dtype-a f16 --dtype-b f16 --dtype-c f16
 ```
 
 On success the output contains:

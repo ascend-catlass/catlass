@@ -42,7 +42,6 @@ def basic_mmad_kernel(
     _tiling: tla.Constexpr[TilingParams],
     _swizzle: tla.Constexpr[SwizzleParams],
     hf32_mode: tla.Constexpr[tla.params.HF32Mode],
-    acc_is_int: tla.Constexpr[bool],
     relu_enable: tla.Constexpr[bool],
 ) -> None:
     c0 = 0
@@ -95,10 +94,8 @@ def basic_mmad_kernel(
         _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
     )
 
-    # Integer route: an i8 x i8 MMAD accumulates into an i32 L0C, not fp32.
-    acc_dtype = tla.Int32 if acc_is_int else tla.Float32
     l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, acc_dtype, tla.AddressSpace.l0c, 1024
+        _tiling.l0_tm * _tiling.l0_tn, tla.Float32, tla.AddressSpace.l0c, 1024
     )
 
     grid_m = (m + _tiling.l1_tm - 1) // _tiling.l1_tm
@@ -320,65 +317,11 @@ def basic_mmad_kernel(
         tla.wait_flag(l0b1_available)
 
 
-# torch cannot export fp8 over DLPack, so fp8 buffers go through
-# create_tla_tensor's element_type override.
-_FP8_TLA_TYPES = {
-    "f8e4m3fn": tla.Float8E4M3FN,
-    "f8e5m2": tla.Float8E5M2,
-    "hif8": tla.HiFloat8,
-}
-
-
-def _decode_hif8(codes: torch.Tensor) -> torch.Tensor:
-    """Decode HiF8 byte codes to float64 values.
-
-    The wide-dynamic region (dot >= 2) follows the dense-region rules; 0x00 is
-    +0, 0x80 is NaN, and the dot-4 code with mantissa 1 decodes to inf.
-    """
-
-    codes = codes.to(torch.int64)
-    bits = codes & 0x7F
-
-    # Wide-dynamic subnormals 1..7 and the 8..15 dense codes.
-    out = torch.zeros(codes.shape, dtype=torch.float64)
-    low = (bits >= 1) & (bits < 8)
-    out = torch.where(low, torch.pow(2.0, (bits - 23).to(torch.float64)), out)
-    mid = (bits >= 8) & (bits < 16)
-    out = torch.where(mid, 1.0 + (bits & 7).to(torch.float64) / 8.0, out)
-
-    # Codes 16..127: one of four dot groups sharing the dense formula.
-    dense = bits >= 16
-    dot = torch.where(
-        bits < 32, 1, torch.where(bits < 64, 2, torch.where(bits < 96, 3, 4))
-    )
-    mantissa_bits = torch.where(dot <= 2, 3, 5 - dot)
-    exponent_bits = torch.bitwise_right_shift(bits, mantissa_bits) & (
-        torch.pow(2, dot) - 1
-    )
-    magnitude = torch.pow(2, dot - 1) | (exponent_bits & (torch.pow(2, dot - 1) - 1))
-    exponent = torch.where(
-        exponent_bits & torch.pow(2, dot - 1) != 0, -magnitude, magnitude
-    )
-    mantissa = bits & (torch.pow(2, mantissa_bits) - 1)
-    value = torch.pow(2.0, exponent.to(torch.float64)) * (
-        1.0
-        + mantissa.to(torch.float64) / torch.pow(2.0, mantissa_bits.to(torch.float64))
-    )
-    value = torch.where((exponent == 15) & (mantissa == 1), torch.inf, value)
-    out = torch.where(dense, value, out)
-
-    sign = torch.where(codes & 0x80 != 0, -1.0, 1.0)
-    out = sign * out
-    # 0x80 carries the sign with a zero payload and decodes to NaN.
-    return torch.where((bits == 0) & (codes & 0x80 != 0), torch.nan, out)
-
-
 def run(args: argparse.Namespace) -> int:
     from helpers import (
         get_block_num,
         create_tla_tensor,
         compare,
-        to_hf32,
         host_nd2nz,
     )
 
@@ -389,16 +332,7 @@ def run(args: argparse.Namespace) -> int:
         f"dtype={args.dtype_a}/{args.dtype_b}/{args.dtype_c} ---"
     )
     torch.manual_seed(0)
-    dtypes = {
-        "f16": torch.float16,
-        "bf16": torch.bfloat16,
-        "f32": torch.float32,
-        "i8": torch.int8,
-        "i32": torch.int32,
-        "f8e4m3fn": torch.float8_e4m3fn,
-        "f8e5m2": torch.float8_e5m2,
-        "hif8": torch.uint8,
-    }
+    dtypes = {"f16": torch.float16, "bf16": torch.bfloat16}
     dtype_a = dtypes[args.dtype_a]
     dtype_b = dtypes[args.dtype_b]
     dtype_c = dtypes[args.dtype_c]
@@ -408,66 +342,10 @@ def run(args: argparse.Namespace) -> int:
     swizzle_dir = 0 if args.m >= args.n else 1
     swizzle = SwizzleParams(SWIZZLE_DIRECTION=swizzle_dir, SWIZZLE_OFFSET=3)
 
-    # i8,i8 -> i32 is the integer MMAD route; the accumulator in L0C is i32.
-    # It is exact and never takes the hf32 path, which is fp32-only.
-    is_int_route = args.dtype_a == "i8"
-    is_hif8_route = args.dtype_a == "hif8"
-    # hf32 is an fp32-only rounding mode; every other route leaves it off.
-    enable_hf32 = False
-    is_fp8_route = args.dtype_a in ("f8e4m3fn", "f8e5m2")
-    if is_int_route:
-        if args.dtype_b != "i8" or args.dtype_c != "i32":
-            raise SystemExit(
-                "the integer mmad route requires --dtype-a i8 --dtype-b i8 --dtype-c i32"
-            )
-        a = torch.randint(-8, 8, (args.m, args.k), dtype=dtype_a, device="cpu")
-        b = torch.randint(-8, 8, (args.k, args.n), dtype=dtype_b, device="cpu")
-        c = torch.zeros(args.m, args.n, dtype=dtype_c, device="cpu")
-        # Small magnitudes keep the exact int32 product inside float64.
-        ref = (a.double() @ b.double()).to(torch.int32)
-    elif is_hif8_route:
-        if args.dtype_b != "hif8" or args.dtype_c != "f32":
-            raise SystemExit("the HF8 route requires hif8 operands and --dtype-c f32")
-        a = (
-            (torch.arange(args.m * args.k, dtype=torch.int64) % 8 + 8)
-            .reshape(args.m, args.k)
-            .to(torch.uint8)
-        )
-        b = (
-            (torch.arange(args.k * args.n, dtype=torch.int64) % 8 + 8)
-            .reshape(args.k, args.n)
-            .to(torch.uint8)
-        )
-        c = torch.zeros(args.m, args.n, dtype=dtype_c, device="cpu")
-        ref = (_decode_hif8(a) @ _decode_hif8(b)).float()
-    elif is_fp8_route:
-        if args.dtype_b not in ("f8e4m3fn", "f8e5m2") or args.dtype_c != "f32":
-            raise SystemExit(
-                "the fp8 mmad route requires f8e4m3fn/f8e5m2 operands and --dtype-c f32"
-            )
-        # Round the operands through the fp8 format on the host, so the reference
-        # multiplies exactly the values the device sees. Only the accumulation
-        # order then differs, which is what the tolerance below covers.
-        a = (torch.rand(args.m, args.k, device="cpu") * 4.0 - 2.0).to(dtype_a)
-        b = (torch.rand(args.k, args.n, device="cpu") * 4.0 - 2.0).to(dtype_b)
-        c = torch.zeros(args.m, args.n, dtype=dtype_c, device="cpu")
-        ref = a.float() @ b.float()
-    else:
-        a = torch.rand(args.m, args.k, dtype=dtype_a, device="cpu") * 10.0 - 5.0
-        b = torch.rand(args.k, args.n, dtype=dtype_b, device="cpu") * 10.0 - 5.0
-        c = torch.rand(args.m, args.n, dtype=dtype_c, device="cpu") * 10.0 - 5.0
-
-        enable_hf32 = (
-            hf32_mode != tla.params.HF32Mode.HF32_DISABLE
-            and dtype_a == torch.float32
-            and dtype_b == torch.float32
-        )
-        if enable_hf32:
-            ref = to_hf32(a, hf32_mode) @ to_hf32(b, hf32_mode)
-        else:
-            ref = a.float() @ b.float()
-            if dtype_c in (torch.float16, torch.bfloat16):
-                ref = ref.to(dtype_c).float()
+    a = torch.rand(args.m, args.k, dtype=dtype_a, device="cpu") * 10.0 - 5.0
+    b = torch.rand(args.k, args.n, dtype=dtype_b, device="cpu") * 10.0 - 5.0
+    c = torch.rand(args.m, args.n, dtype=dtype_c, device="cpu") * 10.0 - 5.0
+    ref = (a.float() @ b.float()).to(dtype_c).float()
 
     # The operand layouts, spelled out per side rather than folded into one
     # expression. `row` uploads the logical tile as-is; `col` transposes it first,
@@ -476,28 +354,24 @@ def run(args: argparse.Namespace) -> int:
     # came from. The packing is explicit here because it moves data -- folding it
     # into `create_tla_tensor` would hide a buffer rewrite behind a binder that
     # otherwise only derives metadata.
-    fp8_a = _FP8_TLA_TYPES.get(args.dtype_a)
-    fp8_b = _FP8_TLA_TYPES.get(args.dtype_b)
-    if is_hif8_route:
-        fp8_a = fp8_b = tla.HiFloat8
     shape_a = (args.m, args.k)
     shape_b = (args.k, args.n)
     if args.layout_a == "zN":
         a_tensor = create_tla_tensor(
-            host_nd2nz(a, "zN").npu(), "zN", fp8_a, origin_shape=shape_a
+            host_nd2nz(a, "zN").npu(), "zN", None, origin_shape=shape_a
         )
     elif args.layout_a == "col":
-        a_tensor = create_tla_tensor(a.t().contiguous().npu(), "col", fp8_a)
+        a_tensor = create_tla_tensor(a.t().contiguous().npu(), "col", None)
     else:
-        a_tensor = create_tla_tensor(a.contiguous().npu(), "row", fp8_a)
+        a_tensor = create_tla_tensor(a.contiguous().npu(), "row", None)
     if args.layout_b == "nZ":
         b_tensor = create_tla_tensor(
-            host_nd2nz(b, "nZ").npu(), "nZ", fp8_b, origin_shape=shape_b
+            host_nd2nz(b, "nZ").npu(), "nZ", None, origin_shape=shape_b
         )
     elif args.layout_b == "col":
-        b_tensor = create_tla_tensor(b.t().contiguous().npu(), "col", fp8_b)
+        b_tensor = create_tla_tensor(b.t().contiguous().npu(), "col", None)
     else:
-        b_tensor = create_tla_tensor(b.contiguous().npu(), "row", fp8_b)
+        b_tensor = create_tla_tensor(b.contiguous().npu(), "row", None)
     # A ColumnMajor (m, n) result is stored as an (n, m) buffer; the fixpipe
     # writes it transposed on its way out of L0C (nz2dn), so the kernel body is
     # unchanged -- the route follows the destination tensor's layout tag.
@@ -512,16 +386,15 @@ def run(args: argparse.Namespace) -> int:
         b_tensor,
         c_tensor,
         TilingParams(
-            l1_tm=32 if is_hif8_route else 256,
-            l1_tn=32 if is_hif8_route else 256,
+            l1_tm=256,
+            l1_tn=256,
             l1_tk=128,
-            l0_tm=32 if is_hif8_route else 256,
-            l0_tn=32 if is_hif8_route else 256,
+            l0_tm=256,
+            l0_tn=256,
             l0_tk=32,
-        ),  # HF8 keeps a 32x32 output tile; other routes use the default tiling.
+        ),
         swizzle,
         hf32_mode,
-        is_int_route,
         bool(args.relu_enable),
         options="--npu-arch 3510",
     )
@@ -534,18 +407,7 @@ def run(args: argparse.Namespace) -> int:
         result = result.transpose(0, 1).contiguous()
     if args.relu_enable:
         torch.nn.functional.relu_(ref)
-    if is_int_route:
-        # Integer MMAD is exact, so no tolerance: compare() falls back to
-        # element-wise equality for integer dtypes.
-        passed = compare(result, ref)
-    elif enable_hf32:
-        passed = compare(result, ref, enable_hf32=True)
-    elif is_hif8_route:
-        # Same f32 bound the rest of the examples use; the fixed dense codes
-        # keep the golden around 1e3, well above the atol floor.
-        passed = compare(result, ref, rtol=1.2e-4, atol=1.2e-4)
-    else:
-        passed = compare(result, ref, args.k)
+    passed = compare(result, ref, args.k)
     print(f"passed={passed} cache_key={artifact.cache_key}")
     print(f"kernel.o={artifact.kernel_binary_path}")
     return 0 if passed else 1
@@ -561,12 +423,10 @@ def main() -> int:
     parser.add_argument("--layout-b", choices=("row", "col", "nZ"), default="row")
     # `col` sends the L0C -> GM store through the transposing (nz2dn) fixpipe.
     parser.add_argument("--layout-c", choices=("row", "col"), default="row")
-    dtypes_ab = ("f16", "bf16", "f32", "i8", "f8e4m3fn", "f8e5m2", "hif8")
-    parser.add_argument("--dtype-a", choices=dtypes_ab, default="f16")
-    parser.add_argument("--dtype-b", choices=dtypes_ab, default="f16")
-    parser.add_argument(
-        "--dtype-c", choices=("f16", "bf16", "f32", "i32"), default="f32"
-    )
+    dtypes = ("f16", "bf16")
+    parser.add_argument("--dtype-a", choices=dtypes, default="f16")
+    parser.add_argument("--dtype-b", choices=dtypes, default="f16")
+    parser.add_argument("--dtype-c", choices=dtypes, default="f16")
     parser.add_argument("--relu-enable", type=int, choices=(0, 1), default=0)
     parser.add_argument("--block-num", type=int, default=-1)
     return run(parser.parse_args())

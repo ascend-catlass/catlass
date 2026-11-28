@@ -313,7 +313,7 @@ def run(args: argparse.Namespace) -> int:
         f"dtype={args.dtype_a}/{args.dtype_b}/{args.dtype_c} ---"
     )
     torch.manual_seed(0)
-    dtypes = {"f16": torch.float16, "bf16": torch.bfloat16, "f32": torch.float32}
+    dtypes = {"f16": torch.float16, "bf16": torch.bfloat16}
     dtype_a = dtypes[args.dtype_a]
     dtype_b = dtypes[args.dtype_b]
     dtype_c = dtypes[args.dtype_c]
@@ -385,9 +385,9 @@ def main() -> int:
     parser.add_argument("--k", type=int, default=1024)
     parser.add_argument("--layout-a", choices=("row", "col"), default="row")
     parser.add_argument("--layout-b", choices=("row", "col"), default="row")
-    parser.add_argument("--dtype-a", choices=("f16", "bf16", "f32"), default="f16")
-    parser.add_argument("--dtype-b", choices=("f16", "bf16", "f32"), default="f16")
-    parser.add_argument("--dtype-c", choices=("f16", "bf16", "f32"), default="f32")
+    parser.add_argument("--dtype-a", choices=("f16", "bf16"), default="f16")
+    parser.add_argument("--dtype-b", choices=("f16", "bf16"), default="f16")
+    parser.add_argument("--dtype-c", choices=("f16", "bf16"), default="f16")
     parser.add_argument("--block-num", type=int, default=-1)
     return run(parser.parse_args())
 

@@ -34,11 +34,8 @@ MMAD_PREPACKED_LAYOUTS = (
 )
 #: (dtype-a/b, dtype-c)
 MMAD_TRIPLES = (
-    ("f16", "f32"),
     ("f16", "f16"),
-    ("bf16", "f32"),
     ("bf16", "bf16"),
-    ("f32", "f32"),
 )
 MMAD_MNK = ("--m", "333", "--n", "444", "--k", "555")
 MMAD_ROW_ROW = ("--layout-a", "row", "--layout-b", "row")
@@ -264,16 +261,6 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
 
     # --- HF8 MMAD on the existing basic_mmad examples ---
     yield (
-        "mmad-hif8",
-        [[
-            "tla/kernel/matmul/basic_mmad/basic_matmul.py",
-            "--m", "96", "--n", "128", "--k", "641",
-            "--dtype-a", "hif8", "--dtype-b", "hif8", "--dtype-c", "f32",
-            "--layout-a", "row", "--layout-b", "row", "--layout-c", "row",
-            "--block-num", "4", "--device", str(device),
-        ]],
-    )
-    yield (
         "mmad-hif8-bias",
         [[
             "tla/kernel/matmul/basic_mmad/basic_matmul_bias.py",
@@ -289,20 +276,19 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
     for la, lb in MMAD_PREPACKED_LAYOUTS:
         for m, n, k in MMAD_SHAPES:
             yield (
-                f"mmad-prepacked-{m}x{n}x{k}-{la}{lb}-f16-f32",
+                f"mmad-prepacked-{m}x{n}x{k}-{la}{lb}-f16-f16",
                 [[
                     mmad_script,
                     "--m", m, "--n", n, "--k", k,
                     "--layout-a", la, "--layout-b", lb,
-                    "--dtype-a", "f16", "--dtype-b", "f16", "--dtype-c", "f32",
+                    "--dtype-a", "f16", "--dtype-b", "f16", "--dtype-c", "f16",
                     *prepacked_dev,
                 ]],
             )
-    # Element types with a prepacked route, on the unaligned shape only. bf16 and
-    # f32 change C0 (and so the fractal geometry the host packs against); i8 adds
-    # the integer accumulator, fp8 the encoding that only exists as a byte buffer
-    # over DLPack. One full-pass case each, not the whole cross product.
-    for dab, dc in (("bf16", "bf16"), ("f32", "f32"), ("i8", "i32"), ("f8e4m3fn", "f32")):
+    # Element types with a prepacked route, on the unaligned shape only. bf16
+    # changes C0 (and so the fractal geometry the host packs against). One
+    # full-pass case per element type, not the whole cross product.
+    for dab, dc in (("f16", "f16"), ("bf16", "bf16")):
         yield (
             f"mmad-prepacked-333x444x555-zNnZ-{dab}-{dc}",
             [[

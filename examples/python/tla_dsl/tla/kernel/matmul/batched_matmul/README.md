@@ -26,15 +26,12 @@ $$
 
 ## 约束说明
 
-- 左、右矩阵及结果矩阵所支持的数据组合类型如下。
+支持并通过精度校验（详见：[精度标准](https://gitcode.com/Ascend/ATK/blob/master/skill/atk-quality-guard/references/experimental_standard.md#22-%E6%B7%B7%E5%90%88%E5%AE%B9%E5%B7%AE%E9%98%88%E5%80%BC%E8%A1%A8)）的数据组合如下：
 
 | `DTYPE_A` | `DTYPE_B` | `DTYPE_C` |
 | ----------- | ----------- | ----------- |
-| f16         | f16         | f32         |
 | f16         | f16         | f16         |
-| bf16        | bf16        | f32         |
 | bf16        | bf16        | bf16        |
-| f32         | f32         | f32         |
 
 - 为避免误差累加和计算超时，建议矩阵的 M/N/K 轴不超过 122880，且 GM 总分配不超过 10 GiB（即 `B*(M*K*sizeof(DTYPE_A) + K*N*sizeof(DTYPE_B) + M*N*sizeof(DTYPE_C)) <= 10 GiB`）
 
@@ -52,7 +49,7 @@ $$
 | `--n`                                       | `512`                           | 矩阵乘右矩阵 B 的列数                                                                |
 | `--k`                                       | `1024`                          | 矩阵乘累加轴的大小                                                                   |
 | `--layout-a` / `--layout-b`               | `"row"` / `"row"`             | 左、右矩阵 A、B 的数据排布格式，可选`"row"` 或 `"col"`，表示行优先或列优先布局。 |
-| `--dtype-a` / `--dtype-b` / `--dtype-c` | `"f16"` / `"f16"` / `"f32"` | 左、右矩阵 A、B 和结果矩阵 C 的数据类型，可选范围参考约束说明。                      |
+| `--dtype-a` / `--dtype-b` / `--dtype-c` | `"f16"` / `"f16"` / `"f16"` | 左、右矩阵 A、B 和结果矩阵 C 的数据类型，可选范围参考约束说明。                      |
 | `--block-num`                               | `-1`                            | 启用的核数，`-1` 表示自动探测可用核数（满核）。                                    |
 
 ### 执行示例
@@ -68,7 +65,7 @@ python examples/python/tla_dsl/tla/kernel/matmul/batched_matmul/batched_matmul.p
 默认测试条件下，预期输出：
 
 ```text
---- batch=(4) mnk=(256,256,256) layout=row/row dtype=f16/f16/f32 ---
+--- batch=(4) mnk=(256,256,256) layout=row/row dtype=f16/f16/f16 ---
 passed=True cache_key=<cache_key>
 kernel.o=<cache_dir>/<cache_key>/kernel.o
 ```
