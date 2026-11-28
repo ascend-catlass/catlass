@@ -35,11 +35,34 @@ import torch_npu  # noqa: F401
 from helpers import TilingParams
 
 
+def _batch_tensor(tensor, batch_idx, rows, cols) -> tla.Tensor:
+    """View one batch with a 64-bit base-pointer shift."""
+    from catlass.core_api import _as_value, _tensor_metadata_field
+
+    tag = str(_tensor_metadata_field(_as_value(tensor), "layout_tag"))
+    offset = batch_idx.to(tla.Int64) * tla.Int64(rows) * tla.Int64(tensor.stride[0])
+    return tla.make_tensor(
+        tensor.ptr + offset,
+        tla.make_layout(
+            tla.make_shape(rows, cols),
+            tla.make_stride(tensor.stride[0], tensor.stride[1]),
+            origin_shape=tla.make_shape(rows, cols),
+            layoutTag=(
+                tla.arch.ColumnMajor if tag == "ColumnMajor" else tla.arch.RowMajor
+            ),
+        ),
+    )
+
+
 @tla.kernel
 def batched_matmul_kernel(
     gm_a: tla.Tensor,
     gm_b: tla.Tensor,
     gm_c: tla.Tensor,
+    batch: tla.Int32,
+    m: tla.Int32,
+    n: tla.Int32,
+    k: tla.Int32,
     _tiling: tla.Constexpr[TilingParams],
 ) -> None:
     c0 = 0
@@ -49,10 +72,10 @@ def batched_matmul_kernel(
     dtype_b = gm_b.ptr.dtype
     DTYPE_C = tla.Float32  # L0C accumulator only
 
-    k_dim = gm_a.origin_shape[1]
-    n_dim = gm_c.origin_shape[1]
-    batch_cnt = gm_b.origin_shape[0] // k_dim
-    m_dim = gm_a.origin_shape[0] // batch_cnt
+    batch_cnt = batch
+    m_dim = m
+    n_dim = n
+    k_dim = k
 
     l1a0_copy_end = tla.flag("l1a0_copy_end", tla.pipes.MTE2, tla.pipes.MTE1)
     l1a1_copy_end = tla.flag("l1a1_copy_end", tla.pipes.MTE2, tla.pipes.MTE1)
@@ -123,14 +146,11 @@ def batched_matmul_kernel(
             block_row = mn_linear // grid_n
             block_col = mn_linear % grid_n
 
-            # A/C: nested batch→core (needed when m_dim % _tiling.l1_tm != 0).
-            # B: one-level tile_view (batch along K tiles).
-            gm_a_batch = tla.tile_view(
-                gm_a, tla.make_shape(m_dim, k_dim), tla.make_coord(batch_idx, c0)
-            )
-            gm_c_batch = tla.tile_view(
-                gm_c, tla.make_shape(m_dim, n_dim), tla.make_coord(batch_idx, c0)
-            )
+            # Shift each batch's base pointer in Int64,
+            # then tile the core block inside it.
+            gm_a_batch = _batch_tensor(gm_a, batch_idx, m_dim, k_dim)
+            gm_b_batch = _batch_tensor(gm_b, batch_idx, k_dim, n_dim)
+            gm_c_batch = _batch_tensor(gm_c, batch_idx, m_dim, n_dim)
 
             gm_a_by_core = tla.tile_view(
                 gm_a_batch,
@@ -138,9 +158,9 @@ def batched_matmul_kernel(
                 tla.make_coord(block_row, c0),
             )
             gm_b_by_core = tla.tile_view(
-                gm_b,
+                gm_b_batch,
                 tla.make_shape(k_dim, _tiling.l1_tn),
-                tla.make_coord(batch_idx, block_col),
+                tla.make_coord(c0, block_col),
             )
             gm_c_by_core = tla.tile_view(
                 gm_c_batch,
@@ -320,17 +340,34 @@ def run(args: argparse.Namespace) -> int:
     a_tensor = create_tla_tensor(a, args.layout_a)
     b_tensor = create_tla_tensor(b, args.layout_b)
     c_tensor = create_tla_tensor(c, "row")
+    batch_arg = tla.Int32(args.batch)
+    m_arg = tla.Int32(args.m)
+    n_arg = tla.Int32(args.n)
+    k_arg = tla.Int32(args.k)
 
     artifact = tla.compile(
         batched_matmul_kernel,
         a_tensor,
         b_tensor,
         c_tensor,
+        batch_arg,
+        m_arg,
+        n_arg,
+        k_arg,
         TilingParams(),
         options="--npu-arch 3510",
     )
     block_num = get_block_num(args.block_num, args.device, kind="cube")
-    artifact(a_tensor, b_tensor, c_tensor, block_num=block_num)
+    artifact(
+        a_tensor,
+        b_tensor,
+        c_tensor,
+        batch_arg,
+        m_arg,
+        n_arg,
+        k_arg,
+        block_num=block_num,
+    )
     torch.npu.synchronize()
 
     passed = compare(c.detach().cpu(), ref, args.k)
