@@ -25,7 +25,9 @@ MIN_F = -3.4028234663852886e38
 UB_BYTES = 248 * 1024  # Usable per-AIV UB after the compiler reservation.
 _OUTPUT_TILE_BYTES = VL_ELE * 4
 _MAX_COLUMNS = (UB_BYTES - _OUTPUT_TILE_BYTES) // 4
-_CAST_NONE = tla.params.CastParams()
+_CAST_NONE = tla.params.CastParams(
+    round_mode=tla.params.RoundMode.CAST_ROUND,
+)
 
 OP_SUM = 0
 OP_MAX = 1
