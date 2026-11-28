@@ -150,6 +150,7 @@ def reduce_mean_kernel(
                                     dtype,
                                     tla.params.CastParams(
                                         reg_slot=tla.params.RegSlot.ZERO,
+                                        round_mode=tla.params.RoundMode.CAST_ROUND,
                                         sat_mode=tla.params.SatMode.NOSAT,
                                     ),
                                 )
@@ -227,6 +228,7 @@ def reduce_mean_kernel(
                                 dtype,
                                 tla.params.CastParams(
                                     reg_slot=tla.params.RegSlot.ZERO,
+                                    round_mode=tla.params.RoundMode.CAST_ROUND,
                                     sat_mode=tla.params.SatMode.NOSAT,
                                 ),
                             )
@@ -421,6 +423,7 @@ def reduce_mean_kernel(
                                 dtype,
                                 tla.params.CastParams(
                                     reg_slot=tla.params.RegSlot.ZERO,
+                                    round_mode=tla.params.RoundMode.CAST_ROUND,
                                     sat_mode=tla.params.SatMode.NOSAT,
                                 ),
                             )
@@ -428,6 +431,7 @@ def reduce_mean_kernel(
                                 dtype,
                                 tla.params.CastParams(
                                     reg_slot=tla.params.RegSlot.ONE,
+                                    round_mode=tla.params.RoundMode.CAST_ROUND,
                                     sat_mode=tla.params.SatMode.NOSAT,
                                 ),
                             )
