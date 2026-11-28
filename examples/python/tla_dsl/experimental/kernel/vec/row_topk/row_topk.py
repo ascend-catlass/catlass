@@ -32,7 +32,10 @@ def row_topk_kernel(
     vl = 64
     min_value = -3.4028234663852886e38
     missing_index = 3.0e38
-    cast_none = tla.params.CastParams()
+    cast_none = tla.params.CastParams(
+        round_mode=tla.params.RoundMode.CAST_ROUND,
+        sat_mode=tla.params.SatMode.UNKNOWN,
+    )
     gm_x = tla.make_ptr(tla.Float32, x_addr, tla.AddressSpace.gm)
     gm_val = tla.make_ptr(tla.Float32, val_addr, tla.AddressSpace.gm)
     gm_idx = tla.make_ptr(tla.Float32, idx_addr, tla.AddressSpace.gm)
