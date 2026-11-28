@@ -2,6 +2,99 @@
 
 ## CATLASS 2.X
 
+### CATLASS 2.3.0
+
+#### CATLASS Python
+
+- Key Features
+  - **Matrix Computation**: On Ascend 950, `tla.mmad` supports HiFloat8 × HiFloat8 with FP32 accumulation, and supports GEMV when L0A uses a 1D `VectorLayout`.
+  - **Data Movement**: Transfer routes are extended as follows.
+    - GM through L1 into L0A/L0B: adds HiFloat8 matrix data loads.
+    - Bidirectional GM and UB: adds transfers for HiFloat8 and `tla.Int4x2`, and adds compact transfers with `compact=True`.
+    - UB into L1: adds HiFloat8 loads.
+    - L1 fill: `Tensor.fill` extends support for nonzero fills.
+    - GM into L1: `tla.copy` can perform batched layout conversion of a group of matrices from a 3D `(B, M, N)` view into L1.
+    - Unaligned data transfers: `tla.copy` supports unaligned data transfers via `CopyPadParams` on the `VectorLayout` route from GM to L1, and on the RowMajor and `VectorLayout` routes from GM to UB.
+    - Pre-packed transfers: a pre-packed `zN`/`nZ` GM tile can be copied to L1 in its existing layout.
+    - L2 cache: `tla.copy` can use `cache_policy` to choose whether data on the GM side of a transfer enters the L2 cache; `DISABLE` keeps it out of L2, and the default `NORMAL` lets it enter.
+    - Stores from L0C: stores to GM or UB add `f8e4m3fn` and `hifloat8` outputs, and L0C-to-UB also supports `i8`/`u8`; stores to L1 support per-tensor and per-channel inline quantization to a `zN` layout, producing `f16`, `bf16`, or `i8`.
+    - Convolution transfers: supports the Img2Col expansion needed by 2D convolution, loading an L1 feature map into L0A/L0B according to the convolution geometry, with a configurable pad value and repeated loads along the M/K axes of the expanded matrix.
+    - Inline atomic writeback: UB-to-GM and L0C-to-GM writebacks newly add maximum and minimum operations.
+  - **SIMD**:
+    - **Reg Data Movement**:
+      - **LoadAlign**: adds `DIST_BRC_B8`, `DIST_DS_B8` / `DIST_DS_B16`, `DIST_UNPACK_B8` / `DIST_UNPACK_B32`, `DIST_UNPACK4_B8`, and dual-load `DIST_DINTLV_B8` / `DIST_DINTLV_B16`.
+      - **StoreAlign**: adds `DIST_PACK4_B32`, `DIST_PACK_B64`, and dual-store `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32`.
+      - **LoadUnAlign**: adds dual-load `DIST_DINTLV_B8` / `DIST_DINTLV_B16` / `DIST_DINTLV_B32`.
+      - **StoreUnAlign**: adds dual-store `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32`.
+      - **Load/Store**: extends `POST_MODE_UPDATE` (including two-operand updates), and adds `POST_MODE_UPDATE_NBYTES` and `UnalignMaskStoreParams`.
+      - **Discrete Store**: adds the interface `tla.scatter`.
+    - **Reg Vector Compute**:
+      - **Basic Arithmetic**: adds `tla.relu`, `tla.prelu`, `tla.leaky_relu`, as well as `tla.addc`, `tla.mull`, and `tla.subc`; `tla.log` supports a SubNormal computation mode.
+      - **Compound Computation**: adds `tla.arch.axpy`, `tla.arch.sub_abs`, `tla.arch.muls_cast`, `tla.arch.sub_exp`, and the fused multiply-add interfaces `tla.arch.mul_inplace_add` and `tla.arch.inplace_mul_add`.
+      - **Reduction Computation**: adds `ReduceMode.PAIR_WISE` and `ReduceMode.INTRA_BLOCK` on `reduce`.
+      - **Data Fill**: `tla.full` supports runtime scalar broadcast.
+      - **Index Operations**: `tla.arange` extends to floating-point types.
+      - **Comparison and Selection**, **Data Rearrangement**, and **Logical Computation**: cover more integer types.
+      - **Data Compression**: adds `tla.unsqueeze`, which builds compressed prefix indices from a mask; `tla.squeeze` extends to 8-, 16-, and 32-bit integers and supports `record_nbytes`; `tla.pack` extends to 64-bit elements, and `tla.unpack` extends to mask inputs as well as 32-to-64-bit widening.
+    - **Type Conversion**: extends SIMD register type conversion; supported directions and parameter combinations are in the [API table](https://gitcode.com/cann/catlass/blob/v2.3.0/python/tla_dsl/docs/en/api/language/simd/type_conversion.md). It also enables already-declared conversions that previously could not be compiled for the device, including `BFloat16` to `Float16`, `Float16` to `Int32`, and conversions between `Float32` or `Int32` and `Int64`. It also extends the AIV scalar conversion `tla.Numeric.to`.
+    - **MaskReg Computation**: adds `generate_mask`, which turns the bit sequence of one DataBlock in a register into a predicate mask.
+  - **SIMT**:
+    - **Vector Computation**: threads can query the warp size and lane index, generate lane masks, and identify active lanes; warp-level cooperation adds register data exchange through the `shuffle_sync` family, `warp_reduce_sync` reductions (sum, maximum, and minimum), and the voting interfaces `vote_ballot_sync`, `vote_all_sync`, and `vote_any_sync`; and adds per-thread `tla.arch.atomic_add`, where the 64-bit integer variant requires GM and the FP16/BF16 variants do not return the previous value.
+    - **Pointer Access**: threads can get the start address of the underlying storage with `tla.Tensor.ptr`, or the address of the first element of the current view with `tla.Tensor.ptr_with_coord`.
+  - **Scalar Compute**: adds the rounding-up division interface `tla.ceil_div`, and `tla.fast_div_get_divisor`, which precomputes parameters for a fixed divisor so that `//` and `%` perform fast unsigned integer division and remainder; adds `tla.arch.bcnt0`, `tla.arch.bcnt1`, `tla.arch.clz`, `tla.arch.sff0`, and `tla.arch.sff1` for `UInt64` bit counts, leading-zero counts, and bit scans; also adds the scalar GM read `tla.arch.load_bypass_dcache` and write `tla.arch.store_bypass_dcache` that bypass the data cache.
+  - **Atomic Operations**: scalar regions inside `tla.vector()` and `tla.cube()` add `tla.arch.atomic_add` and `tla.arch.atomic_exch` to perform atomic addition and exchange on GM; this is a different call entry from the per-thread atomic add in SIMT.
+  - **Synchronization Control**: adds the in-core barrier `tla.data_sync_barrier` with a selectable memory domain; adds the cross-core interface `tla.sync_all`, which synchronizes all AIC and AIV cores in a MIX kernel, and `tla.sync_all_aiv`, which synchronizes all AIVs.
+  - **Cache Control**: adds the data-cache prefetch `tla.arch.dcache_prefetch` and the instruction-cache prefetch `tla.arch.icache_prefetch`, as well as the DCache writeback-and-invalidate interfaces `tla.arch.dcci_cacheline` and `tla.arch.dcci_cachelines`, and `tla.arch.dci`, which invalidates this core's entire DCache without writeback.
+  - **Special Register Access**: adds the CTRL register read `tla.arch.get_ctrl` and the per-field update `tla.arch.set_ctrl`; adds the AIV AR register read `tla.arch.get_ar` and clear `tla.arch.clear_ar`.
+  - **Tool Interfaces**: adds the vector-register and DataBlock byte-size queries `tla.arch.get_vec_len_in_bytes` and `tla.arch.get_datablock_size_in_bytes`; adds the system cycle-counter read `tla.arch.get_system_cycle`.
+  - **Debugging**: `tla.print` works in both SIMD and SIMT regions of `tla.vec.func`; `tla.trap` abnormally terminates the current kernel launch from the device; adds the `tla.prof_scope` profiling interval.
+  - **Framework Capabilities**: MIX kernels support setting the cube-to-vector core ratio explicitly. On the host, `tla.make_tensor` can bind existing device memory together with its layout. On the host, `tla.from_dlpack` can adopt pre-packed 4D zN/nZ tensors from external frameworks. SIMD vector functions can call external functions through `tla.extern`, passing vector arguments and receiving vector return values.
+- More Examples (New Ascend 950 Python Examples)
+  - [Mixed Quant Sparse Flash MLA](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/attention/mixed_quant_sparse_flash_mla/README.md): Implements sparse MLA forward with mixed quantization; the kernel reads and dequantizes KV records on-device and supports sliding-window, compressed, and sparse attention.
+  - [Block Mean Attention Score](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/attention/block_mean_attention_score/README.md): Computes attention probabilities over valid tokens and outputs the mean probability for each query-block and key-block pair.
+  - [Flash Attention Score Batch Invariant](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/attention/flash_attention_score_batch_invariant/README.md): Implements a batch-invariant Flash Attention Score forward pass.
+  - [Batch Invariant Mm](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/matmul/mm_batchinvariant/README.md) and [Batch Invariant Matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/matmul/matmul_batchinvariant/README.md): Provide batch-invariant matrix multiplication for 2D inputs and for inputs with broadcasting across batch dimensions, respectively.
+  - [Fused FFN](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/matmul/fused_ffn/README.md): Fuses the up matmul, activation, and down matmul of an FFN into a single kernel launch, with SiLU, GELU, or SwiGLU activation; the down path selects a basic, StreamK, or full-load implementation based on shape and tiling.
+  - [Batch Invariant Reduce Mean](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/vec/reduce_mean_batch_invariant/README.md): Reduces a `[batch, m, n]` input along a chosen axis, leaving the batch dimension unreduced, with batch-invariant results.
+  - Experimental samples are listed in the [experimental directory](https://gitcode.com/cann/catlass/tree/v2.3.0/examples/python/tla_dsl/experimental).
+- Documentation
+  - Reorganized the [CATLASS Python API Reference](https://gitcode.com/cann/catlass/blob/v2.3.0/python/tla_dsl/docs/en/api/index.md) into language interfaces (computation, transfers, and synchronization) and program lifecycle (kernel entry, compilation, launch, and host tensor binding), and added the [API Quick Reference](https://gitcode.com/cann/catlass/blob/v2.3.0/python/tla_dsl/docs/en/api/quick_reference.md) for looking up interfaces by task and call context.
+  - Added tutorials on [matrix addition](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/dsl_tutorials/tutorial_matrix_add/README.md), [Sort/TopK](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/dsl_tutorials/advanced_impl/sort_topk/README.md), and [merging masked results](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/dsl_tutorials/advanced_impl/mask_merging/README.md), along with the [synchronization guide](https://gitcode.com/cann/catlass/blob/v2.3.0/python/tla_dsl/docs/en/kernel_development/core_concepts/sync.md) covering pipeline dependencies, flags, and mutexes.
+- Bug Fixes & Optimizations
+  - Unified where pipeline identifiers come from: removed the pipeline aliases in `tla.arch` that duplicated `tla.pipes`, so synchronization now uses `tla.pipes` as the single entry point; change references such as `tla.arch.MTE2` to `tla.pipes.MTE2`.
+  - Changed the default rounding mode for SIMD `CastParams` to `CAST_NONE`, and the default saturation mode to `UNKNOWN`; some conversion directions now require `SAT` or `NOSAT` to be specified explicitly.
+  - In C1V1 (AIC:AIV = 1:1), the frontend rejects the L0C-to-UB and L1-to-UB copy routes.
+  - Fixed a UB write conflict between `tla.scatter` and unaligned UPDATE, as well as compilation failures caused by missing core-type annotations on `tla.histograms`, `tla.squeeze`, and `tla.where` when selecting between two masks in MIX kernels.
+  - Fixed packed FP4 transfers that previously produced incorrect data when starting positions, strides, or the valid length of the innermost dimension could not be expressed in whole bytes (such inputs are now explicitly rejected); added on-chip capacity checks to `tla.allocate` and corrected address alignment for L0A/L0B/L0C.
+  - Fixed loss of non-unit strides when binding DLPack buffers as `VectorLayout`, duplicate offset calculation in MX transfers, and missing `l1quant` validation for per-channel quantization.
+  - Fixed a device-compilation failure of Int64 SIMD `tla.arange`.
+  - Optimized host binding and compilation overhead by reusing DLPack tile metadata across matching tensor geometries and caching AST rewrites per function object. The first import now builds the Bitcode cache under a cross-process lock to prevent duplicate concurrent builds.
+  - The Python wheel build enables compiler hardening flags.
+  - Fixed short-window and split-decoding issues in mixed-quantization sparse MLA, and improved forward performance; added input shape validation before device initialization in the `basic_mixed` examples.
+  - Fixed Fused FFN Down computation on empty tail blocks, and a StreamK single-buffer overwrite.
+  - Fixed precision issues in [multi-core Split-K matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/matmul/multi_core_splitk_matmul/README.md) and its tail-split variant.
+
+#### CATLASS C++
+
+- Key Features
+  - The epilogue tile-layer `CopyGm2UbTla` now accepts `DataCopyPadExtParams` to configure padding for GM-to-UB tile transfers.
+- More Examples
+  - [Ascend 950 HiFloat8 Quant Batch Matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/89_ascend950_hif8_quant_batch_matmul/README.md): Multiplies HiFloat8 inputs with FP32 accumulation, applies per-tensor or per-output-channel Fixpipe dequantization, and outputs BF16.
+  - [Ascend 950 BMM Broadcast](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/88_ascend950_bmm_broadcast/README.md): Supports independent batch-dimension broadcasting and transposition for inputs A and B; Bias can be omitted, shared across batches, or supplied per batch; the kernel schedules M/N tiles and supports K-dimension splitting (Split-K) for large K.
+  - [Ascend 950 SYRK](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/84_ascend950_syrk/README.md): Adds batched SYRK with distinct operands (BF16 inputs, FP32 output), as well as single-pass polynomial SYRK and its Split-K variant using BF16 tensors.
+  - [Ascend 950 MX Batch Matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/58_ascend950_mx_batch_matmul/README.md): Adds FP4 MX batch matmul alongside the existing FP8 MX implementation.
+  - [Ascend 950 Basic Conv2D Tla](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/56_ascend950_basic_conv2d_tla/README_en.md): Adds a fused Conv2D + Bias + SiLU implementation on Ascend 950.
+  - [Basic Conv2D](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/33_basic_conv2d/README_en.md): Adds a fused Conv2D + Bias + SiLU implementation on Atlas A2 and Atlas A3.
+- Documentation
+  - Aligned the READMEs, host input checks, and `CanImplement` constraints across Batched Matmul, Matmul Bias, MLA, Flash Attention Infer, Split-K, StreamK, MX, and BMM Broadcast examples, specifying supported data types, layouts, shapes, and alignment requirements.
+- Bug Fixes & Optimizations
+  - Fixed an out-of-bounds GM read when loading bias in [Matmul Bias](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/20_matmul_bias/README_en.md) and an integer overflow that bypassed the L1 capacity check in [Matmul Full LoadA](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/25_matmul_full_loadA/README_en.md).
+  - Fixed precision errors in [Multi-Core Split-K Matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/68_ascend950_multi_core_splitk_matmul/README.md) and [Tail Multi-Core Split-K Matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/69_ascend950_tail_multi_core_splitk_matmul/README.md) and added `CanImplement` input checks; corrected the reduction mask and asynchronous workspace lifetime in [X-Attention](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/78_x_attention/README.md).
+  - Fixed `MakeConv2dParams` reading dilation values from the strides argument and an overflow in convolution layout stride calculations; Conv3D Bias now rejects invalid dimensions that would cause division by zero.
+  - Added checks for the group count in Group GEMM, zero dimensions in `GemmOptions`, UB capacity in Matrix Inverse, and index layout alignment in Sparse Matmul.
+  - Fixed layout construction errors for HSTU split-row blocks, a CacheMode naming conflict in Flash Attention Chunk Prefill, and HiFloat8 decoding issues; corrected build conditions and resource cleanup in affected examples, and fixed profiling read validation and Top-N reporting in `mstuner`.
+  - Fixed the output dtype of the PyTorch interface of [Ascend 950 Weight Quant A8W4 Grouped MX Matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/74_ascend950_weight_quant_a8w4_grouped_mx_matmul/README.md), which did not match the native example.
+
 ### CATLASS 2.2.0
 
 #### CATLASS Python

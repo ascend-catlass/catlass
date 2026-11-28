@@ -2,6 +2,97 @@
 
 ## CATLASS 2.X
 
+### CATLASS 2.3.0
+
+#### CATLASS Python
+
+- 关键特性
+  - **矩阵计算**：面向 Ascend 950，`tla.mmad` 支持 HiFloat8 × HiFloat8、FP32 累加，并在 L0A 为一维 `VectorLayout` 时支持 GEMV。
+  - **数据搬运**：按搬运路径扩展如下。
+    - GM 经 L1 搬入 L0A/L0B：新增 HiFloat8 矩阵数据的搬入支持。
+    - GM 与 UB 双向：新增 HiFloat8 与 `tla.Int4x2` 的双向搬运，并新增 `compact=True` 的紧凑搬运。
+    - UB 搬入 L1：新增 HiFloat8 搬入支持。
+    - GM 搬入 L1：`tla.copy` 支持从三维视图 `(B, M, N)` 将一组矩阵批量做布局转换搬入 L1。
+    - 非对齐数据搬运：`tla.copy` 可通过 `CopyPadParams` 进行非对齐数据搬运，GM 到 L1 支持 `VectorLayout`，GM 到 UB 支持 RowMajor 与 `VectorLayout`。
+    - L2 缓存：`tla.copy` 可通过 `cache_policy` 为本次搬运的 GM 端指定数据是否进入 L2 缓存，`DISABLE` 表示不进入，默认 `NORMAL` 表示进入。
+    - L0C 搬出：搬出至 GM 或 UB 时新增 `f8e4m3fn` 与 `hifloat8` 输出，L0C 到 UB 另支持 `i8`/`u8`；搬出至 L1 时支持 per-tensor 与 per-channel 随路量化，目标布局为 `zN`，目标类型为 `f16`、`bf16` 或 `i8`。
+    - 卷积搬运：支持二维卷积所需的 Img2Col 展开搬运能力，可按卷积几何把 L1 特征图展开搬入 L0A/L0B，支持设置填充值与沿展开矩阵的 M/K 轴重复搬入。
+    - 随路原子写回：UB 到 GM 与 L0C 到 GM 新增按取最大值与取最小值写回。
+  - **SIMD**：
+    - **Reg 数据搬运**：
+      - **LoadAlign**：新增 `DIST_BRC_B8`、`DIST_DS_B8` / `DIST_DS_B16`、`DIST_UNPACK_B8` / `DIST_UNPACK_B32`、`DIST_UNPACK4_B8`，以及双搬入的 `DIST_DINTLV_B8` / `DIST_DINTLV_B16`。
+      - **StoreAlign**：新增 `DIST_PACK4_B32`、`DIST_PACK_B64` 与双搬出的 `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32`。
+      - **LoadUnAlign**：新增双搬入的 `DIST_DINTLV_B8` / `DIST_DINTLV_B16` / `DIST_DINTLV_B32`。
+      - **StoreUnAlign**：新增双搬出的 `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32`。
+      - **Load/Store**：扩展 `POST_MODE_UPDATE`（含双操作数），并新增 `POST_MODE_UPDATE_NBYTES` 与 `UnalignMaskStoreParams`。
+      - **离散搬出**：新增接口 `tla.scatter`。
+    - **Reg 矢量计算**：
+      - **基础算术**：新增 `tla.relu`、`tla.prelu`、`tla.leaky_relu`，以及 `tla.addc`、`tla.mull`、`tla.subc`；`tla.log` 支持 SubNormal 计算方式。
+      - **复合计算**：新增 `tla.arch.axpy`、`tla.arch.sub_abs`、`tla.arch.muls_cast`、`tla.arch.sub_exp` 和融合乘加接口 `tla.arch.mul_inplace_add`、`tla.arch.inplace_mul_add`。
+      - **归约计算**：新增 `reduce` 的 `ReduceMode.PAIR_WISE` 与 `ReduceMode.INTRA_BLOCK`。
+      - **数据填充**：`tla.full` 支持运行期标量广播。
+      - **索引操作**：`tla.arange` 扩展支持浮点类型。
+      - **比较与选择**、**数据重排**与**逻辑计算**：扩展了整数类型覆盖。
+      - **数据压缩**：新增 `tla.unsqueeze`，按掩码生成压缩前缀索引；`tla.squeeze` 扩展支持 8/16/32 位整数，并支持 `record_nbytes`；`tla.pack` 扩展支持 64 位元素，`tla.unpack` 扩展支持 mask 输入以及 32 位到 64 位的位宽扩展。
+    - **类型转换**：扩展 SIMD 寄存器类型转换，支持的方向和参数组合见 [API 表](https://gitcode.com/cann/catlass/blob/v2.3.0/python/tla_dsl/docs/zh/api/language/simd/type_conversion.md)。
+    - **MaskReg 计算**：新增 `generate_mask`，可将寄存器中一个 DataBlock 的位序列转换为掩码。
+  - **SIMT**：
+    - **向量计算**：支持查询 Warp 大小与 Lane 编号、生成 Lane 掩码并查询活跃 Lane；Warp 内协作新增 `shuffle_sync` 系列寄存器数据交换、`warp_reduce_sync` 归约（求和、最大值、最小值）以及投票接口 `vote_ballot_sync`、`vote_all_sync`、`vote_any_sync`；并新增逐线程 `tla.arch.atomic_add`，其中 64 位整数原子加仅支持 GM，FP16/BF16 原子加不返回旧值。
+    - **指针访问**：线程可用 `tla.Tensor.ptr` 取得底层存储的起始地址，也可用 `tla.Tensor.ptr_with_coord` 取得当前视图首个元素的地址。
+  - **标量计算**：新增向上取整除法接口 `tla.ceil_div`，以及 `tla.fast_div_get_divisor`，可为固定除数预计算参数，配合 `//` 与 `%` 实现无符号整数的快速除法与取余；新增 `tla.arch.bcnt0`、`tla.arch.bcnt1`、`tla.arch.clz`、`tla.arch.sff0` 与 `tla.arch.sff1`，用于 `UInt64` 的位计数、前导零计数和位查找；同时新增绕过数据缓存的 GM 标量读取接口 `tla.arch.load_bypass_dcache` 与写入接口 `tla.arch.store_bypass_dcache`。
+  - **原子操作**：在 `tla.vector()` 与 `tla.cube()` 的标量区域内新增 `tla.arch.atomic_add` 与 `tla.arch.atomic_exch`，用于对 GM 执行原子加与原子交换；这与 SIMT 中的逐线程原子加是不同的调用入口。
+  - **同步控制**：新增按存储域同步的核内屏障 `tla.data_sync_barrier`；新增核间同步接口 `tla.sync_all`，同步 MIX Kernel 的全部 AIC 与 AIV，`tla.sync_all_aiv` 同步全部 AIV。
+  - **缓存控制**：新增数据缓存预取接口 `tla.arch.dcache_prefetch` 与指令缓存预取接口 `tla.arch.icache_prefetch`，以及将 DCache 写回并失效的接口 `tla.arch.dcci_cacheline`、`tla.arch.dcci_cachelines`，和仅失效本核整个 DCache、不写回的接口 `tla.arch.dci`。
+  - **特殊寄存器访问**：新增 CTRL 寄存器读取接口 `tla.arch.get_ctrl` 与按字段更新接口 `tla.arch.set_ctrl`；新增 AIV 上 AR 寄存器的读取 `tla.arch.get_ar` 与清零 `tla.arch.clear_ar`。
+  - **工具接口**：新增 VL 与 DataBlock 字节数查询接口 `tla.arch.get_vec_len_in_bytes`、`tla.arch.get_datablock_size_in_bytes`；新增系统计数器读取接口 `tla.arch.get_system_cycle`。
+  - **调试接口**：`tla.print` 支持在 `tla.vec.func` 的 SIMD 与 SIMT 区域内打印；`tla.trap` 支持在设备侧异常终止当前 Kernel 执行；新增 `tla.prof_scope` 性能采集区间。
+  - **框架能力**：支持显式设置 MIX Kernel 的 CV 配比。Host 侧可用 `tla.make_tensor` 直接绑定已有设备内存与布局。Host 侧可用 `tla.from_dlpack` 接入外部框架预打包的四维 zN/nZ 张量。SIMD 向量函数内可通过 `tla.extern` 调用外部函数，并传递向量参数与返回值。
+- 更多样例（新增 Ascend 950 Python 样例）
+  - [Mixed Quant Sparse Flash MLA](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/attention/mixed_quant_sparse_flash_mla/README.md)：实现混合量化稀疏 MLA 前向，在核内读取并反量化 KV，支持滑动窗口、压缩和稀疏注意力。
+  - [Block Mean Attention Score](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/attention/block_mean_attention_score/README.md)：对有效 token 计算注意力概率，输出每对 Query 块和 Key 块的平均概率，用于块级注意力评分。
+  - [Flash Attention Score Batch Invariant](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/attention/flash_attention_score_batch_invariant/README.md)：满足 batch 一致性的 Flash Attention Score 前向。
+  - [Batch Invariant Mm](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/matmul/mm_batchinvariant/README.md) 与 [Batch Invariant Matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/matmul/matmul_batchinvariant/README.md)：分别实现满足 batch 一致性的二维矩阵乘与带 batch 广播的矩阵乘。
+  - [Fused FFN](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/matmul/fused_ffn/README.md)：在一次 Kernel 启动内完成 Up Matmul、激活与 Down Matmul 的融合 FFN，支持 SiLU、GELU 与 SwiGLU 三种激活，Down 侧按 shape 与 Tiling 自动选择 Basic、StreamK 或全载实现。
+  - [Batch Invariant Reduce Mean](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/vec/reduce_mean_batch_invariant/README.md)：对 `[batch, m, n]` 输入沿指定轴求均值，batch 维不参与归约，结果满足 batch 一致性。
+  - 实验性样例见 [experimental 目录](https://gitcode.com/cann/catlass/tree/v2.3.0/examples/python/tla_dsl/experimental)。
+- 文档资料
+  - 重构 [CATLASS Python API 参考](https://gitcode.com/cann/catlass/blob/v2.3.0/python/tla_dsl/docs/zh/api/index.md)，按“语言接口”与“程序生命周期”划分结构，分别对应计算、搬运与同步接口，以及 Kernel 入口、编译启动和 Host 张量绑定；并新增按任务和调用上下文查找接口的 [API 速查](https://gitcode.com/cann/catlass/blob/v2.3.0/python/tla_dsl/docs/zh/api/quick_reference.md)。
+  - 新增[矩阵加法入门](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/dsl_tutorials/tutorial_matrix_add/README.md)、[Sort/TopK](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/dsl_tutorials/advanced_impl/sort_topk/README.md) 与[掩码结果合并](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/dsl_tutorials/advanced_impl/mask_merging/README.md)教程，以及[同步使用指南](https://gitcode.com/cann/catlass/blob/v2.3.0/python/tla_dsl/docs/zh/kernel_development/core_concepts/sync.md)（说明流水依赖、同步标志和互斥操作的使用方式）。
+- Bugfix&优化
+  - 统一同步管线标识的获取入口：移除 `tla.arch` 中与 `tla.pipes` 重复的管线别名，同步操作所需的管线标识统一通过 `tla.pipes` 获取，例如将 `tla.arch.MTE2` 改为 `tla.pipes.MTE2`。
+  - 将 SIMD `CastParams` 的默认舍入模式调整为 `CAST_NONE`，默认饱和模式为 `UNKNOWN`；部分转换方向现在需要显式指定 `SAT` 或 `NOSAT`。
+  - 在 C1V1（AIC:AIV = 1:1）下，前端拒绝 L0C 到 UB 与 L1 到 UB 通路。
+  - 修复 `tla.scatter` 与非对齐 UPDATE 之间的 UB 写冲突，以及 MIX Kernel 中 `tla.histograms`、`tla.squeeze` 和选择两个 Mask 的 `tla.where` 因缺少核类型标注导致的编译失败。
+  - 修复 packed FP4 搬运在起始位置、跨度或最内维有效长度无法按整字节表示时产生错误数据的问题，现对该类输入显式报错；同时为 `tla.allocate` 增加片上容量检查，并修正 L0A/L0B/L0C 的地址对齐规则。
+  - 修复以 `VectorLayout` 绑定 DLPack 时丢失非单位步长、MX 搬运重复计算偏移及 per-channel 量化缺少 `l1quant` 校验的问题。
+  - 修复 Int64 SIMD `tla.arange` 在设备侧编译失败的问题。
+  - 优化 Host 绑定与编译开销：按张量几何信息复用 DLPack Tile 元数据，按函数对象复用 AST 改写结果，首次导入时自动构建 Bitcode 缓存并通过跨进程锁避免并发重复构建。
+  - 为 Python wheel 启用安全编译选项。
+  - 修复混合量化稀疏 MLA 在短窗口和拆分解码场景下的问题，并优化前向性能，为 `basic_mixed` 样例新增设备初始化前的输入形状校验。
+  - 修复 Fused FFN Down 在空尾块上的计算问题，以及 StreamK 单缓冲覆盖问题。
+  - 修复 [多核 Split-K 矩阵乘](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/python/tla_dsl/tla/kernel/matmul/multi_core_splitk_matmul/README.md) 及其尾块切分变体的精度问题。
+
+#### CATLASS C++
+
+- 关键特性
+  - Epilogue Tile 层的 `CopyGm2UbTla` 支持传入 `DataCopyPadExtParams`，用于配置 GM 到 UB 的 Tile 搬运填充。
+- 更多样例
+  - [Ascend 950 HiFloat8 Quant Batch Matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/89_ascend950_hif8_quant_batch_matmul/README.md)：以 HiFloat8 为输入、FP32 为累加类型，通过 Fixpipe 按张量（per-tensor）或按输出通道（per-channel）反量化，输出 BF16。
+  - [Ascend 950 BMM Broadcast](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/88_ascend950_bmm_broadcast/README.md)：输入 A、B 各自支持沿 batch 维广播且可独立转置；Bias 支持省略、跨 batch 共享或逐 batch 指定；Kernel 按 M/N 分块调度，大 K 场景可沿 K 维拆分（Split-K）计算。
+  - [Ascend 950 SYRK](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/84_ascend950_syrk/README.md)：新增异操作数批量 SYRK（BF16 输入、FP32 输出），以及单遍多项式 SYRK 与其 Split-K 实现（BF16 张量）。
+  - [Ascend 950 MX Batch Matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/58_ascend950_mx_batch_matmul/README.md)：在已有 FP8 MX 批量矩阵乘的基础上新增 FP4 MX 批量矩阵乘。
+  - [Ascend 950 Basic Conv2D Tla](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/56_ascend950_basic_conv2d_tla/README.md)：新增面向 Ascend 950 的 Conv2D + Bias + SiLU 融合实现。
+  - [Basic Conv2D](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/33_basic_conv2d/README.md)：新增面向 Atlas A2/A3系列产品的 Conv2D + Bias + SiLU 融合实现。
+- 文档资料
+  - 对齐批量矩阵乘、Matmul Bias、MLA、Flash Attention Infer、Split-K、StreamK、MX 和 BMM Broadcast 等样例的 README、Host 输入检查与 `CanImplement`，明确数据类型、布局、形状和对齐要求。
+- Bugfix&优化
+  - 修复 [Matmul Bias](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/20_matmul_bias/README.md) 搬运 Bias 时越界读取 GM 的问题，以及 [Matmul Full LoadA](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/25_matmul_full_loadA/README.md) 中因整数溢出导致 L1 容量检查失效的问题。
+  - 修复[多核 Split-K 矩阵乘](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/68_ascend950_multi_core_splitk_matmul/README.md)与[尾块多核 Split-K 矩阵乘](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/69_ascend950_tail_multi_core_splitk_matmul/README.md)的精度问题并新增 `CanImplement` 输入检查；修正 [X-Attention](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/78_x_attention/README.md) 的归约掩码及异步执行时的工作区生命周期。
+  - 修复 `MakeConv2dParams` 误将步长参数用作膨胀率以及卷积布局步长计算溢出的问题，并在 Conv3D Bias 中拦截可能导致除零的非法维度。
+  - 新增 Group GEMM 的分组数检查、`GemmOptions` 的零维度检查、Matrix Inverse 的 UB 容量检查，以及 Sparse Matmul 的索引布局对齐检查。
+  - 修复 HSTU 分行计算的布局构造错误、Flash Attention Chunk Prefill 的 CacheMode 命名冲突及 HiFloat8 解码问题；修正部分样例的构建条件与资源释放逻辑，并修复 `mstuner` 的性能数据读取校验与 Top-N 结果显示问题。
+  - 修复 [Ascend 950 Weight Quant A8W4 Grouped MX Matmul](https://gitcode.com/cann/catlass/blob/v2.3.0/examples/74_ascend950_weight_quant_a8w4_grouped_mx_matmul/README.md) 的 PyTorch 接口输出类型与原生样例不一致的问题。
+
 ### CATLASS 2.2.0
 
 #### CATLASS Python
