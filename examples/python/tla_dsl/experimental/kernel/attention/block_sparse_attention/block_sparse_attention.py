@@ -306,6 +306,11 @@ def block_sparse_attention_kernel(
         tla.cross_core_set_flag(sm_ready_mm2_2, tla.pipes.MTE1)
 
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         tla.cross_core_set_flag(qk_ready_0, tla.pipes.VECTOR)
         tla.cross_core_set_flag(qk_ready_1, tla.pipes.VECTOR)
 
