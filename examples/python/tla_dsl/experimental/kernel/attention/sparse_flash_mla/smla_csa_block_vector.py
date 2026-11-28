@@ -80,7 +80,6 @@ def init_output_gm(
             tla.tile_view(ub, tla.make_shape(VL), tla.make_coord(c)).store(
                 zero,
                 params=tla.params.UnalignStoreParams(),
-                mask=zmask,
             )
         tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
     # OT：SetFlag<V_MTE3>(SYNC_ID); WaitFlag<V_MTE3>(SYNC_ID)
@@ -424,20 +423,14 @@ def vec_init_from_sinks(
                         ub_max_r.store(
                             ub_sink_r.load(params=brc),
                             params=tla.params.UnalignStoreParams(),
-                            mask=one_mask,
                         )
-                        ub_sum_r.store(
-                            one, params=tla.params.UnalignStoreParams(), mask=one_mask
-                        )
+                        ub_sum_r.store(one, params=tla.params.UnalignStoreParams())
                     else:
                         ub_max_r.store(
                             minreg,
                             params=tla.params.UnalignStoreParams(),
-                            mask=one_mask,
                         )
-                        ub_sum_r.store(
-                            zero, params=tla.params.UnalignStoreParams(), mask=one_mask
-                        )
+                        ub_sum_r.store(zero, params=tla.params.UnalignStoreParams())
                     if clear_o == 1:
                         for c in tla.range(HEAD_DIM // VL):
                             ub_o_c = tla.tile_view(
@@ -476,6 +469,11 @@ def process_vec1(
     c0 = 0
     c1 = 1
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         sub = tla.arch.sub_block_idx()
         ub_s = _ub_s(bufs, rows, slot_s)
         ub_p = _ub_p(bufs, rows)
@@ -680,16 +678,16 @@ def process_vec1(
 
                         tla.tile_view(
                             ub_max, tla.make_shape(1), tla.make_coord(r0)
-                        ).store(m0, params=ust, mask=one_mask)
+                        ).store(m0, params=ust)
                         tla.tile_view(
                             ub_max, tla.make_shape(1), tla.make_coord(r1)
-                        ).store(m1, params=ust, mask=one_mask)
+                        ).store(m1, params=ust)
                         tla.tile_view(
                             ub_max, tla.make_shape(1), tla.make_coord(r2)
-                        ).store(m2, params=ust, mask=one_mask)
+                        ).store(m2, params=ust)
                         tla.tile_view(
                             ub_max, tla.make_shape(1), tla.make_coord(r3)
-                        ).store(m3, params=ust, mask=one_mask)
+                        ).store(m3, params=ust)
 
                         e0 = tla.exp(tla.sub(e0, m0, mask=preg), mask=preg)
                         o0 = tla.exp(tla.sub(o0, m0, mask=preg), mask=preg)
@@ -756,16 +754,16 @@ def process_vec1(
 
                         tla.tile_view(
                             ub_sum, tla.make_shape(1), tla.make_coord(r0)
-                        ).store(s0, params=ust, mask=one_mask)
+                        ).store(s0, params=ust)
                         tla.tile_view(
                             ub_sum, tla.make_shape(1), tla.make_coord(r1)
-                        ).store(s1, params=ust, mask=one_mask)
+                        ).store(s1, params=ust)
                         tla.tile_view(
                             ub_sum, tla.make_shape(1), tla.make_coord(r2)
-                        ).store(s2, params=ust, mask=one_mask)
+                        ).store(s2, params=ust)
                         tla.tile_view(
                             ub_sum, tla.make_shape(1), tla.make_coord(r3)
-                        ).store(s3, params=ust, mask=one_mask)
+                        ).store(s3, params=ust)
                     for rt in tla.range(rows - n4 * 4):
                         r = n4 * 4 + rt
                         et, ot = tla.tile_view(
@@ -788,7 +786,7 @@ def process_vec1(
                         )
                         tla.tile_view(
                             ub_max, tla.make_shape(1), tla.make_coord(r)
-                        ).store(mt, params=ust, mask=one_mask)
+                        ).store(mt, params=ust)
                         et = tla.exp(tla.sub(et, mt, mask=preg), mask=preg)
                         ot = tla.exp(tla.sub(ot, mt, mask=preg), mask=preg)
                         st = tla.add(et, ot, mask=preg).reduce(
@@ -806,7 +804,7 @@ def process_vec1(
                         )
                         tla.tile_view(
                             ub_sum, tla.make_shape(1), tla.make_coord(r)
-                        ).store(st, params=ust, mask=one_mask)
+                        ).store(st, params=ust)
                 else:
                     n_even = (tn + 1) // 2
                     n_odd = tn // 2
@@ -833,7 +831,7 @@ def process_vec1(
                         )
                         tla.tile_view(
                             ub_max, tla.make_shape(1), tla.make_coord(r)
-                        ).store(ml, params=ust, mask=one_mask)
+                        ).store(ml, params=ust)
                         el = tla.exp(tla.sub(el, ml, mask=preg), mask=preg)
                         ol = tla.exp(tla.sub(ol, ml, mask=preg), mask=preg)
                         sl = tla.add(el, ol, mask=preg).reduce(
@@ -851,7 +849,7 @@ def process_vec1(
                         )
                         tla.tile_view(
                             ub_sum, tla.make_shape(1), tla.make_coord(r)
-                        ).store(sl, params=ust, mask=one_mask)
+                        ).store(sl, params=ust)
                 tla.local_mem_bar(
                     tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
                 )
@@ -910,12 +908,10 @@ def process_vec1(
                         ub_max_r.store(
                             new_max,
                             params=tla.params.UnalignStoreParams(),
-                            mask=one_mask,
                         )
                         ub_dm_r.store(
                             tla.exp(tla.sub(old_max, new_max, mask=preg), mask=preg),
                             params=tla.params.UnalignStoreParams(),
-                            mask=one_mask,
                         )
                     tla.local_mem_bar(
                         tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
@@ -991,7 +987,6 @@ def process_vec1(
                         ub_sum_b.store(
                             new_sum,
                             params=tla.params.UnalignStoreParams(),
-                            mask=one_mask,
                         )
                     tla.local_mem_bar(
                         tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
@@ -1021,14 +1016,12 @@ def process_vec1(
                             ub_max_r.store(
                                 new_max,
                                 params=tla.params.UnalignStoreParams(),
-                                mask=one_mask,
                             )
                             ub_dm_r.store(
                                 tla.exp(
                                     tla.sub(old_max, new_max, mask=preg), mask=preg
                                 ),
                                 params=tla.params.UnalignStoreParams(),
-                                mask=one_mask,
                             )
                         tla.local_mem_bar(
                             tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
@@ -1079,7 +1072,6 @@ def process_vec1(
                             ub_sum_b.store(
                                 new_sum,
                                 params=tla.params.UnalignStoreParams(),
-                                mask=one_mask,
                             )
                         tla.local_mem_bar(
                             tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
@@ -1118,14 +1110,12 @@ def process_vec1(
                             ub_max_r.store(
                                 new_max,
                                 params=tla.params.UnalignStoreParams(),
-                                mask=one_mask,
                             )
                             ub_dm_r.store(
                                 tla.exp(
                                     tla.sub(old_max, new_max, mask=preg), mask=preg
                                 ),
                                 params=tla.params.UnalignStoreParams(),
-                                mask=one_mask,
                             )
                         tla.local_mem_bar(
                             tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
@@ -1197,7 +1187,6 @@ def process_vec1(
                             ub_sum_b.store(
                                 new_sum,
                                 params=tla.params.UnalignStoreParams(),
-                                mask=one_mask,
                             )
                         tla.local_mem_bar(
                             tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
@@ -1378,6 +1367,11 @@ def process_vec2_full_opt(
 ):
     """Fused PV accumulation + optional last-tile normalize & L2-bypass copy_out."""
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         sub = tla.arch.sub_block_idx()
         dm_ptr = bufs.ub_dm + slot_dm * STATE_SLOT_STRIDE
         sum_ptr = bufs.ub_sum + slot_dm * STATE_SLOT_STRIDE
@@ -1717,10 +1711,10 @@ def bc_reinit_stats(bufs, rows, slot=0):
             minreg = tla.full(MIN_F, dtype=tla.Float32)
             for r in tla.range(rows):
                 tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r)).store(
-                    minreg, params=tla.params.UnalignStoreParams(), mask=one_mask
+                    minreg, params=tla.params.UnalignStoreParams()
                 )
                 tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r)).store(
-                    zero, params=tla.params.UnalignStoreParams(), mask=one_mask
+                    zero, params=tla.params.UnalignStoreParams()
                 )
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
@@ -1951,17 +1945,17 @@ def bc_merge_prev(sync, bufs, bc_ws, rows, slot=0):
                 w_c = tla.div(num_c, z_sum, mask=preg)
                 merged_lse = tla.add(tla.log(z_sum, mask=preg), m_new, mask=preg)
                 tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r)).store(
-                    merged_lse, params=tla.params.UnalignStoreParams(), mask=one_mask
+                    merged_lse, params=tla.params.UnalignStoreParams()
                 )
                 tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r)).store(
-                    one, params=tla.params.UnalignStoreParams(), mask=one_mask
+                    one, params=tla.params.UnalignStoreParams()
                 )
                 tla.tile_view(ub_bc_w, tla.make_shape(1), tla.make_coord(r)).store(
-                    w_p, params=tla.params.UnalignStoreParams(), mask=one_mask
+                    w_p, params=tla.params.UnalignStoreParams()
                 )
                 tla.tile_view(
                     ub_bc_w, tla.make_shape(1), tla.make_coord(rows8 + r)
-                ).store(w_c, params=tla.params.UnalignStoreParams(), mask=one_mask)
+                ).store(w_c, params=tla.params.UnalignStoreParams())
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         # ---- per-seg prevO 拷入 + 加权合并（静态展开 4 段）----
         # 各段 vec.func 尾部自带 VEC_STORE->VEC_LOAD bar（覆盖 ub_o 段 store ->
@@ -1997,6 +1991,11 @@ def bmm2_data_copy_out(
     """
     c0 = 0
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         sub = tla.arch.sub_block_idx()
         ub_o = tla.make_tensor(
             bufs.ub_o,
@@ -2139,7 +2138,6 @@ def lse_copy_out(
                 tla.tile_view(ub_lse, tla.make_shape(1), tla.make_coord(r)).store(
                     val,
                     params=tla.params.UnalignStoreParams(),
-                    mask=one_mask,
                 )
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         tla.set_flag(sync.lse_v_mte3)
@@ -2326,6 +2324,11 @@ def fd_merge_task(
     o_den = 3 * splits * slot
     o_sink = (3 * splits + 1) * slot
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         sub = tla.arch.sub_block_idx()
         # ---- MTE2：各 split 的 max/sum（+ sink 本子块的 rows 行）----
         # 同步一律走 m_o16 mutex（MTE2/V/MTE3 三段交接），不新增事件 id：CSA
@@ -2451,7 +2454,7 @@ def fd_merge_task(
                         ei = tla.where(alive, ei, zero)
                         tla.tile_view(
                             ub_ee[i], tla.make_shape(1), tla.make_coord(r)
-                        ).store(ei, params=ustore, mask=one_mask)
+                        ).store(ei, params=ustore)
                         den = tla.add(den, tla.mul(ei, sm, mask=preg), mask=preg)
                     if tla.const_expr(has_sinks == 1):
                         sk2 = tla.tile_view(
@@ -2464,13 +2467,13 @@ def fd_merge_task(
                         )
                     den = tla.max(den, one, mask=preg)
                     tla.tile_view(ub_den_t, tla.make_shape(1), tla.make_coord(r)).store(
-                        den, params=ustore, mask=one_mask
+                        den, params=ustore
                     )
                     tla.tile_view(ub_max0, tla.make_shape(1), tla.make_coord(r)).store(
-                        mrun, params=ustore, mask=one_mask
+                        mrun, params=ustore
                     )
                     tla.tile_view(ub_sum0, tla.make_shape(1), tla.make_coord(r)).store(
-                        den, params=ustore, mask=one_mask
+                        den, params=ustore
                     )
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         sync.m_o16.unlock(pipe=tla.pipes.VECTOR)
