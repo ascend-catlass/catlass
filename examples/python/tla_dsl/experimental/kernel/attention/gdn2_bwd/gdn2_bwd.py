@@ -2463,7 +2463,6 @@ def reduce_kernel(
                             all63 = tla.create_mask(
                                 pattern=tla.mask.ALL, dtype=tla.Float32
                             )
-                            one63 = tla.update_mask(1, dtype=tla.Float32)[0]
                             for rr_L1536 in tla.range(32):
                                 acc2 = (
                                     sub(th63, rr_L1536, 0, 1, 64).load()
@@ -2482,7 +2481,6 @@ def reduce_kernel(
                                 ).store(
                                     sc63,
                                     params=tla.params.UnalignStoreParams(),
-                                    mask=one63,
                                 )
                     with tla.vec.func(mode="simd"):
                         # order the unaligned lane stores above against this load
