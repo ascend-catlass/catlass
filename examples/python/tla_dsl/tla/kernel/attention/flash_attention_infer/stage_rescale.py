@@ -29,6 +29,11 @@ def _rescale_stage(
     c0 = 0
     c1 = 1
     with tla.vector():
+        tla.arch.set_ctrl(
+            tla.params.CTRLValue(
+                saturation_strategy=tla.params.OverrideStrategy.USE_API
+            )
+        )
         oShapeColDe = tla.as_numeric(ctx.embed_)
         gm_o = tla.make_tensor(
             attentionOut.ptr + task.qBOffset + task.qHeadIdx * ctx.qNOffset,
