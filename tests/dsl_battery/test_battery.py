@@ -911,6 +911,33 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "flash-attention-score-batch-invariant-fp16-s1",
         [[fa_score, "--dtype", "fp16", "--sparse", "1", *dev]],
     )
+    fa_grad = (
+        "tla/kernel/attention/flash_attention_score_grad_batch_consistent"
+        "/flash_attention_score_grad_batch_consistent.py"
+    )
+    # The CLI checks reference accuracy and whole-batch versus per-sample bits.
+    for suffix, options in (
+        ("dense-bnsd", ["--layout", "BNSD", "--dtype", "bf16", "--sparse", "0"]),
+        (
+            "causal-rectangular-bsnd",
+            ["--layout", "BSND", "--dtype", "fp16", "--sparse", "3",
+             "--qseqlen", "257", "--kvseqlen", "129"],
+        ),
+        (
+            "causal-square-mirror",
+            ["--sparse", "3", "--qseqlen", "1536", "--kvseqlen", "1536",
+             "--headnum", "16", "--kvheadnum", "2"],
+        ),
+        (
+            "dense-single-q-shard",
+            ["--dtype", "fp16", "--qseqlen", "128", "--kvseqlen", "128",
+             "--headnum", "2", "--kvheadnum", "2", "--headdim", "64"],
+        ),
+    ):
+        yield (
+            f"flash-attention-score-grad-batch-consistent-{suffix}",
+            [[fa_grad, "--batch", "2", *options, *dev]],
+        )
     yield (
         "lazy-conditions",
         [["dsl_tutorials/lazy_conditions/lazy_conditions.py", *dev]],
@@ -1862,3 +1889,46 @@ def test_case(case_id: str, device: int) -> None:
                     pytest.skip(str(exc))
             raise
         assert rc == 0, f"{argv[0]} {' '.join(argv[1:])} exited {rc}"
+
+
+@pytest.mark.parametrize("q_len", [128, 127], ids=["full-tile", "tail-tile"])
+def test_flash_attention_grad_bf16_midpoint(q_len: int, device: int) -> None:
+    import example_runner
+    import torch
+
+    script = example_runner.resolve_script(
+        "tla/kernel/attention/flash_attention_score_grad_batch_consistent"
+        "/flash_attention_score_grad_batch_consistent.py"
+    )
+    backward = example_runner.load_example(script)
+    npu = f"npu:{device}"
+    torch.npu.set_device(npu)
+    query = torch.zeros((1, 1, q_len, 128), dtype=torch.bfloat16, device=npu)
+    key = torch.zeros((1, 1, 128, 128), dtype=query.dtype, device=npu)
+    value = torch.zeros_like(key)
+    dy = torch.zeros_like(query)
+    out = torch.zeros_like(query)
+    stats = torch.zeros((1, 1, q_len, 8), dtype=torch.float32, device=npu)
+    key[0, 0, 0, 0] = 1.0
+    value[0, 0, 0, 0] = 128.0
+    value[0, 0, 1:97, 0] = -2.0
+    out[..., 0] = -0.5
+    dy[0, 0, 0, 0] = 1.0
+    dy[0, 0, 1, 0] = -1.0
+
+    # Uniform attention gives P = 1/128. The first key's dS is
+    # ±(128 + 0.5)/128, exactly halfway between two BF16 values.
+    # Only that key contributes to dQ, so dQ exposes the rounding directly.
+    dq, *_ = backward.run(
+        query,
+        key,
+        value,
+        dy,
+        1,
+        "BNSD",
+        attention_in=out,
+        softmax_max=stats,
+        softmax_sum=torch.full_like(stats, 128.0),
+        scale_value=1.0,
+    )
+    assert dq[0, 0, :2, 0].tolist() == [1.0, -1.0]
