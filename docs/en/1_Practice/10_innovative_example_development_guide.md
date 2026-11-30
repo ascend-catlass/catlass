@@ -99,17 +99,42 @@ include/catlass/epilogue/block/
 └── block_epilogue_per_token_dequant_tla.hpp # BlockEpilogue reused from example 42
 ```
 
-**Project registration (easy to miss):** Creating the example directory and its local `CMakeLists.txt` is not enough. The top-level [`examples/CMakeLists.txt`](../../../examples/CMakeLists.txt) decides which examples are built via `EXAMPLE_ATLASA2` / `EXAMPLE_ASCEND950`; if the example name is not appended to the matching list, `bash scripts/build.sh <example_name>` will not find the target. Register by product form, for example on Atlas A2 and Atlas A3:
+#### Create and run a new example
 
-```diff
-set(EXAMPLE_ATLASA2
-    00_basic_matmul
-    # ...
-+   44_quant_matmul_full_loadA_tla
-)
-```
+Choose an existing example that matches your operator and device architecture. The following steps use `44_quant_matmul_full_loadA_tla` on Atlas A2 and Atlas A3. Verify that the new example builds and runs independently before modifying the operator implementation.
 
-For Ascend 950 examples, append to `EXAMPLE_ASCEND950` instead. For the local `CMakeLists.txt` pattern and the full registration steps, see [Host-side Example Assembly - Build and Run](./02_host_example_assembly.md#build-and-run).
+1. After setting up the CANN environment, create a new example directory from the repository root and copy the source file. Use `quant_matmul_full_loadA_demo` as both the practice directory name and the build target name.
+
+   ```bash
+   mkdir examples/quant_matmul_full_loadA_demo
+   cp examples/44_quant_matmul_full_loadA_tla/quant_matmul_full_loadA_tla.cpp examples/quant_matmul_full_loadA_demo/
+   ```
+
+2. Create `examples/quant_matmul_full_loadA_demo/CMakeLists.txt` with the following contents. The first line marks the source file as Ascend C, and the second calls `catlass_example_add_executable` to register the executable target. This example implements a fused Cube and Vector operator and follows `44_quant_matmul_full_loadA_tla` in passing `mix` as the second argument.
+
+   ```cmake
+   set_source_files_properties(quant_matmul_full_loadA_tla.cpp PROPERTIES LANGUAGE ASC)
+   catlass_example_add_executable(quant_matmul_full_loadA_demo mix quant_matmul_full_loadA_tla.cpp)
+   ```
+
+3. Add `quant_matmul_full_loadA_demo` to the `EXAMPLE_ATLASA2` list in [`examples/CMakeLists.txt`](../../../examples/CMakeLists.txt) so the build system loads the new directory. For an Ascend 950 example, start from an example that supports that platform, register the directory in `EXAMPLE_ASCEND950`, and add `-DCATLASS_ARCH=3510` to the build command. For more configuration details, see [Host-side Example Assembly - Build and Run](./02_host_example_assembly.md#build-and-run).
+
+4. Build and run the new target from the repository root. The first three arguments are the matrix dimensions M, N, and K. The last argument is the device ID. If device 0 is unavailable, replace the final `0` with the ID of an available device.
+
+   ```bash
+   bash scripts/build.sh quant_matmul_full_loadA_demo -DCATLASS_ARCH=2201
+   ```
+
+After the build succeeds, enter the output directory and run the new example.
+
+   ```bash
+   cd output/bin
+   ./quant_matmul_full_loadA_demo 512 4096 1024 0
+   ```
+
+5. Confirm that the program prints `Compare success.`, indicating that the operator output passed the precision check against the reference result.
+
+The new example now runs the implementation from `44_quant_matmul_full_loadA_tla`. To develop your own example, first select and assemble the components on the host side. Then examine how the existing kernel coordinates those components to decide whether the kernel needs changes. After modifying the operator, update the verification code for the new input constraints and reference results, then rebuild and rerun the example.
 
 ### Host-Side Assembly
 
