@@ -37,6 +37,7 @@ from __future__ import annotations
 import ctypes
 import os
 import struct
+import warnings
 from collections import OrderedDict, deque
 from dataclasses import dataclass
 
@@ -2786,33 +2787,45 @@ def _artifact_key(trans_b, out_e5m2, decode_a, decode_b, a_dtype, b_dtype, tilin
 
 
 def _resolve_stream(device):
-    """Current NPU stream handle, without building or probing a Stream.
+    """Current NPU stream handle, draining torch_npu's async TaskQueue first.
 
     ``torch.npu.current_stream(d).npu_stream`` allocates a Stream object every
-    call (~3 us on the launch hot path). ``_npu_getCurrentRawStreamNoWait``
-    returns the very same ACL stream pointer without the stream-progress probe
-    the non-NoWait variant performs -- that probe waits on the just-recorded
-    timing event and reintroduces the launch gap this fast path removes. The
-    launch stays on torch's stream, so events and later torch ops stay ordered.
+    call (~3 us on the launch hot path). ``_npu_getCurrentRawStream`` returns
+    the same ACL stream pointer without constructing a Stream object while still
+    draining torch_npu's host-side async TaskQueue onto that ACL stream.
 
-    The fast query is used only after it has been observed to agree with the
-    public API for this device; a missing/zero/raising result falls back to
-    ``torch.npu.current_stream(d).npu_stream`` on that call, so the launch can
-    never silently target a stream the caller's events are not on.
+    Draining the TaskQueue before ``acl.rt.launch_kernel_with_host_args`` is
+    required for correctness: raw ACL launches bypass torch_npu's TaskQueue, so
+    using ``_npu_getCurrentRawStreamNoWait`` allows the kernel to overtake
+    earlier torch ops (such as input preparation, ``_ntb_pack_cached``, or the
+    ``torch.zeros`` output memsets) and have its output overwritten with zeros.
 
-    ``CATLASS_HOST_STREAM_QUERY=wait`` switches to the non-NoWait query. That one
-    also waits for the caller's pending stream work, which keeps a raw ACL launch
-    from overtaking an event the caller recorded just before calling us -- the
-    cause of event windows collapsing to ~0.25 us on loaded hosts (WALL_LOG.md
-    §6). It costs ~0.3 us when nothing is pending and up to the pending memsets'
-    duration otherwise, so the default keeps the cheap query.
+    ``CATLASS_HOST_STREAM_QUERY=nowait`` opts into the NoWait query for
+    diagnostic use only; the default (``wait``) keeps raw ACL launches strictly
+    ordered after prior torch_npu ops.
     """
     d = int(device)
-    if _STREAM_QUERY_MODE == "wait":
+    if _STREAM_QUERY_MODE != "nowait":
+        err = None
         try:
-            return int(torch_npu._C._npu_getCurrentRawStream(d))
-        except Exception:
-            return int(torch.npu.current_stream(d).npu_stream)
+            raw = int(torch_npu._C._npu_getCurrentRawStream(d))
+        except Exception as exc:
+            raw = 0
+            err = exc
+        if raw:
+            return raw
+        global _STREAM_FALLBACK_WARNED
+        if not _STREAM_FALLBACK_WARNED:
+            _STREAM_FALLBACK_WARNED = True
+            warnings.warn(
+                f"gmm_swiglu_mx_quant: _npu_getCurrentRawStream({d}) unavailable "
+                f"(raw={raw}, err={err!r}); falling back to synchronized stream.",
+                RuntimeWarning,
+                stacklevel=2,
+            )
+        cur_stream = torch.npu.current_stream(d)
+        cur_stream.synchronize()
+        return int(cur_stream.npu_stream)
     ok = _STREAM_FAST_OK.get(d)
     if ok is None:
         raw = None
@@ -2836,9 +2849,11 @@ def _resolve_stream(device):
 
 # Device -> whether the cheap raw stream query agreed with the public API.
 _STREAM_FAST_OK: dict = {}
-# "nowait" (default, cheapest) or "wait" (ordering-safe for event timing).
+_STREAM_FALLBACK_WARNED = False
+# "wait" (default, ordering-safe: drains torch_npu's async TaskQueue before raw
+# ACL launch) or "nowait" (opt-in diagnostic only).
 _STREAM_QUERY_MODE = os.environ.get(
-    "CATLASS_HOST_STREAM_QUERY", "nowait"
+    "CATLASS_HOST_STREAM_QUERY", "wait"
 ).strip().lower()
 
 
@@ -3150,12 +3165,6 @@ def run(a, b, mx_scale_a, mx_scale_b, group_list, transB=True):
     if device != _LAST_SET_DEVICE:
         torch.npu.set_device(device)
         _LAST_SET_DEVICE = device
-    # Resolve the launch stream once, before allocating. This is the cheapest
-    # place for the ordering-safe query (CATLASS_HOST_STREAM_QUERY=wait): none of
-    # our own kernels/memsets are pending yet, but the caller's just-recorded
-    # event is, so the wait is short and it guarantees our launch cannot overtake
-    # that event.
-    stream = _resolve_stream(device)
     a_t, b_t, sa_t, sb_t, gl_t, (m, n, k, groups), decode_a, decode_b = _build_tensors_cached(
         a, b, mx_scale_a, mx_scale_b, group_list, transB
     )
@@ -3208,6 +3217,12 @@ def run(a, b, mx_scale_a, mx_scale_b, group_list, transB=True):
     tiling, shape_tiling, need_register = _tilings_cached(
         m, n_out, k, groups, bn, decode_b, transB, native_fp4, group_sizes
     )
+    # Resolve the ACL stream right before raw launch (after _build_tensors_cached
+    # and any torch.zeros output memsets) so torch_npu's async TaskQueue is
+    # drained onto the stream before acl.rt.launch_kernel_with_host_args runs;
+    # otherwise the raw ACL launch can overtake torch.zeros and have its output
+    # overwritten with zeros.
+    stream = _resolve_stream(device)
     artifact = _launch(a_t, b_t, sa_t, sb_t, gl_t, y_t, sy_t, transB, out_e5m2, decode_a, decode_b, a.dtype, b.dtype, _launch_blocks(tiling, n_out, m, groups, group_sizes, bn), tiling, stream)
     # tools/kernel_bench.py and tools/bench_ops_transformer.py rebuild the
     # artifact key from shape statistics only (no group_list), so register the
