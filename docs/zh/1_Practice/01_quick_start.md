@@ -10,7 +10,133 @@
 
 ### 方式2：使用Docker
 
-若需要
+CANN也提供Docker镜像用于快速部署。
+
+- 镜像文件比较大，下载需要一定时间。关于Docker命令的选项介绍可通过`docker --help`查询。
+- 环境默认安装最新版本CANN包，源码下载时注意与软件配套。
+
+#### 安装驱动（运行态依赖）
+
+驱动是运行态依赖，若仅编译算子，可以不安装。使用`npu-smi info`检查是否有NPU相关信息，若没有，请参考《[CANN快速安装](https://www.hiascend.com/cann/download)》完成驱动安装：
+
+- 步骤1：在页面中选择自己的产品系列、CPU架构、操作系统，安装方式选择“在线安装（Yum）”。
+- 步骤2：按照页面指引依次完成“配置用户属组”、“安装依赖&配源”、“安装NPU驱动”三个环节。
+- 步骤3：执行`npu-smi info`，若能正常显示NPU设备信息，则说明驱动安装成功。
+
+#### 下载镜像
+
+- 步骤1：以root用户登录宿主机。确保宿主机已安装Docker引擎（版本1.11.2及以上），使用`docker --version`检查Docker版本，若没有，请参考[Docker官方安装指南](https://docs.docker.com/engine/install/)。
+- 步骤2：从[昇腾镜像仓库](https://www.hiascend.com/developer/ascendhub/detail/17da20d1c2b6493cb38765adeba85884)拉取已预集成CANN软件包及`ops-nn`所需依赖的镜像。
+
+示例如下，自行替换CANN版本号、芯片系列、操作系统、Python版本等信息，各字段支持的取值可在上述昇腾镜像仓库页面查询。镜像标签格式为`<CANN版本>-<芯片系列>-<操作系统>-<Python版本>-devel`。带`-devel`后缀的镜像为算子开发镜像，内含算子开发编译依赖。
+
+```bash
+docker pull swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.2.0-910b-ubuntu22.04-py3.12-devel
+```
+
+#### 运行Docker
+
+拉取镜像后，需要以特定参数启动容器，以便容器内能访问宿主的昇腾设备。
+
+=== "Atlas A2系列产品"
+
+    ```bash
+    export CANN_REPO=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann
+    export CANN_TAG=9.2.0-910b-ubuntu22.04-py3.12-devel
+
+    docker run \
+        --name cann_container \
+        --device /dev/davinci0 \
+        --device /dev/davinci_manager \
+        --device /dev/devmm_svm \
+        --device /dev/hisi_hdc \
+        -v /usr/local/dcmi:/usr/local/dcmi \
+        -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi \
+        -v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/ \
+        -v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info \
+        -v /etc/ascend_install.info:/etc/ascend_install.info \
+        -it $CANN_REPO:$CANN_TAG bash
+    ```
+
+=== "Atlas A3系列产品"
+
+    ```bash
+    export CANN_REPO=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann
+    export CANN_TAG=9.2.0-a3-ubuntu22.04-py3.12-devel
+
+    docker run \
+        --name cann_container \
+        --device /dev/davinci0 \
+        --device /dev/davinci_manager \
+        --device /dev/devmm_svm \
+        --device /dev/hisi_hdc \
+        -v /usr/local/dcmi:/usr/local/dcmi \
+        -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi \
+        -v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/ \
+        -v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info \
+        -v /etc/ascend_install.info:/etc/ascend_install.info \
+        -it $CANN_REPO:$CANN_TAG bash
+    ```
+
+=== "基于x86_64架构处理器的Ascend 950系列产品"
+
+    ```bash
+    export CANN_REPO=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann
+    export CANN_TAG=9.2.0-950-openeuler24.03-py3.12-devel
+
+    docker run \
+        --name cann_container \
+        --device /dev/davinci0 \
+        --device /dev/davinci_manager \
+        --device /dev/hisi_hdc \
+        -v /usr/local/dcmi:/usr/local/dcmi \
+        -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi \
+        -v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/ \
+        -v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info \
+        -v /etc/ascend_install.info:/etc/ascend_install.info \
+        -it $CANN_REPO:$CANN_TAG bash
+    ```
+
+=== "基于aarch64架构处理器的Ascend 950系列产品"
+
+    ```bash
+    export CANN_REPO=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann
+    export CANN_TAG=9.2.0-950-openeuler24.03-py3.12-devel
+
+    docker run \
+        --name cann_container \
+        --device /dev/davinci0 \
+        --device /dev/davinci_manager \
+        --device /dev/hisi_hdc \
+        --device /dev/ubcore \
+        --device /dev/ummu \
+        --device /dev/uburma \
+        -v /usr/local/dcmi:/usr/local/dcmi \
+        -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi \
+        -v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/ \
+        -v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info \
+        -v /etc/ascend_install.info:/etc/ascend_install.info \
+        -it $CANN_REPO:$CANN_TAG bash
+    ```
+
+> **说明**：`--name`用于指定容器名称，替换为便于识别的自定义名称；若该名称已被占用，容器会启动失败。
+
+| 参数 | 说明 | 注意事项 |
+| :--- | :--- | :--- |
+| `--name cann_container` | 为容器指定名称，便于管理。 | 可自定义。 |
+| `--device /dev/davinci0` | 核心：将宿主机的NPU设备卡映射到容器内，可指定映射多张NPU设备卡。 | 必须根据实际情况调整：`davinci0`对应系统中的第0张NPU卡。先在宿主机执行`npu-smi info`命令，根据输出显示的设备号（如`NPU 0`、`NPU 1`）来修改此编号。|
+| `--device /dev/davinci_manager` | 映射NPU设备管理接口。 | - |
+| `--device /dev/devmm_svm` | 映射设备内存管理接口。 | 仅在Atlas A2系列产品、Atlas A3系列产品上需要。 |
+| `--device /dev/hisi_hdc` | 映射主机与设备间的通信接口。 | - |
+| `--device /dev/ubcore` <br> `--device /dev/ummu` <br> `--device /dev/uburma` | 灵衢总线相关设备通信接口。 | 仅在基于aarch64架构处理器的Ascend 950系列产品上需要。 |
+| `-v /usr/local/dcmi:/usr/local/dcmi` | 挂载设备容器管理接口（DCMI）相关工具和库。 | - |
+| `-v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi` | 挂载`npu-smi`工具。 | 使容器内可以直接运行此命令来查询NPU状态和性能信息。|
+| `-v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/` | 关键挂载：将宿主机的NPU驱动库映射到容器内。 | - |
+| `-v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info` | 挂载驱动版本信息文件。 | - |
+| `-v /etc/ascend_install.info:/etc/ascend_install.info` | 挂载CANN软件安装信息文件。 | - |
+| `-it` | `-i`（交互式）和`-t`（分配伪终端）的组合参数。 | - |
+| `$CANN_REPO:$CANN_TAG` | 指定要运行的Docker镜像，取自上方`export`的两个变量。 | 镜像名和标签（tag）须与`docker pull`拉取的镜像完全一致。 |
+| `bash` | 容器启动后立即执行的命令。 | - |
 
 ## 安装Python相关依赖
 
@@ -105,7 +231,7 @@ pip install -r requirements.txt
 
 ## 编译执行
 
-> CATLASS提供了一套可复用的模板、基础组件，用于矩阵乘法算子开发，算子样例可见[样例目录](../../../examples)。
+CATLASS提供了一套可复用的模板、基础组件，用于矩阵乘法算子开发，算子样例可见[样例目录](../../../examples)。
 
 - 样例名称里带`ascend950`字样的仅支持Ascend 950PR&950DT系列产品。
 - 其他样例仅支持Atlas A2系列产品、Atlas A3系列产品，代码中架构标签`ArchTag`统一使用`Arch::AtlasA2`。
@@ -147,9 +273,9 @@ bash scripts/build.sh 00_basic_matmul
 
 编译失败时`build.sh`以非零状态退出并打印错误信息，常见回显包括：
 
-- `[ERROR]No target specified`：未指定样例名。
-- `[ERROR]ASCEND_HOME_PATH environment variable is not set!`：未执行CANN环境变量脚本（见[环境变量配置](#环境变量配置)）。
-- `[ERROR]Multiple targets specified`：一次指定了多个样例名。
+- `[ERROR] No target specified`：未指定样例名。
+- `[ERROR] ASCEND_HOME_PATH environment variable is not set!`：未执行CANN环境变量脚本（见[环境变量配置](#环境变量配置)）。
+- `[ERROR] Multiple targets specified`：一次指定了多个样例名。
 
 其余失败为CMake配置或编译器报错，回显中包含出错文件与行号，可据此定位头文件缺失、架构标签不匹配等问题。
 

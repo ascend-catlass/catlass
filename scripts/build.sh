@@ -19,9 +19,9 @@ GREEN="\033[0;32m"
 YELLOW="\033[0;33m"
 BLUE="\033[0;34m"
 
-ERROR="${RED}[ERROR]"
-INFO="${GREEN}[INFO]"
-WARN="${YELLOW}[WARN]"
+ERROR="${RED}[ERROR] "
+INFO="${GREEN}[INFO] "
+WARN="${YELLOW}[WARN] "
 
 SCRIPT_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 CMAKE_SOURCE_DIR=$(realpath "$SCRIPT_DIR/..")

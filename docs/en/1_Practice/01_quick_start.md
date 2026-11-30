@@ -4,7 +4,139 @@ Before learning about CATLASS development, complete the basic environment setup 
 
 ## Installing CANN
 
+### Option 1: Manual Installation
+
 See [CANN Quick Installation](https://www.hiascend.com/cann/download), select the stable version (only CANN 8.5.0 and later are supported), download the corresponding package based on your product series, CPU architecture, and OS, and complete the installation by following the commands provided on the page.
+
+### Option 2: Using Docker
+
+CANN also provides Docker images for quick deployment.
+
+- Image files are large, so the download takes some time. To learn about the `docker` command options, run `docker --help`.
+- The environment installs the latest CANN package by default. When downloading the source code, make sure it matches the software.
+
+#### Installing the Driver (Runtime Dependency)
+
+The driver is a runtime dependency and can be skipped when you only compile operators. Run `npu-smi info` to check whether NPU information is present. If it is not, complete the driver installation by following [CANN Quick Installation](https://www.hiascend.com/cann/download):
+
+- Step 1: On the page, select your product series, CPU architecture, and OS, and choose "Online installation (Yum)" as the installation method.
+- Step 2: Follow the page instructions to complete "Configuring user groups", "Installing dependencies and configuring sources", and "Installing the NPU driver" in order.
+- Step 3: Run `npu-smi info`. If the NPU device information is displayed properly, the driver is installed successfully.
+
+#### Downloading the Image
+
+- Step 1: Log in to the host as the root user. Make sure the Docker engine (version 1.11.2 or later) is installed on the host. Run `docker --version` to check the Docker version. If Docker is not installed, see the [official Docker installation guide](https://docs.docker.com/engine/install/).
+- Step 2: Pull an image that already integrates the CANN packages and the dependencies required by `ops-nn` from the [Ascend image repository](https://www.hiascend.com/developer/ascendhub/detail/17da20d1c2b6493cb38765adeba85884).
+
+The following is an example. Replace the CANN version, chip series, OS, Python version, and other fields as needed. The supported values of each field can be found on the Ascend image repository page above. The image tag format is `<CANN version>-<chip series>-<OS>-<Python version>-devel`. An image with the `-devel` suffix is an operator development image that contains the operator development and build dependencies.
+
+```bash
+docker pull swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.2.0-910b-ubuntu22.04-py3.12-devel
+```
+
+#### Running Docker
+
+After pulling the image, start the container with specific parameters so that it can access the Ascend devices on the host.
+
+=== "Atlas A2 series products"
+
+    ```bash
+    export CANN_REPO=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann
+    export CANN_TAG=9.2.0-910b-ubuntu22.04-py3.12-devel
+
+    docker run \
+        --name cann_container \
+        --device /dev/davinci0 \
+        --device /dev/davinci_manager \
+        --device /dev/devmm_svm \
+        --device /dev/hisi_hdc \
+        -v /usr/local/dcmi:/usr/local/dcmi \
+        -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi \
+        -v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/ \
+        -v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info \
+        -v /etc/ascend_install.info:/etc/ascend_install.info \
+        -it $CANN_REPO:$CANN_TAG bash
+    ```
+
+=== "Atlas A3 series products"
+
+    ```bash
+    export CANN_REPO=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann
+    export CANN_TAG=9.2.0-a3-ubuntu22.04-py3.12-devel
+
+    docker run \
+        --name cann_container \
+        --device /dev/davinci0 \
+        --device /dev/davinci_manager \
+        --device /dev/devmm_svm \
+        --device /dev/hisi_hdc \
+        -v /usr/local/dcmi:/usr/local/dcmi \
+        -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi \
+        -v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/ \
+        -v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info \
+        -v /etc/ascend_install.info:/etc/ascend_install.info \
+        -it $CANN_REPO:$CANN_TAG bash
+    ```
+
+=== "Ascend 950 series products with x86_64 CPUs"
+
+    ```bash
+    export CANN_REPO=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann
+    export CANN_TAG=9.2.0-950-openeuler24.03-py3.12-devel
+
+    docker run \
+        --name cann_container \
+        --device /dev/davinci0 \
+        --device /dev/davinci_manager \
+        --device /dev/hisi_hdc \
+        -v /usr/local/dcmi:/usr/local/dcmi \
+        -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi \
+        -v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/ \
+        -v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info \
+        -v /etc/ascend_install.info:/etc/ascend_install.info \
+        -it $CANN_REPO:$CANN_TAG bash
+    ```
+
+=== "Ascend 950 series products with aarch64 CPUs"
+
+    ```bash
+    export CANN_REPO=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann
+    export CANN_TAG=9.2.0-950-openeuler24.03-py3.12-devel
+
+    docker run \
+        --name cann_container \
+        --device /dev/davinci0 \
+        --device /dev/davinci_manager \
+        --device /dev/hisi_hdc \
+        --device /dev/ubcore \
+        --device /dev/ummu \
+        --device /dev/uburma \
+        -v /usr/local/dcmi:/usr/local/dcmi \
+        -v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi \
+        -v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/ \
+        -v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info \
+        -v /etc/ascend_install.info:/etc/ascend_install.info \
+        -it $CANN_REPO:$CANN_TAG bash
+    ```
+
+> **Note**: `--name` specifies the container name. Replace it with a custom name that is easy to identify. If the name is already in use, the container fails to start.
+
+| Parameter | Description | Note |
+| :--- | :--- | :--- |
+| `--name cann_container` | Specifies a name for the container for easier management. | Customizable. |
+| `--device /dev/davinci0` | Core parameter: maps the NPU device on the host into the container. Multiple NPUs can be mapped. | Must be adjusted to the actual situation: `davinci0` corresponds to NPU 0 in the system. First run `npu-smi info` on the host, and change this number according to the device numbers in the output (such as `NPU 0`, `NPU 1`). |
+| `--device /dev/davinci_manager` | Maps the NPU device management interface. | - |
+| `--device /dev/devmm_svm` | Maps the device memory management interface. | Required only on Atlas A2 series products and Atlas A3 series products. |
+| `--device /dev/hisi_hdc` | Maps the communication interface between the host and the device. | - |
+| `--device /dev/ubcore` <br> `--device /dev/ummu` <br> `--device /dev/uburma` | Communication interfaces for devices related to the Lingqu bus. | Required only on Ascend 950 series products with aarch64 CPUs. |
+| `-v /usr/local/dcmi:/usr/local/dcmi` | Mounts the tools and libraries related to the device container management interface (DCMI). | - |
+| `-v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi` | Mounts the `npu-smi` tool. | Lets you run this command inside the container to query NPU status and performance information. |
+| `-v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/` | Key mount: maps the NPU driver library on the host into the container. | - |
+| `-v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info` | Mounts the driver version information file. | - |
+| `-v /etc/ascend_install.info:/etc/ascend_install.info` | Mounts the CANN software installation information file. | - |
+| `-it` | Combination of `-i` (interactive) and `-t` (allocate a pseudo-TTY). | - |
+| `$CANN_REPO:$CANN_TAG` | Specifies the Docker image to run, taken from the two variables exported above. | The image name and tag must be exactly the same as those of the image pulled with `docker pull`. |
+| `bash` | The command executed immediately after the container starts. | - |
 
 ## Installing Python Dependencies
 
@@ -141,9 +273,9 @@ If the following prompt appears, the build succeeded.
 
 When the build fails, `build.sh` exits with a non-zero status and prints error messages. Common outputs include:
 
-- `[ERROR]No target specified`: no sample name was specified.
-- `[ERROR]ASCEND_HOME_PATH environment variable is not set!`: the CANN environment script has not been sourced (see [Environment Variable Configuration](#environment-variable-configuration)).
-- `[ERROR]Multiple targets specified`: more than one sample name was specified.
+- `[ERROR] No target specified`: no sample name was specified.
+- `[ERROR] ASCEND_HOME_PATH environment variable is not set!`: the CANN environment script has not been sourced (see [Environment Variable Configuration](#environment-variable-configuration)).
+- `[ERROR] Multiple targets specified`: more than one sample name was specified.
 
 Other failures come from CMake configuration or the compiler. The output contains the file and line number of the error, which can be used to locate issues such as missing headers or mismatched architecture tags.
 
