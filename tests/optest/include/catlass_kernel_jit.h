@@ -704,7 +704,7 @@ struct IterBatchBroadcastMatmulParams : public MatmulParams {
  * C[b] = cast(op(A[ba]) * op(B[bb]) + Bias(b)), ba = broadcastA ? 0 : b, bb = broadcastB ? 0 : b.
  * ``params.batch`` is the output batch count; ``inputAddr`` is [A, B] or [A, B, bias].
  */
-void Ascend950IterBatchBroadcastMatmul(
+__attribute__((weak)) void Ascend950IterBatchBroadcastMatmul(
     const uint32_t blockNum, aclrtStream stream, const TParams& tParams,
     const IterBatchBroadcastMatmulParams& params);
 
