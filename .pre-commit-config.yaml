@@ -46,11 +46,12 @@ repos:
     rev: v0.14.14
     hooks:
       - id: ruff-check
-        args: ["--output-format", "github", "--fix", "--line-length", "120"]
+        args: ["--config", "pre-commit/pyproject.toml", "--output-format", "github", "--fix"]
         types: [python]
         exclude: '(?:^|/)gen_data\.py$'
 
       - id: ruff-format
+        args: ["--config", "pre-commit/pyproject.toml"]
         types: [python]
         exclude: '(?:^|/)gen_data\.py$'
 
