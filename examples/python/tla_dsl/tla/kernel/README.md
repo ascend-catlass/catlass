@@ -45,6 +45,7 @@
 |------|------|
 | [`basic_vadd/`](vec/basic_vadd/README.md) | 不涉及 Cube 的纯 Vector 算子：向量加法，含 flag 同步、mutex、atomic_add 变体。 |
 | [`reduce_mean_batch_invariant/`](vec/reduce_mean_batch_invariant/README.md) | 纯 Vector 归约：`[batch, m, n]` 沿 `axis ∈ {1, 2}` 求均值，覆盖 `float32` / `float16` / `bfloat16`，输出与 `batch` 划分逐位无关。 |
+| [`log_softmax/`](vec/log_softmax/README.md) | 纯 Vector 逐行 `log_softmax` 正向/反向（含 autograd 与 `half_to_float`），覆盖 `float32` / `float16` / `bfloat16`，按列宽自动选合批/整行/流式三路径。 |
 
 ## 运行方式
 

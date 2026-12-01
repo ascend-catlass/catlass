@@ -590,6 +590,37 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
                     ]],
                 )
 
+    # --- log_softmax: fwd/bwd over aligned / padded / batched / streaming ---
+    for dtype in ("f32", "f16", "bf16"):
+        for m, n in ((64, 1024), (8, 300)):
+            yield (
+                f"log-softmax-{dtype}-{m}x{n}",
+                [[
+                    "tla/kernel/vec/log_softmax/log_softmax.py",
+                    "--dtype", dtype, "--m", str(m), "--n", str(n), *dev,
+                ]],
+            )
+    # batched path (g>1): pick_g needs n_rows >= 512 with n_cols <= 3072.
+    for dtype in ("f32", "f16"):
+        yield (
+            f"log-softmax-{dtype}-batched",
+            [[
+                "tla/kernel/vec/log_softmax/log_softmax.py",
+                "--dtype", dtype, "--m", "512", "--n", "1024", *dev,
+            ]],
+        )
+    # streaming: f32 fwd needs n > 31744; half fwd/bwd need n > 21120.
+    # 33792 = one full chunk plus a 63-group tail, which also covers the
+    # tail-chunk prefetch; 24576 keeps a tail in the half kernels too.
+    for dtype, n in (("f32", "33792"), ("f16", "24576"), ("bf16", "24576")):
+        yield (
+            f"log-softmax-{dtype}-stream",
+            [[
+                "tla/kernel/vec/log_softmax/log_softmax.py",
+                "--dtype", dtype, "--m", "8", "--n", n, *dev,
+            ]],
+        )
+
     # --- extern_op: user-provided Ascend C functions called from TLA kernels ---
     yield (
         "extern-simd-reg-types",
