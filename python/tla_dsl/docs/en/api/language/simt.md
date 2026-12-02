@@ -54,7 +54,7 @@ These are not, and are rejected when the kernel is compiled:
 
 ## Element Access
 
-A thread moves data by element access on a `gm` or `ub` tensor: `value = tensor[i]` and `tensor[i] = value`, which emit the per-thread `tla.simt_load` / `tla.simt_store`. The layout must be `RowMajor` or `ColumnMajor`, the logical rank 1 or 2, and sub-byte element types other than `Bool` are not supported. Both are documented as `tensor[i]` / `tensor[i] = value` under **Data Movement**.
+A thread moves data by element access on a `gm` or `ub` tensor: `value = tensor[i]` and `tensor[i] = value`, which emit the per-thread `tla.simt_load` / `tla.simt_store`. The layout must be `RowMajor`, `ColumnMajor` or `VectorLayout`, the logical rank 1 or 2, and sub-byte element types other than `Bool` are not supported. Both are documented as `tensor[i]` / `tensor[i] = value` under **Data Movement**.
 
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):

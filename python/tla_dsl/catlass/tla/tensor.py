@@ -104,9 +104,7 @@ def _require_load_distribution(dist: str, elem: str, widths: tuple[int, ...]) ->
     ):
         return
     width = "/".join(map(str, widths))
-    raise TlaLoweringError(
-        f"DIST_{dist.upper()} requires a {width}-byte element type (got {elem})"
-    )
+    raise TlaLoweringError(f"DIST_{dist.upper()} requires a {width}-byte element type (got {elem})")
 
 
 def _rank1_leaf_or_meta(
@@ -177,10 +175,7 @@ def _tile_origin_extent(tile: _Tensor) -> Any:
     return _rank1_leaf_or_meta(
         list(_flatten_tla_tuple(desc.origin_shape)),
         list(_flatten_tla_tuple(tile.origin_shape)),
-        rank_msg=(
-            "post_mode=update currently supports rank-1 origin_shape only, "
-            "got origin rank {rank}"
-        ),
+        rank_msg=("post_mode=update currently supports rank-1 origin_shape only, got origin rank {rank}"),
         missing_msg="post_mode=update dynamic origin_shape metadata is missing; got {meta!r}",
         unresolved_msg=(
             "post_mode=update could not resolve origin_shape; pass "
@@ -189,9 +184,7 @@ def _tile_origin_extent(tile: _Tensor) -> Any:
     )
 
 
-def _unalign_update_stride_value(
-    params: Any, window: _Tensor, *, element_type: Any, dual: bool = False
-) -> Any:
+def _unalign_update_stride_value(params: Any, window: _Tensor, *, element_type: Any, dual: bool = False) -> Any:
     """Default ``0`` uses the tile extent and each register covers one VL."""
     from ..base_dsl.typing import as_numeric
     from ..core_api import _as_value, _const_int_value, _vector_lane_count
@@ -251,11 +244,7 @@ def _require_update_origin_window(
     except TlaLoweringError:
         return tile
     type_leaf = type_leaves[0] if len(type_leaves) == 1 else None
-    if (
-        isinstance(type_leaf, int)
-        and not isinstance(type_leaf, bool)
-        and type_leaf == 0
-    ):
+    if isinstance(type_leaf, int) and not isinstance(type_leaf, bool) and type_leaf == 0:
         return tile
     if _const_int_value(elem_coord) == 0:
         return tile
@@ -286,8 +275,7 @@ def _require_update_unit_stride(tile: _Tensor) -> None:
     meta_leaves = list(_flatten_tla_tuple(tile.stride))
     if not type_leaves:
         raise TlaLoweringError(
-            "post_mode=update requires a contiguous layout (all strides == 1); "
-            "got an empty stride tree"
+            "post_mode=update requires a contiguous layout (all strides == 1); got an empty stride tree"
         )
     for index, type_leaf in enumerate(type_leaves):
         leaf: Any = type_leaf
@@ -296,8 +284,7 @@ def _require_update_unit_stride(tile: _Tensor) -> None:
         static = None if isinstance(leaf, bool) else _const_int_value(leaf)
         if static != 1:
             raise TlaLoweringError(
-                "post_mode=update requires a contiguous layout "
-                f"(all strides == 1), got stride={tile.stride!r}"
+                f"post_mode=update requires a contiguous layout (all strides == 1), got stride={tile.stride!r}"
             )
 
 
@@ -332,8 +319,7 @@ def _make_update_tile_from_ptr(
     layout_tag = getattr(tla.arch, tag_name, None)
     if layout_tag is None and tag_name != "RowMajor":
         raise TlaLoweringError(
-            "post_mode=update requires a tla.arch layout tag on "
-            f"the template tile, got layout_tag={tag_name!r}"
+            f"post_mode=update requires a tla.arch layout tag on the template tile, got layout_tag={tag_name!r}"
         )
     layout = make_layout(
         make_shape(shape_extent, loc=loc),
@@ -413,9 +399,7 @@ _UPDATE_SUPPORTED_DTYPES = frozenset(
 )
 
 
-def _require_update_supported_dtype(
-    element_type: Any, *, aligned: bool = False
-) -> None:
+def _require_update_supported_dtype(element_type: Any, *, aligned: bool = False) -> None:
     """Reject UPDATE tiles whose element type is not wired for `.post` emit."""
     from ..execution_lowering import TlaLoweringError
     from ..types import normalize_element_type_token
@@ -430,17 +414,13 @@ def _require_update_supported_dtype(
         )
 
 
-def _require_update_store_matching_dtype(
-    value_val: Any, dest_element_type: Any
-) -> None:
+def _require_update_store_matching_dtype(value_val: Any, dest_element_type: Any) -> None:
     """Check the register type against the UB element type before emitting UPDATE."""
     from ..core_api import _vector_ssa_type_for_mlir_value
     from ..execution_lowering import TlaLoweringError
     from ..types import normalize_element_type_token
 
-    src_elem = normalize_element_type_token(
-        _vector_ssa_type_for_mlir_value(value_val).element_type
-    )
+    src_elem = normalize_element_type_token(_vector_ssa_type_for_mlir_value(value_val).element_type)
     dst_elem = normalize_element_type_token(dest_element_type)
     if src_elem != dst_elem:
         raise TlaLoweringError(
@@ -458,14 +438,11 @@ def _require_dual_update_width(dist: str, element_type: Any, width: int) -> None
     if dtype_size_bytes(element_type) not in widths:
         allowed = "/".join(map(str, widths))
         raise TlaLoweringError(
-            f"DIST_{dist.upper()} with post_mode=update requires a "
-            f"{allowed}-byte element type (got {element_type})"
+            f"DIST_{dist.upper()} with post_mode=update requires a {allowed}-byte element type (got {element_type})"
         )
 
 
-def _aligned_update_stride_value(
-    params: Any, window: _Tensor, *, dual_element_type: Any = None
-) -> mlir_ir.Value:
+def _aligned_update_stride_value(params: Any, window: _Tensor, *, dual_element_type: Any = None) -> mlir_ir.Value:
     from ..base_dsl.typing import as_numeric
     from ..core_api import _as_value, _const_int_value
     from ..execution_lowering import TlaLoweringError
@@ -479,9 +456,7 @@ def _aligned_update_stride_value(
             static_stride = _const_int_value(stride)
     if dual_element_type is not None and static_stride is not None:
         if static_stride * dtype_size_bytes(dual_element_type) % 32:
-            raise TlaLoweringError(
-                "dual UPDATE post_update_stride in bytes must be 32-byte aligned"
-            )
+            raise TlaLoweringError("dual UPDATE post_update_stride in bytes must be 32-byte aligned")
     return _as_value(stride)
 
 
@@ -502,27 +477,16 @@ def _validate_post_update_params(params: Any) -> bool:
     if not hasattr(params, "post_mode"):
         return False
     if params.post_mode != PostMode.POST_MODE_UPDATE and (
-        (
-            isinstance(params, UnalignLoadParams)
-            and params.load_dist != LoadDist.DIST_NORM
-        )
-        or (
-            isinstance(params, UnalignStoreParams)
-            and params.store_dist != StoreDist.DIST_NORM
-        )
+        (isinstance(params, UnalignLoadParams) and params.load_dist != LoadDist.DIST_NORM)
+        or (isinstance(params, UnalignStoreParams) and params.store_dist != StoreDist.DIST_NORM)
     ):
-        raise TlaLoweringError(
-            "non-default unaligned distribution requires POST_MODE_UPDATE"
-        )
+        raise TlaLoweringError("non-default unaligned distribution requires POST_MODE_UPDATE")
     if params.post_mode == PostMode.POST_MODE_UPDATE_NBYTES:
         if not isinstance(params, UnalignStoreParams):
-            raise TlaLoweringError(
-                "POST_MODE_UPDATE_NBYTES requires UnalignStoreParams"
-            )
+            raise TlaLoweringError("POST_MODE_UPDATE_NBYTES requires UnalignStoreParams")
         if _const_int_value(params.post_update_stride) != 0:
             raise TlaLoweringError(
-                "POST_MODE_UPDATE_NBYTES uses the recorded byte count. "
-                "Leave post_update_stride at 0"
+                "POST_MODE_UPDATE_NBYTES uses the recorded byte count. Leave post_update_stride at 0"
             )
         return True
     # BlockLoad NORMAL: nonzero repeat_stride is the vsldb pre-offset.
@@ -547,15 +511,8 @@ def _validate_post_update_params(params: Any) -> bool:
                 f"{params.repeat_stride!r}"
             )
         block_stride = getattr(params, "block_stride", 0)
-        if (
-            isinstance(block_stride, int)
-            and not isinstance(block_stride, bool)
-            and not 0 <= block_stride <= 0xFFFF
-        ):
-            raise TlaLoweringError(
-                "DATA_BLOCK_COPY block_stride must be in [0, 65535], got "
-                f"{block_stride}"
-            )
+        if isinstance(block_stride, int) and not isinstance(block_stride, bool) and not 0 <= block_stride <= 0xFFFF:
+            raise TlaLoweringError(f"DATA_BLOCK_COPY block_stride must be in [0, 65535], got {block_stride}")
         return True
 
     is_update = params.post_mode == PostMode.POST_MODE_UPDATE
@@ -567,30 +524,20 @@ def _validate_post_update_params(params: Any) -> bool:
             load_dist is not None
             and load_dist != LoadDist.DIST_NORM
             and load_dist not in _DINTLV_BYTES
-            and not (
-                isinstance(params, NormalLoadParams) and load_dist in _SINGLE_LOAD_BYTES
-            )
+            and not (isinstance(params, NormalLoadParams) and load_dist in _SINGLE_LOAD_BYTES)
         ):
-            raise NotImplementedError(
-                f"post_mode=update with load_dist={load_dist!r} is not supported yet"
-            )
+            raise NotImplementedError(f"post_mode=update with load_dist={load_dist!r} is not supported yet")
         store_dist = getattr(params, "store_dist", None)
         if (
             store_dist is not None
             and store_dist != StoreDist.DIST_NORM
             and store_dist not in _INTLV_BYTES
-            and not (
-                isinstance(params, NormalStoreParams)
-                and store_dist in _SINGLE_STORE_DISTS
-            )
+            and not (isinstance(params, NormalStoreParams) and store_dist in _SINGLE_STORE_DISTS)
         ):
-            raise NotImplementedError(
-                f"post_mode=update with store_dist={store_dist!r} is not supported yet"
-            )
+            raise NotImplementedError(f"post_mode=update with store_dist={store_dist!r} is not supported yet")
         if static_stride is not None and static_stride < 0:
             raise TlaLoweringError(
-                "post_mode=update post_update_stride must be >= 0 "
-                "(0 = default to tile_extent / origin_shape)"
+                "post_mode=update post_update_stride must be >= 0 (0 = default to tile_extent / origin_shape)"
             )
     elif static_stride is None or static_stride != 0:
         raise TlaLoweringError(
@@ -620,9 +567,7 @@ class _Tensor(TensorABC):
 
     def __init__(self, value: mlir_ir.Value) -> None:
         if not isinstance(value, mlir_ir.Value):
-            raise TypeError(
-                f"Tensor value expects mlir.ir.Value, got {type(value).__name__}"
-            )
+            raise TypeError(f"Tensor value expects mlir.ir.Value, got {type(value).__name__}")
         if not _tla_type_bridge.type_is_tensor(value.type):
             raise TypeError(f"Tensor value expects !tla.tensor<...>, got {value.type}")
         self.value = value
@@ -663,11 +608,7 @@ class _Tensor(TensorABC):
             ("coord", tensor_type.coord),
             ("origin_shape", tensor_type.origin_shape),
         ):
-            values.extend(
-                _dynamic_metadata_values(
-                    type_tree, _tensor_metadata_field(self.value, field)
-                )
-            )
+            values.extend(_dynamic_metadata_values(type_tree, _tensor_metadata_field(self.value, field)))
         return values
 
     def __new_from_mlir_values__(self, values: list[Any]) -> _Tensor:
@@ -681,9 +622,7 @@ class _Tensor(TensorABC):
 
         expected_count = len(self.__extract_mlir_values__())
         if len(values) != expected_count:
-            raise ValueError(
-                f"Tensor expects {expected_count} MLIR values, got {len(values)}"
-            )
+            raise ValueError(f"Tensor expects {expected_count} MLIR values, got {len(values)}")
         result = _Tensor(values[0])
         tensor_type = _tla_tensor_type_for_mlir_value(self.value)
         _register_tla_tensor_type(result.value, tensor_type)
@@ -695,9 +634,7 @@ class _Tensor(TensorABC):
             "shape": _metadata_from_type_tree(tensor_type.shape, dynamic_values),
             "stride": _metadata_from_type_tree(tensor_type.stride, dynamic_values),
             "coord": _metadata_from_type_tree(tensor_type.coord, dynamic_values),
-            "origin_shape": _metadata_from_type_tree(
-                tensor_type.origin_shape, dynamic_values
-            ),
+            "origin_shape": _metadata_from_type_tree(tensor_type.origin_shape, dynamic_values),
             "dtype": tensor_type.element_type,
             "addrspace": tensor_type.addrspace,
             "layout_tag": tensor_type.layout_tag,
@@ -751,11 +688,7 @@ class _Tensor(TensorABC):
         from ..base_dsl.op import _capture_user_loc
         from ..core_api import _as_value, _emit_tensor_ptr
 
-        loc = (
-            _capture_user_loc()
-            if _runtime._current_frontend_state() is not None
-            else None
-        )
+        loc = _capture_user_loc() if _runtime._current_frontend_state() is not None else None
         return _emit_tensor_ptr(_as_value(self), loc)
 
     @property
@@ -777,11 +710,7 @@ class _Tensor(TensorABC):
         from ..base_dsl.op import _capture_user_loc
         from ..core_api import _as_value, _emit_tensor_ptr_with_coord
 
-        loc = (
-            _capture_user_loc()
-            if _runtime._current_frontend_state() is not None
-            else None
-        )
+        loc = _capture_user_loc() if _runtime._current_frontend_state() is not None else None
         return _emit_tensor_ptr_with_coord(_as_value(self), loc)
 
     @staticmethod
@@ -808,28 +737,20 @@ class _Tensor(TensorABC):
 
         if addrspace == "ub":
             if any(isinstance(index, bool) for index in indices):
-                raise TlaLoweringError(
-                    "scalar tensor index must be an integer or index SSA"
-                )
+                raise TlaLoweringError("scalar tensor index must be an integer or index SSA")
             origin_shape = _flatten_tla_tuple(desc.origin_shape)
             if len(origin_shape) != len(shape):
-                raise TlaLoweringError(
-                    f"scalar tensor {action} origin rank must match tensor rank"
-                )
+                raise TlaLoweringError(f"scalar tensor {action} origin rank must match tensor rank")
             for index, dim in zip(indices, origin_shape):
                 if isinstance(index, int) and isinstance(dim, int):
                     if dim <= 0 or index < 0 or index >= dim:
-                        raise TlaLoweringError(
-                            f"scalar tensor index {index} is out of bounds for length {dim}"
-                        )
+                        raise TlaLoweringError(f"scalar tensor index {index} is out of bounds for length {dim}")
 
         try:
             return [_as_index_value(index) for index in indices]
         except TlaLoweringError as exc:
             if addrspace == "ub":
-                raise TlaLoweringError(
-                    "scalar tensor index must be an integer or index SSA"
-                ) from exc
+                raise TlaLoweringError("scalar tensor index must be an integer or index SSA") from exc
             raise
 
     @dsl_user_op
@@ -1079,8 +1000,7 @@ class _Tensor(TensorABC):
         if source_desc.addrspace.lower() != "ub":
             _op_error(
                 "load",
-                "invalid argument 'source' (position 0): expected addrspace ub, "
-                f"got {source_desc.addrspace}",
+                f"invalid argument 'source' (position 0): expected addrspace ub, got {source_desc.addrspace}",
             )
 
         if mask is not None:
@@ -1097,10 +1017,7 @@ class _Tensor(TensorABC):
                 MaskLoadDist.DIST_DS,
             )
             if params.load_dist not in allowed:
-                raise NotImplementedError(
-                    f"unsupported MaskLoadDist {params.load_dist!r}; "
-                    f"expected one of {allowed}"
-                )
+                raise NotImplementedError(f"unsupported MaskLoadDist {params.load_dist!r}; expected one of {allowed}")
             elem = str(source_desc.element_type).strip().lower()
             # AscendC LoadAlign<T, MaskDist> uses T only for address typing;
             # SupportBytes<T,1,2,4,8> admits bool via sizeof(bool)==1 (b8).
@@ -1141,9 +1058,7 @@ class _Tensor(TensorABC):
             if lanes is None:
                 lanes = _mask_ssa_type_for_element_type(elem).physical_lanes
             mask_desc = TlaMaskSSATypeDescriptor(physical_lanes=lanes)
-            mask_ty = mask_desc.to_mlir_type(
-                loc.context if loc is not None else mlir_ir.Context.current
-            )
+            mask_ty = mask_desc.to_mlir_type(loc.context if loc is not None else mlir_ir.Context.current)
             load_kwargs: dict[str, Any] = {"loc": loc}
             if params.load_dist != MaskLoadDist.DIST_NORM:
                 ctx = loc.context if loc is not None else mlir_ir.Context.current
@@ -1164,25 +1079,19 @@ class _Tensor(TensorABC):
                     _as_value(params.post_update_stride),
                     **load_kwargs,
                 )
-                return MaskSSA(reg), _make_update_tile_from_ptr(
-                    next_ptr, window, loc=loc
-                )
+                return MaskSSA(reg), _make_update_tile_from_ptr(next_ptr, window, loc=loc)
             return MaskSSA(_tla_ops_gen.load(mask_ty, None, source, **load_kwargs))
 
         if params is None:
             params = NormalLoadParams()
-        elif not isinstance(
-            params, (NormalLoadParams, UnalignLoadParams, BlockLoadParams)
-        ):
+        elif not isinstance(params, (NormalLoadParams, UnalignLoadParams, BlockLoadParams)):
             raise TlaLoweringError(
                 "load params must be NormalLoadParams, UnalignLoadParams, "
                 f"BlockLoadParams, or MaskLoadParams, got {type(params).__name__}"
             )
 
         dual_width = (
-            _DINTLV_BYTES.get(params.load_dist)
-            if isinstance(params, (NormalLoadParams, UnalignLoadParams))
-            else None
+            _DINTLV_BYTES.get(params.load_dist) if isinstance(params, (NormalLoadParams, UnalignLoadParams)) else None
         )
         if _validate_post_update_params(params):
             if isinstance(params, UnalignLoadParams):
@@ -1215,11 +1124,7 @@ class _Tensor(TensorABC):
                     loc=loc,
                 )
                 next_tile = _make_update_tile_from_ptr(next_ptr, window, loc=loc)
-                value = (
-                    (VectorSSA(vector), VectorSSA(second[0]))
-                    if second
-                    else VectorSSA(vector)
-                )
+                value = (VectorSSA(vector), VectorSSA(second[0])) if second else VectorSSA(vector)
                 return value, next_tile
             is_block = isinstance(params, BlockLoadParams)
             if not is_block and not isinstance(params, NormalLoadParams):
@@ -1233,14 +1138,8 @@ class _Tensor(TensorABC):
             source = _as_value(window)
             source_desc = _tla_tensor_type_for_mlir_value(source)
             elem = source_desc.element_type
-            if dual_width is not None or (
-                not is_block and params.load_dist in _SINGLE_LOAD_BYTES
-            ):
-                widths = (
-                    (dual_width,)
-                    if dual_width
-                    else _SINGLE_LOAD_BYTES[params.load_dist]
-                )
+            if dual_width is not None or (not is_block and params.load_dist in _SINGLE_LOAD_BYTES):
+                widths = (dual_width,) if dual_width else _SINGLE_LOAD_BYTES[params.load_dist]
                 _require_load_distribution(params.load_dist, elem, widths)
                 _require_update_supported_dtype(elem, aligned=True)
                 result_desc = _full_vector_ssa_descriptor(elem)
@@ -1262,9 +1161,7 @@ class _Tensor(TensorABC):
                     dual_element_type=elem if dual_width is not None else None,
                 )
             if not is_block and params.load_dist != LoadDist.DIST_NORM:
-                load_kwargs["load_dist"] = mlir_ir.Attribute.parse(
-                    f"#tla.load_dist<{params.load_dist}>"
-                )
+                load_kwargs["load_dist"] = mlir_ir.Attribute.parse(f"#tla.load_dist<{params.load_dist}>")
             vector, *second, next_ptr = _tla_ops_gen.load_update(
                 result_type,
                 result_type if dual_width is not None else None,
@@ -1273,11 +1170,7 @@ class _Tensor(TensorABC):
                 stride_val,
                 **load_kwargs,
             )
-            value = (
-                (VectorSSA(vector), VectorSSA(second[0]))
-                if second
-                else VectorSSA(vector)
-            )
+            value = (VectorSSA(vector), VectorSSA(second[0])) if second else VectorSSA(vector)
             return value, _make_update_tile_from_ptr(next_ptr, window, loc=loc)
 
         is_dintlv = dual_width is not None
@@ -1304,17 +1197,11 @@ class _Tensor(TensorABC):
         elif isinstance(params, BlockLoadParams):
             # block_stride / vsldb repeat_stride are passed as explicit kwargs
             # below (same as master) — do not also put them in load_kwargs.
-            if not isinstance(params.block_stride, int) or isinstance(
-                params.block_stride, bool
-            ):
+            if not isinstance(params.block_stride, int) or isinstance(params.block_stride, bool):
                 raise TlaLoweringError(
-                    "BlockLoadParams.block_stride must be a compile-time int, "
-                    f"got {type(params.block_stride).__name__}"
+                    f"BlockLoadParams.block_stride must be a compile-time int, got {type(params.block_stride).__name__}"
                 )
-        elif (
-            isinstance(params, NormalLoadParams)
-            and params.load_dist != LoadDist.DIST_NORM
-        ):
+        elif isinstance(params, NormalLoadParams) and params.load_dist != LoadDist.DIST_NORM:
             ctx = loc.context if loc is not None else mlir_ir.Context.current
             load_kwargs["load_dist"] = mlir_ir.Attribute.parse(
                 f"#tla.load_dist<{params.load_dist}>",
@@ -1338,11 +1225,7 @@ class _Tensor(TensorABC):
         block_stride_attr = params.block_stride if is_block_load else None
         # BlockLoadParams.repeat_stride is vsldb repeat_stride (NORMAL
         # compile-time pre-offset in 32B DataBlocks).
-        repeat_stride_attr = (
-            params.repeat_stride
-            if is_block_load and params.repeat_stride != 0
-            else None
-        )
+        repeat_stride_attr = params.repeat_stride if is_block_load and params.repeat_stride != 0 else None
         result = _tla_ops_gen.load(
             result_type,
             None,
@@ -1684,18 +1567,14 @@ class _Tensor(TensorABC):
         if dest_desc.addrspace.lower() != "ub":
             _op_error(
                 "store",
-                "invalid argument 'dest' (position 0): expected addrspace ub, "
-                f"got {dest_desc.addrspace}",
+                f"invalid argument 'dest' (position 0): expected addrspace ub, got {dest_desc.addrspace}",
             )
 
         # Dual-source INTLV: ``tile.store((v0, v1), NormalStoreParams(...))``.
         value2_val = None
         if isinstance(value, (tuple, list)):
             if len(value) != 2:
-                raise TlaLoweringError(
-                    "intlv store expects a 2-tuple of VectorSSA values "
-                    f"(got length {len(value)})"
-                )
+                raise TlaLoweringError(f"intlv store expects a 2-tuple of VectorSSA values (got length {len(value)})")
             _require_category("store", "value[0]", value[0], "vector_ssa", 1)
             _require_category("store", "value[1]", value[1], "vector_ssa", 1)
             value_val = _as_value(value[0])
@@ -1706,20 +1585,14 @@ class _Tensor(TensorABC):
         if isinstance(params, (MaskStoreParams, UnalignMaskStoreParams)):
             params_name = type(params).__name__
             if value2_val is not None:
-                raise TlaLoweringError(
-                    f"store(..., {params_name}) does not accept a dual-source tuple"
-                )
+                raise TlaLoweringError(f"store(..., {params_name}) does not accept a dual-source tuple")
             if mask is not None:
-                raise TlaLoweringError(
-                    f"store(..., {params_name}) does not accept predicate mask="
-                )
+                raise TlaLoweringError(f"store(..., {params_name}) does not accept predicate mask=")
             if isinstance(params, MaskStoreParams) and params.store_dist not in (
                 MaskStoreDist.DIST_NORM,
                 MaskStoreDist.DIST_PACK,
             ):
-                raise NotImplementedError(
-                    f"currently unsupported store_dist {params.store_dist!r}"
-                )
+                raise NotImplementedError(f"currently unsupported store_dist {params.store_dist!r}")
             _require_category("store", "value", value, "mask_ssa", 1)
             elem = str(dest_desc.element_type).strip().lower()
             elem_bytes = dtype_size_bytes(elem)
@@ -1737,13 +1610,8 @@ class _Tensor(TensorABC):
                 )
             mask_desc = _mask_ssa_type_for_mlir_value(value_val)
             ub_lanes = _mask_ssa_type_for_element_type(elem).physical_lanes
-            packed = (
-                isinstance(params, MaskStoreParams)
-                and params.store_dist == MaskStoreDist.DIST_PACK
-            )
-            mask_update = isinstance(
-                params, MaskStoreParams
-            ) and _validate_mask_post_mode(params)
+            packed = isinstance(params, MaskStoreParams) and params.store_dist == MaskStoreDist.DIST_PACK
+            mask_update = isinstance(params, MaskStoreParams) and _validate_mask_post_mode(params)
             if not packed and not mask_update and mask_desc.physical_lanes != ub_lanes:
                 _op_error(
                     "store",
@@ -1761,14 +1629,10 @@ class _Tensor(TensorABC):
                 packed_bytes = ub_lanes // 8
                 stride = _as_value(as_numeric(packed_bytes // elem_bytes))
                 ptr_type = _tla_type_bridge.tensor_ptr_type_get(dest.type)
-                return _emit_store_unalign_update(
-                    window, value_val, stride, ptr_type, loc=loc
-                )
+                return _emit_store_unalign_update(window, value_val, stride, ptr_type, loc=loc)
             store_kwargs: dict[str, Any] = {"loc": loc}
             if packed:
-                store_kwargs["store_dist"] = mlir_ir.Attribute.parse(
-                    "#tla.store_dist<mask_pack>"
-                )
+                store_kwargs["store_dist"] = mlir_ir.Attribute.parse("#tla.store_dist<mask_pack>")
             if mask_update:
                 window = _require_update_origin_window(self, loc=loc)
                 _require_update_unit_stride(window)
@@ -1798,29 +1662,21 @@ class _Tensor(TensorABC):
             _require_category("store", "mask", mask, "mask_ssa", 2)
         if params is None:
             params = NormalStoreParams()
-        elif not isinstance(
-            params, (NormalStoreParams, UnalignStoreParams, BlockStoreParams)
-        ):
+        elif not isinstance(params, (NormalStoreParams, UnalignStoreParams, BlockStoreParams)):
             raise TlaLoweringError(
                 "store params must be NormalStoreParams, UnalignStoreParams, "
                 "BlockStoreParams, MaskStoreParams, or UnalignMaskStoreParams, "
                 f"got {type(params).__name__}"
             )
         dual_width = (
-            _INTLV_BYTES.get(params.store_dist)
-            if isinstance(params, (NormalStoreParams, UnalignStoreParams))
-            else None
+            _INTLV_BYTES.get(params.store_dist) if isinstance(params, (NormalStoreParams, UnalignStoreParams)) else None
         )
         is_intlv = dual_width is not None
         if is_intlv and value2_val is None:
-            raise TlaLoweringError(
-                f"{params.store_dist} requires a 2-tuple of VectorSSA values "
-                "(got a single value)"
-            )
+            raise TlaLoweringError(f"{params.store_dist} requires a 2-tuple of VectorSSA values (got a single value)")
         if value2_val is not None and not is_intlv:
             raise TlaLoweringError(
-                "dual-source store tuple is only valid with "
-                "DIST_INTLV_B8/DIST_INTLV_B16/DIST_INTLV_B32"
+                "dual-source store tuple is only valid with DIST_INTLV_B8/DIST_INTLV_B16/DIST_INTLV_B32"
             )
         is_update = _validate_post_update_params(params)
         src_desc = _vector_ssa_type_for_mlir_value(value_val)
@@ -1830,13 +1686,10 @@ class _Tensor(TensorABC):
         mask_val = _as_value(mask) if mask is not None else None
         if mask_val is not None:
             _require_mask_matches_vector("store", mask_val, value_val)
-        if src_elem != dst_elem and (
-            is_bool_element_type(src_elem) or is_bool_element_type(dst_elem)
-        ):
+        if src_elem != dst_elem and (is_bool_element_type(src_elem) or is_bool_element_type(dst_elem)):
             _op_error(
                 "store",
-                "source and destination element types must match "
-                f"(got source {src_elem}, dest {dst_elem})",
+                f"source and destination element types must match (got source {src_elem}, dest {dst_elem})",
             )
         if isinstance(params, NormalStoreParams):
             dist = params.store_dist
@@ -1844,18 +1697,13 @@ class _Tensor(TensorABC):
             pack_bytes = _PACK_STORE_BYTES.get(dist)
             first_bytes = _FIRST_STORE_BYTES.get(dist)
             if norm_bytes is not None and (
-                src_elem != dst_elem
-                or not (
-                    norm_bytes <= elem_bytes <= 4 or norm_bytes == 4 and elem_bytes == 8
-                )
+                src_elem != dst_elem or not (norm_bytes <= elem_bytes <= 4 or norm_bytes == 4 and elem_bytes == 8)
             ):
                 raise TlaLoweringError(
                     f"DIST_{dist.upper()} requires matching source and "
                     f"destination types that support a {norm_bytes}-byte store width"
                 )
-            if pack_bytes is not None and (
-                src_elem != dst_elem or elem_bytes not in pack_bytes
-            ):
+            if pack_bytes is not None and (src_elem != dst_elem or elem_bytes not in pack_bytes):
                 widths = "/".join(map(str, pack_bytes))
                 raise TlaLoweringError(
                     f"DIST_{dist.upper()} requires matching "
@@ -1869,24 +1717,17 @@ class _Tensor(TensorABC):
                         "writes only lane 0 and would silently ignore the mask, so "
                         "drop mask= or use a normal store_dist"
                     )
-                if (
-                    elem_bytes != first_bytes
-                    or dtype_size_bytes(dst_elem) != first_bytes
-                ):
+                if elem_bytes != first_bytes or dtype_size_bytes(dst_elem) != first_bytes:
                     raise TlaLoweringError(
                         f"DIST_{dist.upper()} requires {first_bytes}-byte element types "
                         f"on both the stored value (got {src_elem}, {elem_bytes} bytes) "
                         f"and the dest tile (got {dst_elem}, {dtype_size_bytes(dst_elem)} bytes)"
                     )
         if is_intlv and mask is not None:
-            raise TlaLoweringError(
-                f"{params.store_dist} does not accept a predicate mask"
-            )
+            raise TlaLoweringError(f"{params.store_dist} does not accept a predicate mask")
         if is_intlv:
             if value_val.type != value2_val.type:
-                raise TlaLoweringError(
-                    f"{params.store_dist} requires two identical VectorSSA sources"
-                )
+                raise TlaLoweringError(f"{params.store_dist} requires two identical VectorSSA sources")
             if src_elem != dst_elem:
                 raise TlaLoweringError(
                     f"{params.store_dist} requires matching source/dest element "
@@ -1901,14 +1742,12 @@ class _Tensor(TensorABC):
                 or (dual_width == 4 and elem_bytes == 8)
             ):
                 raise TlaLoweringError(
-                    f"DIST_{params.store_dist.upper()} requires a {dual_width}-byte "
-                    f"element type (got {src_elem})"
+                    f"DIST_{params.store_dist.upper()} requires a {dual_width}-byte element type (got {src_elem})"
                 )
             expected_lanes = 256 // elem_bytes
             if src_desc.valid_lanes != expected_lanes:
                 raise TlaLoweringError(
-                    f"{params.store_dist} requires two full {expected_lanes}-lane "
-                    f"vectors (got {src_desc.valid_lanes})"
+                    f"{params.store_dist} requires two full {expected_lanes}-lane vectors (got {src_desc.valid_lanes})"
                 )
         if is_update:
             if isinstance(params, UnalignStoreParams):
@@ -1926,9 +1765,7 @@ class _Tensor(TensorABC):
                 else:
                     if not is_intlv:
                         _require_update_supported_dtype(elem_ty)
-                    stride_val = _unalign_update_stride_value(
-                        params, window, element_type=elem_ty, dual=is_intlv
-                    )
+                    stride_val = _unalign_update_stride_value(params, window, element_type=elem_ty, dual=is_intlv)
                 return _emit_store_unalign_update(
                     window,
                     value_val,
@@ -1952,8 +1789,7 @@ class _Tensor(TensorABC):
             if src_elem != dst_elem:
                 _op_error(
                     "store",
-                    "source and destination element types must match "
-                    f"(got source {src_elem}, dest {dst_elem})",
+                    f"source and destination element types must match (got source {src_elem}, dest {dst_elem})",
                 )
             if not is_block and not is_intlv:
                 _require_update_supported_dtype(dest_desc.element_type, aligned=True)
@@ -1969,9 +1805,7 @@ class _Tensor(TensorABC):
                     dual_element_type=dest_desc.element_type if is_intlv else None,
                 )
             if not is_block and params.store_dist != StoreDist.DIST_NORM:
-                store_kwargs["store_dist"] = mlir_ir.Attribute.parse(
-                    f"#tla.store_dist<{params.store_dist}>"
-                )
+                store_kwargs["store_dist"] = mlir_ir.Attribute.parse(f"#tla.store_dist<{params.store_dist}>")
             next_ptr = _tla_ops_gen.store_update(
                 ptr_type,
                 dest,
@@ -1982,10 +1816,7 @@ class _Tensor(TensorABC):
             )
             return _make_update_tile_from_ptr(next_ptr, window, loc=loc)
         store_kwargs: dict[str, Any] = {"loc": loc}
-        if (
-            isinstance(params, NormalStoreParams)
-            and params.store_dist != StoreDist.DIST_NORM
-        ):
+        if isinstance(params, NormalStoreParams) and params.store_dist != StoreDist.DIST_NORM:
             ctx = loc.context if loc is not None else mlir_ir.Context.current
             store_kwargs["store_dist"] = mlir_ir.Attribute.parse(
                 f"#tla.store_dist<{params.store_dist}>",
@@ -2067,16 +1898,12 @@ class _Tensor(TensorABC):
         if self.addrspace not in ("gm", "ub"):
             raise ValueError(f"{self!r} doesn't support scalar_load/store")
         if self.layout_tag not in ("RowMajor", "ColumnMajor", "VectorLayout"):
-            raise ValueError(
-                f"{self!r} doesn't support scalar_load/store (layout={self.layout_tag!r})"
-            )
+            raise ValueError(f"{self!r} doesn't support scalar_load/store (layout={self.layout_tag!r})")
 
     def _check_can_dereference(self) -> None:
         sub_byte_types = (Bool,)
         if self.element_type.width % 8 != 0 and self.element_type not in sub_byte_types:
-            raise ValueError(
-                f"Sub-byte scalar dereference not supported for type {self.element_type.__name__}"
-            )
+            raise ValueError(f"Sub-byte scalar dereference not supported for type {self.element_type.__name__}")
 
     def _cvt_to_dest(
         self,
@@ -2106,9 +1933,7 @@ class _Tensor(TensorABC):
 
         # Host literals: emit dest-typed constant (range / fraction checks).
         if isinstance(data.value, (bool, int, float)):
-            return _scalar_constant_for_element_type(
-                "scalar_store", data.value, dest_element_type, loc=loc
-            )
+            return _scalar_constant_for_element_type("scalar_store", data.value, dest_element_type, loc=loc)
         return data.ir_value(loc=loc)
 
     @dsl_user_op
@@ -2135,7 +1960,7 @@ class _Tensor(TensorABC):
             - Must be called inside a `@tla.kernel`-decorated kernel function.
             - The tensor must live in `gm` or `ub`; a `ub` tensor must be
               accessed inside `tla.vector()`.
-            - Layout must be `RowMajor` or `ColumnMajor`.
+            - Layout must be `RowMajor`, `ColumnMajor` or `VectorLayout`.
             - Logical rank must be 1 or 2, and the number of indices must match
               it exactly.
             - Sub-byte element types other than `Bool` are not supported.
@@ -2161,8 +1986,7 @@ class _Tensor(TensorABC):
         loc = _normalize_user_loc(loc)
         if crd is None or (type(crd) is tuple and any(part is None for part in crd)):
             raise TlaLoweringError(
-                "tensor indexing does not support None/underscore coordinates; "
-                "use scalar indices only"
+                "tensor indexing does not support None/underscore coordinates; use scalar indices only"
             )
 
         _require_category("scalar_load", "source", self, "tensor", 0)
@@ -2182,25 +2006,14 @@ class _Tensor(TensorABC):
             elem_numeric = Numeric.from_mlir_type(parent.element_mlir_type())
             sub_byte_types = (Bool,)
             if elem_numeric.width % 8 != 0 and elem_numeric not in sub_byte_types:
-                raise ValueError(
-                    "Sub-byte scalar dereference not supported for type "
-                    f"{elem_numeric.__name__}"
-                )
+                raise ValueError(f"Sub-byte scalar dereference not supported for type {elem_numeric.__name__}")
         if parent.layout_tag not in ("RowMajor", "ColumnMajor", "VectorLayout"):
-            raise TlaLoweringError(
-                "tla.scalar_load currently supports "
-                "RowMajor/ColumnMajor/VectorLayout only"
-            )
+            raise TlaLoweringError("tla.scalar_load currently supports RowMajor/ColumnMajor/VectorLayout only")
 
-        index_values = _Tensor._prepare_scalar_indices(
-            crd, parent, addrspace=addrspace, action="load"
-        )
+        index_values = _Tensor._prepare_scalar_indices(crd, parent, addrspace=addrspace, action="load")
 
         elem_type = parent.element_mlir_type()
-        is_bool = (
-            mlir_ir.IntegerType.isinstance(elem_type)
-            and mlir_ir.IntegerType(elem_type).width == 1
-        )
+        is_bool = mlir_ir.IntegerType.isinstance(elem_type) and mlir_ir.IntegerType(elem_type).width == 1
         dtype = Bool if is_bool else Numeric.from_mlir_type(elem_type)
         # Per-thread element access inside a SIMT region is its own op: it is
         # lowered against the outlined vector function's memref parameter rather
@@ -2210,8 +2023,7 @@ class _Tensor(TensorABC):
         result = emit_load(elem_type, source_value, index_values, loc=loc)
         if str(result.type) != str(elem_type):
             raise TlaLoweringError(
-                f"tla scalar element load result type mismatch: expected {elem_type}, "
-                f"got {result.type}"
+                f"tla scalar element load result type mismatch: expected {elem_type}, got {result.type}"
             )
         if in_simt and dtype.is_integer and not dtype.signed and not is_bool:
             result = mlir_ir.Operation.create(
@@ -2245,7 +2057,7 @@ class _Tensor(TensorABC):
             - Must be called inside a `@tla.kernel`-decorated kernel function.
             - The tensor must live in `gm` or `ub`; a `ub` tensor must be
               accessed inside `tla.vector()`.
-            - Layout must be `RowMajor` or `ColumnMajor`.
+            - Layout must be `RowMajor`, `ColumnMajor` or `VectorLayout`.
             - Logical rank must be 1 or 2, and the number of indices must match
               it exactly.
             - Sub-byte element types other than `Bool` are not supported.
@@ -2276,8 +2088,7 @@ class _Tensor(TensorABC):
         loc = _normalize_user_loc(loc)
         if crd is None or (type(crd) is tuple and any(part is None for part in crd)):
             raise TlaLoweringError(
-                "tensor indexing does not support None/underscore coordinates; "
-                "use scalar indices only"
+                "tensor indexing does not support None/underscore coordinates; use scalar indices only"
             )
 
         _require_category("scalar_store", "dest", self, "tensor", 0)
@@ -2297,28 +2108,18 @@ class _Tensor(TensorABC):
             elem_numeric = Numeric.from_mlir_type(parent.element_mlir_type())
             sub_byte_types = (Bool,)
             if elem_numeric.width % 8 != 0 and elem_numeric not in sub_byte_types:
-                raise ValueError(
-                    "Sub-byte scalar dereference not supported for type "
-                    f"{elem_numeric.__name__}"
-                )
+                raise ValueError(f"Sub-byte scalar dereference not supported for type {elem_numeric.__name__}")
         if parent.layout_tag not in ("RowMajor", "ColumnMajor", "VectorLayout"):
-            raise TlaLoweringError(
-                "tla.scalar_store currently supports "
-                "RowMajor/ColumnMajor/VectorLayout only"
-            )
+            raise TlaLoweringError("tla.scalar_store currently supports RowMajor/ColumnMajor/VectorLayout only")
 
-        index_values = _Tensor._prepare_scalar_indices(
-            crd, parent, addrspace=addrspace, action="store"
-        )
+        index_values = _Tensor._prepare_scalar_indices(crd, parent, addrspace=addrspace, action="store")
 
         elem_type = parent.element_mlir_type()
         # Canonicalize to Numeric, then _cvt_to_dest → ir_value.
         # Bare Python numbers stay dest-typed constants (range / fraction checks).
         resolved = _resolve_bound_value(data)
         if isinstance(resolved, (int, float)) and not isinstance(resolved, bool):
-            store_value = _scalar_constant_for_element_type(
-                "scalar_store", resolved, elem_type, loc=loc
-            )
+            store_value = _scalar_constant_for_element_type("scalar_store", resolved, elem_type, loc=loc)
         else:
             try:
                 if isinstance(resolved, Numeric):
@@ -2342,8 +2143,7 @@ class _Tensor(TensorABC):
             _runtime._in_simt_vec_func()
             and mlir_ir.IntegerType.isinstance(elem_type)
             and mlir_ir.IntegerType(elem_type).is_unsigned
-            and store_value.type
-            == mlir_ir.IntegerType.get_signless(mlir_ir.IntegerType(elem_type).width)
+            and store_value.type == mlir_ir.IntegerType.get_signless(mlir_ir.IntegerType(elem_type).width)
         ):
             store_value = mlir_ir.Operation.create(
                 "builtin.unrealized_conversion_cast",
@@ -2355,11 +2155,7 @@ class _Tensor(TensorABC):
             raise TlaLoweringError(
                 f"tla.scalar_store value type mismatch: expected {elem_type}, got {store_value.type}"
             )
-        emit_store = (
-            _tla_ops_gen.simt_store
-            if _runtime._in_simt_vec_func()
-            else _tla_ops_gen.scalar_store
-        )
+        emit_store = _tla_ops_gen.simt_store if _runtime._in_simt_vec_func() else _tla_ops_gen.scalar_store
         emit_store(dest_value, index_values, store_value, loc=loc)
 
 
@@ -2369,9 +2165,7 @@ def _normalize_user_loc(loc: mlir_ir.Location | None) -> mlir_ir.Location | None
 
         return _capture_user_loc()
     if loc is not None and not isinstance(loc, mlir_ir.Location):
-        raise TypeError(
-            f"loc must be mlir.ir.Location or None, got {type(loc).__name__}"
-        )
+        raise TypeError(f"loc must be mlir.ir.Location or None, got {type(loc).__name__}")
     return loc
 
 
@@ -2399,10 +2193,7 @@ def _scale_coord_leaf(coord: Any, shape: Any) -> Any:
     from ..base_dsl.typing import as_numeric
 
     resolved = _runtime._resolve_frontend_bound_value(coord)
-    if (
-        resolved is not coord
-        or _runtime._resolve_frontend_bound_category(coord) == "index"
-    ):
+    if resolved is not coord or _runtime._resolve_frontend_bound_category(coord) == "index":
         return as_numeric(coord) * shape
     return coord * shape
 
@@ -2412,17 +2203,12 @@ def scale_tile_coord_by_shape(coord_tree: Any, shape_tree: Any) -> Any:
 
     if isinstance(coord_tree, tuple) and isinstance(shape_tree, tuple):
         if len(coord_tree) != len(shape_tree):
-            raise ValueError(
-                "tile-view coord/shape trees must have matching tuple profiles"
-            )
+            raise ValueError("tile-view coord/shape trees must have matching tuple profiles")
         return tuple(
-            scale_tile_coord_by_shape(coord_part, shape_part)
-            for coord_part, shape_part in zip(coord_tree, shape_tree)
+            scale_tile_coord_by_shape(coord_part, shape_part) for coord_part, shape_part in zip(coord_tree, shape_tree)
         )
     if isinstance(coord_tree, tuple) or isinstance(shape_tree, tuple):
-        raise ValueError(
-            "tile-view coord/shape trees must have matching tuple profiles"
-        )
+        raise ValueError("tile-view coord/shape trees must have matching tuple profiles")
     return _scale_coord_leaf(coord_tree, shape_tree)
 
 

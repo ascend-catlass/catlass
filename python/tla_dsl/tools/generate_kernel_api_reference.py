@@ -37,9 +37,7 @@ CORE_API_PATH = PACKAGE_ROOT / "catlass" / "core_api.py"
 CORE_API_QUALNAME_PREFIX = "catlass.core_api."
 TENSOR_API_PATH = PACKAGE_ROOT / "catlass" / "tla" / "tensor.py"
 TYPING_API_PATH = PACKAGE_ROOT / "catlass" / "base_dsl" / "typing.py"
-EXPERIMENTAL_API_PATH = (
-    PACKAGE_ROOT / "catlass" / "tla" / "experimental" / "__init__.py"
-)
+EXPERIMENTAL_API_PATH = PACKAGE_ROOT / "catlass" / "tla" / "experimental" / "__init__.py"
 OUTPUT_PATH = PACKAGE_ROOT / "docs" / "en" / "api" / "language" / "index.md"
 GENERATED_BY = "python/tla_dsl/tools/generate_kernel_api_reference.py"
 
@@ -261,7 +259,7 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
         "A thread moves data by element access on a `gm` or `ub` tensor: "
         "`value = tensor[i]` and `tensor[i] = value`, which emit the "
         "per-thread `tla.simt_load` / `tla.simt_store`. The layout must be "
-        "`RowMajor` or `ColumnMajor`, the logical rank 1 or 2, and sub-byte "
+        "`RowMajor`, `ColumnMajor` or `VectorLayout`, the logical rank 1 or 2, and sub-byte "
         "element types other than `Bool` are not supported. Both are "
         "documented as `tensor[i]` / `tensor[i] = value` under "
         "**Data Movement**.\n"
@@ -370,8 +368,7 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
     ),
     (
         "Sync Control",
-        "In-core / cross-core flags, pipe barriers, mutexes, and local-memory "
-        "barriers.",
+        "In-core / cross-core flags, pipe barriers, mutexes, and local-memory barriers.",
     ),
     (
         "System Variable Access",
@@ -549,11 +546,7 @@ def _unary_op_template(tree: ast.Module) -> APIEntry | None:
         if not isinstance(node, ast.FunctionDef) or node.name != "_make_unary_op":
             continue
         for child in ast.walk(node):
-            if (
-                isinstance(child, ast.FunctionDef)
-                and child.name == "_unary"
-                and has_dsl_user_op(child.decorator_list)
-            ):
+            if isinstance(child, ast.FunctionDef) and child.name == "_unary" and has_dsl_user_op(child.decorator_list):
                 return function_entry("_unary", child)
     return None
 
@@ -579,9 +572,7 @@ def _collect_typing_helpers() -> dict[str, APIEntry]:
     """
     if not TYPING_API_PATH.is_file():
         raise FileNotFoundError(f"typing module not found: {TYPING_API_PATH}")
-    tree = ast.parse(
-        TYPING_API_PATH.read_text(encoding="utf-8"), filename=str(TYPING_API_PATH)
-    )
+    tree = ast.parse(TYPING_API_PATH.read_text(encoding="utf-8"), filename=str(TYPING_API_PATH))
     entries: dict[str, APIEntry] = {}
     for node in tree.body:
         if isinstance(node, ast.ClassDef) and not node.name.startswith("_"):
@@ -611,9 +602,7 @@ def _collect_typing_helpers() -> dict[str, APIEntry]:
     return entries
 
 
-def _collect_core_functions(
-    tree: ast.Module, exported: set[str]
-) -> dict[str, APIEntry]:
+def _collect_core_functions(tree: ast.Module, exported: set[str]) -> dict[str, APIEntry]:
     entries: dict[str, APIEntry] = {}
     for node in tree.body:
         if not isinstance(node, ast.FunctionDef):
@@ -634,9 +623,7 @@ def _collect_core_functions(
     return entries
 
 
-def _collect_unary_aliases(
-    tree: ast.Module, exported: set[str], template: APIEntry | None
-) -> dict[str, APIEntry]:
+def _collect_unary_aliases(tree: ast.Module, exported: set[str], template: APIEntry | None) -> dict[str, APIEntry]:
     if template is None:
         return {}
     entries: dict[str, APIEntry] = {}
@@ -647,9 +634,7 @@ def _collect_unary_aliases(
         if not isinstance(target, ast.Name) or target.id not in exported:
             continue
         if not (
-            isinstance(value, ast.Call)
-            and isinstance(value.func, ast.Name)
-            and value.func.id in _MAKE_UNARY_HELPERS
+            isinstance(value, ast.Call) and isinstance(value.func, ast.Name) and value.func.id in _MAKE_UNARY_HELPERS
         ):
             continue
         name = target.id
@@ -675,9 +660,7 @@ def _collect_unary_aliases(
     return entries
 
 
-def _collect_scalar_aware_binary_aliases(
-    tree: ast.Module, exported: set[str]
-) -> dict[str, APIEntry]:
+def _collect_scalar_aware_binary_aliases(tree: ast.Module, exported: set[str]) -> dict[str, APIEntry]:
     """Public names built by ``_make_scalar_aware_binary_op`` (e.g. ``max`` / ``min``).
 
     Docs and signatures live on the vector-form helper (``_vector_max`` / ``_vector_min``);
@@ -784,11 +767,7 @@ def _collect_class_methods(
     if not path.is_file():
         return {}
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-    classes = [
-        node
-        for node in tree.body
-        if isinstance(node, ast.ClassDef) and node.name in class_names
-    ]
+    classes = [node for node in tree.body if isinstance(node, ast.ClassDef) and node.name in class_names]
     if not classes:
         return {}
 
@@ -877,11 +856,7 @@ def parse_core_api(path: Path) -> dict[str, APIEntry]:
             module="catlass.tla.tensor",
         )
     )
-    entries.update(
-        _collect_class_methods(
-            path, {"VectorSSA"}, label="VectorSSA", module="catlass.core_api"
-        )
-    )
+    entries.update(_collect_class_methods(path, {"VectorSSA"}, label="VectorSSA", module="catlass.core_api"))
     experimental_tree = ast.parse(EXPERIMENTAL_API_PATH.read_text(encoding="utf-8"))
     for node in experimental_tree.body:
         if isinstance(node, ast.FunctionDef) and has_dsl_user_op(node.decorator_list):
@@ -942,10 +917,7 @@ def generate(*, docs_dir: Path | None = None) -> str:
             "(or the defining module for imported types) instead.",
         ),
         leftovers_title="Other Core APIs",
-        leftovers_blurb=(
-            "APIs still exported by the current source but not yet filed under "
-            "the directory tree above."
-        ),
+        leftovers_blurb=("APIs still exported by the current source but not yet filed under the directory tree above."),
         directory_order=DIRECTORY_ORDER,
         directory_intros=DIRECTORY_INTROS,
         default_source_path=CORE_API_PATH,

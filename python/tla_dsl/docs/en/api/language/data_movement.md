@@ -1039,7 +1039,7 @@ Constraints:
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - The tensor must live in `gm` or `ub`; a `ub` tensor must be
   accessed inside `tla.vector()`.
-- Layout must be `RowMajor` or `ColumnMajor`.
+- Layout must be `RowMajor`, `ColumnMajor` or `VectorLayout`.
 - Logical rank must be 1 or 2, and the number of indices must match
   it exactly.
 - Sub-byte element types other than `Bool` are not supported.
@@ -1083,7 +1083,7 @@ Constraints:
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - The tensor must live in `gm` or `ub`; a `ub` tensor must be
   accessed inside `tla.vector()`.
-- Layout must be `RowMajor` or `ColumnMajor`.
+- Layout must be `RowMajor`, `ColumnMajor` or `VectorLayout`.
 - Logical rank must be 1 or 2, and the number of indices must match
   it exactly.
 - Sub-byte element types other than `Bool` are not supported.
