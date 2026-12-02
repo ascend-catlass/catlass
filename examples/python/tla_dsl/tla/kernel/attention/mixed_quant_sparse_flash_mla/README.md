@@ -38,7 +38,7 @@ out, lse = run(
 | 参数 | 属性 | shape | dtype | 说明 |
 | --- | --- | --- | --- | --- |
 | `q` | Input | BSND `[B, S1, N1, 512]` / TND `[T1, N1, 512]` | `float16` / `bfloat16` | 连续行优先张量 |
-| `quant_mode` | Attr | - | `int` | 量化模式，当前实现支持 `1` |
+| `quant_mode` | Attr | - | `int` | 量化模式，仅支持 `1`；其他值抛 `NotImplementedError` |
 | `ori_kv` | Input | BSND `[B, S2, 1, 512]` / TND `[T2, 1, 512]` / PA `[blocks, page, 1, 512]` | 与 `q` 相同 | 原始 KV；MLA 只有 1 个 KV head |
 | `cmp_kv` | Input，可选 | 与 `ori_kv` 同布局 | 与 `q` 相同 | compressed KV；省略时不得给 cmp 掩码与 cmp 索引 |
 | `ori_sparse_indices` | Input，可选 | 行数与 query 行数一致，末维为索引宽度 | `int32` | 每行选中的 ori token；`-1` 终止 |
@@ -86,3 +86,13 @@ out, lse = run(
     return_softmax_lse=True,
 )
 ```
+
+## 实现说明
+
+- 静态特化：`_original_sparse_pipeline` 是两个 ori 稀疏 kernel 共享的模板 body，由
+  `_device_variant` 按 `original_only` 选择分支后套到声明签名上。因为 CATLASS 前端要求
+  入口对象必须是 `TlaJitFunction`，特化采用显式工厂调用
+  （`_device_variant(...)(declaration)`）而不是装饰器写法；声明元数据通过
+  `functools.wraps` 复制，`__wrapped__` 仍指向生成体，保证编译取源正确。
+- 量化模式：仅实现并验证 `quant_mode=1`；`quant_mode=2` 所依赖的独立实现文件不在本仓库中，
+  对应的加载入口与分支已移除。
