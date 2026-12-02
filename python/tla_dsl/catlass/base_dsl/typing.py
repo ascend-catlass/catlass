@@ -1230,12 +1230,12 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
         """Directory: Scalar Compute
 
         Description:
-            Convert a scalar `Numeric` to another concrete type.
+            Convert a CATLASS Python `Numeric` to the type specified by `dtype`.
 
             Parameters:
             - `dtype` (`type[Numeric] | type[int] | type[float] | type[bool]`):
-              Target type. A concrete `Numeric` subclass produces another
-              `Numeric`. Passing Python `int` / `float` / `bool` extracts a
+              Target type. Passing a concrete `Numeric` subclass returns a
+              value of that type. Passing Python `int` / `float` / `bool` extracts a
               host-side Python scalar when the value is still a host constant.
               Required.
             - `round_mode` (`ScalarRoundMode | None`): Float rounding mode
@@ -1245,9 +1245,8 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
 
             Constraints:
             - Prefer calling inside a `@tla.kernel` body.
-            - When producing a DSL scalar, `dtype` must be a concrete
-              `Numeric` subclass, not the abstract `Integer` / `Float` /
-              `Numeric` bases.
+            - To convert to a CATLASS Python scalar, pass a concrete subclass
+              of the `Numeric` class as `dtype`.
             - Use `tla.params.ScalarRoundMode` here; do not pass
               `tla.params.RoundMode`.
             - For device scalars outside SIMT regions, `Float32` to `BFloat16`
@@ -1542,7 +1541,7 @@ def as_numeric(obj: Any) -> Numeric:
     """Directory: Scalar Compute
 
     Description:
-        Convert a Python scalar into a DSL `Numeric`.
+        Convert a Python scalar to a CATLASS Python `Numeric`.
 
         Parameters:
         - `obj` (`bool | int | float | Numeric`): Python scalar or an existing
@@ -1551,8 +1550,9 @@ def as_numeric(obj: Any) -> Numeric:
         Constraints:
         - Prefer calling inside a `@tla.kernel` body when the result is used
           as runtime state (rebound under control flow, loop bounds, etc.).
-        - Mapping: already-`Numeric` unchanged; `bool`→`Bool`; `int`→`Int32`
-          (or `Int64` if outside signed 32-bit); `float`→`Float32`.
+        - An existing `Numeric` is returned unchanged. Python `bool` maps
+          to `Bool` and `float` maps to `Float32`. Python `int` maps to `Int32`
+          within the signed 32-bit range and to `Int64` otherwise.
         - User-defined objects and non-scalar containers are not accepted;
           conversion failure raises `ValueError`.
 

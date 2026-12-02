@@ -80,7 +80,7 @@ def kernel() -> None:
 
 功能说明：
 
-将标量 `Numeric` 转为另一具体类型。
+将 CATLASS Python 的 `Numeric` 转换为 `dtype` 指定的类型。
 
 函数原型：
 
@@ -91,7 +91,7 @@ tla.Numeric.to(dtype: Any, *, round_mode: Any = None) -> Any
 参数说明：
 
 - `dtype`（`type[Numeric] | type[int] | type[float] | type[bool]`）：
-  目标类型。具体 `Numeric` 子类得到另一个 `Numeric`；传入 Python
+  目标类型。传入具体的 `Numeric` 子类时，返回该类型的值。传入 Python
   `int` / `float` / `bool` 时，若值仍是 Host 常量，则提取 Host 侧 Python
   标量。必填。
 - `round_mode`（`ScalarRoundMode | None`）：浮点舍入模式：
@@ -101,8 +101,7 @@ tla.Numeric.to(dtype: Any, *, round_mode: Any = None) -> Any
 约束说明：
 
 - 优先在 `@tla.kernel` 函数体内调用。
-- 产出 Python 标量时，`dtype` 须为具体 `Numeric` 子类，不能是抽象的
-  `Integer` / `Float` / `Numeric`。
+- 转换为 CATLASS Python 标量时，`dtype` 须为 `Numeric` 类的具体子类。
 - 此处使用 `tla.params.ScalarRoundMode`；不要传入 `tla.params.RoundMode`。
 - 在 SIMT 区域外，设备端标量从 `Float32` 转为 `BFloat16` 时固定按最近值舍入，
   中点取偶。所有 NaN 都转换为 `0x7FFF`，原有符号和载荷被丢弃。
@@ -166,7 +165,7 @@ bits = tla.Float32(1.0).bitcast(tla.Int32)
 
 功能说明：
 
-将 Python 标量转为 Python `Numeric`。
+将 Python 标量转换为 CATLASS Python 的 `Numeric`。
 
 函数原型：
 
@@ -176,13 +175,15 @@ tla.as_numeric(obj: Any) -> Numeric
 
 参数说明：
 
-- `obj`（`bool | int | float | Numeric`）：Python 标量或已有 `Numeric`。必填。
+- `obj`（`bool | int | float | Numeric`）：Python 标量或已有的 `Numeric`。必填。
 
 约束说明：
 
 - 结果用作运行时状态（控制流重绑定、循环边界等）时，优先在 `@tla.kernel`
   函数体内调用。
 - 也可在 Host 侧从 Python 标量构造，用于 staging。
+- 已有的 `Numeric` 原样返回。Python `bool` 转为 `Bool`，`float` 转为 `Float32`。
+  有符号 32 位范围内的 Python `int` 转为 `Int32`，超出该范围时转为 `Int64`。
 - 不接受用户自定义对象与非标量容器；无法转换时抛出 `ValueError`。
 
 调用示例：
