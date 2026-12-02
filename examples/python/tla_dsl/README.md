@@ -6,8 +6,8 @@
 
 ```text
 examples/python/tla_dsl
-├── tla/kernel/       # TLA 算子样例：matmul / attention / gmm / vec
-├── dsl_tutorials/    # DSL 语言特性与向量 / SIMT / 标量教学示例
+├── tla/kernel/       # TLA 算子样例
+├── dsl_tutorials/    # Catlass Python 语言特性与向量 / SIMT / 标量教学示例
 ├── experimental/     # 实验性算子样例，目录结构与 tla/ 一致
 └── helpers/          # 样例共用的参数、精度比对与工具
 ```

@@ -121,10 +121,12 @@
    | i8          | i8            | i32         | i32 |
 - [`basic_matmul_fixpipe_per_channel`](basic_matmul_fixpipe_per_channel.py) 及 [`basic_matmul_fixpipe_per_tensor`](basic_matmul_fixpipe_per_tensor.py) 的类型支持为：
 
-   | `DTYPE_A` | `DTYPE_B` | `DTYPE_C` | `DTYPE_quant` |
-   | ----------- | ----------- | -----------  | -----------  |
-   | f32         | f32         | f32/f16/bf16/i8/u8 | per-channel：`u64`<br> per-tensor：`f32`（scale）+ `i32`（offset） |
-   | i8          | i8          | f16/bf16/i8/u8 | per-channel：`u64`<br> per-tensor：`f32`（scale）+ `i32`（offset） |
+   | 量化路径 | `DTYPE_A` | `DTYPE_B` | `DTYPE_C` | `DTYPE_quant` |
+   | --- | --- | --- | --- | --- |
+   | per-channel | f32 | f32 | f32/f16/bf16/i8/u8 | `u64` |
+   | per-tensor | f32 | f32 | f32/f16/bf16/i8/u8/f8e4m3fn/hif8 | `f32`（scale）+ `i32`（offset） |
+   | per-channel | i8 | i8 | f16/bf16/i8/u8 | `u64` |
+   | per-tensor | i8 | i8 | f16/bf16/i8/u8 | `f32`（scale）+ `i32`（offset） |
 
    per-channel 的 `u64` 量化参数由样例内部构造。
 - [`basic_matmul_gemv`](basic_matmul_gemv.py) 固定 `m = 1`，`--n` 与 `--k` 取任意正整数。A/B 的元素类型由 `--dtype-ab {f32,f16,i8,f8e5m2}` 指定；结果类型随 `--dtype-ab` 推导，`i8` 输入为 `i32`，其余为 `f32`。
@@ -173,7 +175,7 @@ basic_matmul.py [-h] [--device DEVICE] [--m M] [--n N] [--k K]
 - [`basic_matmul_bias`](basic_matmul_bias.py) 不包含 `--layout-a`/`--layout-b`/`--layout-c`/`--dtype-c`/`--relu-enable`；A/B/C 固定 RowMajor。
 - [`basic_matmul_fixpipe_per_channel`](basic_matmul_fixpipe_per_channel.py) 及 [`basic_matmul_fixpipe_per_tensor`](basic_matmul_fixpipe_per_tensor.py) 额外提供：
   - `--dtype-ab {f32,i8}`：A/B 共用一种数据类型。
-  - `--dtype-c`：取值随 `--dtype-ab` 变化；`f32` 输入可选 `f32/f16/bf16/i8/u8`，`i8` 输入可选 `f16/bf16/i8/u8`。
+  - `--dtype-c`：取值随 `--dtype-ab` 变化；`f32` 输入可选 `f32/f16/bf16/i8/u8`，per-tensor 路径另支持 `f8e4m3fn` 和 `hif8`。`i8` 输入可选 `f16/bf16/i8/u8`。
   - `--layout-c {row,col}`：结果矩阵布局。
   - `--relu-enable {0,1}`：是否启用随路 ReLU。
   - `--quant-scale` / `--quant-offset`：仅 `basic_matmul_fixpipe_per_tensor.py` 提供，分别为 f32/i32 标量；`quant_offset` 仅在 i8/u8 输出时生效。`basic_matmul_fixpipe_per_channel.py` 的量化参数由样例内部构造，无额外命令行参数。

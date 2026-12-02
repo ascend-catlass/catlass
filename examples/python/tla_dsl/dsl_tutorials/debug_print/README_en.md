@@ -11,6 +11,7 @@ These examples show printing inside `tla.cube()` / `tla.vector()` and SIMD/SIMT 
 | [`debug_print.py`](debug_print.py), [`debug_print_format.py`](debug_print_format.py) | Outer scalar values, scalar expressions and format strings |
 | [`vf_print.py`](vf_print.py) | SIMD scalars, registers and UB data |
 | [`simt_print.py`](simt_print.py) | SIMT thread scalars, GM and UB data |
+| [`debug_print_mixed.py`](debug_print_mixed.py) | Scalar printing from Cube, Vector, or both regions of a mixed kernel. |
 | [`vf_print_mixed.py`](vf_print_mixed.py) | Combined Cube, Vector, SIMD and SIMT calls |
 
 Supported types, memory locations, `length`, synchronization and log capacity are described in the [printing guide](../../../../../python/tla_dsl/docs/en/kernel_development/evaluation/print.md). `tla.print` does not support pointer formatting.
@@ -53,4 +54,10 @@ python examples/python/tla_dsl/dsl_tutorials/debug_print/simt_print.py --run --d
 
 ```bash
 python examples/python/tla_dsl/dsl_tutorials/debug_print/vf_print_mixed.py --run --device 0 --block-num 2
+```
+
+Use `--print-region` to choose which regions print. The default is `both`.
+
+```bash
+python examples/python/tla_dsl/dsl_tutorials/debug_print/debug_print_mixed.py --run --device 0 --print-region both
 ```

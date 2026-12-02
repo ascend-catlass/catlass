@@ -26,6 +26,7 @@
 | [`flash_attention_score_grad_batch_invariant/`](attention/flash_attention_score_grad_batch_invariant/README.md) | FlashAttention 训练反向样例，支持无掩码和右下因果掩码。同一样本整批运行与单独运行的 dQ、dK、dV 逐位一致。 |
 | [`block_mean_attention_score/`](attention/block_mean_attention_score/README.md) | 按 16-token Query/Key 块计算平均注意力概率，支持动态有效长度与尾块。 |
 | [`flash_attention_score_batch_invariant/`](attention/flash_attention_score_batch_invariant/README.md) | 训练前向 FlashAttentionScore 样例，输出 `softmax_max` / `softmax_sum`，覆盖 BNSD/BSH/TND/BSND 与 sparse_mode 0/1/2/3，保证 batch 一致性。 |
+| [`mixed_quant_sparse_flash_mla/`](attention/mixed_quant_sparse_flash_mla/README.md) | 使用量化 KV 记录的混合量化稀疏 MLA 前向样例。 |
 
 ## 分组矩阵乘（gmm）
 
@@ -40,6 +41,12 @@
 | [`basic_vadd/`](vec/basic_vadd/README.md) | 不涉及 Cube 的纯 Vector 算子：向量加法，含 flag 同步、mutex、atomic_add 变体。 |
 | [`reduce_mean_batch_invariant/`](vec/reduce_mean_batch_invariant/README.md) | 纯 Vector 归约：`[batch, m, n]` 沿 `axis ∈ {1, 2}` 求均值，覆盖 `float32` / `float16` / `bfloat16`，输出与 `batch` 划分逐位无关。 |
 | [`log_softmax_batch_invariant/`](vec/log_softmax_batch_invariant/README.md) | 纯 Vector 逐行 `log_softmax` 正向/反向（含 autograd 与 `half_to_float`），覆盖 `float32` / `float16` / `bfloat16`，按列宽自动选合批/整行/流式三路径。 |
+
+## 系统计数器
+
+| 样例 | 概述 |
+|------|------|
+| [`system_counter/`](system_counter/README.md) | 在 Kernel 中读取系统计数器。 |
 
 ## 运行方式
 

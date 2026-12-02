@@ -39,8 +39,8 @@ out, lse = run(
 | --- | --- | --- | --- | --- |
 | `q` | Input | BSND `[B, S1, N1, 512]` / TND `[T1, N1, 512]` | `float16` / `bfloat16` | 连续行优先张量 |
 | `quant_mode` | Attr | - | `int` | 量化模式，仅支持 `1`；其他值抛 `NotImplementedError` |
-| `ori_kv` | Input | BSND `[B, S2, 1, 512]` / TND `[T2, 1, 512]` / PA `[blocks, page, 1, 512]` | 与 `q` 相同 | 原始 KV；MLA 只有 1 个 KV head |
-| `cmp_kv` | Input，可选 | 与 `ori_kv` 同布局 | 与 `q` 相同 | compressed KV；省略时不得给 cmp 掩码与 cmp 索引 |
+| `ori_kv` | Input | BSND `[B, S2, 1, 608]` / TND `[T2, 1, 608]` / PA `[blocks, page, 1, 608]` | `uint8` / `int8` | 原始 KV；MLA 只有 1 个 KV head |
+| `cmp_kv` | Input，可选 | 与 `ori_kv` 同布局，末维为 608 | `uint8` / `int8` | compressed KV；省略时不得给 cmp 掩码与 cmp 索引 |
 | `ori_sparse_indices` | Input，可选 | 行数与 query 行数一致，末维为索引宽度 | `int32` | 每行选中的 ori token；`-1` 终止 |
 | `cmp_sparse_indices` | Input，可选 | 行数与 query 行数一致，末维为索引宽度 | `int32` | 每行选中的 cmp token；要求给出 `cmp_kv` |
 | `ori_block_table` | Input，可选 | `[B, pages]` | `int32` | 分页 ori KV 的页映射 |
@@ -51,11 +51,13 @@ out, lse = run(
 | `ori_topk_length` / `cmp_topk_length` | Input，可选 | 与 query 行对应 | `int32` | 每行索引的有效前缀长度 |
 | `sinks` | Input，可选 | `[N1]` | `float32` | 每 head 的 sink logit |
 | `metadata` | Input，可选 | `[2048]` | `int32` | 预生成的调度元数据；省略时由本实现内部生成 |
+| `rope_head_dim` | Attr | - | `int` | RoPE 元素数。省略时使用 64，显式设置时仅支持 64。 |
 | `softmax_scale` | Attr | - | `float` | 省略时取 `D ** -0.5` |
 | `cmp_ratio` | Attr | - | `int` | cmp KV 的压缩比 |
 | `ori_mask_mode` / `cmp_mask_mode` | Attr | - | `int` | 掩码模式 |
 | `ori_win_left` / `ori_win_right` | Attr | - | `int` | 滑窗左右宽度 |
 | `layout_q` / `layout_kv` | Attr | - | `str` | `BSND` / `TND` / `PA_BBND` |
+| `topk_value_mode` | Attr | - | `int` | `1` 表示 token 索引（默认），`2` 预留给偏移模式。当前 `run` 入口按索引处理，且分页 KV 会显式拒绝 `2`。 |
 | `return_softmax_lse` | Attr | - | `bool` | 为 `True` 时返回 `lse` |
 
 输出 `out` 与 `q` 同 shape、同 dtype；`lse` 为 `float32`。

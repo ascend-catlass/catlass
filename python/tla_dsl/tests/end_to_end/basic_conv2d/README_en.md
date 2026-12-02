@@ -61,7 +61,7 @@ The size of a single tile is bounded by the L0A capacity. L0A is 64 KB, so `m_ro
 
 The hardware can only pad with a constant, so padding modes such as reflect or causal cannot be expressed through the `pad` parameter and have to be materialized before the data is loaded.
 
-The precision check uses the `k` form of `common.compare`, which scales the relative tolerance by the reduction length `K`, consistently with the other GEMM-like examples.
+The precision check uses the `k` form of `helpers.compare`, which scales the relative tolerance by the reduction length `K`, consistently with the other GEMM-like examples.
 
 ### Command Line Parameters
 

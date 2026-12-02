@@ -11,6 +11,7 @@
 | [`debug_print.py`](debug_print.py)、[`debug_print_format.py`](debug_print_format.py) | 外层标量、标量表达式和格式化字符串 |
 | [`vf_print.py`](vf_print.py) | SIMD 标量、寄存器和 UB 数据 |
 | [`simt_print.py`](simt_print.py) | SIMT 线程标量、GM 和 UB 数据 |
+| [`debug_print_mixed.py`](debug_print_mixed.py) | 混合 Kernel 中 Cube、Vector 或两个区域的标量打印。 |
 | [`vf_print_mixed.py`](vf_print_mixed.py) | Cube、Vector、SIMD 和 SIMT 的组合调用 |
 
 类型、内存位置、`length`、同步和日志容量见[打印指南](../../../../../python/tla_dsl/docs/zh/kernel_development/evaluation/print.md)。`tla.print` 不支持指针格式化。
@@ -53,4 +54,10 @@ python examples/python/tla_dsl/dsl_tutorials/debug_print/simt_print.py --run --d
 
 ```bash
 python examples/python/tla_dsl/dsl_tutorials/debug_print/vf_print_mixed.py --run --device 0 --block-num 2
+```
+
+使用 `--print-region` 选择打印区域，默认值为 `both`。
+
+```bash
+python examples/python/tla_dsl/dsl_tutorials/debug_print/debug_print_mixed.py --run --device 0 --print-region both
 ```

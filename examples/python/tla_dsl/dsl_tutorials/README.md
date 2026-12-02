@@ -19,6 +19,8 @@
 | [`rank2_view/`](vector_simt_ops/rank2_view/rank2_view.py) | 在 SIMT 区内读取 rank-2 UB tensor。 |
 | [`reduction_simt/`](vector_simt_ops/reduction_simt/reduction_simt.py) | 通过线程间共享的 UB buffer 完成 SIMT block 归约。 |
 | [`simt_mixed/`](vector_simt_ops/simt_mixed/simt_mixed.py) | 单个 kernel 中串联 Cube、SIMD 与 SIMT 工作，全部通过 UB 交接。 |
+| [`warp_activemask/`](vector_simt_ops/warp_activemask/warp_activemask.py) | 查询 Warp 活跃线程掩码。 |
+| [`warp_lane_queries/`](vector_simt_ops/warp_lane_queries/warp_lane_queries.py) | 查询 Warp 内 lane 编号及相对位置掩码。 |
 | [`ub_offset_view/`](vector_simt_ops/ub_offset_view/ub_offset_view.py) | 同一块 UB 分配的两个视图（其一带偏移），在 SIMT 区内读取。 |
 
 ## 语言特性
@@ -55,6 +57,7 @@
 
 | 目录 | 概述 |
 |------|------|
+| [`tutorial_matrix_add/`](tutorial_matrix_add/README.md) | CATLASS Python矩阵加法实现教程，使用双缓冲、Bank冲突优化等手段逐步优化。 |
 | [`advanced_impl/`](advanced_impl/README.md) | 进阶算法算子：完整算子的实现，含多阶段数据通路、缓冲分配与数值域映射。当前收录基数排序、TopK 与[向量掩码合并](advanced_impl/mask_merging/README.md)。 |
 
 ## 复用已有实现
