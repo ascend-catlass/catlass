@@ -35,7 +35,7 @@ python -m catlass.bc_compile --clean  # 清理缓存，下次导入重新编译
 python -m catlass.bc_compile --force  # 忽略缓存，重新编译
 ```
 
-缓存目录可通过 `CATLASS_DSL_CACHE_DIR` 环境变量指定，默认值为 `$HOME/.cache/catlass/bc/`。
+通过 `CATLASS_DSL_CACHE_DIR` 环境变量设置缓存根目录。默认根目录为 `$HOME/.cache/catlass`，生成的 bitcode 存放在其 `bc/` 子目录下。
 
 多数情况下，CATLASS Python 算子会结合 PyTorch 和 TorchNPU 使用，因此建议同时安装。可参考[PyTorch Ascend 安装部署](https://www.hiascend.com/developer/software/ai-frameworks/pytorch/download)，选择并安装所需的、与当前 CANN 版本兼容的 TorchNPU 版本。
 
@@ -92,7 +92,7 @@ def matmul_kernel(a: tla.Tensor, b: tla.Tensor, c: tla.Tensor) -> None:
         tla.wait_flag(l0c_data_ready)
         tla.copy(c, l0_c)
 
-def main() -> int:
+def main():
     torch.npu.set_device(0)
     torch.manual_seed(0)
     a = torch.rand(M, K, dtype=torch.float16, device="cpu") * 10.0 - 5.0

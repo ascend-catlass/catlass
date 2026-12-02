@@ -39,8 +39,6 @@ source /path/to/cann/set_env.sh
 test -n "${ASCEND_HOME_PATH}"
 ```
 
-The `ASCEND_HOME_PATH` obtained after loading CANN is also a prerequisite for building AscendNPU-IR (Section 3): its build depends on CANN by default (the BiShengIR part requires a CANN toolkit environment) unless `--disable-cann` is used.
-
 ## Building AscendNPU-IR
 
 Generate the required artifacts as described in [Building AscendNPU-IR](ascend_npu_ir.md), and set:

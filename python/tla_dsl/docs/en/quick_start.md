@@ -35,7 +35,7 @@ python -m catlass.bc_compile --clean  # drop the cache; the next import recompil
 python -m catlass.bc_compile --force  # ignore the cache and recompile
 ```
 
-Use the `CATLASS_DSL_CACHE_DIR` environment variable to set the cache directory; the default is `$HOME/.cache/catlass/bc/`.
+Set `CATLASS_DSL_CACHE_DIR` to change the cache root. The default is `$HOME/.cache/catlass`, and generated bitcode is stored in its `bc/` subdirectory.
 
 In most cases, CATLASS Python operators are used together with PyTorch and TorchNPU, so installing them as well is recommended. See [PyTorch Ascend Installation and Deployment](https://www.hiascend.com/developer/software/ai-frameworks/pytorch/download), and select and install the TorchNPU version that matches your CANN version.
 
@@ -92,7 +92,7 @@ def matmul_kernel(a: tla.Tensor, b: tla.Tensor, c: tla.Tensor) -> None:
         tla.wait_flag(l0c_data_ready)
         tla.copy(c, l0_c)
 
-def main() -> int:
+def main():
     torch.npu.set_device(0)
     torch.manual_seed(0)
     a = torch.rand(M, K, dtype=torch.float16, device="cpu") * 10.0 - 5.0

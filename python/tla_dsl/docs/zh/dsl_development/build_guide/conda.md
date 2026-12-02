@@ -39,8 +39,6 @@ source /path/to/cann/set_env.sh
 test -n "${ASCEND_HOME_PATH}"
 ```
 
-加载 CANN 后得到的 `ASCEND_HOME_PATH` 也是构建 AscendNPU-IR（第 3 节）的必要条件：其构建默认依赖 CANN（BiShengIR 部分需要 CANN 工具包环境），除非使用 `--disable-cann`。
-
 ## 构建 AscendNPU-IR
 
 按照 [AscendNPU-IR 构建](ascend_npu_ir.md)生成所需产物，并设置：
