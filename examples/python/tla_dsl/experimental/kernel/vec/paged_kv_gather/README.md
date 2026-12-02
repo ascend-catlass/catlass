@@ -95,7 +95,7 @@ print(out_k.shape, out_v.shape)
 PY
 ```
 
-样例文件自带自检（同上路径下执行 `python .../paged_kv_gather/paged_kv_gather.py`），
+样例文件自带自检（从仓库根目录执行 `python examples/python/tla_dsl/experimental/kernel/vec/paged_kv_gather/paged_kv_gather.py`），
 预期输出：
 
 ```text

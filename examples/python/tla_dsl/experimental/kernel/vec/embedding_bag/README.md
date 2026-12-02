@@ -97,7 +97,7 @@ print(out.shape, out.dtype)
 PY
 ```
 
-样例文件自带自检（同上路径下执行 `python .../embedding_bag/embedding_bag.py`），
+样例文件自带自检（从仓库根目录执行 `python examples/python/tla_dsl/experimental/kernel/vec/embedding_bag/embedding_bag.py`），
 预期输出：
 
 ```text

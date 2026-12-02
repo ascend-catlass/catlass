@@ -103,7 +103,8 @@ Host 侧 TLA tensor / UB slot 辅助在 `host/tensor_utils.py`。
 fused_ffn.py [-h] [--device DEVICE] [--m M] [--k K] [--h H] [--n N]
              [--dtype {f16,bf16}] [--activation {silu,gelu,swiglu}]
              [--layout {linear,canonical}] [--bias] [--block-num BLOCK_NUM]
-             [--skip-golden]
+             [--bias-dtype {fp32,same}] [--swiglu-mode {auto,single,dual}]
+             [--skip-golden] [--warmup WARMUP] [--iters ITERS]
 ```
 
 | 参数 | 默认值 | 说明 |
@@ -113,9 +114,15 @@ fused_ffn.py [-h] [--device DEVICE] [--m M] [--k K] [--h H] [--n N]
 | `--dtype` | `"f16"` | 输入/输出数据类型（见约束说明） |
 | `--activation` | `"silu"` | `silu` / `gelu` / `swiglu` |
 | `--layout` | `"linear"` | 权重布局；SwiGLU 强制 `linear` |
-| `--bias` | off | 启用 Cube BT 成对 bias（fp32 `bias1`/`bias2`） |
+| `--bias` | off | 启用 Cube BT 成对 bias（`bias1` / `bias2`） |
+| `--bias-dtype` | `fp32` | Host 侧 bias 类型，`same` 表示与 `--dtype` 一致。Cube BT 使用 FP32。 |
+| `--swiglu-mode` | `auto` | 自动选择 SwiGLU 路径，或通过 `single`、`dual` 指定路径。 |
+| `--warmup` | `0` | 性能测试预热次数。大于 `0` 时启用性能测试模式，跳过 CPU 参考结果计算和精度校验。 |
+| `--iters` | `0` | 预热后的性能测试迭代次数。大于 `0` 时启用性能测试模式，跳过 CPU 参考结果计算和精度校验。 |
 | `--block-num` | `-1` | AIC 核数；`-1` 表示自动选择 |
 | `--skip-golden` | off | 跳过 CPU 参考与精度校验（仅启动冒烟） |
+
+性能测试模式下，退出码 `0` 仅表示脚本执行成功。验证精度时，将 `--warmup` 和 `--iters` 保持为默认值 `0`，并省略 `--skip-golden`。
 
 ### 执行示例
 

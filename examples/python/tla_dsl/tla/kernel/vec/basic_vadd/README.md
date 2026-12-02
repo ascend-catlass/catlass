@@ -106,7 +106,7 @@ kernel.o=<cache_dir>/<cache_key>/kernel.o
 
 ### basic_vadd_mutex
 
-**文件**：[`basic_vadd.py`](basic_vadd.py#L67)
+**文件**：[`basic_vadd.py`](basic_vadd.py#L78)
 
 使用显式 `mutex.lock(pipe)` / `mutex.unlock(pipe)` 实现同步，以 GM 至 UB 的搬运为例：
 
@@ -123,7 +123,7 @@ mutex_ub_a.unlock(pipe=tla.pipes.MTE2)
 
 ### basic_vadd_mutex_with
 
-**文件**：[`basic_vadd.py`](basic_vadd.py#L127)
+**文件**：[`basic_vadd.py`](basic_vadd.py#L125)
 
 使用 `with tla.mutex_guard(...)` 上下文管理器替代手动 `lock`/`unlock`：
 
@@ -137,7 +137,7 @@ with tla.mutex_guard(mutex_ub_a):
 
 ### basic_vadd_atomic_add
 
-**文件**：[`basic_vadd.py`](basic_vadd.py#L175)
+**文件**：[`basic_vadd.py`](basic_vadd.py#L170)
 
 先将 A 写回 GM 覆盖目的位置，再将 B 写回 GM 上同一片区域，并开启原子加操作，关键代码如下：
 

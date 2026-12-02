@@ -217,11 +217,11 @@ sparse_flash_mla/
 针对 DeepSeek CSA（`H=64/1, D=512, SWA=128, topk=512, cmp_ratio=1/2, sinks, TND/BSND, bf16/fp16`）与分页生产（`PA_BBND`）场景，在保持 5 模式通用路径不变、零环境变量默认生效的前提下完成以下优化：
 
 1. **AIV 直写 L1 与批量 MLP Gather**：TND/BSND 与 PA 路径均由 AIV 直接将稀疏 `cmp_kv` 经 `rot2 + pitch17` 换形写入 L1 3 槽环（省去 GM 中转），TND 采用 4-MLP 批量 gather，PA 采用单描述符页表访存。
-2. **8 槽 N-Split 64 宽 Cube Ring 与原生 CATLASS-DSL 向量核**：BMM2 沿 D 拆为 8×64 宽段、`P` 常驻 `L0A`、`unit_flag=0b11` 与 `FixPipe` 逐段重叠；向量侧 `vec1`（4-row 交错 `DIST_DINTLV_B32` 单趟 softmax）、`vec2`（4-wide 后更新累乘/归一化）、`sink` 初始化与 `rot2 + pitch17` KV 换形（`BlockStoreParams`）全部使用原生 CATLASS-DSL SIMD 编写，末 tile `ub_o16` 别名至 `ub_otmp_full` 使 `o_free` 提前于 `copy_out` 释放，配合边界感知的 split-pipeline 调度隐藏 `copy_out` 写回。
+2. **8 槽 N-Split 64 宽 Cube Ring 与原生 CATLASS Python 向量核**：BMM2 沿 D 拆为 8×64 宽段、`P` 常驻 `L0A`、`unit_flag=0b11` 与 `FixPipe` 逐段重叠；向量侧 `vec1`（4-row 交错 `DIST_DINTLV_B32` 单趟 softmax）、`vec2`（4-wide 后更新累乘/归一化）、`sink` 初始化与 `rot2 + pitch17` KV 换形（`BlockStoreParams`）全部使用原生 CATLASS Python SIMD 编写，末 tile `ub_o16` 别名至 `ub_otmp_full` 使 `o_free` 提前于 `copy_out` 释放，配合边界感知的 split-pipeline 调度隐藏 `copy_out` 写回。
 3. **自适应 L2 缓存策略与多 token HBM `Q` 分槽预取**：CSA 输出写回与 `Q` bypass 均采用原生 `tla.copy(..., cache_policy=CachePolicy.DISABLE)`（`l2CacheCtl=4`）避免污染 L2；主机侧按工作集下传三态 `Q_L2_BYPASS`（`0`=默认缓存；`1`=超长上下文小 T 仅 `DISABLE`；`2`=多 token 大工作集 `DISABLE` + `opt_q_pre3` 分槽预取 + `r2_j==0` 提前发射 `Q half0`），`idx` DMA 保持 L2 缓存；全仓 CSA 新增 `@tla.extern` 精简至 7 个（4 个动态步长/页表 gather、2 个 `set_loop3_para` 外提 FixPipe、1 个 `K` `l2CacheCtl=1` ND2NZ）。
 4. **消除主循环 `MOV CTRL` 串行刷新**：BMM1 与 BMM2 统一采用 `ComputeOrder.M_FIRST`，反汇编确认主循环内 `MOV CTRL` 归零。
 5. **消除尾行补零 L2 拥塞、小头数 `cube128` 与自适应核调度**：
-   - 将 `tnd_gather_tail_rows_ub_l2_1` / `pa_gather_tail_rows_ub_l2_1` 中 64 个 AIV 并发读同一 1 KB `_kv_zero` GM 地址导致的 L2 bank 拥塞，改为原生 CATLASS-DSL SIMD 本地 UB 清零（`_ub_zero_tail_rows`），零 GM/L2 流量且保持 `0×NaN` 安全；
+   - 将 `tnd_gather_tail_rows_ub_l2_1` / `pa_gather_tail_rows_ub_l2_1` 中 64 个 AIV 并发读同一 1 KB `_kv_zero` GM 地址导致的 L2 bank 拥塞，改为原生 CATLASS Python SIMD 本地 UB 清零（`_ub_zero_tail_rows`），零 GM/L2 流量且保持 `0×NaN` 安全；
    - 对 `m <= 32 && g_split == 1` 新增 `opt_cube128`（BMM1/BMM2 改为 `4×128`，MMAD 16→8、FixPipe 9→5），并对 `m == 1` 开放 `aic_fix_l0c_to_ub_uf3`；
    - 新增 CPU-only、零同步的 `_csa_swiz_on_host`：tile 均匀形状保持连续分块（`SWIZ_ON=1`）保留 L2 局部性，长 `S_q` 因果三角不均（`>1.08×`）自动切换轮询（`SWIZ_ON=0`）。
 6. **稳态显存修复**：ragged BSND 打包张量、HCA 奇数 head padding 与各 role workspace 池均按 role 复用，避免绑定缓存与池重分配导致的显存锯齿增长。

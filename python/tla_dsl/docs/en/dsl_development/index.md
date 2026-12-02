@@ -27,4 +27,4 @@ This directory is for developers who need to configure a build environment from 
 
 | Document | Scope |
 |------|------|
-| [Feature Development](feature_development/index.md) | Extending CATLASS Python backend features, including [bc backend integration](feature_development/bc_backend_integration.md) (using `tla.copy` as an example). |
+| [Feature Development](feature_development/index.md) | Extending CATLASS Python backend features, including [bc backend integration](feature_development/bc_backend_integration.md) (using `tla.copy` as an example), [AutoSync design](feature_development/auto_sync_design.md), and [structured arguments design](feature_development/structured_arguments.md). |

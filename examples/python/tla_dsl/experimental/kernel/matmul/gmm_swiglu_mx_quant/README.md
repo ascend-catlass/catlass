@@ -3,7 +3,7 @@
 ## 功能说明
 
 - 算子功能：将按 M 轴分组的 MX 量化矩阵乘（Grouped Matmul，slice-M）、SwiGLU 激活与
-  Dynamic MX 量化融合为一个 CATLASS DSL AIC/AIV mixed kernel。Cube 侧对每个分组完成
+  Dynamic MX 量化融合为一个 CATLASS Python AIC/AIV mixed kernel。Cube 侧对每个分组完成
   MXFP8 / MXFP4 矩阵乘与 FP32 累加（激活半与门控半共享 A 操作数），Vector 侧直接对 FP32
   累加结果做 SwiGLU、BF16 舍入与 32 元素分组的 Dynamic MX 量化，激活中间结果不落 GM。
 - 计算公式：记 $A$ 按 `group_list` 分组的第 $g$ 段为 $A_g$，$s^{A}$、$s^{B}$ 为每 32 元素一个的
@@ -152,7 +152,7 @@ total_blocks = ceil(n_out / tiling.tn) × Σ_g ceil(group_size_g / tiling.tm)
 
 ## 性能数据
 
-测量环境：Ascend 950PR（DAV_3510）、CANN 9.3.0、ascend-catlass-dsl 2.2.1、
+测量环境：Ascend 950PR（DAV_3510）、CANN 9.3.0、`ascend-catlass >= 2.3.0`、
 torch-npu 2.10.0.post4。
 口径为**纯 kernel `Duration`**（`kernel_details.csv` 中计算 kernel 的 Duration）；
 **逐例配对**测量：同一个用例内先跑本样例、紧接着跑对标算子，两侧各 3 次取最小，

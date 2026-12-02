@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：对门控张量 `g` 执行 chunk 内局部前缀累加（cumsum），基于 CATLASS DSL 实现的 AIV 算子。
+- 算子功能：对门控张量 `g` 执行 chunk 内局部前缀累加（cumsum），基于 CATLASS Python 实现的 AIV 算子。
 - 计算公式：
 
   $$
@@ -66,8 +66,6 @@ python3 chunk_local_cumsum.py B T H D [deviceId] [选项]
 | `--cache-dir` | 脚本目录下的 `artifacts/runtime-cache` | kernel 编译缓存根目录。显式传入相对路径时，相对于当前工作目录解析。 |
 
 ### 执行示例
-
-准备好 PyTorch、torch_npu、CATLASS DSL 和配套 CANN 环境。当前样例已在 CANN 9.2.0 正式版、`ascend-catlass-dsl 2.1.1.dev20261027` 环境中验证；该 DSL 版本需要 CANN 提供 `acl.rt.launch_kernel_with_host_args` 接口。
 
 进入项目根目录，切换到样例所在目录，执行算子样例程序。脚本根据位置参数生成输入，完成 kernel 编译、NPU 执行和精度比较，无需预先编译可执行文件，也无需 `workload.json`。
 

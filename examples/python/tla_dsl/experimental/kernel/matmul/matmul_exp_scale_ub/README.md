@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：对 `x @ wᵀ` 的 fp32 累加结果直接做逐行 epilogue（减去行标量、`exp`、乘以行标量），在同一个 kernel 内把结果窄化为 `bfloat16` 写回 GM，不落 fp32 中间结果；基于 CATLASS DSL 实现的 Cube/Vector mixed kernel，单 `@tla.kernel`、单次 launch，入口为 `matmul_exp_scale_ub` 模块的 `run` 函数。
+- 算子功能：对 `x @ wᵀ` 的 fp32 累加结果直接做逐行 epilogue（减去行标量、`exp`、乘以行标量），在同一个 kernel 内把结果窄化为 `bfloat16` 写回 GM，不落 fp32 中间结果；基于 CATLASS Python 实现的 Cube/Vector mixed kernel，单 `@tla.kernel`、单次 launch，入口为 `matmul_exp_scale_ub` 模块的 `run` 函数。
 - 计算公式：
 
   $$
@@ -62,13 +62,13 @@ cube 与 vector 之间靠一个 `exchange` cross flag 交接：vector 区先 `se
 结构依赖四条实测结论，任一条不满足都会挂死或写坏数据，源码注释里均已标出：
 
 - `tla.tile_view` 的 `coord` 是 **tile 索引**，前端会乘以 tile shape 得到元素偏移；若误传元素行号，偏移会被放大 tile 行数倍，表现为 errcode 82 / 507015 或挂死。GM 输出半块改用 `tla.make_tensor(ptr + row * stride + col, layout(...))`，偏移是元素粒度，不存在这一换算；尾块 B tile 则先按 `[BK, BN]` 定位再切窄。
-- `origin_shape` **裁剪 DMA**：传输长度按 `origin_shape` 计算。Ascend 950PR、ascend-catlass-dsl 2.2.1 哨兵实验：shape 64 行、origin 32 行的 UB → GM 与 GM → UB 拷贝都只搬 32 行，第 33～64 行保持哨兵值；cube 侧 GM → L1 的 ND2NZ 也只读 origin 内的列，origin 之外的 GM 行未被读取。被裁掉的目的区域不会写入数据，其内容不确定（实验中 L1 尾列读回为 0）。因此尾块不依赖裁剪：有效宽度全部显式给出（Cube 侧 `N_ext`、fixpipe 与 vector 侧 `V_real`），B tile 由 host 补零保证完整在界内。
+- `origin_shape` **裁剪 DMA**：传输长度按 `origin_shape` 计算。Ascend 950PR、`ascend-catlass`上的哨兵实验：shape 64 行、origin 32 行的 UB → GM 与 GM → UB 拷贝都只搬 32 行，第 33～64 行保持哨兵值；cube 侧 GM → L1 的 ND2NZ 也只读 origin 内的列，origin 之外的 GM 行未被读取。被裁掉的目的区域不会写入数据，其内容不确定（实验中 L1 尾列读回为 0）。因此尾块不依赖裁剪：有效宽度全部显式给出（Cube 侧 `N_ext`、fixpipe 与 vector 侧 `V_real`），B tile 由 host 补零保证完整在界内。
 - A tile 与 C tile 的 `origin_shape[0]` 对应的 16 行分形数不一致时（`ceil(acc_M / 16) > ceil(A_M / 16)`），MMAD 会忙等、AI Core 利用率持续 100%、无错误码；对 B 的 N 方向同样成立。A 补零到整 `BM` 块即可消除；B 必须从 weight 的逻辑 `[H, V]` 视图切片，保证 `[BK, N_ext]` tile 不会越过 `H`，也不会越过 weight 缓冲区（见「`weight` 行补齐」）。
 - `DIST_PACK_B32` 存储按 B32 寄存器槽压紧低半部 bf16，**一次 `[1, 64]` fp32 片段的存储需要 128 位掩码全真才会写出全部 64 个值**：只置低位 64 lane 时实际只写 32 个，其余位置保留陈旧字节（表现为每个 256 列 tile 的最后 32 列结果不确定）。因此 bf16 输出用 `tla.create_mask(pattern=tla.mask.ALL)` 全真掩码写出，越过 `V_real` 的 lane 靠 `ub_y` 行距补齐到整 64 个 bf16（128 Byte）来隔离——这些 lane 落在填充区，MTE3 只搬 `V_real` 列，永远读不到；fp32 片段上的部分掩码只用于计算，不用于存储。
 
 ## 使用示例
 
-以下命令在 CATLASS 仓库根目录执行，前提是已安装 `torch_npu` 与 CATLASS DSL 的 Python 包（`catlass.tla` 可导入）并加载了 CANN toolkit 的环境变量：
+以下命令在 CATLASS 仓库根目录执行，前提是已安装 `torch_npu` 与 `ascend-catlass`（`catlass.tla` 可导入）并加载了 CANN toolkit 的环境变量：
 
 ```bash
 PYTHONPATH=examples/python/tla_dsl/experimental/kernel/matmul/matmul_exp_scale_ub:$PYTHONPATH python - <<'PY'

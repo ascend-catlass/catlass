@@ -115,7 +115,7 @@ print(q_out.shape, q_out.dtype)
 PY
 ```
 
-样例文件自带精度自检（同上路径下执行 `python .../rope_kv_cache/rope_kv_cache.py`），
+样例文件自带精度自检（从仓库根目录执行 `python examples/python/tla_dsl/experimental/kernel/vec/rope_kv_cache/rope_kv_cache.py`），
 预期输出：
 
 ```text

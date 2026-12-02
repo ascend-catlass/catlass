@@ -109,7 +109,7 @@ flash_attention_infer.py [-h] [--device DEVICE] [--dtype {fp16,bf16}]
                          [--qseqlen QSEQLEN] [--kvseqlen KVSEQLEN]
                          [--block-num BLOCK_NUM] [--sentinel SENTINEL]
                          [--format {BSND,TND}] [--mask {none,causal}]
-                         [--paged | --no-paged] [--perf-only]
+                         [--paged | --no-paged] [--varlen] [--perf-only]
 ```
 
 上述命令行参数具体说明如下：

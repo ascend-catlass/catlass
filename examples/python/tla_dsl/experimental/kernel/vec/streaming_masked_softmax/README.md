@@ -66,7 +66,7 @@ y = streaming_masked_softmax.run(x, add=None, scale=1.0)
 
 ## 验证结果
 
-在 Ascend950PR、CANN 9.2.0、`ascend-catlass-dsl 2.2.1` 上验证：
+在 Ascend950PR、CANN 9.2.0、`ascend-catlass-dsl 2.2.1`上验证：
 
 - 完整 50 个 fp32 用例全部通过。
 - 24 个非 32B 字节对齐专项用例全部通过，覆盖尾长 1～63、跨 64 边界和长行尾块，

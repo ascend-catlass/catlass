@@ -12,7 +12,7 @@ nav_order: 30
 |------|------|
 | [环境准备](build_guide/environment.md) | 环境要求总表、依赖软件与环境检查。 |
 | [Conda 安装](build_guide/conda.md) | 使用仓库 `environment.yml` 创建开发环境（不含 CANN 与 AscendNPU-IR）。 |
-| [Docker 安装](build_guide/docker.md) | 使用仓库 `Dockerfile` 构建开发镜像，包含任何开发依赖。 |
+| [Docker 安装](build_guide/docker.md) | 使用仓库 `Dockerfile` 构建开发镜像，包含全部开发依赖。 |
 
 ## 构建与测试
 
@@ -27,4 +27,4 @@ nav_order: 30
 
 | 文档 | 范围 |
 |------|------|
-| [特性开发](feature_development/index.md) | Python 后端特性扩展，含 [bc 后端集成](feature_development/bc_backend_integration.md)（以 `tla.copy` 为例）。 |
+| [特性开发](feature_development/index.md) | Python 后端特性扩展，含 [bc 后端集成](feature_development/bc_backend_integration.md)（以 `tla.copy` 为例）、[AutoSync 设计](feature_development/auto_sync_design.md)与[结构化参数设计](feature_development/structured_arguments.md)。 |

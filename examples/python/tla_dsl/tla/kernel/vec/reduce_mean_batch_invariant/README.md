@@ -55,6 +55,8 @@ out = reduce_mean_batch_invariant.run(x, axis)
 
 ## 使用示例
 
+### Python API 调用示例
+
 准备好 CANN、PyTorch、torch_npu 与 catlass DSL 环境，导入样例模块后调用 `run`：
 
 ```python
@@ -78,4 +80,29 @@ print(torch.allclose(out.float(), ref, rtol=1e-2, atol=1e-2))
 ```text
 torch.Size([8, 2048]) torch.float16
 True
+```
+
+### 命令行参数
+
+传入 `--help` 可查看完整用法。
+
+```bash
+reduce_mean_batch_invariant.py [-h] [--device DEVICE] [--batch BATCH]
+                               [--m M] [--n N] [--dtype {f32,f16,bf16}]
+                               [--axis {1,2}]
+```
+
+| 参数 | 默认值 | 用途 |
+| --- | --- | --- |
+| `--device` | `0` | NPU 设备号。 |
+| `--batch` / `--m` / `--n` | `8` / `2048` / `2048` | 输入张量的三个维度。 |
+| `--dtype` | `f16` | 输入类型，可选 `f16`、`bf16`、`f32`。 |
+| `--axis` | `2` | 归约轴，可选 `1`、`2`。 |
+
+### 执行示例
+
+从 CATLASS 仓库根目录运行以下命令。脚本在指定的 NPU 上执行算子，并用 PyTorch 的 FP32 参考结果校验输出。
+
+```bash
+python examples/python/tla_dsl/tla/kernel/vec/reduce_mean_batch_invariant/reduce_mean_batch_invariant.py --device 0
 ```
