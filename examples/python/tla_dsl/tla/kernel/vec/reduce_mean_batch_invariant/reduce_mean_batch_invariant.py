@@ -80,12 +80,8 @@ def reduce_mean_kernel(
         with tla.vector():
             for task in tla.range(tla.arch.block_idx(), ntasks, tla.arch.block_num()):
                 base = task * row_tile
-                x_gm = tla.get_tile(
-                    mem_x, tla.make_coord(base, 0), tla.make_shape(row_tile, n)
-                )
-                z_gm = tla.get_tile(
-                    mem_z, tla.make_coord(base, 0), tla.make_shape(row_tile, 1)
-                )
+                x_gm = tla.get_tile(mem_x, tla.make_coord(base, 0), tla.make_shape(row_tile, n))
+                z_gm = tla.get_tile(mem_z, tla.make_coord(base, 0), tla.make_shape(row_tile, 1))
                 x_ub = tla.make_tensor_like(x_ptr, x_gm, tla.arch.RowMajor)
                 z_ub = tla.make_tensor_like(z_ptr, z_gm, tla.arch.RowMajor)
                 loaded.lock(pipe=tla.pipes.MTE2)
@@ -98,9 +94,7 @@ def reduce_mean_kernel(
                         acc = tla.full(0.0, tla.Float32)
                         zero = tla.full(0.0, tla.Float32)
                         for off in tla.range(0, n, chunk):
-                            sub = tla.get_tile(
-                                x_ub, tla.make_coord(r, off), tla.make_shape(1, chunk)
-                            )
+                            sub = tla.get_tile(x_ub, tla.make_coord(r, off), tla.make_shape(1, chunk))
                             if tla.const_expr(is_lowp):
                                 rest = n - off
                                 even, _ = tla.update_mask(rest - rest // 2, tla.Float32)
@@ -112,9 +106,7 @@ def reduce_mean_kernel(
                                         even,
                                         src.to(
                                             tla.Float32,
-                                            tla.params.CastParams(
-                                                reg_slot=tla.params.RegSlot.ZERO
-                                            ),
+                                            tla.params.CastParams(reg_slot=tla.params.RegSlot.ZERO),
                                         ),
                                         zero,
                                     ),
@@ -125,9 +117,7 @@ def reduce_mean_kernel(
                                         odd,
                                         src.to(
                                             tla.Float32,
-                                            tla.params.CastParams(
-                                                reg_slot=tla.params.RegSlot.ONE
-                                            ),
+                                            tla.params.CastParams(reg_slot=tla.params.RegSlot.ONE),
                                         ),
                                         zero,
                                     ),
@@ -135,22 +125,16 @@ def reduce_mean_kernel(
                             else:
                                 tail, _ = tla.update_mask(n - off, tla.Float32)
                                 acc = tla.add(acc, tla.where(tail, sub.load(), zero))
-                        all_lanes = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
-                        total = tla.mul(
-                            acc.reduce(tla.ReductionOp.ADD, mask=all_lanes), inv
-                        )
-                        z_row = tla.get_tile(
-                            z_ub, tla.make_coord(r, 0), tla.make_shape(1, 1)
-                        )
+                        all_lanes = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                        total = tla.mul(acc.reduce(tla.ReductionOp.ADD, mask=all_lanes), inv)
+                        z_row = tla.get_tile(z_ub, tla.make_coord(r, 0), tla.make_shape(1, 1))
                         if tla.const_expr(is_lowp):
                             z_row.store(
                                 total.to(
                                     dtype,
                                     tla.params.CastParams(
                                         reg_slot=tla.params.RegSlot.ZERO,
-                                        round_mode=tla.params.RoundMode.CAST_ROUND,
+                                        round_mode=tla.params.RoundMode.CAST_RINT,
                                         sat_mode=tla.params.SatMode.NOSAT,
                                     ),
                                 )
@@ -163,15 +147,9 @@ def reduce_mean_kernel(
                 tla.copy(z_gm, z_ub)
                 stored.unlock(pipe=tla.pipes.MTE3)
                 tla.pipe_barrier(tla.pipes.ALL)
-            for tail_row in tla.range(
-                full_rows + tla.arch.block_idx(), rows, tla.arch.block_num()
-            ):
-                x_tail_gm = tla.get_tile(
-                    mem_x, tla.make_coord(tail_row, 0), tla.make_shape(1, n)
-                )
-                z_tail_gm = tla.get_tile(
-                    mem_z, tla.make_coord(tail_row, 0), tla.make_shape(1, 1)
-                )
+            for tail_row in tla.range(full_rows + tla.arch.block_idx(), rows, tla.arch.block_num()):
+                x_tail_gm = tla.get_tile(mem_x, tla.make_coord(tail_row, 0), tla.make_shape(1, n))
+                z_tail_gm = tla.get_tile(mem_z, tla.make_coord(tail_row, 0), tla.make_shape(1, 1))
                 x_tail_ub = tla.make_tensor_like(x_ptr, x_tail_gm, tla.arch.RowMajor)
                 z_tail_ub = tla.make_tensor_like(z_ptr, z_tail_gm, tla.arch.RowMajor)
                 loaded.lock(pipe=tla.pipes.MTE2)
@@ -183,9 +161,7 @@ def reduce_mean_kernel(
                     acc2 = tla.full(0.0, tla.Float32)
                     zero2 = tla.full(0.0, tla.Float32)
                     for off2 in tla.range(0, n, chunk):
-                        sub2 = tla.get_tile(
-                            x_tail_ub, tla.make_coord(0, off2), tla.make_shape(1, chunk)
-                        )
+                        sub2 = tla.get_tile(x_tail_ub, tla.make_coord(0, off2), tla.make_shape(1, chunk))
                         if tla.const_expr(is_lowp):
                             rest2 = n - off2
                             even2, _ = tla.update_mask(rest2 - rest2 // 2, tla.Float32)
@@ -197,9 +173,7 @@ def reduce_mean_kernel(
                                     even2,
                                     src2.to(
                                         tla.Float32,
-                                        tla.params.CastParams(
-                                            reg_slot=tla.params.RegSlot.ZERO
-                                        ),
+                                        tla.params.CastParams(reg_slot=tla.params.RegSlot.ZERO),
                                     ),
                                     zero2,
                                 ),
@@ -210,9 +184,7 @@ def reduce_mean_kernel(
                                     odd2,
                                     src2.to(
                                         tla.Float32,
-                                        tla.params.CastParams(
-                                            reg_slot=tla.params.RegSlot.ONE
-                                        ),
+                                        tla.params.CastParams(reg_slot=tla.params.RegSlot.ONE),
                                     ),
                                     zero2,
                                 ),
@@ -228,7 +200,7 @@ def reduce_mean_kernel(
                                 dtype,
                                 tla.params.CastParams(
                                     reg_slot=tla.params.RegSlot.ZERO,
-                                    round_mode=tla.params.RoundMode.CAST_ROUND,
+                                    round_mode=tla.params.RoundMode.CAST_RINT,
                                     sat_mode=tla.params.SatMode.NOSAT,
                                 ),
                             )
@@ -278,15 +250,11 @@ def reduce_mean_kernel(
             z_full_ub = acc_ub
 
         with tla.vector():
-            for task in tla.range(
-                tla.arch.block_idx(), batch * nchunks, tla.arch.block_num()
-            ):
+            for task in tla.range(tla.arch.block_idx(), batch * nchunks, tla.arch.block_num()):
                 for unit in tla.range_constexpr(0, 1):
                     b = task // nchunks
                     c = (task - b * nchunks) * chunk
-                    z_gm = tla.get_tile(
-                        mem_z, tla.make_coord(b, c), tla.make_shape(1, chunk)
-                    )
+                    z_gm = tla.get_tile(mem_z, tla.make_coord(b, c), tla.make_shape(1, chunk))
                     if tla.const_expr(is_lowp):
                         z_ub = z_full_ub
                     else:
@@ -318,9 +286,7 @@ def reduce_mean_kernel(
                             if tla.const_expr(is_lowp):
                                 acc_o = acc_o_ub.load()
                             for r in tla.range_constexpr(0, tile_rows):
-                                sub = tla.get_tile(
-                                    x_ub, tla.make_coord(r, 0), tla.make_shape(1, chunk)
-                                )
+                                sub = tla.get_tile(x_ub, tla.make_coord(r, 0), tla.make_shape(1, chunk))
                                 src = sub.load()
                                 if tla.const_expr(is_lowp):
                                     acc = tla.add(
@@ -329,9 +295,7 @@ def reduce_mean_kernel(
                                             even,
                                             src.to(
                                                 tla.Float32,
-                                                tla.params.CastParams(
-                                                    reg_slot=tla.params.RegSlot.ZERO
-                                                ),
+                                                tla.params.CastParams(reg_slot=tla.params.RegSlot.ZERO),
                                             ),
                                             zero,
                                         ),
@@ -342,9 +306,7 @@ def reduce_mean_kernel(
                                             odd,
                                             src.to(
                                                 tla.Float32,
-                                                tla.params.CastParams(
-                                                    reg_slot=tla.params.RegSlot.ONE
-                                                ),
+                                                tla.params.CastParams(reg_slot=tla.params.RegSlot.ONE),
                                             ),
                                             zero,
                                         ),
@@ -362,9 +324,7 @@ def reduce_mean_kernel(
                             tla.make_coord(b * rows_per_batch + tail_row, c),
                             tla.make_shape(1, chunk),
                         )
-                        x_tail_ub = tla.make_tensor_like(
-                            x_ptr, x_tail_gm, tla.arch.RowMajor
-                        )
+                        x_tail_ub = tla.make_tensor_like(x_ptr, x_tail_gm, tla.arch.RowMajor)
                         loaded.lock(pipe=tla.pipes.MTE2)
                         tla.copy(x_tail_ub, x_tail_gm)
                         loaded.unlock(pipe=tla.pipes.MTE2)
@@ -372,9 +332,7 @@ def reduce_mean_kernel(
                         with tla.vec.func(mode="simd"):
                             if tla.const_expr(is_lowp):
                                 rest2 = n - c
-                                even2, _ = tla.update_mask(
-                                    rest2 - rest2 // 2, tla.Float32
-                                )
+                                even2, _ = tla.update_mask(rest2 - rest2 // 2, tla.Float32)
                                 odd2, _ = tla.update_mask(rest2 // 2, tla.Float32)
                                 zero2 = tla.full(0.0, tla.Float32)
                                 src2 = x_tail_ub.load()
@@ -384,9 +342,7 @@ def reduce_mean_kernel(
                                         even2,
                                         src2.to(
                                             tla.Float32,
-                                            tla.params.CastParams(
-                                                reg_slot=tla.params.RegSlot.ZERO
-                                            ),
+                                            tla.params.CastParams(reg_slot=tla.params.RegSlot.ZERO),
                                         ),
                                         zero2,
                                     ),
@@ -397,9 +353,7 @@ def reduce_mean_kernel(
                                         odd2,
                                         src2.to(
                                             tla.Float32,
-                                            tla.params.CastParams(
-                                                reg_slot=tla.params.RegSlot.ONE
-                                            ),
+                                            tla.params.CastParams(reg_slot=tla.params.RegSlot.ONE),
                                         ),
                                         zero2,
                                     ),
@@ -423,7 +377,7 @@ def reduce_mean_kernel(
                                 dtype,
                                 tla.params.CastParams(
                                     reg_slot=tla.params.RegSlot.ZERO,
-                                    round_mode=tla.params.RoundMode.CAST_ROUND,
+                                    round_mode=tla.params.RoundMode.CAST_RINT,
                                     sat_mode=tla.params.SatMode.NOSAT,
                                 ),
                             )
@@ -431,7 +385,7 @@ def reduce_mean_kernel(
                                 dtype,
                                 tla.params.CastParams(
                                     reg_slot=tla.params.RegSlot.ONE,
-                                    round_mode=tla.params.RoundMode.CAST_ROUND,
+                                    round_mode=tla.params.RoundMode.CAST_RINT,
                                     sat_mode=tla.params.SatMode.NOSAT,
                                 ),
                             )
@@ -543,9 +497,7 @@ def _build_plan(x, axis):
 
     if axis == 2:
         if n > _ROW_CAP:
-            raise ValueError(
-                "n={} exceeds the staged row capacity {}".format(n, _ROW_CAP)
-            )
+            raise ValueError("n={} exceeds the staged row capacity {}".format(n, _ROW_CAP))
         out_shape = (batch, m)
         x_view = (rows, n)
         z_view = (rows, 1)
@@ -640,11 +592,7 @@ def _prepare_launch(primitives, compiled, block_num, args):
     executor = compiled._get_executor()
     module = executor.jit_module
     print_config = module.print_config
-    if (
-        print_config.print_metadata is not None
-        or print_config.uses_scalar_print
-        or print_config.uses_tensor_print
-    ):
+    if print_config.print_metadata is not None or print_config.uses_scalar_print or print_config.uses_tensor_print:
         return None
     payload = module.execution_args.generate_launch_payload(args)
     host_buffer = (ctypes.c_uint8 * len(payload)).from_buffer_copy(payload)
@@ -677,9 +625,7 @@ def _launch(compiled, block_num, args):
             compiled(*args, block_num=block_num)
             return
         _LAUNCH[key] = entry
-    launch, check_errors, handle, blocks, config, address, size, keepalive, device = (
-        entry
-    )
+    launch, check_errors, handle, blocks, config, address, size, keepalive, device = entry
     stream = int(torch.npu.current_stream(device).npu_stream)
     check_errors(
         launch(handle, blocks, stream, config, address, size, [], 0),
@@ -695,17 +641,13 @@ def run(x, axis):
     out = torch.empty(out_shape, dtype=x.dtype, device=x.device)
     bind = _binder()
     compiled = _compiled(axis, x, out, x_view, z_view, scalars)
-    _launch(
-        compiled, blocks, (_bound(x, x_view, bind), _bound(out, z_view, bind)) + scalars
-    )
+    _launch(compiled, blocks, (_bound(x, x_view, bind), _bound(out, z_view, bind)) + scalars)
     return out
 
 
 def main() -> int:
     """Compile and run one shape from the command line, checked against torch."""
-    parser = argparse.ArgumentParser(
-        description="Compile and run a batch-invariant reduce_mean."
-    )
+    parser = argparse.ArgumentParser(description="Compile and run a batch-invariant reduce_mean.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--batch", type=int, default=8)
     parser.add_argument("--m", type=int, default=2048)
