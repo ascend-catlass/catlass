@@ -72,9 +72,7 @@ def _node_metadata(
     )
 
 
-def _flatten_tuple(
-    value: Any, expected_metadata: TreeMetadata | None
-) -> tuple[TreeMetadata, Sequence[Any]]:
+def _flatten_tuple(value: Any, expected_metadata: TreeMetadata | None) -> tuple[TreeMetadata, Sequence[Any]]:
     if expected_metadata is not None:
         return expected_metadata, value
     return (
@@ -86,15 +84,11 @@ def _flatten_tuple(
     )
 
 
-def _unflatten_tuple(
-    metadata: TreeMetadata, children: Iterable[Any]
-) -> tuple[Any, ...]:
+def _unflatten_tuple(metadata: TreeMetadata, children: Iterable[Any]) -> tuple[Any, ...]:
     return metadata.python_type(tuple(children))
 
 
-def _flatten_list(
-    value: Any, expected_metadata: TreeMetadata | None
-) -> tuple[TreeMetadata, Sequence[Any]]:
+def _flatten_list(value: Any, expected_metadata: TreeMetadata | None) -> tuple[TreeMetadata, Sequence[Any]]:
     if expected_metadata is not None:
         return expected_metadata, value
     return (
@@ -112,16 +106,10 @@ def _unflatten_list(metadata: TreeMetadata, children: Iterable[Any]) -> list[Any
 
 def _namedtuple_constexpr_fields(value: Any) -> tuple[str, ...]:
     annotations = _resolved_field_annotations(type(value))
-    return tuple(
-        name
-        for name in type(value)._fields
-        if _is_constexpr_annotation(annotations.get(name))
-    )
+    return tuple(name for name in type(value)._fields if _is_constexpr_annotation(annotations.get(name)))
 
 
-def _flatten_namedtuple(
-    value: Any, expected_metadata: TreeMetadata | None
-) -> tuple[TreeMetadata, Sequence[Any]]:
+def _flatten_namedtuple(value: Any, expected_metadata: TreeMetadata | None) -> tuple[TreeMetadata, Sequence[Any]]:
     names = tuple(type(value)._fields)
     if expected_metadata is not None:
         metadata = expected_metadata
@@ -133,9 +121,7 @@ def _flatten_namedtuple(
         _node_metadata(
             node_type=type(value),
             fields_=names,
-            constexpr_indices=tuple(
-                i for i, name in enumerate(names) if name in constexpr_fields
-            ),
+            constexpr_indices=tuple(i for i, name in enumerate(names) if name in constexpr_fields),
             child_keys=tuple(range(len(value))),
         ),
         list(value),
@@ -204,8 +190,7 @@ def build_runtime_argument_trees(
             trees[name] = build_runtime_argument_tree(value, context)
         except ArgumentTreeError as exc:
             raise ArgumentTreeError(
-                f"kernel argument {name!r} has an unsupported runtime "
-                f"parameter tree: {exc}"
+                f"kernel argument {name!r} has an unsupported runtime parameter tree: {exc}"
             ) from exc
     return trees
 
@@ -231,16 +216,12 @@ def _build_tree(
     if _is_dynamic_gm_host(value):
         types = _value_mlir_types(value, context)
         if len(types) != 1:
-            raise ArgumentTreeError(
-                f"Dynamic-GM tensor at {path!r} must expose one logical tensor value"
-            )
+            raise ArgumentTreeError(f"Dynamic-GM tensor at {path!r} must expose one logical tensor value")
         return bind("dynamic_gm", types[0])
     if isinstance(value, Numeric):
         types = _value_mlir_types(value, context)
         if len(types) != 1:
-            raise ArgumentTreeError(
-                f"Numeric at {path!r} must expose one runtime value"
-            )
+            raise ArgumentTreeError(f"Numeric at {path!r} must expose one runtime value")
         return bind("scalar", types[0])
     if isinstance(value, Tensor):
         types = _value_mlir_types(value, context)

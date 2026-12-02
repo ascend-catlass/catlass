@@ -91,9 +91,7 @@ _MODE_CORE_TYPES: dict[str, list[str]] = {
 }
 
 _BC_AGGREGATE_VARIANTS = ("normal", "print", "icache", "print.icache")
-_PRINT_COMPONENTS = frozenset(
-    {"printf", "print_tensor", "debug_tunnel", "vf_print", "simt_print"}
-)
+_PRINT_COMPONENTS = frozenset({"printf", "print_tensor", "debug_tunnel", "vf_print", "simt_print"})
 
 
 def _meta_op_filename(core_type: str, cce_arch: str, variant: str) -> str:
@@ -142,20 +140,14 @@ def _resolve_toolchain(ascend_home: Optional[Path] = None) -> BCToolchain:
     if ascend_home is None:
         env = os.environ.get("ASCEND_HOME_PATH", "")
         if not env:
-            raise RuntimeError(
-                "ASCEND_HOME_PATH is not set. "
-                "Source set_env.sh from your CANN installation."
-            )
+            raise RuntimeError("ASCEND_HOME_PATH is not set. Source set_env.sh from your CANN installation.")
         ascend_home = Path(env)
 
     ccec = ascend_home / "bin" / "ccec"
     llvm_link = ascend_home / "bin" / "llvm-link"
     for tool, name in [(ccec, "ccec"), (llvm_link, "llvm-link")]:
         if not tool.exists():
-            raise RuntimeError(
-                f"Cannot find {name} at {tool}. "
-                "Check your ASCEND_HOME_PATH / CANN installation."
-            )
+            raise RuntimeError(f"Cannot find {name} at {tool}. Check your ASCEND_HOME_PATH / CANN installation.")
     return BCToolchain(ccec=ccec, llvm_link=llvm_link, ascend_home=ascend_home)
 
 
@@ -348,9 +340,7 @@ def link_bc(inputs: list[Path], output: Path, cfg: BCConfig) -> None:
 # ---------------------------------------------------------------------------
 
 
-def build_meta_op(
-    core_types: list[str], cache: Path, cfg: BCConfig, *, variant: str = "print"
-) -> None:
+def build_meta_op(core_types: list[str], cache: Path, cfg: BCConfig, *, variant: str = "print") -> None:
     """Compile every stub for all *core_types* into one aggregate per core.
 
     Component BC is shared by both variants: the ``normal`` pass compiles the
@@ -384,9 +374,7 @@ def build_meta_op(
                 # other's .bc. Fail loudly instead.  The check runs for every variant so
                 # a duplicate is reported the same way whether or not it is filtered out.
                 if cpp.stem in seen:
-                    raise RuntimeError(
-                        f"duplicate bc stub name '{cpp.stem}.cpp': {seen[cpp.stem]} and {cpp}"
-                    )
+                    raise RuntimeError(f"duplicate bc stub name '{cpp.stem}.cpp': {seen[cpp.stem]} and {cpp}")
                 seen[cpp.stem] = cpp
                 if cpp.stem in _PRINT_COMPONENTS and "print" not in variant:
                     continue
@@ -438,9 +426,7 @@ def _write_manifest(cache: Path, cfg: BCConfig, key: str) -> None:
         "compiled_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "bc_files": [{"name": f.name, "size": f.stat().st_size} for f in bc_files],
     }
-    (cache / "manifest.json").write_text(
-        json.dumps(manifest, indent=2, sort_keys=True) + "\n"
-    )
+    (cache / "manifest.json").write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
 
 
 # ---------------------------------------------------------------------------
@@ -459,7 +445,8 @@ _cache: Optional[Path] = None
 def _compile_all(cfg: BCConfig, cache: Path) -> None:
     """Compile all meta_op variants for aic/aiv
     into *cache* and write the manifest. Existing files are skipped, so an
-    up-to-date cache is not recompiled."""
+    up-to-date cache is not recompiled.
+    """
     cache.mkdir(parents=True, exist_ok=True)
 
     for variant in _BC_AGGREGATE_VARIANTS:
@@ -522,9 +509,7 @@ def _ensure_cache(cfg: BCConfig) -> Path:
     if _manifest_matches(cfg, cache):
         return cache
 
-    raise RuntimeError(
-        "BC not compiled or version mismatch. Run: python -m catlass.bc_compile"
-    )
+    raise RuntimeError("BC not compiled or version mismatch. Run: python -m catlass.bc_compile")
 
 
 def get_bc_paths(
@@ -557,9 +542,7 @@ def get_bc_paths(
             core_variant = "icache" if variant == "normal" else f"{variant}.icache"
         bc_path = cache / _meta_op_filename(ct, cfg.cce_arch, core_variant)
         if not bc_path.exists():
-            raise RuntimeError(
-                f"{bc_path.name} not found. Run: python -m catlass.bc_compile"
-            )
+            raise RuntimeError(f"{bc_path.name} not found. Run: python -m catlass.bc_compile")
         paths.append(str(bc_path.resolve()))
     return ",".join(paths)
 
@@ -581,9 +564,7 @@ def check_bc(bc_dir: Optional[Path] = None, *, cce_arch: Optional[str] = None) -
     """
     for variant in _BC_AGGREGATE_VARIANTS:
         for kernel_mode in _MODE_CORE_TYPES:
-            _ = get_bc_paths(
-                kernel_mode, bc_dir=bc_dir, variant=variant, cce_arch=cce_arch
-            )
+            _ = get_bc_paths(kernel_mode, bc_dir=bc_dir, variant=variant, cce_arch=cce_arch)
 
 
 # ---------------------------------------------------------------------------
@@ -658,9 +639,7 @@ def _cache_is_current(cfg: BCConfig, cache: Path) -> bool:
     return True
 
 
-def _build_locked(
-    cfg: BCConfig, cache: Path, *, force: bool = False, announce: bool = False
-) -> None:
+def _build_locked(cfg: BCConfig, cache: Path, *, force: bool = False, announce: bool = False) -> None:
     """Build *cache* under the lock, re-checking the cache inside it.
 
     A peer may have finished this very build while we waited, which is the
@@ -744,26 +723,19 @@ def main() -> None:
     """Pre-compile all BC stubs. Useful for CI or offline environments."""
     import argparse
 
-    parser = argparse.ArgumentParser(
-        description="Pre-compile CATLASS BC stubs (normal and print meta_op)."
-    )
+    parser = argparse.ArgumentParser(description="Pre-compile CATLASS BC stubs (normal and print meta_op).")
     parser.add_argument("--cache-dir", type=str, default=None)
     parser.add_argument("--cce-arch", type=str, default="c310")
     parser.add_argument("--catlass-arch", type=int, default=3510)
     parser.add_argument(
         "--force",
         action="store_true",
-        help="Recompile even when the cache looks up to date "
-        "(e.g. after editing the .cpp stubs)",
+        help="Recompile even when the cache looks up to date (e.g. after editing the .cpp stubs)",
     )
-    parser.add_argument(
-        "--clean", action="store_true", help="Remove all cached BC files and exit"
-    )
+    parser.add_argument("--clean", action="store_true", help="Remove all cached BC files and exit")
     args = parser.parse_args()
 
-    cache_root = (
-        Path(args.cache_dir).expanduser() if args.cache_dir else _resolve_cache_dir()
-    )
+    cache_root = Path(args.cache_dir).expanduser() if args.cache_dir else _resolve_cache_dir()
 
     if args.clean:
         _clean_root(cache_root)

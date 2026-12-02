@@ -15,18 +15,10 @@ from .print_config import _PrintLaunchConfig
 _UNQUIESCED_SESSIONS: list[ExitStack] = []
 
 
-def bind_arguments(
-    payload: bytes, layout: tuple[str, ...], addresses: dict[str, int]
-) -> bytes:
+def bind_arguments(payload: bytes, layout: tuple[str, ...], addresses: dict[str, int]) -> bytes:
     """Insert contexts at the positions explicitly emitted by the compiler."""
-    if (
-        layout.count("user") != 1
-        or len(layout) != len(set(layout))
-        or set(layout) != {"user", *addresses}
-    ):
-        raise fifo.AscDebugFifoError(
-            "print context layout does not match allocated resources"
-        )
+    if layout.count("user") != 1 or len(layout) != len(set(layout)) or set(layout) != {"user", *addresses}:
+        raise fifo.AscDebugFifoError("print context layout does not match allocated resources")
     result = bytearray()
     for role in layout:
         if role == "user":
@@ -107,9 +99,7 @@ def launch_with_print(
                     raise
                 if launch_error is not None:
                     raise launch_error from error
-                raise fifo.AscDebugFifoError(
-                    "print stream completion is unknown; resources retained"
-                ) from error
+                raise fifo.AscDebugFifoError("print stream completion is unknown; resources retained") from error
             else:
                 completed = True
         finally:

@@ -30,9 +30,7 @@ class Tensor(ABC):
         if not isinstance(args, tuple):
             args = (args,)
         if len(args) < 3:
-            raise TypeError(
-                "Tensor[dtype, shape, stride, ...] requires at least three arguments"
-            )
+            raise TypeError("Tensor[dtype, shape, stride, ...] requires at least three arguments")
         dtype, shape, stride = args[0], args[1], args[2]
         extras = args[3:]
         origin_shape = extras[0] if len(extras) >= 1 else None
@@ -73,9 +71,7 @@ class Tensor(ABC):
 
     def mark_layout_dynamic(self, leading_dim: int | None = None) -> Tensor:
         """Mark layout shape/stride metadata dynamic (runtime/host tensors only)."""
-        raise NotImplementedError(
-            f"{type(self).__name__} does not support mark_layout_dynamic"
-        )
+        raise NotImplementedError(f"{type(self).__name__} does not support mark_layout_dynamic")
 
     def mark_compact_shape_dynamic(
         self,
@@ -83,9 +79,7 @@ class Tensor(ABC):
         stride_order: tuple[int, ...] | None = None,
     ) -> Tensor:
         """Mark one compact shape mode dynamic (runtime/host tensors only)."""
-        raise NotImplementedError(
-            f"{type(self).__name__} does not support mark_compact_shape_dynamic"
-        )
+        raise NotImplementedError(f"{type(self).__name__} does not support mark_compact_shape_dynamic")
 
     def __tla_type__(self) -> str:
         raise NotImplementedError(f"{type(self).__name__} does not expose __tla_type__")

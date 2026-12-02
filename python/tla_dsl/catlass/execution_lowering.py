@@ -62,9 +62,7 @@ class UnsupportedExecutionLowering(FrontendDiagnosticError):
 _SOURCE_INFO_ATTR = "__tladsl_source_info__"
 
 
-def _execution_source_error_parts(
-    fn: Any, exc: Exception
-) -> tuple[str, SourceLocation | None, str] | None:
+def _execution_source_error_parts(fn: Any, exc: Exception) -> tuple[str, SourceLocation | None, str] | None:
     info = getattr(fn, _SOURCE_INFO_ATTR, None)
     location = syntax_error_location(exc) if isinstance(exc, SyntaxError) else None
     location = location or traceback_location_for_user_code(exc)
@@ -124,9 +122,7 @@ class LoweredTlaIR:
     _asm: str | None = None
     extern_compile_specs: tuple[ExternCompileSpec, ...] = ()
     # One entry per non-Constexpr parameter; annotation-only arguments have no tree.
-    argument_trees: tuple[RuntimeArgumentTree | None, ...] = dataclass_field(
-        default_factory=tuple
-    )
+    argument_trees: tuple[RuntimeArgumentTree | None, ...] = dataclass_field(default_factory=tuple)
 
     @property
     def entrypoint(self) -> str:
@@ -137,9 +133,7 @@ class LoweredTlaIR:
             if op.operation.name == "tla.func"
         ]
         if len(entries) != 1:
-            raise TlaLoweringError(
-                "Runtime compilation requires exactly one TLA entrypoint"
-            )
+            raise TlaLoweringError("Runtime compilation requires exactly one TLA entrypoint")
         return entries[0]
 
     def asm(self, *, generic: bool | None = None) -> str:
@@ -184,9 +178,7 @@ def lower_jit_to_tlair_module_by_execution(
 ) -> LoweredTlaIR:
     auto_sync = (options or {}).get("auto_sync")
     if kind == "kernel" and auto_sync not in (None, "v0"):
-        raise TlaLoweringError(
-            f"kernel option auto_sync must be 'v0' or None, got {auto_sync!r}"
-        )
+        raise TlaLoweringError(f"kernel option auto_sync must be 'v0' or None, got {auto_sync!r}")
     if kind != "kernel" and auto_sync is not None:
         raise TlaLoweringError("auto_sync is supported only for tla.kernel")
     raw_core_ratio = (options or {}).get("core_ratio")
@@ -226,9 +218,7 @@ def lower_jit_to_tlair_module_by_execution(
     # so ``self.attr`` reads fold as the body is staged and the instance takes no
     # runtime ABI leaf.
     constexpr_names = {
-        p.name
-        for index, p in enumerate(params)
-        if is_arg_annotation_constexpr(p.annotation, p.name, index, None)
+        p.name for index, p in enumerate(params) if is_arg_annotation_constexpr(p.annotation, p.name, index, None)
     }
     receiver_name = receiver_argument_name(params)
     kw_only = inspect.Parameter.KEYWORD_ONLY
@@ -247,11 +237,7 @@ def lower_jit_to_tlair_module_by_execution(
             continue
         if name in constexpr_names:
             # Constexpr values are compile-time inputs, not runtime ABI leaves.
-            if (
-                callable(value)
-                and not isinstance(value, type)
-                and not _is_compile_time_callable(value)
-            ):
+            if callable(value) and not isinstance(value, type) and not _is_compile_time_callable(value):
                 reject_user_class_value(value, context=f"kernel argument {name!r}")
             continue
         reject_user_class_value(value, context=f"kernel argument {name!r}")
@@ -261,15 +247,11 @@ def lower_jit_to_tlair_module_by_execution(
     with ctx:
         _load_execution_dialects(ctx)
         try:
-            runtime_argument_trees = build_runtime_argument_trees(
-                arg_names, call_args, constexpr_names, ctx
-            )
+            runtime_argument_trees = build_runtime_argument_trees(arg_names, call_args, constexpr_names, ctx)
         except ArgumentTreeError as exc:
             raise TlaLoweringError(str(exc)) from exc
         arg_values_for_types = {
-            name: value
-            for name, value in zip(arg_names, call_args, strict=False)
-            if name not in runtime_argument_trees
+            name: value for name, value in zip(arg_names, call_args, strict=False) if name not in runtime_argument_trees
         }
         arg_types = _resolve_execution_arg_types(
             arg_values=arg_values_for_types or None,
@@ -330,19 +312,14 @@ def _transform_jit_helper(helper: Any) -> Any:
     )
 
 
-def _prepare_call_args(
-    *, arg_names: Sequence[str], type_args: Sequence[Any] | None
-) -> tuple[Any, ...]:
+def _prepare_call_args(*, arg_names: Sequence[str], type_args: Sequence[Any] | None) -> tuple[Any, ...]:
     if type_args is None:
         if arg_names:
-            raise UnsupportedExecutionLowering(
-                "Execution-mode lowering requires type_args for non-empty signatures."
-            )
+            raise UnsupportedExecutionLowering("Execution-mode lowering requires type_args for non-empty signatures.")
         return ()
     if len(type_args) != len(arg_names):
         raise TlaLoweringError(
-            "type_args length must match function arguments: "
-            f"expected {len(arg_names)}, got {len(type_args)}"
+            f"type_args length must match function arguments: expected {len(arg_names)}, got {len(type_args)}"
         )
     return tuple(type_args)
 
@@ -396,10 +373,7 @@ def _bind_tree_leaves(
     from .core_api import is_dynamic_gm_tensor_arg
 
     if len(templates) != tree.runtime_leaf_count:
-        raise TlaLoweringError(
-            f"runtime tree has {len(templates)} leaves but "
-            f"{tree.runtime_leaf_count} bindings"
-        )
+        raise TlaLoweringError(f"runtime tree has {len(templates)} leaves but {tree.runtime_leaf_count} bindings")
 
     physical_types: list[Any] = []
     records: list[_BoundTreeLeaf] = []
@@ -624,9 +598,7 @@ def _build_tla_func(
         arg_attrs = [{} for _ in mlir_arg_types]
         for slot in dynamic_gm_slots:
             arg_attrs[slot]["tla.dynamic_gm"] = mlir_ir.UnitAttr.get()
-        func_attrs["arg_attrs"] = mlir_ir.ArrayAttr.get(
-            [mlir_ir.DictAttr.get(attrs) for attrs in arg_attrs]
-        )
+        func_attrs["arg_attrs"] = mlir_ir.ArrayAttr.get([mlir_ir.DictAttr.get(attrs) for attrs in arg_attrs])
     if auto_sync == "v0":
         func_attrs["tla.auto_sync"] = mlir_ir.StringAttr.get("v0")
     if core_ratio is not None:
@@ -720,9 +692,7 @@ def _build_tla_func(
 
                 def guarded_helper(*args: Any, **kwargs: Any) -> Any:
                     if any(active is helper for active in active_jit_helpers):
-                        raise _RecursiveJitHelperError(
-                            "recursive @tla.jit helper calls are not supported"
-                        )
+                        raise _RecursiveJitHelperError("recursive @tla.jit helper calls are not supported")
                     active_jit_helpers.append(helper)
                     try:
                         return transformed(*args, **kwargs)
@@ -741,14 +711,10 @@ def _build_tla_func(
                         # are ordinary entries in ``arg_names``; passing them
                         # positionally would raise before the body ever runs.
                         _pos = [
-                            v
-                            for n, v in zip(arg_names, call_args_for_fn, strict=False)
-                            if n not in keyword_only_names
+                            v for n, v in zip(arg_names, call_args_for_fn, strict=False) if n not in keyword_only_names
                         ]
                         _kw = {
-                            n: v
-                            for n, v in zip(arg_names, call_args_for_fn, strict=False)
-                            if n in keyword_only_names
+                            n: v for n, v in zip(arg_names, call_args_for_fn, strict=False) if n in keyword_only_names
                         }
                         fn(*_pos, **_kw)
                     else:
@@ -756,9 +722,7 @@ def _build_tla_func(
             except runtime.TlaCoreAPIError as exc:
                 if exc.location is not None or exc.cause_trace:
                     raise
-                raise _wrap_execution_exception(
-                    runtime.TlaCoreAPIError, fn, exc
-                ) from None
+                raise _wrap_execution_exception(runtime.TlaCoreAPIError, fn, exc) from None
             except TlaLoweringError as exc:
                 if exc.location is not None or exc.cause_trace:
                     raise
@@ -768,15 +732,11 @@ def _build_tla_func(
             except ValueError as exc:
                 if traceback_location_for_code(exc, fn.__code__) is None:
                     raise
-                raise _wrap_execution_exception(
-                    UnsupportedExecutionLowering, fn, exc
-                ) from None
+                raise _wrap_execution_exception(UnsupportedExecutionLowering, fn, exc) from None
             except SyntaxError as exc:
                 if isinstance(exc, _RecursiveJitHelperError):
                     raise
-                raise _wrap_execution_exception(
-                    UnsupportedExecutionLowering, fn, exc
-                ) from None
+                raise _wrap_execution_exception(UnsupportedExecutionLowering, fn, exc) from None
             except ast_decorators.FrontendControlFlowLoweringError as exc:
                 raise UnsupportedExecutionLowering(
                     exc.args[0],
@@ -785,9 +745,7 @@ def _build_tla_func(
                     cause_trace=exc.cause_trace,
                 ) from None
             except Exception as exc:
-                raise _wrap_execution_exception(
-                    UnsupportedExecutionLowering, fn, exc
-                ) from None
+                raise _wrap_execution_exception(UnsupportedExecutionLowering, fn, exc) from None
             # Group called externs by source in first-use order. Declarations that
             # share a source must also share one ordered include configuration;
             # merge their call-site core types into a single compile spec. The
@@ -801,9 +759,7 @@ def _build_tla_func(
             #         {"aic", "aiv"},
             #     )
             # }
-            source_compile_configs: dict[
-                str, tuple[str, tuple[Path, ...], set[str]]
-            ] = {}
+            source_compile_configs: dict[str, tuple[str, tuple[Path, ...], set[str]]] = {}
             for usage in frontend_state.extern_usages.values():
                 source = usage.function.source
                 symbol = usage.function.symbol
@@ -860,8 +816,7 @@ def _build_tla_func(
                 _walk_regions(func_op)
                 if not (has_cube and has_vector):
                     raise TlaLoweringError(
-                        "core_ratio is only valid on MIX kernels that contain "
-                        "both tla.cube and tla.vector regions"
+                        "core_ratio is only valid on MIX kernels that contain both tla.cube and tla.vector regions"
                     )
         mlir_ir.Operation.create("tla.return", loc=fn_loc)
     # Return external compile requirements and the same tree plans used by
@@ -872,9 +827,7 @@ def _build_tla_func(
     )
 
 
-def _coerce_location(
-    ctx: mlir_ir.Context, location: DSLLocation | None
-) -> mlir_ir.Location:
+def _coerce_location(ctx: mlir_ir.Context, location: DSLLocation | None) -> mlir_ir.Location:
     if location is None:
         return mlir_ir.Location.unknown(ctx)
     if location.lineno <= 0:
@@ -892,16 +845,11 @@ def _coerce_type(ctx: mlir_ir.Context, type_like: Any) -> mlir_ir.Type:
     if isinstance(type_like, mlir_ir.Type):
         return type_like
     if type_like is None:
-        raise TypeError(
-            "execution lowering could not resolve a concrete runtime argument type"
-        )
+        raise TypeError("execution lowering could not resolve a concrete runtime argument type")
     if isinstance(type_like, str):
         with ctx:
             return Numeric.from_dtype_token(type_like).mlir_type(ctx)
-    raise TypeError(
-        "execution lowering expected mlir.ir.Type or a Tla element token; "
-        f"got {type(type_like).__name__}"
-    )
+    raise TypeError(f"execution lowering expected mlir.ir.Type or a Tla element token; got {type(type_like).__name__}")
 
 
 def _category_from_type_like(ctx: mlir_ir.Context, type_like: Any) -> str | None:

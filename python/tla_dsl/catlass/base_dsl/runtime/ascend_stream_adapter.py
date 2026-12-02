@@ -39,8 +39,7 @@ def current_stream(device: int) -> int:
     except Exception:
         pass
     raise TlaRuntimeUnavailableError(
-        "Failed to infer current NPU stream. Install torch_npu or pass "
-        "`stream=<aclrtStream integer>`."
+        "Failed to infer current NPU stream. Install torch_npu or pass `stream=<aclrtStream integer>`."
     )
 
 
@@ -53,8 +52,7 @@ def as_stream(stream: Any, *, device: int) -> int:
         stream_device = getattr(stream_device, "index", stream_device)
         if stream_device is not None and int(stream_device) != int(device):
             raise TlaRuntimeUnavailableError(
-                f"stream belongs to device {int(stream_device)}, but the loaded "
-                f"kernel belongs to device {int(device)}"
+                f"stream belongs to device {int(stream_device)}, but the loaded kernel belongs to device {int(device)}"
             )
     npu_stream = getattr(stream, "npu_stream", None)
     if npu_stream is not None:

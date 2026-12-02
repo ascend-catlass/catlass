@@ -66,9 +66,7 @@ if TYPE_CHECKING:
 #: pipeline stage that produces it (see _parse_keep_tokens).  Every token stands
 #: for exactly one artifact, so no token can quietly turn on work the caller did
 #: not ask for.
-_KEEP_CANONICAL_TOKENS: frozenset[str] = frozenset(
-    {"tla-ir", "tla-passes", "hivmc-input", "kernel"}
-)
+_KEEP_CANONICAL_TOKENS: frozenset[str] = frozenset({"tla-ir", "tla-passes", "hivmc-input", "kernel"})
 _POINTER_ABI_SIZE = 8
 _DYNAMIC_GM_MEMREF_FIELDS = (
     "allocated",
@@ -87,13 +85,9 @@ _DYNAMIC_GM_MEMREF_FIELDS = (
 )
 _DYNAMIC_GM_MEMREF_PACKER = struct.Struct("<13Q")
 _DEBUG_PRINT_WORKSPACE_SENTINEL_TEXT = b"TLA_PRNT"
-_DEBUG_PRINT_WORKSPACE_SENTINEL = int.from_bytes(
-    _DEBUG_PRINT_WORKSPACE_SENTINEL_TEXT, byteorder="big"
-)
+_DEBUG_PRINT_WORKSPACE_SENTINEL = int.from_bytes(_DEBUG_PRINT_WORKSPACE_SENTINEL_TEXT, byteorder="big")
 _PRINT_TENSOR_WORKSPACE_SENTINEL_TEXT = b"TLA_TPRN"
-_PRINT_TENSOR_WORKSPACE_SENTINEL = int.from_bytes(
-    _PRINT_TENSOR_WORKSPACE_SENTINEL_TEXT, byteorder="big"
-)
+_PRINT_TENSOR_WORKSPACE_SENTINEL = int.from_bytes(_PRINT_TENSOR_WORKSPACE_SENTINEL_TEXT, byteorder="big")
 _DEBUG_TUNNEL_STATE_SENTINEL = int.from_bytes(b"TLA_DTUN", byteorder="big")
 # Cache compatibility tokens; change only when the corresponding ABI changes.
 _DEBUG_PRINT_WORKSPACE_ABI_REVISION = "debug-print-shared-fifo-layout-v4"
@@ -177,17 +171,11 @@ class TlaKernelCompileError(TlaExecutionError):
             for diagnostic in self.diagnostics
         )
         if not rendered:
-            rendered = "\n".join(
-                output.rstrip() for output in self.compiler_output if output.rstrip()
-            )
+            rendered = "\n".join(output.rstrip() for output in self.compiler_output if output.rstrip())
         if not rendered:
             rendered = str(self.args[0])
         if verbose:
-            details = [
-                detail.rstrip()
-                for detail in (self.verbose_detail, self.pass_ir_dump)
-                if detail
-            ]
+            details = [detail.rstrip() for detail in (self.verbose_detail, self.pass_ir_dump) if detail]
             if details:
                 rendered += "\n\n" + "\n\n".join(details)
         return rendered
@@ -234,9 +222,7 @@ _PRINT_TENSOR_DTYPES = {
     "u16": _PrintTensorDTypeSpec("uint16", "integer", 0, 65535),
     "u32": _PrintTensorDTypeSpec("uint32", "integer", 0, 4294967295),
 }
-_PRINT_TENSOR_DTYPES_BY_NATIVE = {
-    spec.native_name: token for token, spec in _PRINT_TENSOR_DTYPES.items()
-}
+_PRINT_TENSOR_DTYPES_BY_NATIVE = {spec.native_name: token for token, spec in _PRINT_TENSOR_DTYPES.items()}
 
 
 @dataclass(frozen=True)
@@ -322,9 +308,7 @@ def _parse_compile_options_from_str(options: Any) -> dict[str, str]:
         return {}
     if not isinstance(options, str):
         raise TypeError(
-            "compile options must be a string "
-            '(e.g. options="--npu-arch 3510"), '
-            f"got {type(options).__name__}"
+            f"compile options must be a string (e.g. options=\"--npu-arch 3510\"), got {type(options).__name__}"
         )
     text = options.strip()
     if not text:
@@ -395,9 +379,7 @@ def _compile_kernel(
     artifact_dir = cache_dir / cache_key
     manifest = artifact_dir / "manifest.json"
 
-    can_reuse_cache = (
-        compile_option.cache_enabled and not compile_option.force_recompile
-    )
+    can_reuse_cache = compile_option.cache_enabled and not compile_option.force_recompile
     current_extern_manifest = None
     # For kernels with tla.extern, check if current cache is valid, load it or recompile if not.
     if can_reuse_cache and extern_compile_specs:
@@ -425,17 +407,11 @@ def _compile_kernel(
     # For kernels with tla.extern, reuse the above cache (or None);
     # For other kernels, load the manifest if it exists.
     if can_reuse_cache and manifest.exists():
-        cached = (
-            current_extern_manifest
-            if current_extern_manifest is not None
-            else _load_manifest(manifest)
-        )
+        cached = current_extern_manifest if current_extern_manifest is not None else _load_manifest(manifest)
         kernel_binary_path = artifact_dir / str(cached["kernel_binary"])
         mlir_path = artifact_dir / str(cached["lowered_mlir"])
         cached_pass_dump = cached.get("pass_ir_dump")
-        pass_dump_path = (
-            artifact_dir / str(cached_pass_dump) if cached_pass_dump else None
-        )
+        pass_dump_path = artifact_dir / str(cached_pass_dump) if cached_pass_dump else None
         static_metadata = _runtime_metadata_from_manifest(cached, entrypoint=entrypoint)
         if (
             static_metadata is not None
@@ -461,9 +437,7 @@ def _compile_kernel(
                     compile_option,
                     static_metadata,
                 ),
-                pass_ir_dump=pass_dump_path.read_text()
-                if pass_dump_path and pass_dump_path.exists()
-                else "",
+                pass_ir_dump=pass_dump_path.read_text() if pass_dump_path and pass_dump_path.exists() else "",
                 kernel_abi=cached_kernel_abi,
                 abi_packer=cached_abi_packer,
                 runtime_metadata=static_metadata,
@@ -532,9 +506,7 @@ def _compile_kernel(
     # lowering, so the pass and the host agree on one number.
     ub_programmable_bytes = lowering_result.ub_programmable_bytes
     expected_entrypoint = static_metadata.entrypoint
-    abi_packer = _prepare_compiled_abi_packer(
-        kernel_abi, expected_entrypoint=expected_entrypoint
-    )
+    abi_packer = _prepare_compiled_abi_packer(kernel_abi, expected_entrypoint=expected_entrypoint)
     # Everything above this point ran without CANN and has already exported its
     # IR. This is the first step that needs hivmc-a5, so it is where a missing
     # toolkit is reported.
@@ -543,15 +515,11 @@ def _compile_kernel(
     variant = _select_bc_aggregate_variant(static_metadata)
     icache_cores = lowering_result.icache_prefetch_cores
     if icache_cores:
-        bitcodes = _resolve_hivm_template_bitcode(
-            resolved_option, variant=variant, icache_cores=icache_cores
-        )
+        bitcodes = _resolve_hivm_template_bitcode(resolved_option, variant=variant, icache_cores=icache_cores)
     else:
         bitcodes = _resolve_hivm_template_bitcode(resolved_option, variant=variant)
     helper_bitcode_files = bitcodes.split(",")
-    hivmc_mlir_path, _ = _create_stamped_hivmc_input(
-        mlir_path, lowered.module, static_metadata, bitcodes=bitcodes
-    )
+    hivmc_mlir_path, _ = _create_stamped_hivmc_input(mlir_path, lowered.module, static_metadata, bitcodes=bitcodes)
     user_bitcodes: list[Path] = []
     # Group dependencies by source content and compile target, because even if
     # the same source is compiled for multiple targets, the dependencies may differ.
@@ -597,8 +565,7 @@ def _compile_kernel(
             hivmc_mlir_path.unlink(missing_ok=True)
     if not kernel_binary_path.exists():
         raise TlaKernelCompileError(
-            "hivmc-a5 completed but output kernel artifact was not "
-            f"created at {kernel_binary_path}"
+            f"hivmc-a5 completed but output kernel artifact was not created at {kernel_binary_path}"
         )
 
     manifest_data = {
@@ -610,9 +577,7 @@ def _compile_kernel(
         "kernel_binary": kernel_binary_path.name,
         "lowered_mlir": mlir_path.name,
         "pass_ir_dump": pass_dump_path.name if lowering_result.pass_ir_dump else None,
-        "compiler_bridge": (
-            str(compiler_bridge_path) if compiler_bridge_path else None
-        ),
+        "compiler_bridge": (str(compiler_bridge_path) if compiler_bridge_path else None),
         "hivmc": str(hivmc),
         # Historical compile inputs for inspection, not cache validity checks.
         "bc_aggregate_variant": variant,
@@ -709,21 +674,12 @@ def _new_jit_compiled_function(
     )
 
     if abi_packer is None:
-        raise TlaUnsupportedAbiError(
-            "kernel ABI was not validated while constructing the compiled function"
-        )
+        raise TlaUnsupportedAbiError("kernel ABI was not validated while constructing the compiled function")
 
     runtime_metadata.validate()
-    if (
-        runtime_metadata.entrypoint != entrypoint
-        or runtime_metadata.kernel_mode != compile_option.kernel_mode
-    ):
-        raise TlaUnsupportedAbiError(
-            "runtime metadata does not match the launch entrypoint or core type"
-        )
-    print_metadata = (
-        runtime_metadata.tensor_records if runtime_metadata.uses_tensor_print else None
-    )
+    if runtime_metadata.entrypoint != entrypoint or runtime_metadata.kernel_mode != compile_option.kernel_mode:
+        raise TlaUnsupportedAbiError("runtime metadata does not match the launch entrypoint or core type")
+    print_metadata = runtime_metadata.tensor_records if runtime_metadata.uses_tensor_print else None
 
     return JitCompiledFunction(
         jit_module=JitModule(
@@ -734,9 +690,7 @@ def _new_jit_compiled_function(
                 original_signature=original_signature,
                 kernel_abi=kernel_abi,
                 abi_packer=abi_packer,
-                argument_trees=(
-                    None if argument_trees is None else tuple(argument_trees)
-                ),
+                argument_trees=(None if argument_trees is None else tuple(argument_trees)),
             ),
             print_config=_PrintLaunchConfig(
                 uses_scalar_print=runtime_metadata.uses_scalar_print,
@@ -745,9 +699,7 @@ def _new_jit_compiled_function(
                 print_metadata=print_metadata,
                 print_helper_core=runtime_metadata.print_helper_core,
                 print_tensor_position=(
-                    runtime_metadata.local_print_positions[0]
-                    if runtime_metadata.local_print_positions
-                    else None
+                    runtime_metadata.local_print_positions[0] if runtime_metadata.local_print_positions else None
                 ),
                 simt_print_formats=(
                     bytes.fromhex(runtime_metadata.simt_print_formats)
@@ -831,13 +783,10 @@ def _print_tensor_native_wire_bytes(metadata: _PrintTensorMetadata) -> int:
     element_bytes = dtype_size_bytes(metadata.dtype)
     if element_bytes <= 0:
         raise TlaExecutionError(
-            "tla.print_tensor FIFO capacity calculation encountered "
-            f"unsupported dtype {metadata.dtype!r}"
+            f"tla.print_tensor FIFO capacity calculation encountered unsupported dtype {metadata.dtype!r}"
         )
     payload_bytes = count * element_bytes
-    aligned_payload_bytes = (
-        payload_bytes + _PRINT_TENSOR_PAYLOAD_ALIGNMENT - 1
-    ) // _PRINT_TENSOR_PAYLOAD_ALIGNMENT
+    aligned_payload_bytes = (payload_bytes + _PRINT_TENSOR_PAYLOAD_ALIGNMENT - 1) // _PRINT_TENSOR_PAYLOAD_ALIGNMENT
     return (
         _PRINT_TENSOR_SHAPE_HEADER_BYTES
         + _PRINT_TENSOR_HEADER_BYTES
@@ -855,9 +804,7 @@ def _validate_print_tensor_fifo_capacity(
     bounded: bool = False,
 ) -> None:
     block_count = _checked_print_tensor_block_count(block_num)
-    records_per_block = (
-        aiv_subblock_count if helper_core in {"aiv", "both"} and mixed else 1
-    )
+    records_per_block = aiv_subblock_count if helper_core in {"aiv", "both"} and mixed else 1
     core_records = block_count * records_per_block
     if core_records > _PRINT_TENSOR_CORE_RECORDS:
         raise TlaExecutionError(
@@ -904,12 +851,8 @@ def _runtime_arg_values(arg: Any) -> list[int]:
         if data_ptr is not None:
             return [int(data_ptr)]
     except (TypeError, ValueError, OverflowError) as exc:
-        raise TlaUnsupportedAbiError(
-            "Launch argument cannot provide exactly one concrete host value."
-        ) from exc
-    raise TlaUnsupportedAbiError(
-        "Launch arguments must provide exactly one host value."
-    )
+        raise TlaUnsupportedAbiError("Launch argument cannot provide exactly one concrete host value.") from exc
+    raise TlaUnsupportedAbiError("Launch arguments must provide exactly one host value.")
 
 
 def _align_payload(payload: bytearray, alignment: int) -> None:
@@ -931,16 +874,11 @@ def _pack_scalar_argument(
     expected_size = _scalar_storage_size(descriptor)
     if storage_size != expected_size:
         raise TlaUnsupportedAbiError(
-            f"kernel ABI scalar {mlir_type} declares unsupported storage size "
-            f"{storage_size}; expected {expected_size}"
+            f"kernel ABI scalar {mlir_type} declares unsupported storage size {storage_size}; expected {expected_size}"
         )
     if not isinstance(value, Numeric):
         value_type = type(value)
-        if (
-            value_type is bool
-            and descriptor.category is KernelAbiScalarCategory.INTEGER
-            and descriptor.bit_width == 1
-        ):
+        if value_type is bool and descriptor.category is KernelAbiScalarCategory.INTEGER and descriptor.bit_width == 1:
             return bytes((int(value),))
         if (
             value_type is int
@@ -950,9 +888,7 @@ def _pack_scalar_argument(
         ):
             lower, upper = -(1 << 31), (1 << 31) - 1
             if value < lower or value > upper:
-                raise TlaUnsupportedAbiError(
-                    f"scalar value for {mlir_type} does not fit in its declared type"
-                )
+                raise TlaUnsupportedAbiError(f"scalar value for {mlir_type} does not fit in its declared type")
             return value.to_bytes(storage_size, byteorder="little", signed=True)
         if (
             value_type is float
@@ -966,55 +902,37 @@ def _pack_scalar_argument(
             try:
                 return struct.pack("<f", value)
             except (OverflowError, struct.error) as exc:
-                raise TlaUnsupportedAbiError(
-                    f"scalar value for {mlir_type} does not fit in its declared type"
-                ) from exc
+                raise TlaUnsupportedAbiError(f"scalar value for {mlir_type} does not fit in its declared type") from exc
         # Numeric subclasses use their base value. Keep primitive values allocation-free.
         if value_type is not int and value_type is not bool and isinstance(value, int):
-            return _pack_scalar_argument(
-                int(value), descriptor, mlir_type, storage_size
-            )
+            return _pack_scalar_argument(int(value), descriptor, mlir_type, storage_size)
         if value_type is not float and isinstance(value, float):
-            return _pack_scalar_argument(
-                float(value), descriptor, mlir_type, storage_size
-            )
-        raise TlaUnsupportedAbiError(
-            f"plain Python {value_type.__name__} does not match kernel ABI type "
-            f"{mlir_type}"
-        )
+            return _pack_scalar_argument(float(value), descriptor, mlir_type, storage_size)
+        raise TlaUnsupportedAbiError(f"plain Python {value_type.__name__} does not match kernel ABI type {mlir_type}")
     host_type = type(value)
     host_dtype = str(getattr(host_type, "dtype", "")).lower()
     host_is_float = bool(getattr(host_type, "is_float", False))
-    type_matches = host_is_float == (
-        descriptor.category is KernelAbiScalarCategory.FLOAT
-    )
+    type_matches = host_is_float == (descriptor.category is KernelAbiScalarCategory.FLOAT)
     if descriptor.category is KernelAbiScalarCategory.FLOAT:
         if descriptor.float_format is None:
-            raise TlaUnsupportedAbiError(
-                f"kernel ABI float scalar {mlir_type} has no format"
-            )
+            raise TlaUnsupportedAbiError(f"kernel ABI float scalar {mlir_type} has no format")
         type_matches = type_matches and host_dtype == descriptor.float_format.value
     elif descriptor.category is KernelAbiScalarCategory.INDEX:
         type_matches = type_matches and host_dtype == "index"
     else:
-        type_matches = (
-            type_matches and int(getattr(host_type, "width", 0)) == descriptor.bit_width
-        )
+        type_matches = type_matches and int(getattr(host_type, "width", 0)) == descriptor.bit_width
         if descriptor.integer_signedness is KernelAbiIntegerSignedness.SIGNED:
             type_matches = type_matches and bool(getattr(host_type, "signed", False))
         elif descriptor.integer_signedness is KernelAbiIntegerSignedness.UNSIGNED:
             type_matches = type_matches and not bool(getattr(host_type, "signed", True))
     if not type_matches:
         raise TlaUnsupportedAbiError(
-            f"typed host scalar {host_dtype or type(value).__name__} does not match "
-            f"kernel ABI type {mlir_type}"
+            f"typed host scalar {host_dtype or type(value).__name__} does not match kernel ABI type {mlir_type}"
         )
     if descriptor.category is not KernelAbiScalarCategory.FLOAT:
         host_value = getattr(value, "value", None)
         if not isinstance(host_value, (bool, int)):
-            raise TlaUnsupportedAbiError(
-                f"kernel ABI scalar {mlir_type} requires a concrete integer host value"
-            )
+            raise TlaUnsupportedAbiError(f"kernel ABI scalar {mlir_type} requires a concrete integer host value")
         width = int(getattr(host_type, "width", storage_size * 8))
         if width == 1:
             lower, upper = 0, 1
@@ -1023,19 +941,13 @@ def _pack_scalar_argument(
         else:
             lower, upper = 0, (1 << width) - 1
         if int(host_value) < lower or int(host_value) > upper:
-            raise TlaUnsupportedAbiError(
-                f"scalar value for {mlir_type} does not fit in its declared type"
-            )
+            raise TlaUnsupportedAbiError(f"scalar value for {mlir_type} does not fit in its declared type")
     values = _runtime_arg_values(value)
     if len(values) != 1:
-        raise TlaUnsupportedAbiError(
-            "each logical launch argument must provide exactly one host value"
-        )
+        raise TlaUnsupportedAbiError("each logical launch argument must provide exactly one host value")
     bits = int(values[0])
     if bits < 0 or bits >= (1 << (storage_size * 8)):
-        raise TlaUnsupportedAbiError(
-            f"scalar value for {mlir_type} does not fit in {storage_size} bytes"
-        )
+        raise TlaUnsupportedAbiError(f"scalar value for {mlir_type} does not fit in {storage_size} bytes")
     return bits.to_bytes(storage_size, byteorder="little", signed=False)
 
 
@@ -1043,8 +955,7 @@ def _logical_launch_arg_count(layout: KernelAbiLayout) -> int:
     if not layout.arguments:
         return 0
     return 1 + max(
-        (argument.index if argument.logical_index is None else argument.logical_index)
-        for argument in layout.arguments
+        (argument.index if argument.logical_index is None else argument.logical_index) for argument in layout.arguments
     )
 
 
@@ -1062,21 +973,15 @@ def _prepare_abi_packer(
     host_size = 0
     for argument in layout.arguments:
         host_alignment = 8 if argument.storage_size == 8 else 4
-        host_size = (
-            (host_size + host_alignment - 1) // host_alignment
-        ) * host_alignment
+        host_size = ((host_size + host_alignment - 1) // host_alignment) * host_alignment
         host_offsets.append(host_size)
         host_size += argument.storage_size
     host_size = ((host_size + 7) // 8) * 8
     if host_size > _MAX_KERNEL_ABI_PAYLOAD_SIZE:
-        raise TlaUnsupportedAbiError(
-            "kernel ABI host payload exceeds the supported maximum size"
-        )
+        raise TlaUnsupportedAbiError("kernel ABI host payload exceeds the supported maximum size")
     all_slots = []
     for index, argument in enumerate(layout.arguments):
-        logical_index = (
-            argument.index if argument.logical_index is None else argument.logical_index
-        )
+        logical_index = argument.index if argument.logical_index is None else argument.logical_index
         start = host_offsets[index]
         end = start + argument.storage_size
         all_slots.append(_PreparedAbiSlot(argument, logical_index, start, end))
@@ -1095,9 +1000,7 @@ def _prepare_abi_packer(
         run_start = slot.start
         logical_index = slot.logical_index
         if logical_index in memref_logical_indices:
-            raise TlaUnsupportedAbiError(
-                "memref fields must form one contiguous group per logical argument"
-            )
+            raise TlaUnsupportedAbiError("memref fields must form one contiguous group per logical argument")
         memref_logical_indices.add(logical_index)
         previous_end = slot.start
         while index < len(all_slots):
@@ -1110,14 +1013,9 @@ def _prepare_abi_packer(
             ):
                 break
             if argument.field is None:
-                raise TlaUnsupportedAbiError(
-                    f"kernel ABI memref_field argument {argument.index} "
-                    "requires a field name"
-                )
+                raise TlaUnsupportedAbiError(f"kernel ABI memref_field argument {argument.index} requires a field name")
             if argument.mlir_type != slot.argument.mlir_type:
-                raise TlaUnsupportedAbiError(
-                    "memref fields in a logical group must have the same MLIR type"
-                )
+                raise TlaUnsupportedAbiError("memref fields in a logical group must have the same MLIR type")
             fields.append(argument.field)
             previous_end = candidate.end
             index += 1
@@ -1140,9 +1038,7 @@ def _prepare_abi_packer(
                     "or a rank-1..4 descriptor group, "
                     f"got {field_order!r} for {slot.argument.mlir_type}"
                 )
-            value_indices = tuple(
-                _DYNAMIC_GM_MEMREF_FIELDS.index(field) for field in field_order
-            )
+            value_indices = tuple(_DYNAMIC_GM_MEMREF_FIELDS.index(field) for field in field_order)
             run_packer = struct.Struct(f"<{len(value_indices)}Q")
         memref_runs.append(
             _PreparedMemrefRun(
@@ -1152,18 +1048,13 @@ def _prepare_abi_packer(
                 value_indices=value_indices,
             )
         )
-    return _PreparedAbiPacker(
-        logical_count, host_size, tuple(slots), tuple(memref_runs)
-    )
+    return _PreparedAbiPacker(logical_count, host_size, tuple(slots), tuple(memref_runs))
 
 
-def _pack_launch_args_prepared(
-    args: Sequence[Any], packer: _PreparedAbiPacker
-) -> bytes:
+def _pack_launch_args_prepared(args: Sequence[Any], packer: _PreparedAbiPacker) -> bytes:
     if len(args) != packer.logical_count:
         raise TlaUnsupportedAbiError(
-            "kernel launch argument count does not match ABI layout: "
-            f"got {len(args)}, expected {packer.logical_count}"
+            f"kernel launch argument count does not match ABI layout: got {len(args)}, expected {packer.logical_count}"
         )
     payload = bytearray(packer.host_size)
     pointer_values: dict[int, list[int]] = {}
@@ -1173,34 +1064,22 @@ def _pack_launch_args_prepared(
         value = args[logical_index]
         if argument.kind is KernelAbiArgumentKind.POINTER:
             if isinstance(value, Numeric) or type(value) in (bool, int, float):
-                raise TlaUnsupportedAbiError(
-                    f"kernel ABI argument {argument.index} requires a pointer"
-                )
+                raise TlaUnsupportedAbiError(f"kernel ABI argument {argument.index} requires a pointer")
             values = pointer_values.get(logical_index)
             if values is None:
                 values = _runtime_arg_values(value)
                 pointer_values[logical_index] = values
             if len(values) != 1:
-                raise TlaUnsupportedAbiError(
-                    "each logical launch argument must provide exactly one host value"
-                )
+                raise TlaUnsupportedAbiError("each logical launch argument must provide exactly one host value")
             if argument.storage_size != _POINTER_ABI_SIZE:
-                raise TlaUnsupportedAbiError(
-                    f"unsupported pointer storage size {argument.storage_size}"
-                )
+                raise TlaUnsupportedAbiError(f"unsupported pointer storage size {argument.storage_size}")
             pointer = int(values[0])
             if pointer < 0 or pointer >= (1 << (argument.storage_size * 8)):
-                raise TlaUnsupportedAbiError(
-                    f"pointer value does not fit in {argument.storage_size} bytes"
-                )
-            encoded = pointer.to_bytes(
-                argument.storage_size, byteorder="little", signed=False
-            )
+                raise TlaUnsupportedAbiError(f"pointer value does not fit in {argument.storage_size} bytes")
+            encoded = pointer.to_bytes(argument.storage_size, byteorder="little", signed=False)
         elif argument.kind is KernelAbiArgumentKind.SCALAR:
             if argument.scalar is None:
-                raise TlaUnsupportedAbiError(
-                    f"kernel ABI scalar argument {argument.index} has no scalar descriptor"
-                )
+                raise TlaUnsupportedAbiError(f"kernel ABI scalar argument {argument.index} has no scalar descriptor")
             encoded = _pack_scalar_argument(
                 value,
                 argument.scalar,
@@ -1208,9 +1087,7 @@ def _pack_launch_args_prepared(
                 argument.storage_size,
             )
         else:
-            raise TlaUnsupportedAbiError(
-                f"unsupported kernel ABI argument kind {argument.kind!r}"
-            )
+            raise TlaUnsupportedAbiError(f"unsupported kernel ABI argument kind {argument.kind!r}")
         payload[slot.start : slot.end] = encoded
 
     for run in packer.memref_runs:
@@ -1230,9 +1107,7 @@ def _pack_launch_args_prepared(
     return bytes(payload)
 
 
-def _pack_launch_args(
-    args: Sequence[Any], layout: KernelAbiLayout | None = None
-) -> bytes:
+def _pack_launch_args(args: Sequence[Any], layout: KernelAbiLayout | None = None) -> bytes:
     return _pack_launch_args_prepared(args, _prepare_abi_packer(layout))
 
 
@@ -1245,21 +1120,13 @@ def _append_debug_print_workspace_payload(
         return payload
     extension = bytearray(payload)
     _align_payload(extension, _POINTER_ABI_SIZE)
-    extension.extend(
-        _DEBUG_PRINT_WORKSPACE_SENTINEL.to_bytes(
-            _POINTER_ABI_SIZE, byteorder="little", signed=False
-        )
-    )
+    extension.extend(_DEBUG_PRINT_WORKSPACE_SENTINEL.to_bytes(_POINTER_ABI_SIZE, byteorder="little", signed=False))
     return bytes(extension)
 
 
-def _validate_kernel_abi_layout(
-    layout: KernelAbiLayout | None, *, expected_entrypoint: str | None = None
-) -> None:
+def _validate_kernel_abi_layout(layout: KernelAbiLayout | None, *, expected_entrypoint: str | None = None) -> None:
     if layout is None or layout.schema_version not in (3, 4):
-        raise TlaUnsupportedAbiError(
-            "A supported compiler-produced kernel ABI layout is required before launch."
-        )
+        raise TlaUnsupportedAbiError("A supported compiler-produced kernel ABI layout is required before launch.")
     if not layout.entrypoint.strip():
         raise TlaUnsupportedAbiError("kernel ABI layout entrypoint must be nonempty")
     if expected_entrypoint is not None and layout.entrypoint != expected_entrypoint:
@@ -1270,65 +1137,42 @@ def _validate_kernel_abi_layout(
     if layout.total_size < 0:
         raise TlaUnsupportedAbiError("kernel ABI layout has an invalid total size")
     if layout.total_size > _MAX_KERNEL_ABI_PAYLOAD_SIZE:
-        raise TlaUnsupportedAbiError(
-            "kernel ABI payload exceeds the supported maximum size"
-        )
+        raise TlaUnsupportedAbiError("kernel ABI payload exceeds the supported maximum size")
     if layout.total_size % 8 != 0:
         raise TlaUnsupportedAbiError("kernel ABI total size must be rounded to 8 bytes")
     logical_count = _logical_launch_arg_count(layout)
     previous_end = 0
     for index, argument in enumerate(layout.arguments):
         if argument.index != index:
-            raise TlaUnsupportedAbiError(
-                "kernel ABI arguments must be ordered by contiguous index"
-            )
+            raise TlaUnsupportedAbiError("kernel ABI arguments must be ordered by contiguous index")
         if argument.alignment != 4:
-            raise TlaUnsupportedAbiError(
-                f"kernel ABI argument {index} must declare 4-byte alignment"
-            )
+            raise TlaUnsupportedAbiError(f"kernel ABI argument {index} must declare 4-byte alignment")
         if argument.offset < previous_end or argument.offset % 4 != 0:
             raise TlaUnsupportedAbiError(
-                f"kernel ABI argument {index} offset must be ordered, "
-                "non-overlapping, and 4-byte aligned"
+                f"kernel ABI argument {index} offset must be ordered, non-overlapping, and 4-byte aligned"
             )
         if argument.storage_size <= 0:
-            raise TlaUnsupportedAbiError(
-                f"kernel ABI argument {index} storage size must be positive"
-            )
-        logical_index = (
-            argument.index if argument.logical_index is None else argument.logical_index
-        )
+            raise TlaUnsupportedAbiError(f"kernel ABI argument {index} storage size must be positive")
+        logical_index = argument.index if argument.logical_index is None else argument.logical_index
         if logical_index < 0 or logical_index >= logical_count:
-            raise TlaUnsupportedAbiError(
-                f"kernel ABI argument {index} logical_index {logical_index} is out of range"
-            )
+            raise TlaUnsupportedAbiError(f"kernel ABI argument {index} logical_index {logical_index} is out of range")
         if argument.kind is KernelAbiArgumentKind.POINTER:
             if argument.scalar is not None:
-                raise TlaUnsupportedAbiError(
-                    f"kernel ABI pointer argument {index} cannot have a scalar descriptor"
-                )
+                raise TlaUnsupportedAbiError(f"kernel ABI pointer argument {index} cannot have a scalar descriptor")
             if argument.storage_size != _POINTER_ABI_SIZE:
-                raise TlaUnsupportedAbiError(
-                    f"unsupported pointer storage size {argument.storage_size}"
-                )
+                raise TlaUnsupportedAbiError(f"unsupported pointer storage size {argument.storage_size}")
         elif argument.kind is KernelAbiArgumentKind.MEMREF_FIELD:
             if argument.scalar is not None:
                 raise TlaUnsupportedAbiError(
                     f"kernel ABI memref_field argument {index} cannot have a scalar descriptor"
                 )
             if argument.field is None:
-                raise TlaUnsupportedAbiError(
-                    f"kernel ABI memref_field argument {index} requires a field name"
-                )
+                raise TlaUnsupportedAbiError(f"kernel ABI memref_field argument {index} requires a field name")
             if argument.storage_size != _POINTER_ABI_SIZE:
-                raise TlaUnsupportedAbiError(
-                    f"unsupported memref_field storage size {argument.storage_size}"
-                )
+                raise TlaUnsupportedAbiError(f"unsupported memref_field storage size {argument.storage_size}")
         elif argument.kind is KernelAbiArgumentKind.SCALAR:
             if argument.scalar is None:
-                raise TlaUnsupportedAbiError(
-                    f"kernel ABI scalar argument {index} requires a scalar descriptor"
-                )
+                raise TlaUnsupportedAbiError(f"kernel ABI scalar argument {index} requires a scalar descriptor")
             expected_size = _scalar_storage_size(argument.scalar)
             if argument.storage_size != expected_size:
                 raise TlaUnsupportedAbiError(
@@ -1336,30 +1180,20 @@ def _validate_kernel_abi_layout(
                     f"storage size {argument.storage_size}; expected {expected_size}"
                 )
         else:
-            raise TlaUnsupportedAbiError(
-                f"unsupported kernel ABI argument kind {argument.kind!r}"
-            )
+            raise TlaUnsupportedAbiError(f"unsupported kernel ABI argument kind {argument.kind!r}")
         previous_end = argument.offset + argument.storage_size
         if previous_end > layout.total_size:
-            raise TlaUnsupportedAbiError(
-                f"kernel ABI argument {index} storage does not fit in payload"
-            )
+            raise TlaUnsupportedAbiError(f"kernel ABI argument {index} storage does not fit in payload")
     required_size = ((previous_end + 7) // 8) * 8
     if layout.total_size != required_size:
-        raise TlaUnsupportedAbiError(
-            "kernel ABI total size is not exactly sufficient for its arguments"
-        )
+        raise TlaUnsupportedAbiError("kernel ABI total size is not exactly sufficient for its arguments")
 
 
-def _prepare_compiled_abi_packer(
-    layout: KernelAbiLayout | None, *, expected_entrypoint: str
-) -> _PreparedAbiPacker:
+def _prepare_compiled_abi_packer(layout: KernelAbiLayout | None, *, expected_entrypoint: str) -> _PreparedAbiPacker:
     try:
         return _prepare_abi_packer(layout, expected_entrypoint=expected_entrypoint)
     except TlaUnsupportedAbiError as exc:
-        raise TlaKernelCompileError(
-            f"Invalid compiler-produced kernel ABI descriptor: {exc}"
-        ) from exc
+        raise TlaKernelCompileError(f"Invalid compiler-produced kernel ABI descriptor: {exc}") from exc
 
 
 def _capture_c_stdout(launch: Callable[[], None]) -> str:
@@ -1384,9 +1218,7 @@ def _capture_c_stdout(launch: Callable[[], None]) -> str:
 
 
 def _print_tensor_decode_error(detail: str) -> TlaExecutionError:
-    return TlaExecutionError(
-        f"tla.print_tensor native initialization or decoding failed: {detail}"
-    )
+    return TlaExecutionError(f"tla.print_tensor native initialization or decoding failed: {detail}")
 
 
 def _parse_native_print_tensor_records(output: str) -> list[_NativePrintTensorRecord]:
@@ -1408,35 +1240,21 @@ def _parse_native_print_tensor_records(output: str) -> list[_NativePrintTensorRe
                 shape=shape,
                 call=int(match.group("call")),
                 block=int(match.group("block")),
-                subblock=(
-                    int(match.group("subblock"))
-                    if match.group("subblock") is not None
-                    else None
-                ),
+                subblock=(int(match.group("subblock")) if match.group("subblock") is not None else None),
             )
         )
     return records
 
 
-def _print_tensor_integer_bounds(
-    dtype: str, spec: _PrintTensorDTypeSpec
-) -> tuple[int, int]:
+def _print_tensor_integer_bounds(dtype: str, spec: _PrintTensorDTypeSpec) -> tuple[int, int]:
     if spec.minimum is None or spec.maximum is None:
-        raise TlaExecutionError(
-            f"tla.print tensor dtype metadata is missing integer bounds (dtype={dtype})"
-        )
+        raise TlaExecutionError(f"tla.print tensor dtype metadata is missing integer bounds (dtype={dtype})")
     return spec.minimum, spec.maximum
 
 
-def _decode_print_tensor_record_values(
-    record: _NativePrintTensorRecord, *, dtype: str
-) -> list[float | int]:
+def _decode_print_tensor_record_values(record: _NativePrintTensorRecord, *, dtype: str) -> list[float | int]:
     spec = _PRINT_TENSOR_DTYPES[dtype]
-    items = (
-        [item.strip() for item in record.values_text.split(",")]
-        if record.values_text.strip()
-        else []
-    )
+    items = [item.strip() for item in record.values_text.split(",")] if record.values_text.strip() else []
     if len(items) != record.declared_count:
         raise _print_tensor_decode_error(
             f"payload count is {len(items)}, record declares {record.declared_count}",
@@ -1450,9 +1268,7 @@ def _decode_print_tensor_record_values(
     values = [int(item, 10) for item in items]
     minimum, maximum = _print_tensor_integer_bounds(dtype, spec)
     if any(value < minimum or value > maximum for value in values):
-        raise _print_tensor_decode_error(
-            f"{dtype} integer value outside [{minimum}, {maximum}]"
-        )
+        raise _print_tensor_decode_error(f"{dtype} integer value outside [{minimum}, {maximum}]")
     return values
 
 
@@ -1481,15 +1297,11 @@ def _decode_native_print_tensor_records(
             malformed_identities.add(identity)
             continue
         try:
-            record_values[id(record)] = _decode_print_tensor_record_values(
-                record, dtype=dtype
-            )
+            record_values[id(record)] = _decode_print_tensor_record_values(record, dtype=dtype)
         except TlaExecutionError:
             malformed_identities.add(identity)
     if malformed_identities:
-        raise _print_tensor_decode_error(
-            f"malformed records {_sort_print_tensor_identities(malformed_identities)}"
-        )
+        raise _print_tensor_decode_error(f"malformed records {_sort_print_tensor_identities(malformed_identities)}")
 
     # A dynamic branch can produce no record and a loop can repeat one. Native
     # output is therefore best-effort: validate every observed record without
@@ -1531,21 +1343,15 @@ def _decode_native_print_tensor_records(
             or any(extent < 1 for extent in record.shape)
             or math.prod(record.shape) < record.declared_count
             or any(
-                expected != -1 and expected != actual
-                for expected, actual in zip(item.shape, record.shape, strict=True)
+                expected != -1 and expected != actual for expected, actual in zip(item.shape, record.shape, strict=True)
             )
         ):
             mismatches["shape"].add(identity)
     for label, mismatch in mismatches.items():
         if mismatch:
-            raise _print_tensor_decode_error(
-                f"unexpected {label} records {_sort_print_tensor_identities(mismatch)}"
-            )
+            raise _print_tensor_decode_error(f"unexpected {label} records {_sort_print_tensor_identities(mismatch)}")
 
-    return [
-        (expected_metadata[record.call], record, record_values[id(record)])
-        for record in records
-    ]
+    return [(expected_metadata[record.call], record, record_values[id(record)]) for record in records]
 
 
 def _sort_print_tensor_identities(
@@ -1573,26 +1379,20 @@ def _format_print_tensor_record(
 ) -> str:
     spec = _PRINT_TENSOR_DTYPES.get(dtype)
     if spec is None:
-        raise TlaExecutionError(
-            f"tla.print tensor formatting failed (dtype={dtype}): unsupported dtype"
-        )
+        raise TlaExecutionError(f"tla.print tensor formatting failed (dtype={dtype}): unsupported dtype")
     count = len(values)
     rendered_shape = ",".join(str(int(extent)) for extent in shape)
     if spec.numeric_kind == "float":
         rendered_values = ", ".join(str(float(value)) for value in values)
     else:
-        if any(
-            not isinstance(value, int) or isinstance(value, bool) for value in values
-        ):
+        if any(not isinstance(value, int) or isinstance(value, bool) for value in values):
             raise TlaExecutionError(
-                f"tla.print tensor formatting failed (dtype={dtype}): "
-                "integer dtype requires integer values"
+                f"tla.print tensor formatting failed (dtype={dtype}): integer dtype requires integer values"
             )
         minimum, maximum = _print_tensor_integer_bounds(dtype, spec)
         if any(value < minimum or value > maximum for value in values):
             raise TlaExecutionError(
-                f"tla.print tensor formatting failed (dtype={dtype}): "
-                f"integer value outside [{minimum}, {maximum}]"
+                f"tla.print tensor formatting failed (dtype={dtype}): integer value outside [{minimum}, {maximum}]"
             )
         rendered_values = ", ".join(str(value) for value in values)
     public_dtype = "float32" if dtype == "f32" else dtype
@@ -1628,9 +1428,7 @@ def compile_option_from_kwargs(kwargs: Mapping[str, Any]) -> TlaCompileOption:
     cache_dir_env = os.getenv("CATLASS_DSL_CACHE_DIR")
     return TlaCompileOption(
         cache_enabled=_env_truthy("CATLASS_DSL_CACHE", default="1"),
-        cache_dir=(
-            Path(cache_dir_env).expanduser().resolve() if cache_dir_env else None
-        ),
+        cache_dir=(Path(cache_dir_env).expanduser().resolve() if cache_dir_env else None),
         force_recompile=_env_truthy("CATLASS_DSL_FORCE_RECOMPILE", default="0"),
         kernel_mode=core_type,
         arch_scope=arch_scope,
@@ -1641,8 +1439,7 @@ def compile_option_from_kwargs(kwargs: Mapping[str, Any]) -> TlaCompileOption:
             or "tla-passes" in _parse_keep_tokens(os.getenv("CATLASS_DSL_KEEP", ""))
         ),
         cce_disable_asc_reserved_ubuf="cce_disable_asc_reserved_ubuf" in parsed_options,
-        cce_disable_vf_stack_reserved_ubuf="cce_disable_vf_stack_reserved_ubuf"
-        in parsed_options,
+        cce_disable_vf_stack_reserved_ubuf="cce_disable_vf_stack_reserved_ubuf" in parsed_options,
     )
 
 
@@ -1680,9 +1477,7 @@ def _cache_key(
     target: TlaKernelTarget,
     extern_compile_specs: Sequence[ExternCompileSpec] = (),
 ) -> str:
-    extern_compile_environment = (
-        None if not extern_compile_specs else _ascendc_compile_environment_identity()
-    )
+    extern_compile_environment = None if not extern_compile_specs else _ascendc_compile_environment_identity()
     extern_compile_identities = sorted(
         (
             _extern_source_sha256(spec.source),
@@ -1702,9 +1497,7 @@ def _cache_key(
         "compiler_bridge": str(compiler_bridge_path) if compiler_bridge_path else None,
         "hivmc": str(hivmc) if hivmc is not None else None,
         "compiler_bridge_fingerprint": _tool_fingerprint(compiler_bridge_path),
-        "hivmc_fingerprint": (
-            _tool_metadata_fingerprint(hivmc) if hivmc is not None else None
-        ),
+        "hivmc_fingerprint": (_tool_metadata_fingerprint(hivmc) if hivmc is not None else None),
         "mlir": tlair_mlir,
         "print_ir": compile_option.print_ir,
         "cce_disable_asc_reserved_ubuf": compile_option.cce_disable_asc_reserved_ubuf,
@@ -1727,14 +1520,11 @@ def _cache_key(
         key_payload["b64_vector_helper_build"] = _system_counter_build_id()
     # The generic TLAIR prints the cast and its operand and result types on one line.
     if "!tla.f8e8m0" in tlair_mlir and any(
-        '"tla.cast"' in line and "!tla.f8e8m0" in line
-        for line in tlair_mlir.splitlines()
+        '"tla.cast"' in line and "!tla.f8e8m0" in line for line in tlair_mlir.splitlines()
     ):
         # Covers the 0x00 decoding fix and saturation of BF16 infinities.
         key_payload["e8m0_cast_revision"] = 2
-    return hashlib.sha256(
-        json.dumps(key_payload, sort_keys=True).encode("utf-8")
-    ).hexdigest()[:16]
+    return hashlib.sha256(json.dumps(key_payload, sort_keys=True).encode("utf-8")).hexdigest()[:16]
 
 
 def _extern_source_sha256(source: str) -> str:
@@ -1743,9 +1533,7 @@ def _extern_source_sha256(source: str) -> str:
 
 def _tool_version(binary: Path) -> str:
     try:
-        proc = subprocess.run(
-            [str(binary), "--version"], check=False, capture_output=True, text=True
-        )
+        proc = subprocess.run([str(binary), "--version"], check=False, capture_output=True, text=True)
     except OSError:
         return "unknown"
     text = (proc.stdout or "") + (proc.stderr or "")
@@ -1792,10 +1580,7 @@ def _tool_metadata_fingerprint(binary: Path) -> str:
         stat = resolved.stat()
     except (OSError, RuntimeError):  # Missing/inaccessible files or symlink loops.
         return "missing"
-    return (
-        f"stat:{resolved}:{stat.st_dev}:{stat.st_ino}:{stat.st_size}:"
-        f"{stat.st_mtime_ns}:{stat.st_ctime_ns}"
-    )
+    return f"stat:{resolved}:{stat.st_dev}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}:{stat.st_ctime_ns}"
 
 
 def _default_cache_dir() -> Path:
@@ -1848,11 +1633,7 @@ def _resolve_keep_dump_dir(tokens: frozenset[str]) -> Path | None:
     if not tokens:
         return None
     dump_dir_env = os.getenv("CATLASS_DSL_DUMP_DIR")
-    dump_dir = (
-        Path(dump_dir_env).expanduser().resolve()
-        if dump_dir_env
-        else Path.cwd().resolve()
-    )
+    dump_dir = Path(dump_dir_env).expanduser().resolve() if dump_dir_env else Path.cwd().resolve()
     dump_dir.mkdir(parents=True, exist_ok=True)
     return dump_dir
 
@@ -1889,9 +1670,7 @@ def _write_early_tlair_dump(stem: str, tlair_mlir: str) -> None:
         )
 
 
-def _write_early_lowering_dump(
-    stem: str, lowered_llvm: str | None, pass_ir_dump: str | None
-) -> None:
+def _write_early_lowering_dump(stem: str, lowered_llvm: str | None, pass_ir_dump: str | None) -> None:
     """Flush available TLA pass pipeline artifacts before the device-code step.
 
     Companion to ``_write_early_tlair_dump`` one stage later: the lowered MLIR
@@ -2063,8 +1842,7 @@ def _ascendc_compiler_inputs() -> tuple[Path, list[Path]]:
     ascend_home_env = os.getenv("ASCEND_HOME_PATH")
     if not ascend_home_env:
         raise TlaBackendCompilerNotFoundError(
-            "ASCEND_HOME_PATH is not set. Source the CANN toolkit set_env.sh so "
-            "Ascend C headers can be found."
+            "ASCEND_HOME_PATH is not set. Source the CANN toolkit set_env.sh so Ascend C headers can be found."
         )
     ascend_home = Path(ascend_home_env).expanduser().resolve()
     return compiler, _ascendc_builtin_include_dirs(ascend_home)
@@ -2080,9 +1858,7 @@ def _resolve_extern_targets(
         raise TlaKernelCompileError("external source has no call target")
     unsupported = core_types.difference(("aic", "aiv"))
     if unsupported:
-        raise TlaKernelCompileError(
-            f"unsupported external function core types: {sorted(unsupported)}"
-        )
+        raise TlaKernelCompileError(f"unsupported external function core types: {sorted(unsupported)}")
 
     targets = tuple(
         _get_kernel_target(target_arch=target_arch, core_type=core_type)
@@ -2106,14 +1882,10 @@ def _ascendc_compile_environment_identity() -> dict[str, object]:
 
 def _parse_ascendc_depfile(depfile: Path, *, cwd: Path) -> set[Path]:
     try:
-        dependency_text = re.sub(
-            r"\\\r?\n", " ", depfile.read_text(encoding="utf-8")
-        ).split(":", 1)[1]
+        dependency_text = re.sub(r"\\\r?\n", " ", depfile.read_text(encoding="utf-8")).split(":", 1)[1]
         raw_paths = shlex.split(dependency_text, comments=False, posix=True)
     except (OSError, IndexError, ValueError) as exc:
-        raise TlaKernelCompileError(
-            f"invalid CCEC dependency file {depfile}: {exc}"
-        ) from exc
+        raise TlaKernelCompileError(f"invalid CCEC dependency file {depfile}: {exc}") from exc
 
     dependencies: set[Path] = set()
     for raw_path in raw_paths:
@@ -2127,9 +1899,7 @@ def _snapshot_extern_dependency_groups(
     *,
     builtin_include_roots: Sequence[Path] = (),
 ) -> list[dict[str, object]]:
-    unique_dependencies = {
-        path for dependencies in dependency_groups.values() for path in dependencies
-    }
+    unique_dependencies = {path for dependencies in dependency_groups.values() for path in dependencies}
     dependency_snapshots: dict[Path, dict[str, object]] = {}
     for path in unique_dependencies:
         if any(path.is_relative_to(root) for root in builtin_include_roots):
@@ -2149,8 +1919,7 @@ def _snapshot_extern_dependency_groups(
             "source_sha256": source_sha256,
             "target": target,
             "dependency_snapshots": [
-                dependency_snapshots[path]
-                for path in sorted(dependency_groups[(source_sha256, target)], key=str)
+                dependency_snapshots[path] for path in sorted(dependency_groups[(source_sha256, target)], key=str)
             ],
         }
         for source_sha256, target in sorted(dependency_groups)
@@ -2189,11 +1958,7 @@ def _parse_ascendc_dependencies(
     source_path: Path,
 ) -> set[Path]:
     source_path = source_path.resolve()
-    return {
-        dependency
-        for dependency in _parse_ascendc_depfile(depfile, cwd=cwd)
-        if dependency != source_path
-    }
+    return {dependency for dependency in _parse_ascendc_depfile(depfile, cwd=cwd) if dependency != source_path}
 
 
 def _scan_ascendc_extern_source_dependencies(
@@ -2289,10 +2054,7 @@ def _compile_ascendc_extern_source(
             cwd=artifact_dir,
         )
         if not output.exists():
-            raise TlaKernelCompileError(
-                "ccec completed but external source bitcode was not created at "
-                f"{output}"
-            )
+            raise TlaKernelCompileError(f"ccec completed but external source bitcode was not created at {output}")
         dependencies_by_target[target.arch_scope] = frozenset(
             _parse_ascendc_dependencies(
                 depfile,
@@ -2388,9 +2150,7 @@ def _create_stamped_hivmc_input(
                 }
             ]
             if len(candidates) != 1:
-                raise TlaRuntimeUnavailableError(
-                    f"C310 {core} aggregate print tensor bitcode was not selected"
-                )
+                raise TlaRuntimeUnavailableError(f"C310 {core} aggregate print tensor bitcode was not selected")
             if _PRINT_TENSOR_HELPER_ABI_MARKER not in candidates[0].read_bytes():
                 raise TlaRuntimeUnavailableError(
                     "C310 aggregate print tensor bitcode does not provide the required ABI marker"
@@ -2413,9 +2173,7 @@ def _stamp_hivm_template_bitcode_attrs(module: Any, bitcodes: str) -> None:
             # Parse only the typed attribute value, with MLIR's string escaping.
             # The module and its user strings are never searched or rewritten.
             value = mlir_ir.StringAttr.get(str(path))
-            module.operation.attributes[attr[0]] = mlir_ir.Attribute.parse(
-                f"#{attr[1]}<{value}>"
-            )
+            module.operation.attributes[attr[0]] = mlir_ir.Attribute.parse(f"#{attr[1]}<{value}>")
 
 
 def _mlir_build_dirs() -> list[Path]:
@@ -2448,9 +2206,7 @@ def _resolve_hivm_template_bitcode(
     icache_cores: frozenset[str] = frozenset(),
 ) -> str:
     if icache_cores:
-        return _get_bc_paths(
-            compile_option.kernel_mode, variant=variant, icache_cores=icache_cores
-        )
+        return _get_bc_paths(compile_option.kernel_mode, variant=variant, icache_cores=icache_cores)
     return _get_bc_paths(compile_option.kernel_mode, variant=variant)
 
 
@@ -2464,9 +2220,7 @@ _HIVMC_LOCATION_RE = re.compile(
 )
 
 
-_MLIR_DEBUG_FILE_LOCATION_RE = re.compile(
-    r'loc\("(?P<filename>[^"\n]+)":(?P<line>[1-9]\d*):(?P<column>\d+)\)'
-)
+_MLIR_DEBUG_FILE_LOCATION_RE = re.compile(r'loc\("(?P<filename>[^"\n]+)":(?P<line>[1-9]\d*):(?P<column>\d+)\)')
 _MLIR_DEBUG_LOCATION_ALIAS_RE = re.compile(
     r'^(?P<alias>#loc\d+) = loc\("(?P<filename>[^"\n]+)":'
     r"(?P<line>[1-9]\d*):(?P<column>\d+)\)$",
@@ -2479,9 +2233,7 @@ _MLIR_DEBUG_LOCATION_ALIAS_REFERENCE_RE = re.compile(
 _MLIR_DEBUG_LOCATION_REFERENCE_RE = re.compile(r"loc\((?P<alias>#loc\d+)\)")
 
 
-def _hivmc_input_python_provenance(
-    input_mlir: str, *, line: int
-) -> BridgeSourceLocation | None:
+def _hivmc_input_python_provenance(input_mlir: str, *, line: int) -> BridgeSourceLocation | None:
     """Resolve a Hivmc input-file coordinate to its inline Python location.
 
     The bridge prints Hivmc input with MLIR debug information, which places
@@ -2555,9 +2307,7 @@ def _hivmc_diagnostics(
         end = matches[index + 1].start() if index + 1 < len(matches) else len(output)
         locations: list[Any] = []
         for location_match in _HIVMC_LOCATION_RE.finditer(output[match.start() : end]):
-            filename = location_match.group("quoted_filename") or location_match.group(
-                "anonymous"
-            )
+            filename = location_match.group("quoted_filename") or location_match.group("anonymous")
             location = (
                 filename,
                 int(location_match.group("line")),
@@ -2608,20 +2358,14 @@ def _hivmc_diagnostics(
             if provenance:
                 record["locations"] = [
                     *(location for location in provenance),
-                    *(
-                        location
-                        for location in record["locations"]
-                        if location not in provenance
-                    ),
+                    *(location for location in record["locations"] if location not in provenance),
                 ]
 
     return tuple(
         BridgeDiagnostic(
             severity=record["severity"],
             message=record["message"],
-            locations=tuple(
-                BridgeSourceLocation(*location) for location in record["locations"]
-            ),
+            locations=tuple(BridgeSourceLocation(*location) for location in record["locations"]),
             rendered=record["rendered"],
         )
         for record in records
@@ -2646,9 +2390,7 @@ def _run_checked(
             input=stdin_text,
         )
     except subprocess.CalledProcessError as exc:
-        compiler_output = tuple(
-            output for output in (exc.stderr or "", exc.stdout or "") if output.strip()
-        )
+        compiler_output = tuple(output for output in (exc.stderr or "", exc.stdout or "") if output.strip())
         diagnostics = (
             _hivmc_diagnostics(
                 compiler_output,
@@ -2697,19 +2439,14 @@ def _run_tla_lowering_to_mlir(
         )
 
 
-def _validate_vf_debug_environment(
-    lowered_module: Any, compile_option: "TlaCompileOption | None"
-) -> None:
+def _validate_vf_debug_environment(lowered_module: Any, compile_option: "TlaCompileOption | None") -> None:
     """VF debug bitcode uses CANN's default reserved-UB buffer address."""
     operation = getattr(lowered_module, "operation", None)
     if operation is None:
         return
 
     def has_vf_print(op: Any, in_vf: bool = False) -> bool:
-        in_vf = in_vf or (
-            op.name == "tla.vec.func"
-            and str(op.attributes["mode"]).strip('"') == "simd"
-        )
+        in_vf = in_vf or (op.name == "tla.vec.func" and str(op.attributes["mode"]).strip('"') == "simd")
         if in_vf and op.name in {
             "tla.debug_print",
             "tla.print_vector",
@@ -2717,36 +2454,26 @@ def _validate_vf_debug_environment(
         }:
             return True
         return any(
-            has_vf_print(child, in_vf)
-            for region in op.regions
-            for block in region.blocks
-            for child in block.operations
+            has_vf_print(child, in_vf) for region in op.regions for block in region.blocks for child in block.operations
         )
 
     if not has_vf_print(operation):
         return
     if compile_option is not None and (
-        compile_option.cce_disable_asc_reserved_ubuf
-        or compile_option.cce_disable_vf_stack_reserved_ubuf
+        compile_option.cce_disable_asc_reserved_ubuf or compile_option.cce_disable_vf_stack_reserved_ubuf
     ):
         raise TlaKernelCompileError(
             "Printing inside SIMD vec.func requires CANN's default reserved UB; "
             "neither reserved-UB disabling option may be enabled."
         )
     ascend_home = os.getenv("ASCEND_HOME_PATH")
-    if (
-        not ascend_home
-        or not (Path(ascend_home) / "asc/include/utils/debug/asc_printf.h").is_file()
-    ):
+    if not ascend_home or not (Path(ascend_home) / "asc/include/utils/debug/asc_printf.h").is_file():
         raise TlaKernelCompileError(
-            "Printing inside SIMD vec.func requires the CANN VF debug headers "
-            "(asc/include/utils/debug/asc_printf.h)."
+            "Printing inside SIMD vec.func requires the CANN VF debug headers (asc/include/utils/debug/asc_printf.h)."
         )
 
 
-def _mark_ub_reserve_released(
-    lowered_module: Any, compile_option: "TlaCompileOption | None"
-) -> None:
+def _mark_ub_reserve_released(lowered_module: Any, compile_option: "TlaCompileOption | None") -> None:
     """Tell the pass the caller took the compiler's 8 KB UB reserve.
 
     The UB ceiling is enforced in ``tla-lower-ptr``, which sees only the module
@@ -2760,10 +2487,7 @@ def _mark_ub_reserve_released(
     """
     if compile_option is None:
         return
-    if not (
-        compile_option.cce_disable_asc_reserved_ubuf
-        and compile_option.cce_disable_vf_stack_reserved_ubuf
-    ):
+    if not (compile_option.cce_disable_asc_reserved_ubuf and compile_option.cce_disable_vf_stack_reserved_ubuf):
         return
     from catlass._mlir import ir as mlir_ir
 
@@ -2782,8 +2506,7 @@ def _run_typed_bridge_to_mlir(
 ) -> Any:
     if lowered_module is None:
         raise TlaCompilerBridgeUnavailableError(
-            "Python runtime compilation requires a live MLIR module. "
-            "String TLA MLIR lowering is not supported."
+            "Python runtime compilation requires a live MLIR module. String TLA MLIR lowering is not supported."
         )
     _validate_vf_debug_environment(lowered_module, compile_option)
     _mark_ub_reserve_released(lowered_module, compile_option)
@@ -2808,9 +2531,7 @@ def _run_typed_bridge_to_mlir(
             diagnostic_input_mlir=exc.input_mlir,
         ) from None
     except Exception as exc:
-        raise TlaKernelCompileError(
-            f"In-process Tla compiler bridge failed.\nerror:\n{exc}"
-        ) from exc
+        raise TlaKernelCompileError(f"In-process Tla compiler bridge failed.\nerror:\n{exc}") from exc
     mlir_path.write_text(result.lowered_mlir)
     return result
 
@@ -2882,8 +2603,7 @@ def _run_tla_compile_cli_to_mlir(
         ) from None
     if not mlir_path.exists():
         raise TlaKernelCompileError(
-            "TlaCompile CLI fallback completed but did not produce lowered MLIR at "
-            f"{mlir_path}"
+            f"TlaCompile CLI fallback completed but did not produce lowered MLIR at {mlir_path}"
         )
     return type(
         "TlaLoweringResult",
@@ -2913,8 +2633,7 @@ def _manifest_extern_dependency_groups_match_current_files(
     try:
         manifest_groups = {
             (group["source_sha256"], group["target"]): {
-                Path(snapshot["path"]): snapshot
-                for snapshot in group["dependency_snapshots"]
+                Path(snapshot["path"]): snapshot for snapshot in group["dependency_snapshots"]
             }
             for group in groups
         }
@@ -2927,9 +2646,7 @@ def _manifest_extern_dependency_groups_match_current_files(
                 return False
         # Check the dependency snapshots for each path match or not.
         all_dependency_snapshots = {
-            path: snapshot
-            for dependencies in manifest_groups.values()
-            for path, snapshot in dependencies.items()
+            path: snapshot for dependencies in manifest_groups.values() for path, snapshot in dependencies.items()
         }
         for path, snapshot in all_dependency_snapshots.items():
             if "sha256" in snapshot:
@@ -2937,10 +2654,7 @@ def _manifest_extern_dependency_groups_match_current_files(
                     return False
             else:
                 stat = path.stat()
-                if (
-                    stat.st_size != snapshot["size"]
-                    or stat.st_mtime_ns != snapshot["mtime_ns"]
-                ):
+                if stat.st_size != snapshot["size"] or stat.st_mtime_ns != snapshot["mtime_ns"]:
                     return False
         return True
     except (KeyError, TypeError, OSError):
@@ -2955,9 +2669,7 @@ def _load_current_extern_cache_manifest(
     extern_compile_specs: Sequence[ExternCompileSpec],
 ) -> dict[str, Any] | None:
     manifest = _load_manifest(path) if path.exists() else None
-    if manifest is not None and isinstance(
-        manifest.get("extern_dependency_groups"), list
-    ):
+    if manifest is not None and isinstance(manifest.get("extern_dependency_groups"), list):
         # Re-resolve every compiled source/target so a newly shadowing header changes
         # its dependency group even when the previously selected file is intact.
         current_dependency_groups: dict[tuple[str, str], frozenset[Path]] = {}
@@ -2986,19 +2698,13 @@ def _load_current_extern_cache_manifest(
 def _cache_manifest_has_current_debug_print_workspace_abi(
     manifest: Mapping[str, Any],
 ) -> bool:
-    return (
-        manifest.get("debug_print_workspace_abi_revision")
-        == _DEBUG_PRINT_WORKSPACE_ABI_REVISION
-    )
+    return manifest.get("debug_print_workspace_abi_revision") == _DEBUG_PRINT_WORKSPACE_ABI_REVISION
 
 
 def _cache_manifest_has_current_print_tensor_workspace_abi(
     manifest: Mapping[str, Any],
 ) -> bool:
-    return (
-        manifest.get("print_tensor_workspace_abi_revision")
-        == _PRINT_TENSOR_WORKSPACE_ABI_REVISION
-    )
+    return manifest.get("print_tensor_workspace_abi_revision") == _PRINT_TENSOR_WORKSPACE_ABI_REVISION
 
 
 def _cache_manifest_has_current_workspace_abis(
@@ -3007,14 +2713,11 @@ def _cache_manifest_has_current_workspace_abis(
     return (
         _cache_manifest_has_current_debug_print_workspace_abi(manifest)
         and _cache_manifest_has_current_print_tensor_workspace_abi(manifest)
-        and manifest.get("debug_tunnel_state_abi_revision")
-        == _DEBUG_TUNNEL_STATE_ABI_REVISION
+        and manifest.get("debug_tunnel_state_abi_revision") == _DEBUG_TUNNEL_STATE_ABI_REVISION
     )
 
 
-def _runtime_metadata_from_manifest(
-    manifest: Mapping[str, Any], *, entrypoint: str
-) -> KernelRuntimeMetadata | None:
+def _runtime_metadata_from_manifest(manifest: Mapping[str, Any], *, entrypoint: str) -> KernelRuntimeMetadata | None:
     try:
         metadata = KernelRuntimeMetadata.from_dict(manifest.get("runtime_metadata"))
         if metadata.entrypoint != entrypoint:
@@ -3037,35 +2740,25 @@ def _prepared_kernel_abi_from_manifest(
     try:
         layout = kernel_abi_from_dict(manifest["kernel_abi"])
     except (KeyError, TypeError, ValueError) as exc:
-        raise TlaKernelCompileError(
-            f"Invalid cached kernel ABI descriptor: {exc}"
-        ) from exc
+        raise TlaKernelCompileError(f"Invalid cached kernel ABI descriptor: {exc}") from exc
     if layout is None:
-        raise TlaKernelCompileError(
-            "Invalid cached kernel ABI descriptor: decoded to no layout"
-        )
+        raise TlaKernelCompileError("Invalid cached kernel ABI descriptor: decoded to no layout")
     try:
         packer = _prepare_abi_packer(
             layout,
             expected_entrypoint=(
-                expected_entrypoint
-                if expected_entrypoint is not None
-                else str(manifest.get("entrypoint", ""))
+                expected_entrypoint if expected_entrypoint is not None else str(manifest.get("entrypoint", ""))
             ),
         )
     except TlaUnsupportedAbiError as exc:
-        raise TlaKernelCompileError(
-            f"Invalid cached kernel ABI descriptor: {exc}"
-        ) from exc
+        raise TlaKernelCompileError(f"Invalid cached kernel ABI descriptor: {exc}") from exc
     return layout, packer
 
 
 def _kernel_abi_from_manifest(
     manifest: Mapping[str, Any], *, expected_entrypoint: str | None = None
 ) -> KernelAbiLayout:
-    layout, _ = _prepared_kernel_abi_from_manifest(
-        manifest, expected_entrypoint=expected_entrypoint
-    )
+    layout, _ = _prepared_kernel_abi_from_manifest(manifest, expected_entrypoint=expected_entrypoint)
     return layout
 
 
@@ -3074,8 +2767,8 @@ def _env_truthy(name: str, *, default: str) -> bool:
     return value in {"1", "true", "yes", "on", "y"}
 
 
-from .base_dsl.runtime.ascend import (
-    launch_kernel,
-    load_acl,
-    load_binary,
+from .base_dsl.runtime.ascend import (  # noqa: E402
+    launch_kernel as launch_kernel,
+    load_acl as load_acl,
+    load_binary as load_binary,
 )

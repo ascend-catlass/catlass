@@ -95,22 +95,16 @@ def _binary_load_options_for_mode(kernel_mode: str) -> list[dict[str, int]]:
     ]
 
 
-def _register_kernel_binary(
-    *, kernel_binary_path: Path, entrypoint: str, kernel_mode: str
-) -> _LoadedKernel:
+def _register_kernel_binary(*, kernel_binary_path: Path, entrypoint: str, kernel_mode: str) -> _LoadedKernel:
     """Load ``kernel.o`` via ``acl.rt.binary_load_from_data`` + mode magic."""
     import acl
 
     raw = kernel_binary_path.read_bytes()
     host_buf = (ctypes.c_char * len(raw)).from_buffer_copy(raw)
     opts = _binary_load_options_for_mode(kernel_mode)
-    binary_handle, load_ret = acl.rt.binary_load_from_data(
-        ctypes.addressof(host_buf), len(raw), opts
-    )
+    binary_handle, load_ret = acl.rt.binary_load_from_data(ctypes.addressof(host_buf), len(raw), opts)
     check_acl_errors(load_ret, "acl.rt.binary_load_from_data")
-    function_handle, get_ret = acl.rt.binary_get_function(
-        int(binary_handle), entrypoint
-    )
+    function_handle, get_ret = acl.rt.binary_get_function(int(binary_handle), entrypoint)
     if int(get_ret) != 0:
         try:
             acl.rt.binary_unload(int(binary_handle))
@@ -124,9 +118,7 @@ def _register_kernel_binary(
     )
 
 
-def load_binary(
-    *, entrypoint: str, kernel_mode: str, kernel_binary_path: Path
-) -> tuple[int, int]:
+def load_binary(*, entrypoint: str, kernel_mode: str, kernel_binary_path: Path) -> tuple[int, int]:
     """Load ``kernel.o`` in the current context and return its handles."""
     resolved = kernel_binary_path.resolve()
     loaded = _register_kernel_binary(
@@ -177,9 +169,7 @@ def launch_kernel(
     if simt_print_formats is not None and "simt" not in print_argument_layout:
         from .ascend_debug_fifo import AscDebugFifoError
 
-        raise AscDebugFifoError(
-            "SIMT print requires a compiler-produced context layout"
-        )
+        raise AscDebugFifoError("SIMT print requires a compiler-produced context layout")
 
     import acl
 
@@ -189,9 +179,7 @@ def launch_kernel(
     def _acl_launch(launch_payload: bytes) -> None:
         # Empty payload still needs a non-null host buffer (8-byte pad).
         launch_payload = launch_payload or (b"\x00" * ctypes.sizeof(ctypes.c_uint64))
-        host_buf = (ctypes.c_uint8 * len(launch_payload)).from_buffer_copy(
-            launch_payload
-        )
+        host_buf = (ctypes.c_uint8 * len(launch_payload)).from_buffer_copy(launch_payload)
         check_acl_errors(
             acl.rt.launch_kernel_with_host_args(
                 int(function_handle),

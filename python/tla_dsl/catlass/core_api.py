@@ -22,6 +22,87 @@ from catlass._mlir.dialects import arith as _mlir_arith  # type: ignore[import-n
 
 from . import _tla_type_bridge
 from .params import CastParams, RoundMode, SatMode
+from catlass._mlir.dialects import tla as _tla_ops_gen  # type: ignore[import-not-found]
+from .base_dsl import ast_helpers as _ast_helpers
+from .base_dsl.op import _ExternUsage, dsl_user_op, _capture_user_loc
+from .base_dsl.typing import (
+    BFloat16,
+    Bool,
+    Float16,
+    Float32,
+    Int8,
+    Int16,
+    Int32,
+    Int64,
+    Numeric,
+    UInt8,
+    UInt16,
+    UInt32,
+    UInt64,
+    as_numeric,
+    _float_literal_attr,
+    _emit_integer_literal,
+)
+from .base_dsl.typing import Integer as _Integer
+from .base_dsl.typing import Pointer, TypedPointer
+from .tla.tensor import normalize_tile_view_coord
+from .tla.typing import Tensor
+from . import runtime as _runtime
+from .tla.tensor import _Tensor
+from .runtime import (
+    TlaCoreAPIError,
+    TlaIRNotExecutableError,
+    _RegionStub,
+    _Sentinel,
+)
+from .execution_lowering import TlaLoweringError
+from .types import (
+    AddressSpace,
+    TlaIndexTreeType,
+    TlaLayoutDescriptor,
+    TlaMaskSSATypeDescriptor,
+    TlaVectorSSATypeDescriptor,
+    TlaTensorTypeDescriptor,
+    PtrType,
+    LayoutType,
+    TlaCoord,
+    TlaCrossFlag,
+    TlaFlag,
+    TlaLayout,
+    TlaMutex,
+    TlaRegion,
+    TlaShape,
+    TlaStride,
+    TlaTensor,
+    dtype_size_bytes,
+    dtype_size_bits,
+    is_bool_element_type,
+    _replace_flat_leaves_in_tree,
+)
+from .params import (
+    AtomicMode,
+    CachePolicy,
+    DcciTarget,
+    RegPart,
+    RegSlot,
+    HF32Mode,
+    ComputeOrder,
+    CopyGmToUbParams,
+    CopyL0C2DstParams,
+    CopyPadParams,
+    CopyParams,
+    CopyUbToGmParams,
+    HistogramsBinType,
+    HistogramsParams,
+    HistogramsType,
+    L0C2UBMode,
+    DsbTarget,
+    LogAlgo,
+    MemType,
+    QuantMode,
+    ReduceMode,
+)
+
 
 # Element-type tokens the tla.cast lowering supports: signed ints, unsigned
 # ints and the AVE float set. Bool (i1) and Float64 (f64) are rejected by
@@ -34,9 +115,7 @@ _INT4_CAST_TARGETS = frozenset({"i16", "f16", "bf16"})
 _HIF8_CAST_FLOAT_DTYPES = frozenset({"f16", "f32"})
 _CAST_UNSIGNED_DTYPES = frozenset({"u8", "u16", "u32", "u64"})
 _CAST_SUPPORTED_DTYPES = (
-    frozenset(
-        {"i4x2", "i8", "i16", "i32", "i64", "f16", "bf16", "f32", "hif8", "f8e8m0"}
-    )
+    frozenset({"i4x2", "i8", "i16", "i32", "i64", "f16", "bf16", "f32", "hif8", "f8e8m0"})
     | _CAST_UNSIGNED_DTYPES
     | _CAST_FP8_DTYPES
     | _FP4_PAIR_DTYPES
@@ -135,86 +214,6 @@ _BITCAST_ELEMENT_TYPES = frozenset(
         "f4e1m2x2",
     }
 )
-from catlass._mlir.dialects import tla as _tla_ops_gen  # type: ignore[import-not-found]
-from .base_dsl import ast_helpers as _ast_helpers
-from .base_dsl.op import _ExternUsage, dsl_user_op, _capture_user_loc
-from .base_dsl.typing import (
-    BFloat16,
-    Bool,
-    Float16,
-    Float32,
-    Int8,
-    Int16,
-    Int32,
-    Int64,
-    Numeric,
-    UInt8,
-    UInt16,
-    UInt32,
-    UInt64,
-    as_numeric,
-    _float_literal_attr,
-    _emit_integer_literal,
-)
-from .base_dsl.typing import Integer as _Integer
-from .base_dsl.typing import Pointer, TypedPointer
-from .tla.tensor import normalize_tile_view_coord
-from .tla.typing import Tensor
-from . import runtime as _runtime
-from .tla.tensor import _Tensor
-from .runtime import (
-    TlaCoreAPIError,
-    TlaIRNotExecutableError,
-    _RegionStub,
-    _Sentinel,
-)
-from .execution_lowering import TlaLoweringError
-from .types import (
-    AddressSpace,
-    TlaIndexTreeType,
-    TlaLayoutDescriptor,
-    TlaMaskSSATypeDescriptor,
-    TlaVectorSSATypeDescriptor,
-    TlaTensorTypeDescriptor,
-    PtrType,
-    LayoutType,
-    TlaCoord,
-    TlaCrossFlag,
-    TlaFlag,
-    TlaLayout,
-    TlaMutex,
-    TlaRegion,
-    TlaShape,
-    TlaStride,
-    TlaTensor,
-    dtype_size_bytes,
-    dtype_size_bits,
-    is_bool_element_type,
-    _replace_flat_leaves_in_tree,
-)
-from .params import (
-    AtomicMode,
-    CachePolicy,
-    DcciTarget,
-    RegPart,
-    RegSlot,
-    HF32Mode,
-    ComputeOrder,
-    CopyGmToUbParams,
-    CopyL0C2DstParams,
-    CopyPadParams,
-    CopyParams,
-    CopyUbToGmParams,
-    HistogramsBinType,
-    HistogramsParams,
-    HistogramsType,
-    L0C2UBMode,
-    DsbTarget,
-    LogAlgo,
-    MemType,
-    QuantMode,
-    ReduceMode,
-)
 
 
 _PIPE_VALUES = {
@@ -312,9 +311,7 @@ _FP4_HALVED_STRIDE_LEAF = {
 }
 
 
-def _partial_byte_fp4_extent(
-    desc, elements_per_byte: int = _FP4_PER_BYTE
-) -> int | str | None:
+def _partial_byte_fp4_extent(desc, elements_per_byte: int = _FP4_PER_BYTE) -> int | str | None:
     """The packed-axis origin extent of a byte-staged packed tile, unless it is
     a whole number of bytes. ``elements_per_byte`` is 2 for fp4 and int4.
 
@@ -471,8 +468,7 @@ def _check_compare_element_type_supported(op_name: str, element_type: str) -> No
     supported = ", ".join(sorted(_SUPPORTED_COMPARE_ELEMENT_TYPES))
     _op_error(
         op_name,
-        f"unsupported compare element type {element_type}; "
-        f"supported element types are {supported}",
+        f"unsupported compare element type {element_type}; supported element types are {supported}",
     )
 
 
@@ -482,26 +478,20 @@ def _check_select_element_type_supported(op_name: str, element_type: str) -> Non
     supported = ", ".join(sorted(_SUPPORTED_SELECT_ELEMENT_TYPES))
     _op_error(
         op_name,
-        f"unsupported select element type {element_type}; "
-        f"supported element types are {supported}",
+        f"unsupported select element type {element_type}; supported element types are {supported}",
     )
 
 
-_SUPPORTED_MUL_INPLACE_ADD_ELEMENT_TYPES = frozenset(
-    {"bf16", "f16", "f32", "i16", "i32", "i64", "u16", "u32", "u64"}
-)
+_SUPPORTED_MUL_INPLACE_ADD_ELEMENT_TYPES = frozenset({"bf16", "f16", "f32", "i16", "i32", "i64", "u16", "u32", "u64"})
 
 
-def _check_mul_inplace_add_element_type_supported(
-    op_name: str, element_type: str
-) -> None:
+def _check_mul_inplace_add_element_type_supported(op_name: str, element_type: str) -> None:
     if element_type in _SUPPORTED_MUL_INPLACE_ADD_ELEMENT_TYPES:
         return
     supported = ", ".join(sorted(_SUPPORTED_MUL_INPLACE_ADD_ELEMENT_TYPES))
     _op_error(
         op_name,
-        f"unsupported mul_inplace_add element type {element_type}; "
-        f"supported element types are {supported}",
+        f"unsupported mul_inplace_add element type {element_type}; supported element types are {supported}",
     )
 
 
@@ -529,8 +519,7 @@ def _check_reduction_element_type_supported(op_name: str, element_type: str) -> 
     supported = ", ".join(sorted(_SUPPORTED_REDUCTION_ELEMENT_TYPES))
     _op_error(
         op_name,
-        f"unsupported reduction element type {element_type}; "
-        f"supported element types are {supported}",
+        f"unsupported reduction element type {element_type}; supported element types are {supported}",
     )
 
 
@@ -548,16 +537,13 @@ _SUPPORTED_REDUCE_INTRA_BLOCK_ELEMENT_TYPES = frozenset(
 )
 
 
-def _check_reduce_intra_block_element_type_supported(
-    op_name: str, element_type: str
-) -> None:
+def _check_reduce_intra_block_element_type_supported(op_name: str, element_type: str) -> None:
     if element_type in _SUPPORTED_REDUCE_INTRA_BLOCK_ELEMENT_TYPES:
         return
     supported = ", ".join(sorted(_SUPPORTED_REDUCE_INTRA_BLOCK_ELEMENT_TYPES))
     _op_error(
         op_name,
-        f"unsupported reduce_intra_block element type {element_type}; "
-        f"supported element types are {supported}",
+        f"unsupported reduce_intra_block element type {element_type}; supported element types are {supported}",
     )
 
 
@@ -572,8 +558,7 @@ def _check_pair_wise_element_type_supported(op_name: str, element_type: str) -> 
     supported = ", ".join(sorted(_SUPPORTED_PAIR_WISE_ELEMENT_TYPES))
     _op_error(
         op_name,
-        f"unsupported pair_wise element type {element_type}; "
-        f"supported element types are {supported}",
+        f"unsupported pair_wise element type {element_type}; supported element types are {supported}",
     )
 
 
@@ -586,9 +571,7 @@ class _Shape:
 
     __slots__ = ("_shape_value", "_components")
 
-    def __init__(
-        self, *, shape_value: mlir_ir.Value | None, components: tuple[Any, ...]
-    ) -> None:
+    def __init__(self, *, shape_value: mlir_ir.Value | None, components: tuple[Any, ...]) -> None:
         self._shape_value = shape_value
         self._components = components
 
@@ -602,9 +585,7 @@ class _Coord:
 
     __slots__ = ("_coord_value", "_components")
 
-    def __init__(
-        self, *, coord_value: mlir_ir.Value | None, components: tuple[Any, ...]
-    ) -> None:
+    def __init__(self, *, coord_value: mlir_ir.Value | None, components: tuple[Any, ...]) -> None:
         self._coord_value = coord_value
         self._components = components
 
@@ -624,9 +605,7 @@ class _Stride:
 
     __slots__ = ("_stride_value", "_components")
 
-    def __init__(
-        self, *, stride_value: mlir_ir.Value | None, components: tuple[Any, ...]
-    ) -> None:
+    def __init__(self, *, stride_value: mlir_ir.Value | None, components: tuple[Any, ...]) -> None:
         self._stride_value = stride_value
         self._components = components
 
@@ -710,9 +689,7 @@ def _require_host_index_components(value: Any, *, arg: str) -> Any:
         if len(value) == 0:
             raise TypeError(f"{arg} must be a non-empty int tree")
         return tuple(_require_host_index_components(x, arg=arg) for x in value)
-    raise TypeError(
-        f"{arg} must be an int or nested int tuple, got {type(value).__name__}"
-    )
+    raise TypeError(f"{arg} must be an int or nested int tuple, got {type(value).__name__}")
 
 
 # Host make_layout accepts the typed object or a bare int tree; map each kind
@@ -730,8 +707,7 @@ def _coerce_host_tree(value: Any, *, cls: type, arg: str) -> Any:
         if getattr(value, ssa_attr) is not None:
             _op_error(
                 "make_layout",
-                f"outside a kernel, {arg} must be from Host tla.{factory} "
-                "(not Kernel SSA)",
+                f"outside a kernel, {arg} must be from Host tla.{factory} (not Kernel SSA)",
             )
         # Already built by Host make_shape/make_stride; trust components.
         return value
@@ -741,8 +717,7 @@ def _coerce_host_tree(value: Any, *, cls: type, arg: str) -> Any:
         return cls._from_host(_require_host_index_components(value, arg=arg))
     _op_error(
         "make_layout",
-        f"outside a kernel, {arg} must be tla.{factory}(...) or an int tree; "
-        f"got {type(value).__name__}",
+        f"outside a kernel, {arg} must be tla.{factory}(...) or an int tree; got {type(value).__name__}",
     )
 
 
@@ -797,16 +772,12 @@ class _Pointer(Pointer):
     def __init__(self, value: Any, alloc_size_bytes: int | None = None) -> None:
         if isinstance(value, _Pointer):
             if value.value is None:
-                raise TypeError(
-                    "cannot wrap a Host make_ptr result as a Kernel pointer"
-                )
+                raise TypeError("cannot wrap a Host make_ptr result as a Kernel pointer")
             if alloc_size_bytes is None:
                 alloc_size_bytes = value._alloc_size_bytes
             value = value.value
         if not isinstance(value, mlir_ir.Value):
-            raise TypeError(
-                f"Pointer expects mlir.ir.Value, got {type(value).__name__}"
-            )
+            raise TypeError(f"Pointer expects mlir.ir.Value, got {type(value).__name__}")
         if not PtrType.isinstance(value.type):
             raise TypeError(f"Pointer expects !tla.ptr<...>, got {value.type}")
         object.__setattr__(self, "value", value)
@@ -866,16 +837,12 @@ class _Pointer(Pointer):
     def __get_mlir_types__(self, context: mlir_ir.Context | None = None) -> list[Any]:
         del context
         if self.value is None:
-            raise TypeError(
-                "Host make_ptr result has no MLIR type; use inside @tla.kernel"
-            )
+            raise TypeError("Host make_ptr result has no MLIR type; use inside @tla.kernel")
         return [self.value.type]
 
     def __extract_mlir_values__(self) -> list[Any]:
         if self.value is None:
-            raise TypeError(
-                "Host make_ptr result has no MLIR value; use inside @tla.kernel"
-            )
+            raise TypeError("Host make_ptr result has no MLIR value; use inside @tla.kernel")
         return [self.value]
 
     def __new_from_mlir_values__(self, values: list[Any]) -> "_Pointer":
@@ -894,9 +861,7 @@ class _Pointer(Pointer):
         elif isinstance(v0, mlir_ir.Value):
             inner = v0
         else:
-            raise TypeError(
-                f"Expected _Pointer or mlir.ir.Value, but got {type(v0).__name__}"
-            )
+            raise TypeError(f"Expected _Pointer or mlir.ir.Value, but got {type(v0).__name__}")
         # Keep rebuilt pointers self-contained; frontend binding is only needed for
         # proxies whose exposed value differs from their underlying SSA value.
         return _Pointer(inner)
@@ -911,9 +876,7 @@ class _Pointer(Pointer):
     def data_ptr(self) -> int:
         if self.value is None:
             return int(self._host_data_ptr)
-        raise TypeError(
-            "Kernel pointer has no Host data_ptr; use make_ptr outside a kernel"
-        )
+        raise TypeError("Kernel pointer has no Host data_ptr; use make_ptr outside a kernel")
 
     @property
     def assumed_align(self) -> int | None:
@@ -975,18 +938,13 @@ class _Pointer(Pointer):
 
         offset_value = _as_index_value(other)
         offset_ty = offset_value.type
-        if not (
-            isinstance(offset_ty, mlir_ir.IndexType)
-            or isinstance(offset_ty, mlir_ir.IntegerType)
-        ):
+        if not (isinstance(offset_ty, mlir_ir.IndexType) or isinstance(offset_ty, mlir_ir.IntegerType)):
             _op_error(
                 "ptr_add",
                 f"offset must be an integer or index SSA value, got {offset_ty}",
             )
 
-        out_ptr_ty = PtrType.get(
-            src_ty.pointee, src_ty.addrspace, src_ty.alignment, context=ctx
-        )
+        out_ptr_ty = PtrType.get(src_ty.pointee, src_ty.addrspace, src_ty.alignment, context=ctx)
         op = mlir_ir.Operation.create(
             "tla.ptr_add",
             operands=[p.value, offset_value],
@@ -1011,14 +969,9 @@ class _RegisterSSA:
 
     def __init__(self, value: mlir_ir.Value) -> None:
         if not isinstance(value, mlir_ir.Value):
-            raise TypeError(
-                f"{type(self).__name__} expects mlir.ir.Value, "
-                f"got {type(value).__name__}"
-            )
+            raise TypeError(f"{type(self).__name__} expects mlir.ir.Value, got {type(value).__name__}")
         if not self._matches_register_type(value.type):
-            raise TypeError(
-                f"{type(self).__name__} expects {self._expected_type}, got {value.type}"
-            )
+            raise TypeError(f"{type(self).__name__} expects {self._expected_type}, got {value.type}")
         self.value = value
         self.__tla_category__ = self._category
         _runtime._bind_frontend_value(self, value)
@@ -1038,8 +991,7 @@ class _RegisterSSA:
     def __new_from_mlir_values__(self, values: list[Any]) -> "_RegisterSSA":
         if len(values) != 1 or not isinstance(values[0], mlir_ir.Value):
             raise TlaCoreAPIError(
-                f"{type(self).__name__} control-flow reconstruction expects "
-                "exactly one MLIR SSA value"
+                f"{type(self).__name__} control-flow reconstruction expects exactly one MLIR SSA value"
             )
         return type(self)(values[0])
 
@@ -1359,11 +1311,7 @@ class VectorSSA(_RegisterSSA):
             ```
         """
         _require_category("cast", "operand", self, "vector_ssa", 0)
-        if not (
-            isinstance(dst_type, type)
-            and issubclass(dst_type, Numeric)
-            and dst_type.dtype
-        ):
+        if not (isinstance(dst_type, type) and issubclass(dst_type, Numeric) and dst_type.dtype):
             _op_error(
                 "cast",
                 f"invalid argument 'dst_type' (position 0): expected a concrete "
@@ -1380,8 +1328,7 @@ class VectorSSA(_RegisterSSA):
         if not isinstance(params, CastParams):
             _op_error(
                 "cast",
-                f"invalid argument 'params' (position 1): expected CastParams, "
-                f"got {_type_name(params)}",
+                f"invalid argument 'params' (position 1): expected CastParams, got {_type_name(params)}",
             )
         if mask is not None:
             _require_category("cast", "mask", mask, "mask_ssa", 2)
@@ -1398,14 +1345,9 @@ class VectorSSA(_RegisterSSA):
                 "Bool VectorSSA is move-only (load/store); cast is not supported",
             )
         type_pair = (src_token, dst_token)
-        same_type_float = (
-            src_token == dst_token and src_token in _CAST_SAME_TYPE_FLOAT_DTYPES
-        )
+        same_type_float = src_token == dst_token and src_token in _CAST_SAME_TYPE_FLOAT_DTYPES
         fixed_modes = type_pair in _FIXED_MODE_CAST_ROUTES
-        if fixed_modes and (
-            params.round_mode is not RoundMode.CAST_NONE
-            or params.sat_mode is not SatMode.UNKNOWN
-        ):
+        if fixed_modes and (params.round_mode is not RoundMode.CAST_NONE or params.sat_mode is not SatMode.UNKNOWN):
             _op_error(
                 "cast",
                 f"{src_token}->{dst_token} requires CAST_NONE and SatMode.UNKNOWN",
@@ -1415,14 +1357,8 @@ class VectorSSA(_RegisterSSA):
             and dst_token in _CAST_FP8_DTYPES
             and params.round_mode not in (RoundMode.CAST_RINT, RoundMode.CAST_NONE)
         ):
-            _op_error(
-                "cast", f"{src_token}->{dst_token} requires CAST_RINT or CAST_NONE"
-            )
-        if (
-            dst_token == "i8"
-            and src_token in ("i16", "i32")
-            and params.sat_mode is not SatMode.NOSAT
-        ):
+            _op_error("cast", f"{src_token}->{dst_token} requires CAST_RINT or CAST_NONE")
+        if dst_token == "i8" and src_token in ("i16", "i32") and params.sat_mode is not SatMode.NOSAT:
             src_name = "Int16" if src_token == "i16" else "Int32"
             _op_error("cast", f"{src_name} to Int8 requires SatMode.NOSAT")
         if params.round_mode is not RoundMode.CAST_NONE and type_pair in (
@@ -1483,9 +1419,7 @@ class VectorSSA(_RegisterSSA):
                 )
         fp4_narrow = src_token == "bf16" and dst_token in _FP4_PAIR_DTYPES
         if src_token in _FP4_PAIR_DTYPES or dst_token in _FP4_PAIR_DTYPES:
-            if not (
-                fp4_narrow or (src_token in _FP4_PAIR_DTYPES and dst_token == "bf16")
-            ):
+            if not (fp4_narrow or (src_token in _FP4_PAIR_DTYPES and dst_token == "bf16")):
                 _op_error(
                     "cast",
                     "FP4x2 pairs with BFloat16; compose other routes explicitly",
@@ -1493,8 +1427,7 @@ class VectorSSA(_RegisterSSA):
             if fp4_narrow and params.round_mode is RoundMode.CAST_ODD:
                 _op_error(
                     "cast",
-                    "BF16->FP4x2 supports CAST_ROUND/CAST_FLOOR/CAST_CEIL/"
-                    "CAST_TRUNC/CAST_RINT/CAST_NONE only",
+                    "BF16->FP4x2 supports CAST_ROUND/CAST_FLOOR/CAST_CEIL/CAST_TRUNC/CAST_RINT/CAST_NONE only",
                 )
             if fp4_narrow and params.sat_mode is not SatMode.UNKNOWN:
                 _op_error(
@@ -1534,9 +1467,10 @@ class VectorSSA(_RegisterSSA):
                 "cast",
                 f"{src_token}->{dst_token} requires SatMode.UNKNOWN",
             )
-        if not (
-            fixed_modes or no_saturation_operand or fp4_narrow
-        ) and params.sat_mode not in (SatMode.SAT, SatMode.NOSAT):
+        if not (fixed_modes or no_saturation_operand or fp4_narrow) and params.sat_mode not in (
+            SatMode.SAT,
+            SatMode.NOSAT,
+        ):
             _op_error(
                 "cast",
                 f"{src_token}->{dst_token} requires explicit SatMode.SAT or SatMode.NOSAT",
@@ -1617,11 +1551,7 @@ class VectorSSA(_RegisterSSA):
             ```
         """
         _require_category("bitcast", "operand", self, "vector_ssa", 0)
-        if not (
-            isinstance(dst_type, type)
-            and issubclass(dst_type, Numeric)
-            and dst_type.dtype
-        ):
+        if not (isinstance(dst_type, type) and issubclass(dst_type, Numeric) and dst_type.dtype):
             _op_error(
                 "bitcast",
                 f"invalid argument 'dst_type' (position 0): expected a concrete "
@@ -1728,13 +1658,10 @@ class VectorSSA(_RegisterSSA):
         if block_index < 0 or block_index > limit:
             _op_error(
                 "generate_mask",
-                f"offset must be in 0..{limit} for a {src_desc.element_type} source, "
-                f"got {block_index}",
+                f"offset must be in 0..{limit} for a {src_desc.element_type} source, got {block_index}",
             )
 
-        mask_ty = _mask_ssa_type_for_element_type(src_desc.element_type).to_mlir_type(
-            src_value.type.context
-        )
+        mask_ty = _mask_ssa_type_for_element_type(src_desc.element_type).to_mlir_type(src_value.type.context)
         result = _tla_ops_gen.generate_mask(
             mask_ty,
             src_value,
@@ -1760,9 +1687,7 @@ class _MutexValue:
 
     def __init__(self, value: mlir_ir.Value, resource: str, mutex_id: int) -> None:
         if not isinstance(value, mlir_ir.Value):
-            raise TypeError(
-                f"Mutex value expects mlir.ir.Value, got {type(value).__name__}"
-            )
+            raise TypeError(f"Mutex value expects mlir.ir.Value, got {type(value).__name__}")
         if not _tla_type_bridge.type_is_mutex(value.type):
             raise TypeError(f"Mutex value expects !tla.mutex, got {value.type}")
         self.value = value
@@ -1792,9 +1717,7 @@ class _MutexValue:
         elif isinstance(v0, mlir_ir.Value):
             inner = v0
         else:
-            raise TypeError(
-                f"Expected _MutexValue or mlir.ir.Value, but got {type(v0).__name__}"
-            )
+            raise TypeError(f"Expected _MutexValue or mlir.ir.Value, but got {type(v0).__name__}")
         return _MutexValue(inner, self.resource, self.id)
 
     def lock(self, *, pipe: PipeLike, loc: mlir_ir.Location | None = None) -> None:
@@ -1807,9 +1730,7 @@ class _MutexValue:
 class _MutexGuard:
     """Context manager that wraps a TLA op block with inferred mutex access."""
 
-    def __init__(
-        self, mutexes: tuple[Any, ...], loc: mlir_ir.Location | None = None
-    ) -> None:
+    def __init__(self, mutexes: tuple[Any, ...], loc: mlir_ir.Location | None = None) -> None:
         self._mutexes = mutexes
         self._loc = loc
         self._state: Any | None = None
@@ -1820,19 +1741,13 @@ class _MutexGuard:
     def __enter__(self) -> "_MutexGuard":
         state = _runtime._current_frontend_state()
         if state is None:
-            raise TlaIRNotExecutableError(
-                "tla.mutex_guard is only available in lowered Tla IR"
-            )
+            raise TlaIRNotExecutableError("tla.mutex_guard is only available in lowered Tla IR")
         for index, mutex_value in enumerate(self._mutexes):
-            _require_category(
-                "mutex_guard", f"mutex[{index}]", mutex_value, "mutex", index
-            )
+            _require_category("mutex_guard", f"mutex[{index}]", mutex_value, "mutex", index)
         try:
             block = mlir_ir.InsertionPoint.current.block
         except Exception as exc:
-            raise TlaLoweringError(
-                "tla.mutex_guard requires an active MLIR insertion point"
-            ) from exc
+            raise TlaLoweringError("tla.mutex_guard requires an active MLIR insertion point") from exc
         self._state = state
         self._block = block
         self._start_op_count = len(list(block.operations))
@@ -1843,9 +1758,7 @@ class _MutexGuard:
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
         del exc, tb
         if self._state is not None and self._entered:
-            self._state.mutex_guard_depth = _builtins.max(
-                0, self._state.mutex_guard_depth - 1
-            )
+            self._state.mutex_guard_depth = _builtins.max(0, self._state.mutex_guard_depth - 1)
         if exc_type is not None:
             return False
         if self._block is None:
@@ -1853,9 +1766,7 @@ class _MutexGuard:
         block_ops = list(self._block.operations)
         body_ops = block_ops[self._start_op_count :]
         if not body_ops:
-            raise TlaLoweringError(
-                "tla.mutex_guard body must emit at least one tla.copy or tla.mmad"
-            )
+            raise TlaLoweringError("tla.mutex_guard body must emit at least one tla.copy or tla.mmad")
         pipe = _infer_mutex_guard_pipe(body_ops)
         first_body_op = _raw_operation(body_ops[0])
         with mlir_ir.InsertionPoint(first_body_op):
@@ -1883,17 +1794,14 @@ class _Namespace:
 def _require_generated(symbol_name: str) -> None:
     if not hasattr(_tla_ops_gen, symbol_name):
         raise RuntimeError(
-            f"Generated Tla binding is missing `{symbol_name}`; regenerate "
-            "catlass/_mlir/dialects/_tla_ops_gen.py"
+            f"Generated Tla binding is missing `{symbol_name}`; regenerate catlass/_mlir/dialects/_tla_ops_gen.py"
         )
 
 
 def _require_frontend_state(op_name: str) -> None:
     state = _runtime._current_frontend_state()
     if state is None:
-        raise TlaIRNotExecutableError(
-            f"tla.{op_name} is only available in lowered Tla IR"
-        )
+        raise TlaIRNotExecutableError(f"tla.{op_name} is only available in lowered Tla IR")
 
 
 # Rejection hint per tensor-construction API. The op name is the API the user
@@ -1975,9 +1883,7 @@ def _const_index(value: int, *, loc: mlir_ir.Location | None = None) -> mlir_ir.
     op = mlir_ir.Operation.create(
         "arith.constant",
         results=[mlir_ir.IndexType.get()],
-        attributes={
-            "value": mlir_ir.IntegerAttr.get(mlir_ir.IndexType.get(), int(value))
-        },
+        attributes={"value": mlir_ir.IntegerAttr.get(mlir_ir.IndexType.get(), int(value))},
         loc=loc,
     )
     return op.results[0]
@@ -2055,9 +1961,7 @@ _VECTOR_REGISTER_BYTES = 256
 def _vector_lane_count(element_bytes: int) -> int:
     """Return lane count for one vector register tile at the given element width."""
     if element_bytes <= 0:
-        raise TlaCoreAPIError(
-            f"element size must be positive for vector lane count, got {element_bytes}"
-        )
+        raise TlaCoreAPIError(f"element size must be positive for vector lane count, got {element_bytes}")
     return _VECTOR_REGISTER_BYTES // element_bytes
 
 
@@ -2075,18 +1979,13 @@ def _as_index_value(value: Any) -> mlir_ir.Value:
     if isinstance(resolved, mlir_ir.Value):
         if isinstance(resolved.type, mlir_ir.IndexType):
             return resolved
-        if (
-            mlir_ir.IntegerType.isinstance(resolved.type)
-            and mlir_ir.IntegerType(resolved.type).is_signless
-        ):
+        if mlir_ir.IntegerType.isinstance(resolved.type) and mlir_ir.IntegerType(resolved.type).is_signless:
             return mlir_ir.Operation.create(
                 "arith.index_cast",
                 operands=[resolved],
                 results=[mlir_ir.IndexType.get()],
             ).results[0]
-        raise TlaLoweringError(
-            f"Expected index-like operand, got SSA type {resolved.type}"
-        )
+        raise TlaLoweringError(f"Expected index-like operand, got SSA type {resolved.type}")
     if isinstance(resolved, bool):
         return _const_index(int(resolved))
     if isinstance(resolved, int):
@@ -2102,9 +2001,7 @@ def _as_i64_value(value: Any, *, loc: mlir_ir.Location | None = None) -> mlir_ir
             dtype = type(resolved).dtype.lower()
             if dtype.startswith("i") and dtype[1:].isdigit():
                 return _const_i64(int(resolved.value), loc=loc)
-            raise TlaLoweringError(
-                f"Expected i64-like Numeric, got {type(resolved).__name__}"
-            )
+            raise TlaLoweringError(f"Expected i64-like Numeric, got {type(resolved).__name__}")
         resolved = resolved.ir_value(loc=loc)
     if isinstance(resolved, mlir_ir.Value):
         if isinstance(resolved.type, mlir_ir.IndexType):
@@ -2136,20 +2033,14 @@ def _is_bool_like_pad_operand(value: Any) -> bool:
     """True for Python bool, ``tla.Bool``, or ``i1`` SSA (not integer 0/1)."""
     if isinstance(value, bool):
         return True
-    if isinstance(value, Bool) or (
-        isinstance(value, Numeric) and type(value).dtype.lower() in ("i1", "bool")
-    ):
+    if isinstance(value, Bool) or (isinstance(value, Numeric) and type(value).dtype.lower() in ("i1", "bool")):
         return True
     resolved = _resolve_bound_value(value)
     if isinstance(resolved, bool):
         return True
-    if isinstance(resolved, Bool) or (
-        isinstance(resolved, Numeric) and type(resolved).dtype.lower() in ("i1", "bool")
-    ):
+    if isinstance(resolved, Bool) or (isinstance(resolved, Numeric) and type(resolved).dtype.lower() in ("i1", "bool")):
         return True
-    if isinstance(resolved, mlir_ir.Value) and mlir_ir.IntegerType.isinstance(
-        resolved.type
-    ):
+    if isinstance(resolved, mlir_ir.Value) and mlir_ir.IntegerType.isinstance(resolved.type):
         return mlir_ir.IntegerType(resolved.type).width == 1
     return False
 
@@ -2171,16 +2062,11 @@ def _as_signless_int_ssa(
     """
     signless = mlir_ir.IntegerType.get_signless(width)
     if isinstance(value.type, mlir_ir.IndexType):
-        return mlir_ir.Operation.create(
-            "arith.index_cast", operands=[value], results=[signless], loc=loc
-        ).results[0]
+        return mlir_ir.Operation.create("arith.index_cast", operands=[value], results=[signless], loc=loc).results[0]
     if mlir_ir.IntegerType.isinstance(value.type):
         int_type = mlir_ir.IntegerType(value.type)
         if int_type.width == 1:
-            raise TypeError(
-                f"{what} must not be bool/tla.Bool/i1; "
-                "use a non-boolean integer (e.g. Int32/Int64)"
-            )
+            raise TypeError(f"{what} must not be bool/tla.Bool/i1; use a non-boolean integer (e.g. Int32/Int64)")
         if int_type.is_unsigned:
             # arith.* only accepts signless ints; uiN -> iN via
             # unrealized_conversion_cast (same pattern as debug print).
@@ -2193,31 +2079,21 @@ def _as_signless_int_ssa(
             if int_type.width == width:
                 return carrier
             if int_type.width > width:
-                raise TypeError(
-                    f"{what} unsigned width {int_type.width} cannot narrow to {width}"
-                )
-            return mlir_ir.Operation.create(
-                "arith.extui", operands=[carrier], results=[signless], loc=loc
-            ).results[0]
+                raise TypeError(f"{what} unsigned width {int_type.width} cannot narrow to {width}")
+            return mlir_ir.Operation.create("arith.extui", operands=[carrier], results=[signless], loc=loc).results[0]
         if int_type.width == width:
             return value
         cast = "arith.extsi" if int_type.width < width else "arith.trunci"
-        return mlir_ir.Operation.create(
-            cast, operands=[value], results=[signless], loc=loc
-        ).results[0]
+        return mlir_ir.Operation.create(cast, operands=[value], results=[signless], loc=loc).results[0]
     raise TypeError(f"{what} expected an integer SSA value, got {value.type}")
 
 
-def _as_signless_i64_ssa(
-    value: mlir_ir.Value, *, what: str, loc: mlir_ir.Location | None = None
-) -> mlir_ir.Value:
+def _as_signless_i64_ssa(value: mlir_ir.Value, *, what: str, loc: mlir_ir.Location | None = None) -> mlir_ir.Value:
     """Bridge an integer SSA value to signless ``i64`` (width-64 specialization)."""
     return _as_signless_int_ssa(value, 64, what=what, loc=loc)
 
 
-def _as_i64_copy_pad_operand(
-    value: Any, *, what: str, loc: mlir_ir.Location | None = None
-) -> mlir_ir.Value:
+def _as_i64_copy_pad_operand(value: Any, *, what: str, loc: mlir_ir.Location | None = None) -> mlir_ir.Value:
     """Widen CopyPadParams left/right/value SSA to signless ``i64``.
 
     Rejects ``bool`` / ``tla.Bool`` / ``i1``. Unsigned integers go uiN→iN via
@@ -2226,8 +2102,7 @@ def _as_i64_copy_pad_operand(
     """
     if _is_bool_like_pad_operand(value):
         raise TypeError(
-            f"CopyPadParams.{what} must not be bool/tla.Bool/i1; "
-            "use a non-boolean integer (e.g. Int32/Int64)"
+            f"CopyPadParams.{what} must not be bool/tla.Bool/i1; use a non-boolean integer (e.g. Int32/Int64)"
         )
     resolved = _resolve_bound_value(value)
     if isinstance(resolved, Numeric):
@@ -2247,29 +2122,21 @@ def _as_i64_copy_pad_operand(
         if isinstance(host, (bool, int)):
             if isinstance(host, bool) or dtype in ("i1", "bool"):
                 raise TypeError(
-                    f"CopyPadParams.{what} must not be bool/tla.Bool/i1; "
-                    "use a non-boolean integer (e.g. Int32/Int64)"
+                    f"CopyPadParams.{what} must not be bool/tla.Bool/i1; use a non-boolean integer (e.g. Int32/Int64)"
                 )
             if dtype.startswith("u") and dtype[1:].isdigit():
                 width = int(dtype[1:])
                 return _const_i64(int(host) & ((1 << width) - 1), loc=loc)
             if dtype.startswith("i") and dtype[1:].isdigit():
                 return _const_i64(int(host), loc=loc)
-            raise TypeError(
-                f"CopyPadParams.{what} expected integer Numeric, "
-                f"got {type(resolved).__name__}"
-            )
+            raise TypeError(f"CopyPadParams.{what} expected integer Numeric, got {type(resolved).__name__}")
         resolved = resolved.ir_value(loc=loc)
     if isinstance(resolved, mlir_ir.Value):
-        if isinstance(
-            resolved.type, mlir_ir.IndexType
-        ) or mlir_ir.IntegerType.isinstance(resolved.type):
+        if isinstance(resolved.type, mlir_ir.IndexType) or mlir_ir.IntegerType.isinstance(resolved.type):
             return _as_signless_i64_ssa(resolved, what=f"CopyPadParams.{what}", loc=loc)
     if isinstance(resolved, int) and not isinstance(resolved, bool):
         return _const_i64(resolved, loc=loc)
-    raise TypeError(
-        f"CopyPadParams.{what} expected i64-like integer, got {type(value).__name__}"
-    )
+    raise TypeError(f"CopyPadParams.{what} expected i64-like integer, got {type(value).__name__}")
 
 
 def _u64_two_complement(value: int) -> int:
@@ -2290,9 +2157,7 @@ def _as_u64_bit_operand(name: str, value: Any, *, loc) -> mlir_ir.Value:
         _op_error(name, "value must be a UInt64 scalar, not bool")
     if isinstance(value, int):
         if not 0 <= value < (1 << 64):
-            _op_error(
-                name, "value must be a non-negative Python int that fits in 64 bits"
-            )
+            _op_error(name, "value must be a non-negative Python int that fits in 64 bits")
         return _const_i64(_u64_two_complement(value), loc=loc)
 
     # Only a non-numeric category is rejected here.
@@ -2305,8 +2170,7 @@ def _as_u64_bit_operand(name: str, value: Any, *, loc) -> mlir_ir.Value:
         if not isinstance(resolved, UInt64):
             _op_error(
                 name,
-                "value must be a UInt64 scalar (64-bit unsigned integer), "
-                f"got {type(resolved).__name__}",
+                f"value must be a UInt64 scalar (64-bit unsigned integer), got {type(resolved).__name__}",
             )
         host = resolved.value
         if isinstance(host, mlir_ir.Value):
@@ -2338,11 +2202,7 @@ def _coerce_inttoptr_address(
 ) -> mlir_ir.Value:
     """Integer SSA for ``tla.inttoptr`` (``gm`` / ``generic`` → i64, else i32)."""
     t = addr_token.strip().lower()
-    target_ty = (
-        mlir_ir.IntegerType.get_signless(64)
-        if t in ("gm", "generic")
-        else mlir_ir.IntegerType.get_signless(32)
-    )
+    target_ty = mlir_ir.IntegerType.get_signless(64) if t in ("gm", "generic") else mlir_ir.IntegerType.get_signless(32)
     resolved = _resolve_bound_value(value)
     if isinstance(resolved, Numeric):
         if not type(resolved).is_integer:
@@ -2369,9 +2229,7 @@ def _coerce_inttoptr_address(
             int_type = mlir_ir.IntegerType(vt)
             if int_type.width == target_ty.width:
                 return resolved
-            cast_name = (
-                "arith.extsi" if int_type.width < target_ty.width else "arith.trunci"
-            )
+            cast_name = "arith.extsi" if int_type.width < target_ty.width else "arith.trunci"
             return mlir_ir.Operation.create(
                 cast_name,
                 operands=[resolved],
@@ -2489,9 +2347,7 @@ def unpack_to_irvalue(
         specs.append(spec)
         leaf_names.extend(names_for_value)
     if not all(isinstance(value, mlir_ir.Value) for value in ir_values):
-        raise TlaCoreAPIError(
-            f"Dynamic {body_name} values must flatten to MLIR SSA values"
-        )
+        raise TlaCoreAPIError(f"Dynamic {body_name} values must flatten to MLIR SSA values")
     return ir_values, (specs, leaf_names)
 
 
@@ -2499,9 +2355,7 @@ def _collect_tla_tensor_type_metadata(
     ir_values: list[mlir_ir.Value] | tuple[mlir_ir.Value, ...],
 ) -> list[TlaTensorTypeDescriptor | None]:
     return [
-        _tla_tensor_type_for_mlir_value(value)
-        if _tla_type_bridge.type_is_tensor(value.type)
-        else None
+        _tla_tensor_type_for_mlir_value(value) if _tla_type_bridge.type_is_tensor(value.type) else None
         for value in ir_values
     ]
 
@@ -2519,21 +2373,15 @@ def pack_from_irvalue(
 
     specs, _ = pytree_def
     if tensor_type_metadata is None:
-        source_values, _ = unpack_to_irvalue(
-            mixed_values, "SCF tensor metadata propagation"
-        )
+        source_values, _ = unpack_to_irvalue(mixed_values, "SCF tensor metadata propagation")
         tensor_type_metadata = _collect_tla_tensor_type_metadata(source_values)
     if len(tensor_type_metadata) != len(ir_values):
-        raise TlaCoreAPIError(
-            "Dynamic SCF result count does not match its carried value metadata"
-        )
+        raise TlaCoreAPIError("Dynamic SCF result count does not match its carried value metadata")
     for result, tensor_type in zip(ir_values, tensor_type_metadata, strict=True):
         if not _tla_type_bridge.type_is_tensor(result.type):
             continue
         if tensor_type is None:
-            raise TlaCoreAPIError(
-                "Dynamic SCF tensor result is missing structured type metadata"
-            )
+            raise TlaCoreAPIError("Dynamic SCF tensor result is missing structured type metadata")
         # SCF already requires every carried edge to have the same MLIR tensor
         # type. Preserve that structured type model on block arguments and
         # results so they remain valid inputs to tile_view/make_tensor_like.
@@ -2550,10 +2398,7 @@ def _coerce_type(type_like: Any) -> mlir_ir.Type:
     to_mlir_type = getattr(type_like, "to_mlir_type", None)
     if callable(to_mlir_type):
         return to_mlir_type()
-    raise TypeError(
-        "expected mlir.ir.Type or object with to_mlir_type(); "
-        f"got {type(type_like).__name__}"
-    )
+    raise TypeError(f"expected mlir.ir.Type or object with to_mlir_type(); got {type(type_like).__name__}")
 
 
 def _const_int_value(value: Any) -> int | None:
@@ -2606,9 +2451,7 @@ def _pad_count_host_int(value: Any) -> int | None:
         return resolved
     if isinstance(resolved, Numeric):
         dtype = type(resolved).dtype.lower()
-        if not (
-            (dtype.startswith("i") or dtype.startswith("u")) and dtype[1:].isdigit()
-        ):
+        if not ((dtype.startswith("i") or dtype.startswith("u")) and dtype[1:].isdigit()):
             return None
         host = resolved.value
         if isinstance(host, bool):
@@ -2669,18 +2512,16 @@ def _cast_result_descriptor(
     src_lanes = src_desc.valid_lanes
     if src_lanes is None:
         return TlaVectorSSATypeDescriptor(None, dst_token)
-    packed_widen = (
-        src_desc.element_type == "i4x2" and dst_token in _INT4_CAST_TARGETS
-    ) or (src_desc.element_type in _FP4_PAIR_DTYPES and dst_token == "bf16")
+    packed_widen = (src_desc.element_type == "i4x2" and dst_token in _INT4_CAST_TARGETS) or (
+        src_desc.element_type in _FP4_PAIR_DTYPES and dst_token == "bf16"
+    )
     if packed_widen:
         # One packed byte lane holds two 4-bit values and widens to two 16-bit
         # lanes. A cast reads one of four register slots, so the result is
         # 2 * ceil((src_lanes - slot) / 4).
         slot = params.codes()[0]
         if src_lanes <= slot:
-            _op_error(
-                "cast", "packed 4-bit source has no valid byte in the selected slot"
-            )
+            _op_error("cast", "packed 4-bit source has no valid byte in the selected slot")
         return TlaVectorSSATypeDescriptor(2 * ((src_lanes - slot + 3) // 4), dst_token)
     src_bytes = dtype_size_bytes(src_desc.element_type)
     dst_bytes = dtype_size_bytes(dst_token)
@@ -2707,9 +2548,7 @@ def _mask_ssa_type_for_mlir_value(
 ) -> TlaMaskSSATypeDescriptor:
     if not _tla_type_bridge.type_is_mask_ssa(value.type):
         raise TlaLoweringError(f"expected !tla.mask<N> SSA value, got {value.type}")
-    return TlaMaskSSATypeDescriptor(
-        physical_lanes=_tla_type_bridge.mask_ssa_physical_lanes_get(value.type)
-    )
+    return TlaMaskSSATypeDescriptor(physical_lanes=_tla_type_bridge.mask_ssa_physical_lanes_get(value.type))
 
 
 def _mask_ssa_type_for_element_type(
@@ -2729,18 +2568,14 @@ def _mask_ssa_type_for_element_type(
     return TlaMaskSSATypeDescriptor(physical_lanes=_vector_lane_count(element_bytes))
 
 
-def _require_mask_matches_element_type(
-    op_name: str, mask_value: mlir_ir.Value, element_type: str
-) -> None:
+def _require_mask_matches_element_type(op_name: str, mask_value: mlir_ir.Value, element_type: str) -> None:
     """The lane check, against an element type rather than a vector value.
 
     tla.full has to validate its mask against the *result* it is about to
     build, which does not exist yet, so the check cannot start from a Value.
     """
     mask_desc = _mask_ssa_type_for_mlir_value(mask_value)
-    expected_physical_lanes = _mask_ssa_type_for_element_type(
-        element_type
-    ).physical_lanes
+    expected_physical_lanes = _mask_ssa_type_for_element_type(element_type).physical_lanes
     if mask_desc.physical_lanes != expected_physical_lanes:
         _op_error(
             op_name,
@@ -2749,9 +2584,7 @@ def _require_mask_matches_element_type(
         )
 
 
-def _require_mask_matches_vector(
-    op_name: str, mask_value: mlir_ir.Value, vector_value: mlir_ir.Value
-) -> None:
+def _require_mask_matches_vector(op_name: str, mask_value: mlir_ir.Value, vector_value: mlir_ir.Value) -> None:
     vector_desc = _vector_ssa_type_for_mlir_value(vector_value)
     _require_mask_matches_element_type(op_name, mask_value, vector_desc.element_type)
 
@@ -2762,9 +2595,7 @@ def _static_lane_count_or_none(tree: Any) -> int | None:
         if dim is None:
             return None
         if isinstance(dim, bool) or not isinstance(dim, int):
-            raise TlaLoweringError(
-                "VectorSSA load requires static integer or dynamic shape leaves"
-            )
+            raise TlaLoweringError("VectorSSA load requires static integer or dynamic shape leaves")
         lanes *= dim
     return lanes
 
@@ -2826,9 +2657,7 @@ def _tla_tensor_descriptor_from_type_or_value(
     )
 
 
-def _register_tla_tensor_metadata(
-    value: mlir_ir.Value, metadata: dict[str, Any]
-) -> None:
+def _register_tla_tensor_metadata(value: mlir_ir.Value, metadata: dict[str, Any]) -> None:
     st = _runtime._current_frontend_state()
     if st is None:
         return
@@ -2843,16 +2672,12 @@ def _resolve_copy_l2_cache_policies(
     if cache_policy is None:
         return CachePolicy.NORMAL, CachePolicy.NORMAL
     if not isinstance(cache_policy, CachePolicy):
-        raise TypeError(
-            "copy cache_policy expects tla.params.CachePolicy, "
-            f"got {type(cache_policy).__name__}"
-        )
+        raise TypeError(f"copy cache_policy expects tla.params.CachePolicy, got {type(cache_policy).__name__}")
     src_is_gm = route[0] == "gm"
     dst_is_gm = route[1] == "gm"
     if not src_is_gm and not dst_is_gm:
         raise TlaLoweringError(
-            "copy cache_policy requires a GM src and/or dst endpoint, "
-            f"got route {route[0]}->{route[1]}"
+            f"copy cache_policy requires a GM src and/or dst endpoint, got route {route[0]}->{route[1]}"
         )
     return (
         cache_policy if src_is_gm else CachePolicy.NORMAL,
@@ -2865,9 +2690,7 @@ def _tensor_metadata_field(value: mlir_ir.Value, field: str) -> Any:
     if st is not None:
         cached = st.tensor_metadata_by_value.get(value)
         if cached is not None and field in cached:
-            materialized = _require_resolved_metadata_leaves(
-                value, cached[field], field
-            )
+            materialized = _require_resolved_metadata_leaves(value, cached[field], field)
             if materialized is not cached[field]:
                 cached = dict(cached)
                 cached[field] = materialized
@@ -2940,11 +2763,7 @@ def _materialize_dynamic_gm_root_tensor_descriptor(
         and len(coord_leaves) == rank
     )
     valid_nz_family_metadata = (
-        is_nz_family
-        and rank == 4
-        and len(stride_leaves) == 4
-        and len(origin_leaves) == 2
-        and len(coord_leaves) == 2
+        is_nz_family and rank == 4 and len(stride_leaves) == 4 and len(origin_leaves) == 2 and len(coord_leaves) == 2
     )
     if not valid_linear_metadata and not valid_nz_family_metadata:
         raise TlaLoweringError(
@@ -2958,13 +2777,8 @@ def _materialize_dynamic_gm_root_tensor_descriptor(
         )
     # Same root-coord rule as TlaLowerFuncPass::validateKernelTensorArg: prologue
     # and launch ABI hard-code coord/offset to 0.
-    if any(leaf is None for leaf in coord_leaves) or not all(
-        int(leaf) == 0 for leaf in coord_leaves
-    ):
-        raise TlaLoweringError(
-            "dynamic GM root must be a root tensor with zero coordinates; "
-            f"got {tensor_ty.coord!r}"
-        )
+    if any(leaf is None for leaf in coord_leaves) or not all(int(leaf) == 0 for leaf in coord_leaves):
+        raise TlaLoweringError(f"dynamic GM root must be a root tensor with zero coordinates; got {tensor_ty.coord!r}")
 
     # Unified ABI memref exposes 4 size/stride slots; logical leaves map to the leading axes.
     abi_rank = 4
@@ -2979,16 +2793,13 @@ def _materialize_dynamic_gm_root_tensor_descriptor(
     abi_strides: list[mlir_ir.Value] | None = None
     is_row_major = layout_tag in _ROW_MAJOR_LAYOUT_TOKENS
     is_column_major = layout_tag in _COLUMN_MAJOR_LAYOUT_TOKENS
-    if (is_row_major or is_column_major or is_nz_family) and any(
-        leaf is None for leaf in stride_leaves
-    ):
+    if (is_row_major or is_column_major or is_nz_family) and any(leaf is None for leaf in stride_leaves):
         meta = memref.ExtractStridedMetadataOp(memref_arg, loc=loc)
         results = list(meta.results)
         stride_start = 2 + abi_rank
         if len(results) < stride_start + abi_rank:
             raise TlaLoweringError(
-                "extract_strided_metadata returned unexpected result count "
-                f"{len(results)} for ABI rank {abi_rank}"
+                f"extract_strided_metadata returned unexpected result count {len(results)} for ABI rank {abi_rank}"
             )
         abi_strides = list(results[stride_start : stride_start + abi_rank])
 
@@ -3002,9 +2813,7 @@ def _materialize_dynamic_gm_root_tensor_descriptor(
         for axis, leaf in enumerate(stride_leaves):
             if leaf is None:
                 if abi_strides is None:
-                    raise TlaLoweringError(
-                        f"{layout_tag} dynamic stride requires extract_strided_metadata"
-                    )
+                    raise TlaLoweringError(f"{layout_tag} dynamic stride requires extract_strided_metadata")
                 stride_vals.append(abi_strides[axis])
             else:
                 stride_vals.append(_const_index(int(leaf), loc=loc))
@@ -3043,16 +2852,10 @@ def _materialize_dynamic_gm_root_tensor_descriptor(
         meta_stride = stride_vals[0]
         meta_origin = origin1
         metadata = {
-            "shape": _replace_flat_leaves_in_tree(
-                tensor_ty.shape, (as_numeric(meta_shape),)
-            ),
-            "stride": _replace_flat_leaves_in_tree(
-                tensor_ty.stride, (as_numeric(meta_stride),)
-            ),
+            "shape": _replace_flat_leaves_in_tree(tensor_ty.shape, (as_numeric(meta_shape),)),
+            "stride": _replace_flat_leaves_in_tree(tensor_ty.stride, (as_numeric(meta_stride),)),
             "coord": tensor_ty.coord,
-            "origin_shape": _replace_flat_leaves_in_tree(
-                tensor_ty.origin_shape, (as_numeric(meta_origin),)
-            ),
+            "origin_shape": _replace_flat_leaves_in_tree(tensor_ty.origin_shape, (as_numeric(meta_origin),)),
             "dtype": tensor_ty.element_type,
             "addrspace": tensor_ty.addrspace,
             "layout_tag": layout_tag,
@@ -3063,9 +2866,7 @@ def _materialize_dynamic_gm_root_tensor_descriptor(
         origin0 = origin_abi_value(0)
         origin1 = origin_abi_value(1)
         metadata = {
-            "shape": _replace_flat_leaves_in_tree(
-                tensor_ty.shape, tuple(as_numeric(value) for value in shape_vals)
-            ),
+            "shape": _replace_flat_leaves_in_tree(tensor_ty.shape, tuple(as_numeric(value) for value in shape_vals)),
             "stride": _replace_flat_leaves_in_tree(
                 tensor_ty.stride,
                 tuple(as_numeric(value) for value in stride_vals),
@@ -3091,12 +2892,8 @@ def _materialize_dynamic_gm_root_tensor_descriptor(
         origin0 = origin_abi_value(0)
         origin1 = origin_abi_value(1)
         metadata = {
-            "shape": _replace_flat_leaves_in_tree(
-                tensor_ty.shape, (as_numeric(shape0), as_numeric(shape1))
-            ),
-            "stride": _replace_flat_leaves_in_tree(
-                tensor_ty.stride, (as_numeric(stride0), as_numeric(stride1))
-            ),
+            "shape": _replace_flat_leaves_in_tree(tensor_ty.shape, (as_numeric(shape0), as_numeric(shape1))),
+            "stride": _replace_flat_leaves_in_tree(tensor_ty.stride, (as_numeric(stride0), as_numeric(stride1))),
             "coord": tensor_ty.coord,
             "origin_shape": _replace_flat_leaves_in_tree(
                 tensor_ty.origin_shape, (as_numeric(origin0), as_numeric(origin1))
@@ -3130,9 +2927,7 @@ def _materialize_dynamic_gm_root_tensor_descriptor(
     return desc, metadata
 
 
-def _require_resolved_metadata_leaves(
-    tensor: mlir_ir.Value, tree: Any, field: str
-) -> Any:
+def _require_resolved_metadata_leaves(tensor: mlir_ir.Value, tree: Any, field: str) -> Any:
     """Assert metadata leaves are resolved; dynamic ``None`` is a lowering bug."""
 
     def walk(node: Any) -> Any:
@@ -3152,9 +2947,7 @@ def _require_resolved_metadata_leaves(
 # Layout constants aligned with ``catlass/catlass.hpp`` and ``tla/layout.hpp``.
 _CATLASS_BYTE_PER_C0 = 32
 _CATLASS_C0_NUM_PER_FRACTAL = 16
-_MX_SCALE_GM_LAYOUT_TOKENS = frozenset(
-    {"RowMajorMxScaleA", "ColMajorMxScaleA", "RowMajorMxScaleB", "ColMajorMxScaleB"}
-)
+_MX_SCALE_GM_LAYOUT_TOKENS = frozenset({"RowMajorMxScaleA", "ColMajorMxScaleA", "RowMajorMxScaleB", "ColMajorMxScaleB"})
 _LINEAR_LAYOUT_TOKENS = frozenset({"RowMajor", "ColumnMajor", "VectorLayout"})
 # Orientation of a linear layout, named once. Everything downstream -- stride
 # derivation, the dynamic GM prologue, leading-dim inference -- must ask these
@@ -3192,9 +2985,7 @@ _NZ_FAMILY_LAYOUT_TOKENS = frozenset(
     }
     | _MX_SCALE_GM_LAYOUT_TOKENS
 )
-_MAKE_TENSOR_LIKE_ON_CHIP_ADDRSPACES = frozenset(
-    {"l1", "l0a", "l0b", "l0c", "ub", "biasbuf"}
-)
+_MAKE_TENSOR_LIKE_ON_CHIP_ADDRSPACES = frozenset({"l1", "l0a", "l0b", "l0c", "ub", "biasbuf"})
 _BITS_PER_BYTE = 8
 
 
@@ -3283,15 +3074,11 @@ def ceil_div(num1: int | Int32, num2: int | Int32) -> int | Int32:
     divisor = Int32(rhs)
     zero = Int32(0)
     nonzero = (divisor != zero).ir_value()
-    safe_divisor = Int32(
-        _mlir_arith.SelectOp(nonzero, divisor.ir_value(), Int32(1).ir_value()).result
-    )
+    safe_divisor = Int32(_mlir_arith.SelectOp(nonzero, divisor.ir_value(), Int32(1).ir_value()).result)
     quotient = numerator // safe_divisor
     remainder = numerator % safe_divisor
     rounded = quotient + (remainder != zero).to(Int32)
-    return Int32(
-        _mlir_arith.SelectOp(nonzero, rounded.ir_value(), zero.ir_value()).result
-    )
+    return Int32(_mlir_arith.SelectOp(nonzero, rounded.ir_value(), zero.ir_value()).result)
 
 
 def _ceil_div(a: int, b: int) -> int:
@@ -3304,9 +3091,7 @@ def _round_up(a: int, m: int) -> int:
     return _ceil_div(a, m) * m
 
 
-def _linear_stride_alignment_elements(
-    element_bits: int, alignment_bytes: int | None
-) -> int:
+def _linear_stride_alignment_elements(element_bits: int, alignment_bytes: int | None) -> int:
     """How many elements a linear (RowMajor/ColumnMajor) stride must round up to.
 
     In bits, so a sub-byte element gives its true count (a 32-byte alignment is
@@ -3318,9 +3103,7 @@ def _linear_stride_alignment_elements(
         return 1
     alignment_bits = alignment_bytes * _BITS_PER_BYTE
     if alignment_bytes <= 0 or element_bits <= 0 or alignment_bits % element_bits != 0:
-        raise ValueError(
-            "linear stride byte alignment must be a positive multiple of element size"
-        )
+        raise ValueError("linear stride byte alignment must be a positive multiple of element size")
     return alignment_bits // element_bits
 
 
@@ -3335,11 +3118,7 @@ def _as_index_expr_or_int(value: Any) -> Any:
     if const is not None:
         return int(const)
     resolved = _resolve_bound_value(value)
-    if (
-        isinstance(resolved, Numeric)
-        and type(resolved).is_integer
-        and type(resolved).signed
-    ):
+    if isinstance(resolved, Numeric) and type(resolved).is_integer and type(resolved).signed:
         return resolved
     if isinstance(resolved, mlir_ir.Value):
         return as_numeric(resolved)
@@ -3360,11 +3139,7 @@ def _components_to_type_tree(components: Any) -> Any:
 
 
 def _is_flat_pair(tree: Any) -> bool:
-    return (
-        isinstance(tree, tuple)
-        and len(tree) == 2
-        and all(not isinstance(component, tuple) for component in tree)
-    )
+    return isinstance(tree, tuple) and len(tree) == 2 and all(not isinstance(component, tuple) for component in tree)
 
 
 def _is_nz_family_2x2_tree(tree: Any) -> bool:
@@ -3372,32 +3147,21 @@ def _is_nz_family_2x2_tree(tree: Any) -> bool:
         isinstance(tree, tuple)
         and len(tree) == 2
         and all(
-            isinstance(group, tuple)
-            and len(group) == 2
-            and all(not isinstance(leaf, tuple) for leaf in group)
+            isinstance(group, tuple) and len(group) == 2 and all(not isinstance(leaf, tuple) for leaf in group)
             for group in tree
         )
     )
 
 
-def _infer_padded_origin_tree_from_nz_family_shape(
-    shape_tree: Any, *, for_op: str
-) -> tuple[Any, Any]:
-    if (
-        isinstance(shape_tree, tuple)
-        and len(shape_tree) == 3
-        and not isinstance(shape_tree[0], tuple)
-    ):
+def _infer_padded_origin_tree_from_nz_family_shape(shape_tree: Any, *, for_op: str) -> tuple[Any, Any]:
+    if isinstance(shape_tree, tuple) and len(shape_tree) == 3 and not isinstance(shape_tree[0], tuple):
         return (
             shape_tree[0],
-            *_infer_padded_origin_tree_from_nz_family_shape(
-                shape_tree[1:], for_op=for_op
-            ),
+            *_infer_padded_origin_tree_from_nz_family_shape(shape_tree[1:], for_op=for_op),
         )
     if not _is_nz_family_2x2_tree(shape_tree):
         raise TlaLoweringError(
-            f"tla.{for_op} NZFamily layout expects shape as two 2-leaf groups "
-            f"((m0, m1), (n0, n1)); got {shape_tree!r}"
+            f"tla.{for_op} NZFamily layout expects shape as two 2-leaf groups ((m0, m1), (n0, n1)); got {shape_tree!r}"
         )
     return (
         shape_tree[0][0] * shape_tree[0][1],
@@ -3422,9 +3186,7 @@ def _validate_static_make_tensor_layout(
             or isinstance(shape_tree[0], tuple)
             or isinstance(stride_tree[0], tuple)
         ):
-            raise TlaLoweringError(
-                f"tla.{for_op}: a batch mode must have one scalar shape and stride"
-            )
+            raise TlaLoweringError(f"tla.{for_op}: a batch mode must have one scalar shape and stride")
         _validate_static_make_tensor_layout(
             shape_tree[1:],
             stride_tree[1:],
@@ -3545,9 +3307,7 @@ def _validate_static_make_tensor_layout(
 def _tree_add(a: Any, b: Any) -> Any:
     if isinstance(a, tuple) and isinstance(b, tuple):
         if len(a) != len(b):
-            raise TlaLoweringError(
-                "tensor metadata tree rank mismatch in coord addition"
-            )
+            raise TlaLoweringError("tensor metadata tree rank mismatch in coord addition")
         return tuple(_tree_add(x, y) for x, y in zip(a, b, strict=True))
     if isinstance(a, str) or isinstance(b, str):
         return "?"
@@ -3558,25 +3318,14 @@ def _tree_crop_origin(parent_origin: Any, tile_shape: Any, tile_coord: Any) -> A
     if isinstance(parent_origin, tuple):
         if not (isinstance(tile_shape, tuple) and isinstance(tile_coord, tuple)):
             raise TlaLoweringError("tensor metadata tree rank mismatch in origin crop")
-        if len(parent_origin) != len(tile_shape) or len(parent_origin) != len(
-            tile_coord
-        ):
+        if len(parent_origin) != len(tile_shape) or len(parent_origin) != len(tile_coord):
             raise TlaLoweringError("tensor metadata tree rank mismatch in origin crop")
         return tuple(
-            _tree_crop_origin(po, ts, tc)
-            for po, ts, tc in zip(parent_origin, tile_shape, tile_coord, strict=True)
+            _tree_crop_origin(po, ts, tc) for po, ts, tc in zip(parent_origin, tile_shape, tile_coord, strict=True)
         )
-    if (
-        isinstance(parent_origin, str)
-        or isinstance(tile_shape, str)
-        or isinstance(tile_coord, str)
-    ):
+    if isinstance(parent_origin, str) or isinstance(tile_shape, str) or isinstance(tile_coord, str):
         return "?"
-    if (
-        isinstance(parent_origin, int)
-        and isinstance(tile_shape, int)
-        and isinstance(tile_coord, int)
-    ):
+    if isinstance(parent_origin, int) and isinstance(tile_shape, int) and isinstance(tile_coord, int):
         rest = parent_origin - tile_coord
         return rest if rest < tile_shape else tile_shape
     rest = parent_origin - tile_coord
@@ -3629,9 +3378,7 @@ def _materialize_layout_trees_from_origin(
     ele_num_per_c0, ele_num_per_fractal = _c0_geometry(dtype_size_bits(dtype))
     c0_num_per_fractal = _CATLASS_C0_NUM_PER_FRACTAL
     coord = (0, 0)
-    linear_alignment_elements = _linear_stride_alignment_elements(
-        dtype_size_bits(dtype), _CATLASS_BYTE_PER_C0
-    )
+    linear_alignment_elements = _linear_stride_alignment_elements(dtype_size_bits(dtype), _CATLASS_BYTE_PER_C0)
     if layout == "RowMajor":
         return (
             (rows, cols),
@@ -3834,14 +3581,10 @@ def _remap_tensor_like_prefix_fields_for_layout_trees(
     origin_shape_tree: tuple[Any, ...] = (rows, cols)
     coord_tree: tuple[Any, ...] = (0, 0)
 
-    linear_alignment_elements = _linear_stride_alignment_elements(
-        dtype_size_bits(dtype), linear_stride_alignment_bytes
-    )
+    linear_alignment_elements = _linear_stride_alignment_elements(dtype_size_bits(dtype), linear_stride_alignment_bytes)
 
     if layout_tag == "RowMajor":
-        leading_stride = (
-            None if cols is None else _round_up(cols, linear_alignment_elements)
-        )
+        leading_stride = None if cols is None else _round_up(cols, linear_alignment_elements)
         shape = (rows, cols)
         stride = (leading_stride, 1)
         return _RemappedTensorMetadata(
@@ -3853,9 +3596,7 @@ def _remap_tensor_like_prefix_fields_for_layout_trees(
             stride,
         )
     if layout_tag == "ColumnMajor":
-        leading_stride = (
-            None if rows is None else _round_up(rows, linear_alignment_elements)
-        )
+        leading_stride = None if rows is None else _round_up(rows, linear_alignment_elements)
         shape = (rows, cols)
         stride = (1, leading_stride)
         return _RemappedTensorMetadata(
@@ -3935,12 +3676,8 @@ def _remap_tensor_like_prefix_fields_for_layout_trees(
             flat_stride,
         )
     if layout_tag == "nNMxScale":
-        rows_round_up = (
-            None if rows is None else _round_up(rows, _MX_SCALE_ELE_NUM_PER_C0)
-        )
-        ceil_div_rows = (
-            None if rows is None else _ceil_div(rows, _MX_SCALE_ELE_NUM_PER_C0)
-        )
+        rows_round_up = None if rows is None else _round_up(rows, _MX_SCALE_ELE_NUM_PER_C0)
+        ceil_div_rows = None if rows is None else _ceil_div(rows, _MX_SCALE_ELE_NUM_PER_C0)
         ceil_div_cols = None if cols is None else _ceil_div(cols, c0_num_per_fractal)
         stride_scale = _mul_int_optional(rows_round_up, c0_num_per_fractal)
         flat_shape = (
@@ -4070,9 +3807,7 @@ def _remap_tensor_like_trees_for_layout(
     dtype: str,
     layout: str,
 ) -> _RemappedTensorMetadata | None:
-    return _remap_tensor_like_prefix_fields_for_layout_trees(
-        origin_shape, dtype, layout
-    )
+    return _remap_tensor_like_prefix_fields_for_layout_trees(origin_shape, dtype, layout)
 
 
 def _flat_pair_sum_type_tree(a: Any, b: Any) -> Any | None:
@@ -4098,9 +3833,7 @@ def _tree_contains_dynamic(tree: Any) -> bool:
     return tree is None
 
 
-def _crop_origin_shape_leaf(
-    dim: int, origin: int | None, shape: int | None, coord: int | None
-) -> int | None:
+def _crop_origin_shape_leaf(dim: int, origin: int | None, shape: int | None, coord: int | None) -> int | None:
     if origin is None or shape is None or coord is None:
         return None
     if coord < 0:
@@ -4117,17 +3850,11 @@ def _crop_origin_shape_leaf(
     return shape if origin - coord >= shape else origin - coord
 
 
-def _crop_origin_shape_type_tree(
-    parent_origin: Any, tile_shape: Any, tile_coord: Any
-) -> Any | None:
+def _crop_origin_shape_type_tree(parent_origin: Any, tile_shape: Any, tile_coord: Any) -> Any | None:
     origin_leaf = _flat_rank1_leaf_from_tree(parent_origin)
     shape_leaf = _flat_rank1_leaf_from_tree(tile_shape)
     coord_leaf = _flat_rank1_leaf_from_tree(tile_coord)
-    if (
-        origin_leaf is not _RANK1_MISS
-        and shape_leaf is not _RANK1_MISS
-        and coord_leaf is not _RANK1_MISS
-    ):
+    if origin_leaf is not _RANK1_MISS and shape_leaf is not _RANK1_MISS and coord_leaf is not _RANK1_MISS:
         if coord_leaf is None and origin_leaf is not None and shape_leaf is not None:
             # A slice whose offset is a loop induction variable: ``min(shape, origin -
             # coord)`` cannot be folded without the offset. Only keep the tile width
@@ -4136,11 +3863,7 @@ def _crop_origin_shape_type_tree(
             # exists. Otherwise the valid length is unknown and must stay dynamic;
             # pinning it to ``shape`` over-reports a short tail block (a 160-element
             # run sliced by 128 would claim 128 valid lanes where only 32 remain).
-            if (
-                shape_leaf > 0
-                and origin_leaf >= shape_leaf
-                and origin_leaf % shape_leaf == 0
-            ):
+            if shape_leaf > 0 and origin_leaf >= shape_leaf and origin_leaf % shape_leaf == 0:
                 return (shape_leaf,)
             return (None,)
         return (_crop_origin_shape_leaf(1, origin_leaf, shape_leaf, coord_leaf),)
@@ -4154,9 +3877,7 @@ def _crop_origin_shape_type_tree(
     ):
         return None
     out: list[int | None] = []
-    for dim, (origin, shape, coord) in enumerate(
-        zip(origin_pair, shape_pair, coord_pair, strict=True), start=1
-    ):
+    for dim, (origin, shape, coord) in enumerate(zip(origin_pair, shape_pair, coord_pair, strict=True), start=1):
         out.append(_crop_origin_shape_leaf(dim, origin, shape, coord))
     return (out[0], out[1])
 
@@ -4183,17 +3904,13 @@ def _format_tensor_type_descriptor(
     parent = _tla_tensor_descriptor_from_type_or_value(source)
     tile_shape = _components_to_type_tree(shape_tree)
     tile_coord = _components_to_type_tree(coord_tree)
-    layout_remap = _remap_tensor_like_trees_for_layout(
-        tile_shape, parent.element_type, parent.layout_tag
-    )
+    layout_remap = _remap_tensor_like_trees_for_layout(tile_shape, parent.element_type, parent.layout_tag)
     shape = layout_remap.shape if layout_remap is not None else tile_shape
     # ``tile_view`` follows the parent storage stride (TLA ``GetTileLayout``): only the
     # logical view shape/coord/origin update here; fractal stride is not re-derived from the tile.
     stride = parent.stride
     coord = _flat_pair_sum_type_tree(parent.coord, tile_coord)
-    origin_shape = _crop_origin_shape_type_tree(
-        parent.origin_shape, tile_shape, tile_coord
-    )
+    origin_shape = _crop_origin_shape_type_tree(parent.origin_shape, tile_shape, tile_coord)
     if origin_shape is None:
         if coord is not None and _tree_contains_dynamic(coord):
             origin_shape = (None, None)
@@ -4259,15 +3976,9 @@ def _is_integer(value: Any) -> bool:
         return False
     if isinstance(resolved, int):
         return True
-    if (
-        isinstance(resolved, Numeric)
-        and type(resolved).is_integer
-        and type(resolved).signed
-    ):
+    if isinstance(resolved, Numeric) and type(resolved).is_integer and type(resolved).signed:
         return True
-    if isinstance(resolved, mlir_ir.Value) and isinstance(
-        resolved.type, (mlir_ir.IndexType, mlir_ir.IntegerType)
-    ):
+    if isinstance(resolved, mlir_ir.Value) and isinstance(resolved.type, (mlir_ir.IndexType, mlir_ir.IntegerType)):
         return True
     if _category(resolved) == "index":
         return True
@@ -4281,9 +3992,7 @@ def _flatten_tla_tuple(a: IndexTree) -> tuple[Any, ...]:
     return tuple(chain.from_iterable(_flatten_tla_tuple(x) for x in a))
 
 
-def _check_index_tree_group_depth(
-    op_name: str, tree: Any, *, _tuple_depth: int = 0
-) -> None:
+def _check_index_tree_group_depth(op_name: str, tree: Any, *, _tuple_depth: int = 0) -> None:
     if not isinstance(tree, tuple):
         return
     if len(tree) == 0:
@@ -4409,10 +4118,7 @@ def _transform_leaf(f: Callable[..., Any], *args: Any) -> Any:
 def _is_static(x: Any) -> bool:
     if isinstance(x, mlir_ir.Value):
         owner = getattr(x, "owner", None)
-        if (
-            owner is not None
-            and str(getattr(owner, "name", "") or "") == "arith.constant"
-        ):
+        if owner is not None and str(getattr(owner, "name", "") or "") == "arith.constant":
             return True
         return False
     if isinstance(x, tuple):
@@ -4480,9 +4186,7 @@ def _pack_tree(
     return TlaIndexTreeType(kind, tuple(type_tree)), dyn
 
 
-def _pack_shape(
-    components: tuple[Any, ...], *, loc: mlir_ir.Location | None = None
-) -> mlir_ir.Value:
+def _pack_shape(components: tuple[Any, ...], *, loc: mlir_ir.Location | None = None) -> mlir_ir.Value:
     _check_shape(tuple(components))
     return _pack_x(
         tuple(components),
@@ -4492,9 +4196,7 @@ def _pack_shape(
     )
 
 
-def _pack_coord(
-    components: tuple[Any, ...], *, loc: mlir_ir.Location | None = None
-) -> mlir_ir.Value:
+def _pack_coord(components: tuple[Any, ...], *, loc: mlir_ir.Location | None = None) -> mlir_ir.Value:
     _check_coord(tuple(components))
     return _pack_x(
         tuple(components),
@@ -4504,9 +4206,7 @@ def _pack_coord(
     )
 
 
-def _pack_stride(
-    components: tuple[Any, ...], *, loc: mlir_ir.Location | None = None
-) -> mlir_ir.Value:
+def _pack_stride(components: tuple[Any, ...], *, loc: mlir_ir.Location | None = None) -> mlir_ir.Value:
     _check_stride(tuple(components))
     return _pack_x(
         tuple(components),
@@ -4524,9 +4224,7 @@ def _dtype_to_str(value: Any) -> str:
             return str(value)
     if isinstance(value, type) and issubclass(value, Numeric):
         if not value.dtype:
-            raise TypeError(
-                f"expected concrete Numeric element type, got abstract {value!r}"
-            )
+            raise TypeError(f"expected concrete Numeric element type, got abstract {value!r}")
         return value.dtype
     return str(value)
 
@@ -4619,11 +4317,7 @@ def _require_index(op_name: str, name: str, value: Any, position: int) -> None:
         return
     if _category(resolved) == "index":
         return
-    if (
-        isinstance(resolved, Numeric)
-        and type(resolved).is_integer
-        and type(resolved).signed
-    ):
+    if isinstance(resolved, Numeric) and type(resolved).is_integer and type(resolved).signed:
         # User Int32 (etc.): lowering index_casts at the use site.
         return
     _op_error(
@@ -4645,40 +4339,33 @@ def _require_numeric(
     if not isinstance(resolved, Numeric):
         _op_error(
             op_name,
-            f"invalid argument '{name}' (position {position}): "
-            f"expected Numeric, got {_type_name(value)}",
+            f"invalid argument '{name}' (position {position}): expected Numeric, got {_type_name(value)}",
         )
     cls = type(resolved)
     if integer and not cls.is_integer:
         _op_error(
             op_name,
-            f"invalid argument '{name}' (position {position}): "
-            f"expected integer Numeric, got {cls.__name__}",
+            f"invalid argument '{name}' (position {position}): expected integer Numeric, got {cls.__name__}",
         )
     if signed is True and not cls.signed:
         _op_error(
             op_name,
-            f"invalid argument '{name}' (position {position}): "
-            f"expected signed integer Numeric, got {cls.__name__}",
+            f"invalid argument '{name}' (position {position}): expected signed integer Numeric, got {cls.__name__}",
         )
     if signed is False and cls.signed:
         _op_error(
             op_name,
-            f"invalid argument '{name}' (position {position}): "
-            f"expected unsigned integer Numeric, got {cls.__name__}",
+            f"invalid argument '{name}' (position {position}): expected unsigned integer Numeric, got {cls.__name__}",
         )
 
 
-def _require_index_or_numeric(
-    op_name: str, name: str, value: Any, position: int
-) -> None:
+def _require_index_or_numeric(op_name: str, name: str, value: Any, position: int) -> None:
     """Accept Python ``int``, index SSA, or signed integer ``Numeric``."""
     resolved = _resolve_bound_value(value)
     if isinstance(resolved, bool):
         _op_error(
             op_name,
-            f"invalid argument '{name}' (position {position}): "
-            f"expected index or signed integer Numeric, got bool",
+            f"invalid argument '{name}' (position {position}): expected index or signed integer Numeric, got bool",
         )
     if isinstance(resolved, int):
         return
@@ -4694,9 +4381,7 @@ def _require_index_or_numeric(
     )
 
 
-def _require_category(
-    op_name: str, name: str, value: Any, expected: str, position: int
-) -> None:
+def _require_category(op_name: str, name: str, value: Any, expected: str, position: int) -> None:
     if _category(value) != expected:
         _op_error(
             op_name,
@@ -4714,8 +4399,7 @@ def _require_categories(
     if _category(value) not in expected:
         _op_error(
             op_name,
-            f"invalid argument '{name}' (position {position}): "
-            f"expected one of {expected}, got {_type_name(value)}",
+            f"invalid argument '{name}' (position {position}): expected one of {expected}, got {_type_name(value)}",
         )
 
 
@@ -4728,9 +4412,7 @@ def _require_pipe(op_name: str, name: str, value: Any, position: int) -> None:
         )
 
 
-def _pipe_attr_from_token(
-    pipe: PipeLike | str, *, loc: mlir_ir.Location | None = None
-) -> mlir_ir.Attribute:
+def _pipe_attr_from_token(pipe: PipeLike | str, *, loc: mlir_ir.Location | None = None) -> mlir_ir.Attribute:
     ctx = loc.context if loc is not None else mlir_ir.Context.current
     pipe_value = str(_token(pipe)).lower()
     return mlir_ir.Attribute.parse(f"#tla.pipe<{pipe_value}>", context=ctx)
@@ -4740,17 +4422,14 @@ def _ensure_no_explicit_mutex_access_in_guard() -> None:
     state = _runtime._current_frontend_state()
     if state is None or state.mutex_guard_depth <= 0:
         return
-    raise TlaCoreAPIError(
-        "tla.mutex_guard body cannot contain explicit mutex lock/unlock calls"
-    )
+    raise TlaCoreAPIError("tla.mutex_guard body cannot contain explicit mutex lock/unlock calls")
 
 
 def _raw_operation(op_or_view: Any) -> mlir_ir.Operation:
     operation = getattr(op_or_view, "operation", op_or_view)
     if not isinstance(operation, mlir_ir.Operation):
         raise TlaLoweringError(
-            "expected MLIR operation while scanning tla.mutex_guard body, got "
-            f"{type(op_or_view).__name__}"
+            f"expected MLIR operation while scanning tla.mutex_guard body, got {type(op_or_view).__name__}"
         )
     return operation
 
@@ -4791,10 +4470,7 @@ def _infer_copy_mutex_pipe(copy_op: mlir_ir.Operation) -> str:
         return "mte3"
     if src_addrspace == "l0c":
         return "fix"
-    raise TlaLoweringError(
-        "tla.mutex_guard cannot infer pipe for tla.copy with source addrspace "
-        f"{src_addrspace!r}"
-    )
+    raise TlaLoweringError(f"tla.mutex_guard cannot infer pipe for tla.copy with source addrspace {src_addrspace!r}")
 
 
 def _infer_mutex_guard_pipe(body_ops: Sequence[Any]) -> str:
@@ -4802,9 +4478,7 @@ def _infer_mutex_guard_pipe(body_ops: Sequence[Any]) -> str:
     for op in _walk_mutex_guard_ops(body_ops):
         name = op.name
         if name in {"tla.mutex_lock", "tla.mutex_unlock"}:
-            raise TlaCoreAPIError(
-                "tla.mutex_guard body cannot contain explicit mutex lock/unlock calls"
-            )
+            raise TlaCoreAPIError("tla.mutex_guard body cannot contain explicit mutex lock/unlock calls")
         if name == "tla.copy":
             inferred.append(_infer_copy_mutex_pipe(op))
         elif name == "tla.mmad":
@@ -4812,10 +4486,7 @@ def _infer_mutex_guard_pipe(body_ops: Sequence[Any]) -> str:
         elif name == "tla.vec.func":
             inferred.append("vector")
     if not inferred:
-        raise TlaLoweringError(
-            "tla.mutex_guard body must emit at least one tla.copy, tla.mmad, "
-            "or tla.vec.func"
-        )
+        raise TlaLoweringError("tla.mutex_guard body must emit at least one tla.copy, tla.mmad, or tla.vec.func")
     unique = set(inferred)
     if len(unique) != 1:
         pipes = ", ".join(sorted(unique))
@@ -4871,16 +4542,13 @@ def _is_supported_debug_print_scalar_type(value_type: mlir_ir.Type) -> bool:
     if not mlir_ir.IntegerType.isinstance(value_type):
         return False
     int_type = mlir_ir.IntegerType(value_type)
-    return int_type.width in (8, 16, 32) and (
-        int_type.is_signless or int_type.is_unsigned
-    )
+    return int_type.width in (8, 16, 32) and (int_type.is_signless or int_type.is_unsigned)
 
 
 def _print_scalar_type_error(value_type: Any) -> NoReturn:
     _op_error(
         "print",
-        f"unsupported value type {value_type}; expected one of "
-        f"{_DEBUG_PRINT_SUPPORTED_DTYPES_TEXT} scalar",
+        f"unsupported value type {value_type}; expected one of {_DEBUG_PRINT_SUPPORTED_DTYPES_TEXT} scalar",
     )
 
 
@@ -4945,12 +4613,7 @@ def _scan_debug_print_format(format_value: str) -> tuple[int, int]:
 
 
 def _check_debug_print_record_size(fields: int, generated_length: int) -> None:
-    record_bytes = (
-        _DEBUG_PRINT_FORMAT_TLV_BYTES
-        + fields * _DEBUG_PRINT_FORMAT_SLOT_BYTES
-        + generated_length
-        + 1
-    )
+    record_bytes = _DEBUG_PRINT_FORMAT_TLV_BYTES + fields * _DEBUG_PRINT_FORMAT_SLOT_BYTES + generated_length + 1
     record_bytes = (
         (record_bytes + _DEBUG_PRINT_FORMAT_SLOT_BYTES - 1)
         // _DEBUG_PRINT_FORMAT_SLOT_BYTES
@@ -4973,24 +4636,17 @@ def _parse_debug_print_format(format_value: str) -> tuple[int, int]:
 def _check_formatted_print_arg(value: Any) -> None:
     resolved = _resolve_bound_value(value)
     if _category(value) == "tensor" or (
-        isinstance(resolved, mlir_ir.Value)
-        and _tla_type_bridge.type_is_tensor(resolved.type)
+        isinstance(resolved, mlir_ir.Value) and _tla_type_bridge.type_is_tensor(resolved.type)
     ):
         _op_error("print", "tensor arguments are unsupported in formatted print calls")
     if isinstance(resolved, bool):
         _print_scalar_type_error("bool")
 
 
-def _materialize_debug_print_numeric(
-    value: Numeric, *, loc: mlir_ir.Location | None
-) -> mlir_ir.Value:
+def _materialize_debug_print_numeric(value: Numeric, *, loc: mlir_ir.Location | None) -> mlir_ir.Value:
     value_type = type(value).mlir_type()
     if isinstance(value.value, mlir_ir.Value):
-        if (
-            type(value).is_integer
-            and not type(value).signed
-            and value.value.type != value_type
-        ):
+        if type(value).is_integer and not type(value).signed and value.value.type != value_type:
             # Printing uses the operand type to select unsigned formatting and extension.
             return mlir_ir.Operation.create(
                 "builtin.unrealized_conversion_cast",
@@ -5006,9 +4662,7 @@ def _materialize_debug_print_numeric(
             constant = mlir_ir.Operation.create(
                 "arith.constant",
                 results=[signless_type],
-                attributes={
-                    "value": mlir_ir.IntegerAttr.get(signless_type, int(value.value))
-                },
+                attributes={"value": mlir_ir.IntegerAttr.get(signless_type, int(value.value))},
                 loc=loc,
             ).results[0]
             return mlir_ir.Operation.create(
@@ -5049,19 +4703,14 @@ def _print_scalar_operand(value: Any, *, loc: mlir_ir.Location | None) -> mlir_i
 def _emit_scalar_print(value: Any, *, loc: mlir_ir.Location | None) -> None:
     if isinstance(value, bool):
         _print_scalar_type_error("bool")
-    if (
-        isinstance(value, int)
-        and not _DEBUG_PRINT_I32_MIN <= value <= _DEBUG_PRINT_I32_MAX
-    ):
+    if isinstance(value, int) and not _DEBUG_PRINT_I32_MIN <= value <= _DEBUG_PRINT_I32_MAX:
         _op_error("print", f"Python int {value} is outside signless i32 range")
     _require_frontend_state("print")
     _runtime._require_enclosing_cube_or_vector("print")
     _tla_ops_gen.debug_print([_print_scalar_operand(value, loc=loc)], loc=loc)
 
 
-def _emit_formatted_print(
-    format_value: str, args: Sequence[Any], *, loc: mlir_ir.Location | None
-) -> None:
+def _emit_formatted_print(format_value: str, args: Sequence[Any], *, loc: mlir_ir.Location | None) -> None:
     field_count, _ = _parse_debug_print_format(format_value)
     if field_count != len(args):
         _op_error(
@@ -5102,9 +4751,7 @@ def _print_tensor_shape_pattern_leaves(tree: Any) -> tuple[int, ...]:
     _op_error("print", "requires static or dynamic integer shape metadata")
 
 
-def _static_nz_physical_element_offset(
-    descriptor: TlaTensorTypeDescriptor, coord: tuple[int, int]
-) -> int:
+def _static_nz_physical_element_offset(descriptor: TlaTensorTypeDescriptor, coord: tuple[int, int]) -> int:
     """Map a root-relative logical coordinate through an NZ-family packed layout."""
 
     packed_shape = _print_tensor_shape_pattern_leaves(descriptor.shape)
@@ -5126,15 +4773,10 @@ def _static_nz_physical_element_offset(
         col % packed_shape[2],
         col // packed_shape[2],
     )
-    return sum(
-        index * stride
-        for index, stride in zip(packed_coord, packed_stride, strict=True)
-    )
+    return sum(index * stride for index, stride in zip(packed_coord, packed_stride, strict=True))
 
 
-def _emit_tensor_print(
-    value: Any, length: Any, *, loc: mlir_ir.Location | None
-) -> None:
+def _emit_tensor_print(value: Any, length: Any, *, loc: mlir_ir.Location | None) -> None:
     """Dump a physical prefix of one rank-1/rank-2 supported GM, UB, L1, or L0C tensor.
 
     Read contiguously from the view's starting address without following strides.
@@ -5153,9 +4795,7 @@ def _emit_tensor_print(
 
     if hasattr(value, "value") and _tla_type_bridge.type_is_tensor(value.value.type):
         value = value.value
-    if not isinstance(value, mlir_ir.Value) or not _tla_type_bridge.type_is_tensor(
-        value.type
-    ):
+    if not isinstance(value, mlir_ir.Value) or not _tla_type_bridge.type_is_tensor(value.type):
         _op_error("print", "expected a TLA tensor")
     descriptor = _tla_tensor_type_for_mlir_value(value)
     addrspace = descriptor.addrspace.lower()
@@ -5205,11 +4845,7 @@ def _emit_tensor_print(
     dynamic_shape = any(extent < 0 for extent in shape)
     if addrspace == "l1":
         coord = _print_tensor_shape_pattern_leaves(descriptor.coord)
-        if (
-            len(shape) != 2
-            or len(coord) != 2
-            or any(value < 0 for value in (*shape, *coord))
-        ):
+        if len(shape) != 2 or len(coord) != 2 or any(value < 0 for value in (*shape, *coord)):
             _op_error(
                 "print",
                 "L1 tensor printing requires static rank-2 shape and coordinates",
@@ -5221,15 +4857,13 @@ def _emit_tensor_print(
             if cols != c0_elements:
                 _op_error(
                     "print",
-                    "zN L1 tensor printing requires logical shape "
-                    f"[M, {c0_elements}] for {descriptor.element_type}",
+                    f"zN L1 tensor printing requires logical shape [M, {c0_elements}] for {descriptor.element_type}",
                 )
         else:
             if rows != c0_elements:
                 _op_error(
                     "print",
-                    "nZ L1 tensor printing requires logical shape "
-                    f"[{c0_elements}, N] for {descriptor.element_type}",
+                    f"nZ L1 tensor printing requires logical shape [{c0_elements}, N] for {descriptor.element_type}",
                 )
         element_offset = _static_nz_physical_element_offset(descriptor, (row, col))
         element_bytes = dtype_size_bytes(descriptor.element_type)
@@ -5237,16 +4871,10 @@ def _emit_tensor_print(
         if byte_offset > _LOCAL_PRINT_MAX_BYTE_OFFSET:
             _op_error("print", "requires an L1 byte offset representable as uint32")
         if math.gcd(descriptor.ptr_alignment, _builtins.abs(byte_offset)) < 32:
-            _op_error(
-                "print", "requires a statically proven 32-byte aligned L1 address"
-            )
+            _op_error("print", "requires a statically proven 32-byte aligned L1 address")
     elif addrspace == "l0c":
         coord = _print_tensor_shape_pattern_leaves(descriptor.coord)
-        if (
-            len(shape) != 2
-            or len(coord) != 2
-            or any(value < 0 for value in (*shape, *coord))
-        ):
+        if len(shape) != 2 or len(coord) != 2 or any(value < 0 for value in (*shape, *coord)):
             _op_error(
                 "print",
                 "L0C tensor printing requires static rank-2 shape and coordinates",
@@ -5259,27 +4887,17 @@ def _emit_tensor_print(
                 "L0C print requires a complete 16x16 tile inside the logical shape",
             )
         if row % 16 or col % 16:
-            _op_error(
-                "print", "L0C tensor coordinates must be aligned to a 16x16 fractal"
-            )
+            _op_error("print", "L0C tensor coordinates must be aligned to a 16x16 fractal")
         element_offset = _static_nz_physical_element_offset(descriptor, (row, col))
         element_bytes = dtype_size_bytes(descriptor.element_type)
         byte_offset = element_offset * element_bytes
         if byte_offset > _LOCAL_PRINT_MAX_BYTE_OFFSET:
             _op_error("print", "requires an L0C byte offset representable as uint32")
         if math.gcd(descriptor.ptr_alignment, _builtins.abs(byte_offset)) < 32:
-            _op_error(
-                "print", "requires a statically proven 32-byte aligned L0C address"
-            )
+            _op_error("print", "requires a statically proven 32-byte aligned L0C address")
         shape = (16, 16)
     element_count = None if dynamic_shape else math.prod(shape)
-    max_length = (
-        8
-        if addrspace == "l1"
-        else 256
-        if addrspace == "l0c"
-        else _PRINT_TENSOR_MAX_F32_ELEMENTS
-    )
+    max_length = 8 if addrspace == "l1" else 256 if addrspace == "l0c" else _PRINT_TENSOR_MAX_F32_ELEMENTS
     if in_vf and not _runtime._in_simt_vec_func():
         max_length = 1952 // dtype_size_bytes(descriptor.element_type)
     if length is None:
@@ -5296,10 +4914,7 @@ def _emit_tensor_print(
         resolved_length = _resolve_bound_value(length)
         if isinstance(resolved_length, (bool, float)):
             _op_error("print", "length must be an integer or integer SSA value")
-        if (
-            isinstance(resolved_length, Numeric)
-            and not type(resolved_length).is_integer
-        ):
+        if isinstance(resolved_length, Numeric) and not type(resolved_length).is_integer:
             _op_error("print", "length must be an integer or integer SSA value")
         if isinstance(resolved_length, mlir_ir.Value) and (
             not mlir_ir.IntegerType.isinstance(resolved_length.type)
@@ -5317,9 +4932,7 @@ def _emit_tensor_print(
             _op_error("print", "length must not exceed the tensor element count")
         if addrspace == "l0c" and static_length != 256:
             _op_error("print", "L0C tensor printing requires exactly 256 elements")
-    length_value = _as_i64_value(
-        static_length if static_length is not None else length, loc=loc
-    )
+    length_value = _as_i64_value(static_length if static_length is not None else length, loc=loc)
 
     print_op = _tla_ops_gen.print_tensor(value, length_value, shape, loc=loc)
     operation = print_op.operation
@@ -5331,17 +4944,12 @@ def _emit_tensor_print(
         parent = parent.parent
 
 
-def _emit_vector_print(
-    value: Any, length: Any, *, loc: mlir_ir.Location | None
-) -> None:
+def _emit_vector_print(value: Any, length: Any, *, loc: mlir_ir.Location | None) -> None:
     _require_frontend_state("print")
     _runtime._require_enclosing_region("print", "vec.func")
     register = _as_value(value)
     descriptor = _vector_ssa_type_for_mlir_value(register)
-    if (
-        descriptor is None
-        or descriptor.element_type not in _PRINT_TENSOR_SUPPORTED_DTYPES
-    ):
+    if descriptor is None or descriptor.element_type not in _PRINT_TENSOR_SUPPORTED_DTYPES:
         _op_error(
             "print",
             f"register dtype must be one of {_PRINT_TENSOR_SUPPORTED_DTYPES_TEXT}",
@@ -5350,13 +4958,10 @@ def _emit_vector_print(
     if length is None:
         length = descriptor.valid_lanes or capacity
     resolved = _resolve_bound_value(length)
-    if isinstance(resolved, (bool, float)) or (
-        isinstance(resolved, Numeric) and not type(resolved).is_integer
-    ):
+    if isinstance(resolved, (bool, float)) or (isinstance(resolved, Numeric) and not type(resolved).is_integer):
         _op_error("print", "register prefix length must be an integer")
     if isinstance(resolved, mlir_ir.Value) and not (
-        mlir_ir.IntegerType.isinstance(resolved.type)
-        or isinstance(resolved.type, mlir_ir.IndexType)
+        mlir_ir.IntegerType.isinstance(resolved.type) or isinstance(resolved.type, mlir_ir.IndexType)
     ):
         _op_error("print", "register prefix length must be an integer")
     static_length = _const_int_value(length)
@@ -5413,14 +5018,8 @@ def print(*args: object, **kwargs: object) -> None:
     value = _resolve_bound_value(original_value)
     if _category(original_value) == "vector_ssa":
         if len(args) > 2:
-            _op_error(
-                "print", "register printing expects a value and optional prefix length"
-            )
-        loc = (
-            _capture_user_loc()
-            if _runtime._current_frontend_state() is not None
-            else None
-        )
+            _op_error("print", "register printing expects a value and optional prefix length")
+        loc = _capture_user_loc() if _runtime._current_frontend_state() is not None else None
         return _emit_vector_print(value, args[1] if len(args) == 2 else None, loc=loc)
     if _category(original_value) == "tensor":
         if len(args) > 2:
@@ -5429,28 +5028,20 @@ def print(*args: object, **kwargs: object) -> None:
                 f"tensor printing expects one tensor and optional length; got {len(args)} arguments",
             )
         if _runtime._current_frontend_state() is None:
-            return _emit_tensor_print(
-                value, args[1] if len(args) == 2 else None, loc=None
-            )
+            return _emit_tensor_print(value, args[1] if len(args) == 2 else None, loc=None)
         return _emit_tensor_print(
             value,
             args[1] if len(args) == 2 else None,
             loc=_capture_user_loc(),
         )
     if isinstance(value, str):
-        loc = (
-            _capture_user_loc()
-            if _runtime._current_frontend_state() is not None
-            else None
-        )
+        loc = _capture_user_loc() if _runtime._current_frontend_state() is not None else None
         return _emit_formatted_print(value, args[1:], loc=loc)
     if len(args) == 2:
         _op_error("print", "length is only valid when printing a tensor")
     if len(args) > 2:
         _op_error("print", "format string must be a host Python str")
-    loc = (
-        _capture_user_loc() if _runtime._current_frontend_state() is not None else None
-    )
+    loc = _capture_user_loc() if _runtime._current_frontend_state() is not None else None
     return _emit_scalar_print(value, loc=loc)
 
 
@@ -5505,11 +5096,7 @@ def trap(*, loc: mlir_ir.Location | None = None) -> None:
 def _require_dtype(op_name: str, name: str, value: Any, position: int) -> None:
     if isinstance(value, mlir_ir.Type):
         return
-    if (
-        isinstance(value, type)
-        and issubclass(value, Numeric)
-        and getattr(value, "dtype", "")
-    ):
+    if isinstance(value, type) and issubclass(value, Numeric) and getattr(value, "dtype", ""):
         return
     if isinstance(value, str):
         _op_error(
@@ -5528,18 +5115,13 @@ def _require_byte_alignment(op_name: str, value: Any, position: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
         _op_error(
             op_name,
-            f"invalid argument 'byte_alignment' (position {position}): expected positive_int, "
-            f"got {_type_name(value)}",
+            f"invalid argument 'byte_alignment' (position {position}): expected positive_int, got {_type_name(value)}",
         )
     return int(value)
 
 
 def _require_allocation_dtype(op_name: str, dtype: Any) -> tuple[type[Numeric], int]:
-    if (
-        not isinstance(dtype, type)
-        or not issubclass(dtype, Numeric)
-        or not getattr(dtype, "dtype", "")
-    ):
+    if not isinstance(dtype, type) or not issubclass(dtype, Numeric) or not getattr(dtype, "dtype", ""):
         _op_error(
             op_name,
             f"invalid argument 'dtype' (position 1): expected concrete Numeric "
@@ -5551,8 +5133,7 @@ def _require_allocation_dtype(op_name: str, dtype: Any) -> tuple[type[Numeric], 
     if width <= 0 or (width % 8 != 0 and 8 % width != 0):
         _op_error(
             op_name,
-            f"unsupported allocation dtype {dtype.dtype}; expected byte-addressable "
-            "fixed-width scalar Numeric",
+            f"unsupported allocation dtype {dtype.dtype}; expected byte-addressable fixed-width scalar Numeric",
         )
     element_bits = dtype_size_bits(str(dtype.dtype))
     if element_bits <= 0:
@@ -5576,8 +5157,7 @@ def _static_allocation_size_bytes(
         dim_const = _const_int_value(dim)
         if dim_const is None:
             raise TlaLoweringError(
-                f"tla.{op_name} requires a static shape (compile-time constants); "
-                "dynamic shapes are not supported."
+                f"tla.{op_name} requires a static shape (compile-time constants); dynamic shapes are not supported."
             )
         if dim_const <= 0:
             _op_error(
@@ -5598,9 +5178,7 @@ def _static_allocation_size_bytes(
     return size_bytes
 
 
-def _resolve_allocation_alignment(
-    op_name: str, mem_scope: AddressSpace, byte_alignment: int
-) -> int:
+def _resolve_allocation_alignment(op_name: str, mem_scope: AddressSpace, byte_alignment: int) -> int:
     """Validate the byte alignment of an on-chip allocation and return it.
 
     The space's local-memory alignment is the only admissible alignment: an
@@ -5656,9 +5234,7 @@ def _require_allocation_fits(
         # The only caller (``allocate``) already guards with
         # ``_require_frontend_state``; reaching here without one is a caller bug,
         # not a supported stateless mode to account for.
-        raise TlaIRNotExecutableError(
-            f"tla.{op_name} requires the kernel frontend state"
-        )
+        raise TlaIRNotExecutableError(f"tla.{op_name} requires the kernel frontend state")
     scope = mem_scope.name
     capacity = get_localmem_capacity_bytes(scope.upper())
     already = state.allocated_bytes_by_scope.get(scope, 0)
@@ -5718,9 +5294,7 @@ def make_shape(
     if len(components) == 0:
         _op_error("make_shape", "expected at least 1 component")
     if _runtime._current_frontend_state() is None:
-        host_components = tuple(
-            _require_host_index_components(c, arg="make_shape") for c in components
-        )
+        host_components = tuple(_require_host_index_components(c, arg="make_shape") for c in components)
         return _Shape._from_host(host_components)
     _require_frontend_state("make_shape")
     v = _pack_shape(components, loc=loc)
@@ -5757,9 +5331,7 @@ def make_coord(
     if len(components) == 0:
         _op_error("make_coord", "expected at least 1 component")
     if _runtime._current_frontend_state() is None:
-        host_components = tuple(
-            _require_host_index_components(c, arg="make_coord") for c in components
-        )
+        host_components = tuple(_require_host_index_components(c, arg="make_coord") for c in components)
         return _Coord._from_host(host_components)
     _require_frontend_state("make_coord")
     v = _pack_coord(components, loc=loc)
@@ -5827,9 +5399,7 @@ def make_stride(
     if len(components) == 0:
         _op_error("make_stride", "expected at least 1 component")
     if _runtime._current_frontend_state() is None:
-        host_components = tuple(
-            _require_host_index_components(c, arg="make_stride") for c in components
-        )
+        host_components = tuple(_require_host_index_components(c, arg="make_stride") for c in components)
         return _Stride._from_host(host_components)
     _require_frontend_state("make_stride")
     v = _pack_stride(components, loc=loc)
@@ -5900,11 +5470,7 @@ def make_layout(
         host_shape = _coerce_host_tree(shape, cls=_Shape, arg="shape")
         host_stride = _coerce_host_tree(stride, cls=_Stride, arg="stride")
         # Omit origin → None (same as Kernel); Host make_tensor defaults it.
-        host_origin = (
-            None
-            if origin_shape is None
-            else _coerce_host_tree(origin_shape, cls=_Shape, arg="origin_shape")
-        )
+        host_origin = None if origin_shape is None else _coerce_host_tree(origin_shape, cls=_Shape, arg="origin_shape")
         return _Layout._from_host(
             host_shape,
             host_stride,
@@ -5921,8 +5487,7 @@ def make_layout(
     if origin_shape is not None and not isinstance(origin_shape, _Shape):
         _op_error(
             "make_layout",
-            "expected origin_shape from tla.make_shape (TlaShape) or None; "
-            f"got {_type_name(origin_shape)}",
+            f"expected origin_shape from tla.make_shape (TlaShape) or None; got {_type_name(origin_shape)}",
         )
     _require_frontend_state("make_layout")
     layout_token = _resolve_arch_layout_tag(layoutTag, for_op="make_layout")
@@ -5936,21 +5501,15 @@ def make_layout(
     # Rank/layout consistency is enforced by C++ LayoutType::verify via LayoutType.get.
     shape_val = shape._shape_value
     stride_val = stride._stride_value
-    origin_for_type: mlir_ir.Value | None = (
-        origin_shape._shape_value if origin_shape is not None else None
-    )
-    layout_ty = LayoutType.get(
-        shape_val, stride_val, origin_for_type, layout_tag=layout_token
-    )
+    origin_for_type: mlir_ir.Value | None = origin_shape._shape_value if origin_shape is not None else None
+    layout_ty = LayoutType.get(shape_val, stride_val, origin_for_type, layout_tag=layout_token)
     origin_ssa: mlir_ir.Value | None = None
     if origin_shape is not None and origin_shape._shape_value is not shape_val:
         origin_ssa = origin_shape._shape_value
     attrs: dict[str, mlir_ir.Attribute] = {}
     if layout_token != "RowMajor":
         ctx = loc.context if loc is not None else mlir_ir.Context.current
-        attrs["layoutTag"] = mlir_ir.Attribute.parse(
-            f"#tla.layout_tag<{layout_token}>", ctx
-        )
+        attrs["layoutTag"] = mlir_ir.Attribute.parse(f"#tla.layout_tag<{layout_token}>", ctx)
     operands: list[mlir_ir.Value] = [shape_val, stride_val]
     if origin_ssa is not None:
         operands.append(origin_ssa)
@@ -6045,15 +5604,13 @@ def make_layout_with_tag(
     ):
         _op_error(
             "make_layout_with_tag",
-            "expected a flat 2D or 3D logical shape tuple with int or "
-            f"Numeric leaves; got {shape!r}",
+            f"expected a flat 2D or 3D logical shape tuple with int or Numeric leaves; got {shape!r}",
         )
     try:
         dtype_str = _dtype_to_str(dtype)
     except TypeError as exc:
         raise TlaLoweringError(
-            "tla.make_layout_with_tag cannot derive element type from dtype "
-            f"{dtype!r}: {exc}"
+            f"tla.make_layout_with_tag cannot derive element type from dtype {dtype!r}: {exc}"
         ) from exc
     if dtype_size_bits(dtype_str) <= 0:
         _op_error(
@@ -6072,15 +5629,13 @@ def make_layout_with_tag(
         if dtype_token != "f8e8m0":
             _op_error(
                 "make_layout_with_tag",
-                f"layout tag '{layout_token}' requires element type "
-                f"tla.Float8E8M0, got {dtype_token!r}",
+                f"layout tag '{layout_token}' requires element type tla.Float8E8M0, got {dtype_token!r}",
             )
     trees = _materialize_layout_trees_from_origin(shape, dtype_str, layout_token)
     if trees is None:
         _op_error(
             "make_layout_with_tag",
-            f"cannot materialize layout trees for shape={shape!r}, "
-            f"dtype={dtype_str}, layoutTag='{layout_token}'",
+            f"cannot materialize layout trees for shape={shape!r}, dtype={dtype_str}, layoutTag='{layout_token}'",
         )
     shape_tree, stride_tree, _coord_tree, origin_tree = trees
     sh = make_shape(*shape_tree, loc=loc)
@@ -6106,9 +5661,7 @@ def _emit_tile_view(
     _require_frontend_state("tile_view")
     _reject_simt_tensor_construction("tile_view")
     source_value = _as_value(source)
-    view_ty = _format_tensor_type_descriptor(
-        source_value, shape._components, coord._components
-    )
+    view_ty = _format_tensor_type_descriptor(source_value, shape._components, coord._components)
     result = _tla_ops_gen.tile_view(
         _coerce_type(view_ty),
         source_value,
@@ -6125,16 +5678,12 @@ def _emit_tile_view(
         }
         tile_shape_tree = _components_to_index_tree(shape._components)
         tile_coord_tree = _components_to_index_tree(coord._components)
-        shape_meta = _metadata_from_type_tree(
-            view_ty.shape, list(_flatten_tla_tuple(tile_shape_tree))
-        )
+        shape_meta = _metadata_from_type_tree(view_ty.shape, list(_flatten_tla_tuple(tile_shape_tree)))
         metadata = {
             "shape": shape_meta,
             "stride": source_meta["stride"],
             "coord": _tree_add(source_meta["coord"], tile_coord_tree),
-            "origin_shape": _tree_crop_origin(
-                source_meta["origin_shape"], tile_shape_tree, tile_coord_tree
-            ),
+            "origin_shape": _tree_crop_origin(source_meta["origin_shape"], tile_shape_tree, tile_coord_tree),
             "dtype": view_ty.element_type,
             "addrspace": view_ty.addrspace,
             "layout_tag": view_ty.layout_tag,
@@ -6272,8 +5821,7 @@ def get_tile(
         if not isinstance(tree, tuple) or any(isinstance(leaf, str) for leaf in tree):
             _op_error(
                 op_name,
-                f"get_tile source {name} must be a resolved tree of int leaves, "
-                f"got {tree!r}",
+                f"get_tile source {name} must be a resolved tree of int leaves, got {tree!r}",
             )
     if (
         not isinstance(parent_coord, tuple)
@@ -6291,14 +5839,10 @@ def get_tile(
     # passed shape cropped against the source's origin (per dim
     # min(shape[d], origin[d] - coord[d])). Static leaves fold in Python;
     # dynamic leaves emit arith.minsi.
-    new_coord_components = tuple(
-        leaf + base for leaf, base in zip(coord_components, parent_coord, strict=True)
-    )
+    new_coord_components = tuple(leaf + base for leaf, base in zip(coord_components, parent_coord, strict=True))
     cropped = tuple(
         _tree_crop_origin(origin_leaf, shape_leaf, coord_leaf)
-        for origin_leaf, shape_leaf, coord_leaf in zip(
-            parent_origin, shape_components, coord_components, strict=True
-        )
+        for origin_leaf, shape_leaf, coord_leaf in zip(parent_origin, shape_components, coord_components, strict=True)
     )
 
     # Regenerate the physical shape from the cropped logical extent instead of
@@ -6310,9 +5854,7 @@ def get_tile(
         new_shape_tree = tuple(cropped)
     else:
         dtype_str = str(_tensor_metadata_field(source_value, "dtype"))
-        materialized = _materialize_layout_trees_from_origin(
-            tuple(cropped), dtype_str, str(parent_tag)
-        )
+        materialized = _materialize_layout_trees_from_origin(tuple(cropped), dtype_str, str(parent_tag))
         if materialized is None:
             _op_error(
                 op_name,
@@ -6413,8 +5955,7 @@ def make_tensor(
     if not isinstance(layout, _Layout):
         _op_error(
             "make_tensor",
-            "invalid argument 'layout': expected tla.make_layout (TlaLayout); "
-            f"got {_type_name(layout)}",
+            f"invalid argument 'layout': expected tla.make_layout (TlaLayout); got {_type_name(layout)}",
         )
     _require_frontend_state("make_tensor")
     _reject_simt_tensor_construction("make_tensor")
@@ -6429,16 +5970,10 @@ def make_tensor(
     try:
         dtype = _dtype_to_str(ptr_ty.pointee)
     except TypeError as exc:
-        raise TlaLoweringError(
-            f"tla.make_tensor cannot derive element type from ptr pointee {ptr_ty.pointee}"
-        ) from exc
+        raise TlaLoweringError(f"tla.make_tensor cannot derive element type from ptr pointee {ptr_ty.pointee}") from exc
     if dtype not in _MAKE_TENSOR_SUPPORTED_ELEMENT_TYPES and not (
         (dtype in _B64_STAGING_DTYPES and addr == "ub")
-        or (
-            dtype in _B64_STAGING_DTYPES
-            and addr == "gm"
-            and layout._layout_tag == "RowMajor"
-        )
+        or (dtype in _B64_STAGING_DTYPES and addr == "gm" and layout._layout_tag == "RowMajor")
         or (
             dtype in _B64_STAGING_DTYPES
             and addr in _B64_STAGING_ADDRSPACES
@@ -6448,8 +5983,7 @@ def make_tensor(
         raise TlaLoweringError(
             f"tla.make_tensor expects a supported element type, got [{dtype}]"
             + (
-                "; i64/u64/f64 are accepted in UB and RowMajor GM tiles, and "
-                "i64/u64/f64 as GM/L1 VectorLayout tiles"
+                "; i64/u64/f64 are accepted in UB and RowMajor GM tiles, and i64/u64/f64 as GM/L1 VectorLayout tiles"
                 if dtype in _B64_STAGING_DTYPES
                 else ""
             )
@@ -6460,9 +5994,7 @@ def make_tensor(
     if layout._origin_shape is not None:
         origin_tree = _components_to_index_tree(layout._origin_shape._components)
     elif layout._layout_tag in _NZ_FAMILY_LAYOUT_TOKENS:
-        origin_tree = _infer_padded_origin_tree_from_nz_family_shape(
-            shape_tree, for_op="make_tensor"
-        )
+        origin_tree = _infer_padded_origin_tree_from_nz_family_shape(shape_tree, for_op="make_tensor")
     else:
         origin_tree = shape_tree
 
@@ -6476,9 +6008,7 @@ def make_tensor(
                 f"{shape_leaf_count}, stride rank {stride_leaf_count})"
             )
         if len(_flatten_tla_tuple(origin_tree)) != logical_rank:
-            raise TlaLoweringError(
-                "tla.make_tensor linear origin_shape rank must match layout rank"
-            )
+            raise TlaLoweringError("tla.make_tensor linear origin_shape rank must match layout rank")
     elif layout._layout_tag in _NZ_FAMILY_LAYOUT_TOKENS:
         batched = (
             len(origin_tree) == 3
@@ -6489,24 +6019,16 @@ def make_tensor(
         )
         matrix_shape = shape_tree[1:] if batched else shape_tree
         matrix_stride = stride_tree[1:] if batched else stride_tree
-        if not _is_nz_family_2x2_tree(matrix_shape) or not _is_nz_family_2x2_tree(
-            matrix_stride
-        ):
+        if not _is_nz_family_2x2_tree(matrix_shape) or not _is_nz_family_2x2_tree(matrix_stride):
             raise TlaLoweringError(
                 f"tla.make_tensor layout {layout._layout_tag!r} expects shape and "
                 "stride as two 2-leaf groups ((m0, m1), (n0, n1))"
             )
         logical_rank = 3 if batched else 2
-        if len(origin_tree) != logical_rank or any(
-            isinstance(x, tuple) for x in origin_tree
-        ):
-            raise TlaLoweringError(
-                "tla.make_tensor expects flat matrix or batch-matrix origin_shape"
-            )
+        if len(origin_tree) != logical_rank or any(isinstance(x, tuple) for x in origin_tree):
+            raise TlaLoweringError("tla.make_tensor expects flat matrix or batch-matrix origin_shape")
     else:
-        raise TlaLoweringError(
-            f"tla.make_tensor does not support layout {layout._layout_tag!r}"
-        )
+        raise TlaLoweringError(f"tla.make_tensor does not support layout {layout._layout_tag!r}")
 
     _validate_static_make_tensor_layout(
         shape_tree,
@@ -6521,22 +6043,17 @@ def make_tensor(
     elif not isinstance(coord, _Coord):
         _op_error(
             "make_tensor",
-            "invalid argument 'coord': expected tla.make_coord (TlaCoord) or None; "
-            f"got {_type_name(coord)}",
+            f"invalid argument 'coord': expected tla.make_coord (TlaCoord) or None; got {_type_name(coord)}",
         )
     coord_tree = _components_to_index_tree(coord._components)
     coord_rank = len(_flatten_tla_tuple(coord_tree))
     if coord_rank != logical_rank:
         raise TlaLoweringError(
-            f"tla.make_tensor coord rank must match layout rank (got coord rank "
-            f"{coord_rank}, expected {logical_rank})"
+            f"tla.make_tensor coord rank must match layout rank (got coord rank {coord_rank}, expected {logical_rank})"
         )
-    if layout._layout_tag in _NZ_FAMILY_LAYOUT_TOKENS and any(
-        isinstance(x, tuple) for x in coord_tree
-    ):
+    if layout._layout_tag in _NZ_FAMILY_LAYOUT_TOKENS and any(isinstance(x, tuple) for x in coord_tree):
         raise TlaLoweringError(
-            f"tla.make_tensor layout {layout._layout_tag!r} expects a flat "
-            f"logical {logical_rank}-D coord"
+            f"tla.make_tensor layout {layout._layout_tag!r} expects a flat logical {logical_rank}-D coord"
         )
 
     # Type trees spell dynamic leaves as ``None`` (``?`` in the ``!tla.tensor`` type);
@@ -6653,17 +6170,14 @@ def make_tensor_like(
         dtype = _dtype_to_str(ptr_ty.pointee)
     except TypeError as exc:
         raise TlaLoweringError(
-            "tla.make_tensor_like cannot derive element type from ptr pointee "
-            f"{ptr_ty.pointee}"
+            f"tla.make_tensor_like cannot derive element type from ptr pointee {ptr_ty.pointee}"
         ) from exc
     addr = ptr_ty.addrspace
     # Resolve the effective layout tag early enough that the b64 VectorLayout
     # staging gate can run before the generic element-type refusal. When the
     # caller omits layoutTag, L1 inference keeps VectorLayout as VectorLayout
     # (see below), so using like_type.layout_tag here matches that path.
-    _like_layout_for_gate = (
-        _name_token(layoutTag) if layoutTag is not None else like_type.layout_tag
-    )
+    _like_layout_for_gate = _name_token(layoutTag) if layoutTag is not None else like_type.layout_tag
     if dtype not in _MAKE_TENSOR_SUPPORTED_ELEMENT_TYPES and not (
         (dtype in _B64_STAGING_DTYPES and addr == "ub")
         or (
@@ -6674,18 +6188,12 @@ def make_tensor_like(
     ):
         raise TlaLoweringError(
             f"tla.make_tensor_like expects a supported element type, got [{dtype}]"
-            + (
-                "; i64/u64/f64 are accepted in UB or as L1 VectorLayout tiles"
-                if dtype in _B64_STAGING_DTYPES
-                else ""
-            )
+            + ("; i64/u64/f64 are accepted in UB or as L1 VectorLayout tiles" if dtype in _B64_STAGING_DTYPES else "")
         )
     if addr not in _MAKE_TENSOR_LIKE_ON_CHIP_ADDRSPACES:
         _op_error(
             "make_tensor_like",
-            "invalid argument 'ptr': expected an on-chip address space "
-            "(l1, l0a, l0b, l0c, ub), "
-            f"got '{addr}'",
+            f"invalid argument 'ptr': expected an on-chip address space (l1, l0a, l0b, l0c, ub), got '{addr}'",
         )
 
     # Infer layout if not provided
@@ -6729,8 +6237,7 @@ def make_tensor_like(
                 )
         else:
             raise TlaLoweringError(
-                f"tla.make_tensor_like cannot infer layout for addrspace '{addr}'; "
-                f"please specify layoutTag explicitly"
+                f"tla.make_tensor_like cannot infer layout for addrspace '{addr}'; please specify layoutTag explicitly"
             )
     else:
         # Validate user-provided layoutTag
@@ -6749,11 +6256,7 @@ def make_tensor_like(
                 f"expected a tla.arch layout sentinel with a token name; got {_type_name(layoutTag)}",
             )
 
-    if (
-        addr == "ub"
-        and dtype in _B64_STAGING_DTYPES
-        and layout not in ("RowMajor", "VectorLayout")
-    ):
+    if addr == "ub" and dtype in _B64_STAGING_DTYPES and layout not in ("RowMajor", "VectorLayout"):
         raise TlaLoweringError("64-bit UB data requires RowMajor or VectorLayout")
 
     ptr_alignment = ptr_ty.alignment
@@ -6830,9 +6333,7 @@ def make_tensor_like(
             "layout_tag": layout,
         }
         if remapped is not None and not aliases_reference:
-            remapped_trees = _materialize_layout_trees_from_origin(
-                like_meta["origin_shape"], dtype, layout
-            )
+            remapped_trees = _materialize_layout_trees_from_origin(like_meta["origin_shape"], dtype, layout)
             if remapped_trees is not None:
                 metadata["shape"] = remapped_trees[0]
                 metadata["stride"] = remapped_trees[1]
@@ -7482,9 +6983,7 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
         dst_addr,
         dst_layout,
     ), dtypes in _SUPPORTED_CUBE_COPY_ROUTES.items():
-        cube_list.append(
-            f"|`{src_addr}`|`{src_layout}`|`{dst_addr}`|`{dst_layout}`|{_stringify_types(dtypes)}|"
-        )
+        cube_list.append(f"|`{src_addr}`|`{src_layout}`|`{dst_addr}`|`{dst_layout}`|{_stringify_types(dtypes)}|")
 
     cube_scale_list = [
         "\n",
@@ -7507,10 +7006,7 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
         )
 
     def _stringify_type_map(type_map):
-        items = [
-            f"`{src_dtype}`: {_stringify_types(dst_dtypes)}"
-            for src_dtype, dst_dtypes in type_map.items()
-        ]
+        items = [f"`{src_dtype}`: {_stringify_types(dst_dtypes)}" for src_dtype, dst_dtypes in type_map.items()]
         return "<br>".join(items)
 
     cube_fixpipe_list = [
@@ -7563,9 +7059,7 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
         dst_addr,
         dst_layout,
     ), dtypes in _SUPPORTED_VECTOR_COPY_ROUTES.items():
-        vec_list.append(
-            f"|`{src_addr}`|`{src_layout}`|`{dst_addr}`|`{dst_layout}`|{_stringify_types(dtypes)}|"
-        )
+        vec_list.append(f"|`{src_addr}`|`{src_layout}`|`{dst_addr}`|`{dst_layout}`|{_stringify_types(dtypes)}|")
 
     pad_list = [
         "\n",
@@ -7587,13 +7081,9 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
         dst_addr,
         dst_layout,
     ), dtypes in _SUPPORTED_COPY_PAD_ROUTES.items():
-        pad_list.append(
-            f"|`{src_addr}`|`{src_layout}`|`{dst_addr}`|`{dst_layout}`|{_stringify_types(dtypes)}|"
-        )
+        pad_list.append(f"|`{src_addr}`|`{src_layout}`|`{dst_addr}`|`{dst_layout}`|{_stringify_types(dtypes)}|")
 
-    fn.__doc__ += "\n".join(
-        [*cube_list, *cube_scale_list, *cube_fixpipe_list, *vec_list, *pad_list]
-    )
+    fn.__doc__ += "\n".join([*cube_list, *cube_scale_list, *cube_fixpipe_list, *vec_list, *pad_list])
 
 
 # Width, mantissa bits, exponent bias and largest finite positive encoding.
@@ -7617,10 +7107,7 @@ _FILL_FLOAT_TYPES = {
     "f32": (Float32, 0x7F800000),
 }
 _FILL_SUPPORTED_ELEMENT_TYPES = (
-    frozenset(_FILL_FLOAT_FORMATS)
-    | {"f8e8m0"}
-    | _FILL_INTEGER_TYPES.keys()
-    | _FILL_FLOAT_TYPES.keys()
+    frozenset(_FILL_FLOAT_FORMATS) | {"f8e8m0"} | _FILL_INTEGER_TYPES.keys() | _FILL_FLOAT_TYPES.keys()
 )
 
 
@@ -7638,9 +7125,7 @@ def _fill_value_bits(op_name: str, element_type: str, value: Any) -> int:
         lower = -(1 << (width - 1)) if signed else 0
         upper = (1 << (width - int(signed))) - 1
         if not lower <= value <= upper:
-            _op_error(
-                op_name, f"fill value must be in [{lower}, {upper}] for {element_type}"
-            )
+            _op_error(op_name, f"fill value must be in [{lower}, {upper}] for {element_type}")
         bits = value & ((1 << width) - 1)
     elif element_type in _FILL_FLOAT_TYPES:
         dtype, exponent_mask = _FILL_FLOAT_TYPES[element_type]
@@ -7673,18 +7158,14 @@ def _fill_value_bits(op_name: str, element_type: str, value: Any) -> int:
         try:
             number = _builtins.float(value)
         except OverflowError:
-            _op_error(
-                op_name, f"fill value is outside the finite range of {element_type}"
-            )
+            _op_error(op_name, f"fill value is outside the finite range of {element_type}")
         if not math.isfinite(number):
             _op_error(op_name, "fill value must be finite")
 
         width, mantissa_bits, bias, largest_code = _FILL_FLOAT_FORMATS[element_type]
         mantissa_unit = 1 << mantissa_bits
         largest_exp, largest_mantissa = divmod(largest_code, mantissa_unit)
-        largest_value = math.ldexp(
-            1 + largest_mantissa / mantissa_unit, largest_exp - bias
-        )
+        largest_value = math.ldexp(1 + largest_mantissa / mantissa_unit, largest_exp - bias)
         magnitude = _builtins.abs(number)
         if magnitude > largest_value:
             _op_error(
@@ -7740,8 +7221,7 @@ def _tensor_fill_impl(
     if dest_desc.addrspace.lower() != "l1":
         _op_error(
             op_name,
-            "invalid argument 'tensor' (position 0): expected addrspace l1, "
-            f"got {dest_desc.addrspace}",
+            f"invalid argument 'tensor' (position 0): expected addrspace l1, got {dest_desc.addrspace}",
         )
     layout_tag = dest_desc.layout_tag
     if layout_tag not in ("zN", "nZ", "zZMxScale", "nNMxScale"):
@@ -7864,9 +7344,7 @@ def _ubub_require_metaop_representable(geom) -> None:
     ):
         if base_bits % block_bits != 0:
             # Keep whole-byte offsets spelled in bytes, half-byte ones in bits.
-            offset = (
-                f"byte {base_bits // 8}" if base_bits % 8 == 0 else f"bit {base_bits}"
-            )
+            offset = f"byte {base_bits // 8}" if base_bits % 8 == 0 else f"bit {base_bits}"
             _op_error(
                 "copy",
                 f"unsupported UB->UB copy: the {side} tile starts at {offset} of "
@@ -7881,9 +7359,7 @@ def _ubub_require_metaop_representable(geom) -> None:
         (geom["dst_pitch_bits"], "destination"),
     ):
         # Same bytes-for-whole-bytes spelling as the offset above.
-        pitch = (
-            f"{pitch_bits // 8} bytes" if pitch_bits % 8 == 0 else f"{pitch_bits} bits"
-        )
+        pitch = f"{pitch_bits // 8} bytes" if pitch_bits % 8 == 0 else f"{pitch_bits} bits"
         if pitch_bits < row_ru_bits:
             _op_error(
                 "copy",
@@ -7998,26 +7474,16 @@ def _padding_value_float_scalar(value: Any, dtype: str) -> float:
         host = value.value
         if isinstance(host, bool):
             raise TypeError(
-                f"padding_value for dtype {dtype} must match element type "
-                f"(got bool host on {type(value).__name__})"
+                f"padding_value for dtype {dtype} must match element type (got bool host on {type(value).__name__})"
             )
         if not isinstance(host, (int, float)):
-            raise TypeError(
-                f"padding_value Numeric host must be int/float "
-                f"(got {type(host).__name__})"
-            )
+            raise TypeError(f"padding_value Numeric host must be int/float (got {type(host).__name__})")
         return float(host)
     if isinstance(value, bool):
-        raise TypeError(
-            f"padding_value for dtype {dtype} must be float or matching "
-            f"Numeric (got bool)"
-        )
+        raise TypeError(f"padding_value for dtype {dtype} must be float or matching Numeric (got bool)")
     if isinstance(value, float):
         return value
-    raise TypeError(
-        f"padding_value for dtype {dtype} must be float or matching Numeric "
-        f"(got {type(value).__name__})"
-    )
+    raise TypeError(f"padding_value for dtype {dtype} must be float or matching Numeric (got {type(value).__name__})")
 
 
 def _encode_float_padding_bits(scalar: float, dtype: str, mask: int) -> int:
@@ -8029,16 +7495,12 @@ def _encode_float_padding_bits(scalar: float, dtype: str, mask: int) -> int:
             with np.errstate(over="ignore", invalid="ignore"):
                 bits = int(dtype_cls._host_bits(scalar)) & mask
             if math.isfinite(scalar) and (bits & exponent_mask) == exponent_mask:
-                raise ValueError(
-                    f"padding_value {scalar!r} overflows finite range of {dtype}"
-                )
+                raise ValueError(f"padding_value {scalar!r} overflows finite range of {dtype}")
             return bits
         if dtype == "f64":
             return struct.unpack("<Q", struct.pack("<d", scalar))[0]
     except (OverflowError, struct.error, ValueError) as exc:
-        raise ValueError(
-            f"padding_value {scalar!r} cannot be encoded for dtype {dtype}: {exc}"
-        ) from exc
+        raise ValueError(f"padding_value {scalar!r} cannot be encoded for dtype {dtype}: {exc}") from exc
     raise TypeError(f"cannot encode padding_value for dtype {dtype}")
 
 
@@ -8068,48 +7530,32 @@ def _padding_value_to_i64_bits(value: Any, dtype: str, elem_nbytes: int) -> int:
         if isinstance(value, Numeric):
             nd = _normalize_copy_pad_dtype_token(type(value).dtype)
             if nd != "i1":
-                raise TypeError(
-                    f"padding_value dtype {nd} does not match element dtype i1"
-                )
+                raise TypeError(f"padding_value dtype {nd} does not match element dtype i1")
             host = value.value
             if isinstance(host, bool):
                 return 1 if host else 0
             if isinstance(host, int) and not isinstance(host, bool):
                 return 1 if host != 0 else 0
-            raise TypeError(
-                f"padding_value for i1 must be bool/tla.Bool "
-                f"(got host {type(host).__name__})"
-            )
+            raise TypeError(f"padding_value for i1 must be bool/tla.Bool (got host {type(host).__name__})")
         raise TypeError(
-            f"padding_value for i1 must be bool/tla.Bool "
-            f"(got {type(value).__name__}; non-zero bare int is rejected)"
+            f"padding_value for i1 must be bool/tla.Bool (got {type(value).__name__}; non-zero bare int is rejected)"
         )
 
     # --- Typed Numeric: dtype token must equal the tile ---
     if isinstance(value, Numeric):
         nd = _normalize_copy_pad_dtype_token(type(value).dtype)
         if nd != dtype:
-            raise TypeError(
-                f"padding_value dtype {nd} does not match element dtype {dtype}"
-            )
+            raise TypeError(f"padding_value dtype {nd} does not match element dtype {dtype}")
         if dtype in _COPY_PAD_INT_DTYPES:
             host = value.value
             if isinstance(host, bool):
-                raise TypeError(
-                    f"padding_value for integer dtype {dtype} must be an int (got bool)"
-                )
+                raise TypeError(f"padding_value for integer dtype {dtype} must be an int (got bool)")
             if isinstance(host, float):
                 if not host.is_integer():
-                    raise TypeError(
-                        f"padding_value for integer dtype {dtype} must be an int "
-                        f"(got float {host!r})"
-                    )
+                    raise TypeError(f"padding_value for integer dtype {dtype} must be an int (got float {host!r})")
                 host = int(host)
             if not isinstance(host, int):
-                raise TypeError(
-                    f"padding_value for integer dtype {dtype} must be an int "
-                    f"(got {type(host).__name__})"
-                )
+                raise TypeError(f"padding_value for integer dtype {dtype} must be an int (got {type(host).__name__})")
             return int(host) & mask
         if dtype in _COPY_PAD_FLOAT_DTYPES:
             try:
@@ -8133,10 +7579,7 @@ def _padding_value_to_i64_bits(value: Any, dtype: str, elem_nbytes: int) -> int:
 
     # --- Untyped Python literals ---
     if isinstance(value, bool):
-        raise TypeError(
-            f"padding_value for dtype {dtype} must not be bool "
-            f"(bool fill is only valid for i1 tiles)"
-        )
+        raise TypeError(f"padding_value for dtype {dtype} must not be bool (bool fill is only valid for i1 tiles)")
     if isinstance(value, int):
         # Dataclass default is ``0``. Accept bare int 0 as universal zero-fill
         # (0 bits / False / +0.0). Non-zero bare int: integer tiles or lowp bits.
@@ -8152,14 +7595,9 @@ def _padding_value_to_i64_bits(value: Any, dtype: str, elem_nbytes: int) -> int:
         return int(value) & mask
     if isinstance(value, float):
         if dtype not in _COPY_PAD_FLOAT_DTYPES:
-            raise TypeError(
-                f"padding_value for integer dtype {dtype} must be an int "
-                f"(got float {value!r})"
-            )
+            raise TypeError(f"padding_value for integer dtype {dtype} must be an int (got float {value!r})")
         return _encode_float_padding_bits(value, dtype, mask)
-    raise TypeError(
-        f"padding_value must be bool/int/float/Numeric (got {type(value).__name__})"
-    )
+    raise TypeError(f"padding_value must be bool/int/float/Numeric (got {type(value).__name__})")
 
 
 def _padding_value_as_i64_ssa(
@@ -8203,14 +7641,9 @@ def _padding_value_as_i64_ssa(
             f"(got {type(value).__name__}; non-zero bare int is rejected)"
         )
     if _is_bool_like_pad_operand(value):
-        raise TypeError(
-            "CopyPadParams.padding_value must not be bool/tla.Bool/i1 unless "
-            "the element dtype is i1"
-        )
+        raise TypeError("CopyPadParams.padding_value must not be bool/tla.Bool/i1 unless the element dtype is i1")
     # Prefer static encoding so dtype checks see Float32 vs Int32 wrappers.
-    if isinstance(value, (int, float)) or (
-        isinstance(value, Numeric) and isinstance(value.value, (bool, int, float))
-    ):
+    if isinstance(value, (int, float)) or (isinstance(value, Numeric) and isinstance(value.value, (bool, int, float))):
         bits = _padding_value_to_i64_bits(value, dtype, elem_nbytes)
         return _const_i64(bits, loc=loc)
     # Runtime SSA / dynamic Numeric: treat as bit pattern (non-i1 only).
@@ -8592,8 +8025,7 @@ def copy(
         if _state is not None and _state.core_ratio == (1, 1):
             _op_error(
                 "copy",
-                f"copy route {_route[0]} -> {_route[1]} is disabled under "
-                "core_ratio=tla.arch.C1V1 on Ascend 950.",
+                f"copy route {_route[0]} -> {_route[1]} is disabled under core_ratio=tla.arch.C1V1 on Ascend 950.",
             )
 
     # Read dtype/addrspace from MLIR descriptors; runtime argument proxies do
@@ -8634,22 +8066,17 @@ def copy(
         if (src_layout, dst_layout) not in batch_layouts:
             _op_error(
                 "copy",
-                f"unsupported batch-matrix copy layout conversion "
-                f"{src_layout} -> {dst_layout} for {src_dtype}",
+                f"unsupported batch-matrix copy layout conversion {src_layout} -> {dst_layout} for {src_dtype}",
             )
         for a, b in zip(src_desc.origin_shape, dst_desc.origin_shape, strict=True):
             if a is not None and b is not None and a != b:
-                _op_error(
-                    "copy", "batch-matrix copies require matching logical extents"
-                )
+                _op_error("copy", "batch-matrix copies require matching logical extents")
         count = src_desc.origin_shape[0]
         if count is not None and not 0 <= count <= 65535:
             _op_error("copy", "batch count must fit the unsigned 16-bit hardware field")
         dst_step = dst_desc.stride[0]
         if dst_step is not None and dst_step % 32:
-            _op_error(
-                "copy", "FP8/E8M0 destination batch stride must be 32-byte aligned"
-            )
+            _op_error("copy", "FP8/E8M0 destination batch stride must be 32-byte aligned")
         if dst_step is not None and not 0 < dst_step // 32 <= 65535:
             _op_error(
                 "copy",
@@ -8665,9 +8092,7 @@ def copy(
             params._validate()
         except (TypeError, ValueError) as exc:
             _op_error("copy", str(exc))
-        expected_route = (
-            ("gm", "ub") if isinstance(params, CopyGmToUbParams) else ("ub", "gm")
-        )
+        expected_route = ("gm", "ub") if isinstance(params, CopyGmToUbParams) else ("ub", "gm")
         if _route != expected_route:
             direction = " -> ".join(expected_route).upper()
             _op_error("copy", f"{type(params).__name__} requires {direction}")
@@ -8696,17 +8121,11 @@ def copy(
                 f"{_route[0]},{src_layout} -> {_route[1]},{dst_layout} "
                 f"{src_dtype}, params={params}",
             )
-        _check_fixpipe_ub_1byte_align(
-            _route[1], dst_layout, dst_dtype, params, dst_desc
-        )
+        _check_fixpipe_ub_1byte_align(_route[1], dst_layout, dst_dtype, params, dst_desc)
 
         ctx = loc.context if loc is not None else mlir_ir.Context.current
-        quant_mode_attr = mlir_ir.Attribute.parse(
-            f"#tla.quant_mode<{params.quant_mode}>", context=ctx
-        )
-        l0c2ub_mode_attr = mlir_ir.Attribute.parse(
-            f"#tla.l0c2ub_mode<{params.l0c2ub_mode}>", context=ctx
-        )
+        quant_mode_attr = mlir_ir.Attribute.parse(f"#tla.quant_mode<{params.quant_mode}>", context=ctx)
+        l0c2ub_mode_attr = mlir_ir.Attribute.parse(f"#tla.l0c2ub_mode<{params.l0c2ub_mode}>", context=ctx)
         quant_scale = None
         quant_offset = None
         quant_tensor = None
@@ -8728,9 +8147,7 @@ def copy(
                 # passed through. A wider or narrower integer would be accepted
                 # here and then rejected by the verifier ("operand #1 must be
                 # 32-bit signless integer"), long after the user's mistake.
-                if isinstance(params.quant_offset, bool) or not isinstance(
-                    params.quant_offset, (int, Int32)
-                ):
+                if isinstance(params.quant_offset, bool) or not isinstance(params.quant_offset, (int, Int32)):
                     _op_error(
                         "CopyL0C2DstParams",
                         "invalid argument 'quant_offset' (position 4): "
@@ -8738,9 +8155,7 @@ def copy(
                     )
                 quant_offset = _as_value(params.quant_offset)
         elif params.quant_mode == QuantMode.PER_CHANNEL:
-            _require_category(
-                "CopyL0C2DstParams", "quant_tensor", params.quant_tensor, "tensor", 5
-            )
+            _require_category("CopyL0C2DstParams", "quant_tensor", params.quant_tensor, "tensor", 5)
             quant_tensor = _as_value(params.quant_tensor)
             # The fixpipe reads one packed dequant element per output channel, and
             # that element is a u64: an fp32 scale in [31:0], the int8 sign selector
@@ -8781,11 +8196,7 @@ def copy(
                 )
             # A rank-1 VectorLayout descriptor is a single stride leaf.
             quant_stride_leaf = _components_to_type_tree(quant_desc.stride)
-            quant_stride = (
-                quant_stride_leaf[0]
-                if isinstance(quant_stride_leaf, tuple)
-                else quant_stride_leaf
-            )
+            quant_stride = quant_stride_leaf[0] if isinstance(quant_stride_leaf, tuple) else quant_stride_leaf
             if quant_stride != 1:
                 _op_error(
                     "CopyL0C2DstParams",
@@ -8822,8 +8233,7 @@ def copy(
         if not same_dtype:
             _op_error(
                 "copy",
-                "Except the fixpipe pipe, other copy src and dst dtype "
-                f"must be same, got {src_dtype} and {dst_dtype}",
+                f"Except the fixpipe pipe, other copy src and dst dtype must be same, got {src_dtype} and {dst_dtype}",
             )
         if scale is None:
             copy_route = (_route[0], src_layout, _route[1], dst_layout, src_dtype)
@@ -8836,8 +8246,7 @@ def copy(
             elif not _validate_supported_copy(*copy_route):
                 _op_error(
                     "copy",
-                    "unsupported copy route "
-                    f"{_route[0]},{src_layout} -> {_route[1]},{dst_layout} {src_dtype}",
+                    f"unsupported copy route {_route[0]},{src_layout} -> {_route[1]},{dst_layout} {src_dtype}",
                 )
             elif src_dtype in _FP4_FORMATS and _route in _FP4_BYTE_STAGED_ROUTES:
                 # Only the byte-staged routes pack the descriptor, so only
@@ -8860,8 +8269,7 @@ def copy(
                     if _bad is not None:
                         _what, _value = _bad
                         _detail = (
-                            "is not known until run time, so it cannot be "
-                            "shown to be even"
+                            "is not known until run time, so it cannot be shown to be even"
                             if _value == "dynamic"
                             else f"is {_value}"
                         )
@@ -8875,13 +8283,10 @@ def copy(
                             "copy cannot express",
                         )
                 for _side, _desc, _layout in _sides:
-                    _bad_extent = _partial_byte_fp4_extent(
-                        _desc, elements_per_byte=_elements_per_byte
-                    )
+                    _bad_extent = _partial_byte_fp4_extent(_desc, elements_per_byte=_elements_per_byte)
                     if _bad_extent is not None:
                         _detail = (
-                            "is not known until run time, so it cannot be "
-                            "shown to be even"
+                            "is not known until run time, so it cannot be shown to be even"
                             if _bad_extent == "dynamic"
                             else f"is {_bad_extent}"
                         )
@@ -8900,8 +8305,7 @@ def copy(
         if _route not in {("gm", "ub"), ("gm", "l1")}:
             _op_error(
                 "copy",
-                "CopyPadParams is only supported on GM→UB or GM→L1 routes, "
-                f"got {_route[0]}→{_route[1]}",
+                f"CopyPadParams is only supported on GM→UB or GM→L1 routes, got {_route[0]}→{_route[1]}",
             )
         if _route == ("gm", "ub"):
             _pad_layouts_ok = (src_layout, dst_layout) in {
@@ -8931,8 +8335,7 @@ def copy(
         if not _pad_dtype_ok:
             _op_error(
                 "copy",
-                "CopyPadParams is not supported for dtype "
-                f"{src_dtype}; supported: {sorted(_pad_dtype_supported)}",
+                f"CopyPadParams is not supported for dtype {src_dtype}; supported: {sorted(_pad_dtype_supported)}",
             )
         elem_nbytes = dtype_size_bytes(src_dtype)
         if elem_nbytes <= 0:
@@ -8953,9 +8356,7 @@ def copy(
         except TypeError as exc:
             _op_error("copy", str(exc))
         # Reject Python bool and tla.Bool/i1 for pad counts (bool→0/1 is wrong).
-        if _is_bool_like_pad_operand(params.left_padding) or _is_bool_like_pad_operand(
-            params.right_padding
-        ):
+        if _is_bool_like_pad_operand(params.left_padding) or _is_bool_like_pad_operand(params.right_padding):
             _op_error(
                 "copy",
                 "CopyPadParams left/right_padding must not be bool/tla.Bool/i1",
@@ -8980,12 +8381,7 @@ def copy(
         src_inner = _copy_pad_innermost_extent(src_desc)
         dst_inner = _copy_pad_innermost_extent(dst_desc)
         ele_per_blk = 32 // elem_nbytes if elem_nbytes > 0 else 0
-        if (
-            src_inner is not None
-            and dst_inner is not None
-            and left_static is not None
-            and right_static is not None
-        ):
+        if src_inner is not None and dst_inner is not None and left_static is not None and right_static is not None:
             need = src_inner + left_static + right_static
             if dst_inner < need:
                 _op_error(
@@ -9000,12 +8396,7 @@ def copy(
             # so BC gap truncation cannot skew rows vs the declared layout.
             rows = _copy_pad_static_rows(dst_desc) or _copy_pad_static_rows(src_desc)
             dst_row_stride = _copy_pad_static_row_stride(dst_desc)
-            if (
-                rows is not None
-                and rows > 1
-                and dst_row_stride is not None
-                and ele_per_blk > 0
-            ):
+            if rows is not None and rows > 1 and dst_row_stride is not None and ele_per_blk > 0:
                 aligned_need = _copy_pad_align_up(need, ele_per_blk)
                 if dst_row_stride < aligned_need or dst_row_stride % ele_per_blk != 0:
                     _op_error(
@@ -9018,15 +8409,9 @@ def copy(
                     )
 
         try:
-            pad_left_value = _as_i64_copy_pad_operand(
-                params.left_padding, what="left_padding", loc=loc
-            )
-            pad_right_value = _as_i64_copy_pad_operand(
-                params.right_padding, what="right_padding", loc=loc
-            )
-            pad_value_bits_value = _padding_value_as_i64_ssa(
-                params.padding_value, src_dtype, elem_nbytes, loc=loc
-            )
+            pad_left_value = _as_i64_copy_pad_operand(params.left_padding, what="left_padding", loc=loc)
+            pad_right_value = _as_i64_copy_pad_operand(params.right_padding, what="right_padding", loc=loc)
+            pad_value_bits_value = _padding_value_as_i64_ssa(params.padding_value, src_dtype, elem_nbytes, loc=loc)
         except (TypeError, ValueError, TlaLoweringError) as exc:
             _op_error("copy", str(exc))
         pad_ctx = loc.context if loc is not None else mlir_ir.Context.current
@@ -9044,15 +8429,12 @@ def copy(
                 "copy",
                 f"UB-to-GM copy expects CopyUbToGmParams, got {type(params).__name__}",
             )
-    elif params is not None and not isinstance(
-        params, (CopyGmToUbParams, CopyL0C2DstParams)
-    ):
+    elif params is not None and not isinstance(params, (CopyGmToUbParams, CopyL0C2DstParams)):
         # Reject unknown CopyParams subclasses early when they lack atomic_mode.
         if not hasattr(params, "atomic_mode") and _route[0] != "l0c":
             _op_error(
                 "copy",
-                f"unsupported params type {type(params).__name__} for route "
-                f"{_route[0]}→{_route[1]}",
+                f"unsupported params type {type(params).__name__} for route {_route[0]}→{_route[1]}",
             )
 
     # Check if atomic mode enabled and acquire lowered atomic_mode_attr
@@ -9060,9 +8442,7 @@ def copy(
     atomic_mode = getattr(params, "atomic_mode", None) if params is not None else None
     if atomic_mode is not None and atomic_mode != AtomicMode.NONE:
         if not isinstance(atomic_mode, AtomicMode):
-            raise NotImplementedError(
-                f"currently unsupported atomic mode {str(atomic_mode)}"
-            )
+            raise NotImplementedError(f"currently unsupported atomic mode {str(atomic_mode)}")
 
         if _route[1] != "gm":
             raise TlaLoweringError(
@@ -9079,16 +8459,12 @@ def copy(
             )
 
         ctx = loc.context if loc is not None else mlir_ir.Context.current
-        atomic_mode_attr = mlir_ir.Attribute.parse(
-            f"#tla.atomic_mode<{atomic_mode.value}>", context=ctx
-        )
+        atomic_mode_attr = mlir_ir.Attribute.parse(f"#tla.atomic_mode<{atomic_mode.value}>", context=ctx)
 
     # L2 cache hints via copy(cache_policy=...). Non-NORMAL values become
     # optional copy attrs so lowering can append the BC gmCachePolicy operand.
     ctx = loc.context if loc is not None else mlir_ir.Context.current
-    src_cache_policy, dst_cache_policy = _resolve_copy_l2_cache_policies(
-        _route, cache_policy
-    )
+    src_cache_policy, dst_cache_policy = _resolve_copy_l2_cache_policies(_route, cache_policy)
     copy_attrs: dict[str, Any] = {}
     if compact:
         copy_attrs["compact"] = True
@@ -9150,18 +8526,12 @@ def copy(
     # rounds a ragged row up to whole blocks, which only copies for the
     # geometries this guard admits.
     if _route == ("ub", "ub") and src_layout == "RowMajor" and dst_layout == "RowMajor":
-        _ubub_require_metaop_representable(
-            _ubub_static_geometry(src_desc, dst_desc, src_dtype)
-        )
+        _ubub_require_metaop_representable(_ubub_static_geometry(src_desc, dst_desc, src_dtype))
 
     # Transposing UB->UB is the meta-op's VNCHWCONV, which transposes whole
     # 16-row-by-C0-column blocks; this guard admits only the tiles that are a
     # whole number of them.
-    if (
-        _route == ("ub", "ub")
-        and src_layout == "RowMajor"
-        and dst_layout == "ColumnMajor"
-    ):
+    if _route == ("ub", "ub") and src_layout == "RowMajor" and dst_layout == "ColumnMajor":
         _validate_ubub_transpose_shape(src_desc, dst_desc, src_dtype)
 
     return _tla_ops_gen.copy(
@@ -9290,8 +8660,7 @@ def cross_flag(
     if name in _SYNC_ALL_RESERVED_FLAG_NAMES:
         _op_error(
             "cross_flag",
-            f"invalid argument 'name': {name!r} is reserved for the "
-            "tla.sync_all / tla.sync_all_aiv handshake",
+            f"invalid argument 'name': {name!r} is reserved for the tla.sync_all / tla.sync_all_aiv handshake",
         )
     if not isinstance(mode, int) or isinstance(mode, bool) or mode not in (0, 1, 2, 4):
         _op_error(
@@ -9320,21 +8689,15 @@ def _cross_flag_aiv_id_attr(
         state = _runtime._current_frontend_state()
         if state is not None and state.core_ratio == (1, 1):
             allowed = (0,)
-        if (
-            not isinstance(aiv_id, int)
-            or isinstance(aiv_id, bool)
-            or aiv_id not in allowed
-        ):
+        if not isinstance(aiv_id, int) or isinstance(aiv_id, bool) or aiv_id not in allowed:
             if allowed == (0,):
                 _op_error(
                     op_name,
-                    "invalid argument 'aiv_id': core_ratio=tla.arch.C1V1 requires "
-                    f"compile-time 0, got {aiv_id!r}",
+                    f"invalid argument 'aiv_id': core_ratio=tla.arch.C1V1 requires compile-time 0, got {aiv_id!r}",
                 )
             _op_error(
                 op_name,
-                "invalid argument 'aiv_id': mode 4 requires compile-time 0 or 1, "
-                f"got {aiv_id!r}",
+                f"invalid argument 'aiv_id': mode 4 requires compile-time 0 or 1, got {aiv_id!r}",
             )
     elif aiv_id is not None:
         _op_error(
@@ -9344,9 +8707,7 @@ def _cross_flag_aiv_id_attr(
     if aiv_id is None:
         return None
     ctx = loc.context if loc is not None else mlir_ir.Context.current
-    return mlir_ir.IntegerAttr.get(
-        mlir_ir.IntegerType.get_signless(64, context=ctx), aiv_id
-    )
+    return mlir_ir.IntegerAttr.get(mlir_ir.IntegerType.get_signless(64, context=ctx), aiv_id)
 
 
 @dsl_user_op
@@ -9388,9 +8749,7 @@ def cross_core_set_flag(
     _require_pipe("cross_core_set_flag", "pipe", pipe, 1)
     _require_frontend_state("cross_core_set_flag")
     _runtime._require_enclosing_cube_or_vector("cross_core_set_flag")
-    aiv_id_attr = _cross_flag_aiv_id_attr(
-        "cross_core_set_flag", cross_flag_value, aiv_id, loc=loc
-    )
+    aiv_id_attr = _cross_flag_aiv_id_attr("cross_core_set_flag", cross_flag_value, aiv_id, loc=loc)
     return _tla_ops_gen.cross_core_set_flag(
         _as_value(cross_flag_value),
         _pipe_attr_from_token(pipe, loc=loc),
@@ -9445,9 +8804,7 @@ def cross_core_wait_flag(
     _require_pipe("cross_core_wait_flag", "pipe", pipe, 1)
     _require_frontend_state("cross_core_wait_flag")
     _runtime._require_enclosing_cube_or_vector("cross_core_wait_flag")
-    aiv_id_attr = _cross_flag_aiv_id_attr(
-        "cross_core_wait_flag", cross_flag_value, aiv_id, loc=loc
-    )
+    aiv_id_attr = _cross_flag_aiv_id_attr("cross_core_wait_flag", cross_flag_value, aiv_id, loc=loc)
     return _tla_ops_gen.cross_core_wait_flag(
         _as_value(cross_flag_value),
         _pipe_attr_from_token(pipe, loc=loc),
@@ -9544,13 +8901,9 @@ def pipe_barrier(pipe: PipeLike, *, loc: mlir_ir.Location | None = None) -> None
         "all",
     ]  # NOTE: arch 3510 do not support pipe_barrier<pipe_v> specific
     if _runtime._has_enclosing_region("cube") and pipe_value not in cube_pipes:
-        raise TlaLoweringError(
-            f"in cube pipe_barrier only support {cube_pipes}, got {pipe_value}"
-        )
+        raise TlaLoweringError(f"in cube pipe_barrier only support {cube_pipes}, got {pipe_value}")
     elif _runtime._has_enclosing_region("vector") and pipe_value not in vector_pipes:
-        raise TlaLoweringError(
-            f"in vector pipe_barrier only support {vector_pipes}, got {pipe_value}"
-        )
+        raise TlaLoweringError(f"in vector pipe_barrier only support {vector_pipes}, got {pipe_value}")
     pipe_attr = mlir_ir.Attribute.parse(f"#tla.pipe<{pipe_value}>", context=ctx)
     return _tla_ops_gen.pipe_barrier(pipe_attr, loc=loc)
 
@@ -9560,9 +8913,7 @@ def pipe_barrier(pipe: PipeLike, *, loc: mlir_ir.Location | None = None) -> None
 _SYNC_ALL_AIV_PIPES = ("mte2", "mte3", "all")
 
 
-def _require_sync_all_aiv_pipe(
-    op_name: str, name: str, value: Any, position: int
-) -> str:
+def _require_sync_all_aiv_pipe(op_name: str, name: str, value: Any, position: int) -> str:
     token = _token(value)
     if token is None or token not in _SYNC_ALL_AIV_PIPES:
         _op_error(
@@ -9582,9 +8933,7 @@ def _sync_all_flag(name: str, mode: int, *, loc: mlir_ir.Location | None) -> Any
     """
     state = _runtime._current_frontend_state()
     if state is None:
-        raise TlaCoreAPIError(
-            "tla.sync_all: handshake flags must be created during kernel emission"
-        )
+        raise TlaCoreAPIError("tla.sync_all: handshake flags must be created during kernel emission")
     cached = state.internal_cross_flags.get((name, mode))
     if cached is not None:
         return cached
@@ -9595,15 +8944,11 @@ def _sync_all_flag(name: str, mode: int, *, loc: mlir_ir.Location | None) -> Any
     while func_op is not None and func_op.name != "tla.func":
         func_op = func_op.parent
     if func_op is None:
-        raise TlaCoreAPIError(
-            "tla.sync_all: must be called inside a @tla.kernel-decorated function"
-        )
+        raise TlaCoreAPIError("tla.sync_all: must be called inside a @tla.kernel-decorated function")
     ctx = loc.context if loc is not None else mlir_ir.Context.current
     entry_block = func_op.regions[0].blocks[0]
     with mlir_ir.InsertionPoint.at_block_begin(entry_block):
-        _flag = _tla_ops_gen.cross_flag(
-            _tla_type_bridge.cross_flag_type_get(ctx, mode), name, loc=loc
-        )
+        _flag = _tla_ops_gen.cross_flag(_tla_type_bridge.cross_flag_type_get(ctx, mode), name, loc=loc)
     state.internal_cross_flags[(name, mode)] = _flag
     return _flag
 
@@ -9656,9 +9001,7 @@ def sync_all_aiv(
         raise TlaLoweringError("tla.sync_all_aiv must be called inside tla.vector()")
 
     _require_frontend_state("sync_all_aiv")
-    trigger = _require_sync_all_aiv_pipe(
-        "sync_all_aiv", "trigger_pipe", trigger_pipe, 0
-    )
+    trigger = _require_sync_all_aiv_pipe("sync_all_aiv", "trigger_pipe", trigger_pipe, 0)
     wait = _require_sync_all_aiv_pipe("sync_all_aiv", "wait_pipe", wait_pipe, 1)
     _flag = _sync_all_flag("__tla_sync_all_inter_core_aiv_ready__", 0, loc=loc)
     pipe_barrier(trigger, loc=loc)
@@ -9710,15 +9053,9 @@ def sync_all(*, loc: mlir_ir.Location | None = None) -> None:
     in_cube = _runtime._has_enclosing_region("cube")
     in_vector = _runtime._has_enclosing_region("vector")
 
-    intra_block_aiv_ready = _sync_all_flag(
-        "__tla_sync_all_intra_block_aiv_ready__", 2, loc=loc
-    )
-    inter_core_aic_ready = _sync_all_flag(
-        "__tla_sync_all_inter_core_aic_ready__", 0, loc=loc
-    )
-    intra_block_aic_ready = _sync_all_flag(
-        "__tla_sync_all_intra_block_aic_ready__", 2, loc=loc
-    )
+    intra_block_aiv_ready = _sync_all_flag("__tla_sync_all_intra_block_aiv_ready__", 2, loc=loc)
+    inter_core_aic_ready = _sync_all_flag("__tla_sync_all_inter_core_aic_ready__", 0, loc=loc)
+    intra_block_aic_ready = _sync_all_flag("__tla_sync_all_intra_block_aic_ready__", 2, loc=loc)
     if in_cube:
         pipe_barrier("all", loc=loc)
         cross_core_wait_flag(intra_block_aiv_ready, "scalar", loc=loc)
@@ -9734,9 +9071,7 @@ def sync_all(*, loc: mlir_ir.Location | None = None) -> None:
         cross_core_set_flag(intra_block_aiv_ready, "mte3", loc=loc)
         cross_core_wait_flag(intra_block_aic_ready, "scalar", loc=loc)
     else:
-        raise TlaLoweringError(
-            "tla.sync_all must be called inside tla.cube() or tla.vector()"
-        )
+        raise TlaLoweringError("tla.sync_all must be called inside tla.cube() or tla.vector()")
 
 
 @dsl_user_op
@@ -9786,16 +9121,12 @@ def mutex(
         _op_error("mutex", "id must be -1 or in range 0..31")
     _require_frontend_state("mutex")
     ctx = loc.context if loc is not None else mlir_ir.Context.current
-    value = _tla_ops_gen.mutex(
-        _tla_type_bridge.mutex_type_get(ctx), resource_value, int(id), loc=loc
-    )
+    value = _tla_ops_gen.mutex(_tla_type_bridge.mutex_type_get(ctx), resource_value, int(id), loc=loc)
     return _MutexValue(value, resource_value, int(id))
 
 
 @dsl_user_op
-def mutex_guard(
-    *mutexes: MutexLike, loc: mlir_ir.Location | None = None
-) -> _MutexGuard:
+def mutex_guard(*mutexes: MutexLike, loc: mlir_ir.Location | None = None) -> _MutexGuard:
     """Directory: Sync Control
 
     Description:
@@ -9819,24 +9150,18 @@ def mutex_guard(
     return _MutexGuard(tuple(mutexes), loc=loc)
 
 
-def _emit_mutex_lock_op(
-    mutex_value: MutexLike, *, pipe: PipeLike | str, loc: mlir_ir.Location | None = None
-) -> None:
+def _emit_mutex_lock_op(mutex_value: MutexLike, *, pipe: PipeLike | str, loc: mlir_ir.Location | None = None) -> None:
     pipe_attr = _pipe_attr_from_token(pipe, loc=loc)
     return _tla_ops_gen.mutex_lock(_as_value(mutex_value), pipe_attr, loc=loc)
 
 
-def _emit_mutex_unlock_op(
-    mutex_value: MutexLike, *, pipe: PipeLike | str, loc: mlir_ir.Location | None = None
-) -> None:
+def _emit_mutex_unlock_op(mutex_value: MutexLike, *, pipe: PipeLike | str, loc: mlir_ir.Location | None = None) -> None:
     pipe_attr = _pipe_attr_from_token(pipe, loc=loc)
     return _tla_ops_gen.mutex_unlock(_as_value(mutex_value), pipe_attr, loc=loc)
 
 
 @dsl_user_op
-def mutex_lock(
-    mutex_value: MutexLike, *, pipe: PipeLike, loc: mlir_ir.Location | None = None
-) -> None:
+def mutex_lock(mutex_value: MutexLike, *, pipe: PipeLike, loc: mlir_ir.Location | None = None) -> None:
     """Directory: Sync Control
 
     Description:
@@ -9872,9 +9197,7 @@ def mutex_lock(
 
 
 @dsl_user_op
-def mutex_unlock(
-    mutex_value: MutexLike, *, pipe: PipeLike, loc: mlir_ir.Location | None = None
-) -> None:
+def mutex_unlock(mutex_value: MutexLike, *, pipe: PipeLike, loc: mlir_ir.Location | None = None) -> None:
     """Directory: Sync Control
 
     Description:
@@ -9962,9 +9285,7 @@ def local_mem_bar(
 
 
 @dsl_user_op
-def data_sync_barrier(
-    domain: DsbTarget, *, loc: mlir_ir.Location | None = None
-) -> None:
+def data_sync_barrier(domain: DsbTarget, *, loc: mlir_ir.Location | None = None) -> None:
     """Directory: Sync Control
 
     Description:
@@ -10029,9 +9350,7 @@ def data_sync_barrier(
             "call into tla.vector()",
         )
     ctx = loc.context if loc is not None else mlir_ir.Context.current
-    domain_attr = mlir_ir.Attribute.parse(
-        f"#tla.dsb_target<{domain.name.lower()}>", context=ctx
-    )
+    domain_attr = mlir_ir.Attribute.parse(f"#tla.dsb_target<{domain.name.lower()}>", context=ctx)
     return _tla_ops_gen.data_sync_barrier(domain_attr, loc=loc)
 
 
@@ -10276,9 +9595,7 @@ def _vec_func(
 
 # Operand handling shared by every matmul: the checks here are the same whether
 # the op ends up as tla.mmad or tla.mmad_mx, which tla-cube-region decides.
-def _prepare_mmad_operands(
-    op_name, acc, lhs, rhs, init_c, unit_flag, compute_order, loc, extra_kwargs
-):
+def _prepare_mmad_operands(op_name, acc, lhs, rhs, init_c, unit_flag, compute_order, loc, extra_kwargs):
     if extra_kwargs:
         _op_error(
             op_name,
@@ -10301,15 +9618,10 @@ def _prepare_mmad_operands(
     if isinstance(unit_flag, int):
         if unit_flag not in [0b00, 0b10, 0b11]:
             raise TlaLoweringError(
-                f"tla.{op_name} operand 'unit_flag' expects values [0b00, 0b10, 0b11], "
-                f"got [{unit_flag}]"
+                f"tla.{op_name} operand 'unit_flag' expects values [0b00, 0b10, 0b11], got [{unit_flag}]"
             )
         unit_flag_value = _const_i64(unit_flag)
-    elif (
-        isinstance(unit_flag, Numeric)
-        and type(unit_flag).is_integer
-        and type(unit_flag).signed
-    ):
+    elif isinstance(unit_flag, Numeric) and type(unit_flag).is_integer and type(unit_flag).signed:
         unit_flag_value = _as_i64_value(unit_flag)
     elif _category(unit_flag) == "index":
         unit_flag_value = _as_i64_value(unit_flag)
@@ -10318,13 +9630,10 @@ def _prepare_mmad_operands(
 
     if not isinstance(compute_order, ComputeOrder):
         raise TlaLoweringError(
-            f"tla.{op_name} attribute 'compute_order' must be a "
-            f"{ComputeOrder}, got {type(compute_order).__name__}"
+            f"tla.{op_name} attribute 'compute_order' must be a {ComputeOrder}, got {type(compute_order).__name__}"
         )
     ctx = loc.context if loc is not None else mlir_ir.Context.current
-    compute_order_attr = mlir_ir.Attribute.parse(
-        f"#tla.compute_order<{str(compute_order)}>", context=ctx
-    )
+    compute_order_attr = mlir_ir.Attribute.parse(f"#tla.compute_order<{str(compute_order)}>", context=ctx)
 
     return (
         _as_value(acc),
@@ -10377,15 +9686,8 @@ def _validate_mmad_dtypes(lhs: str, rhs: str, acc: str, is_mx: bool) -> bool:
 
 def _modify_doc_mmad(fn: Callable[..., Any]) -> None:
     table = _SUPPORTED_MMAD if fn.__name__ == "mmad" else _SUPPORTED_MMAD_MX
-    rows = "\n".join(
-        [f"| `{lhs}` | `{rhs}` | `{acc}` |" for lhs, rhs, acc in sorted(table)]
-    )
-    fn.__doc__ += (
-        f"Supported {fn.__name__} dtypes\n\n"
-        "| lhs | rhs | acc |\n"
-        "| --- | --- | --- |\n"
-        f"{rows}\n"
-    )
+    rows = "\n".join([f"| `{lhs}` | `{rhs}` | `{acc}` |" for lhs, rhs, acc in sorted(table)])
+    fn.__doc__ += f"Supported {fn.__name__} dtypes\n\n| lhs | rhs | acc |\n| --- | --- | --- |\n{rows}\n"
 
 
 _modify_doc_mmad_mx = _modify_doc_mmad
@@ -10412,9 +9714,7 @@ def _validate_mmad_contract(
         rhs_desc.addrspace,
     )
     if addrspaces != ("l0c", "l0a", "l0b"):
-        raise TlaLoweringError(
-            "unsupported tla.mmad tile addrspaces; expected acc/lhs/rhs in l0c/l0a/l0b"
-        )
+        raise TlaLoweringError("unsupported tla.mmad tile addrspaces; expected acc/lhs/rhs in l0c/l0a/l0b")
 
     element_types = (
         lhs_desc.element_type,
@@ -10423,9 +9723,7 @@ def _validate_mmad_contract(
     )
     _op_name = is_mx and "mmad_mx" or "mmad"
     if not _validate_mmad_dtypes(*element_types, is_mx=is_mx):
-        raise TlaLoweringError(
-            f"unsupported tla.{_op_name} element types, got {element_types}"
-        )
+        raise TlaLoweringError(f"unsupported tla.{_op_name} element types, got {element_types}")
 
     lhs_m, lhs_k = _flat_dim_pair_from_tree(lhs_desc.origin_shape)
     rhs_k, rhs_n = _flat_dim_pair_from_tree(rhs_desc.origin_shape)
@@ -10441,8 +9739,7 @@ def _validate_mmad_contract(
         lhs_origin = lhs_desc.origin_shape
         if not isinstance(lhs_origin, tuple) or len(lhs_origin) != 1:
             raise TlaLoweringError(
-                "unsupported tla.mmad gemv lhs shape; a VectorLayout tile is "
-                f"rank-1, got origin shape {lhs_origin!r}"
+                f"unsupported tla.mmad gemv lhs shape; a VectorLayout tile is rank-1, got origin shape {lhs_origin!r}"
             )
         (lhs_k,) = lhs_origin
         if acc_m is not None and acc_m != 1:
@@ -10463,9 +9760,7 @@ def _validate_mmad_contract(
     elif None not in (lhs_m, lhs_k, rhs_k, rhs_n, acc_m, acc_n) and (
         lhs_k != rhs_k or lhs_m != acc_m or rhs_n != acc_n
     ):
-        raise TlaLoweringError(
-            "unsupported tla.mmad tile shape contract; expected lhs(MxK), rhs(KxN), acc(MxN)"
-        )
+        raise TlaLoweringError("unsupported tla.mmad tile shape contract; expected lhs(MxK), rhs(KxN), acc(MxN)")
 
     # The bias table feeds the accumulator directly, so it has to carry the same
     # element type the accumulator does: fp32 alongside fp32 accumulation, i32
@@ -10481,8 +9776,7 @@ def _validate_mmad_contract(
             )
         if bias_desc.addrspace != "biasbuf":
             raise TlaLoweringError(
-                f"unsupported tla.{_op_name} bias addrspace; expected biasbuf, "
-                f"got {bias_desc.addrspace}"
+                f"unsupported tla.{_op_name} bias addrspace; expected biasbuf, got {bias_desc.addrspace}"
             )
         # VectorLayout is rank-1 by definition -- its verifier admits exactly
         # one shape leaf -- so a bias tile is a flat N-element run and there is
@@ -10490,14 +9784,12 @@ def _validate_mmad_contract(
         # accumulator's.
         if bias_desc.layout_tag != "VectorLayout":
             raise TlaLoweringError(
-                f"unsupported tla.{_op_name} bias layout; expected a 1-D "
-                f"VectorLayout tile, got {bias_desc.layout_tag}"
+                f"unsupported tla.{_op_name} bias layout; expected a 1-D VectorLayout tile, got {bias_desc.layout_tag}"
             )
         (bias_n,) = bias_desc.origin_shape
         if None not in (bias_n, acc_n) and bias_n != acc_n:
             raise TlaLoweringError(
-                f"unsupported tla.{_op_name} bias shape; expected N matching acc "
-                f"({acc_n}), got {bias_n}"
+                f"unsupported tla.{_op_name} bias shape; expected N matching acc ({acc_n}), got {bias_n}"
             )
 
     expected_layouts = (
@@ -10589,18 +9881,11 @@ def mmad(
         unit_flag_value,
         compute_order_attr,
         ctx,
-    ) = _prepare_mmad_operands(
-        "mmad", acc, lhs, rhs, init_c, unit_flag, compute_order, loc, extra_kwargs
-    )
+    ) = _prepare_mmad_operands("mmad", acc, lhs, rhs, init_c, unit_flag, compute_order, loc, extra_kwargs)
     _check_mx_provenance("mmad", lhs_value, rhs_value)
     if not isinstance(hf32_mode, HF32Mode):
-        raise TlaLoweringError(
-            "tla.mmad attribute 'hf32_mode' must be a "
-            f"{HF32Mode}, got {type(hf32_mode).__name__}"
-        )
-    hf32_mode_attr = mlir_ir.Attribute.parse(
-        f"#tla.hf32_mode<{str(hf32_mode)}>", context=ctx
-    )
+        raise TlaLoweringError(f"tla.mmad attribute 'hf32_mode' must be a {HF32Mode}, got {type(hf32_mode).__name__}")
+    hf32_mode_attr = mlir_ir.Attribute.parse(f"#tla.hf32_mode<{str(hf32_mode)}>", context=ctx)
 
     if bias is not None:
         _require_category("mmad", "bias", bias, "tensor", 7)
@@ -10611,9 +9896,7 @@ def mmad(
     # The layout of lhs is the mode switch: a rank-1 VectorLayout row means the
     # gemv form, a zN tile the matrix form. The op does not spell the mode out;
     # the pass derives disableGemv from the layout at the bc boundary.
-    _validate_mmad_contract(
-        acc_value, lhs_value, rhs_value, is_mx=False, bias=bias_value
-    )
+    _validate_mmad_contract(acc_value, lhs_value, rhs_value, is_mx=False, bias=bias_value)
     _tla_ops_gen.mmad(
         acc_value,
         lhs_value,
@@ -10723,9 +10006,7 @@ def mmad_mx(
         unit_flag_value,
         compute_order_attr,
         ctx,
-    ) = _prepare_mmad_operands(
-        "mmad_mx", acc, lhs, rhs, init_c, unit_flag, compute_order, loc, extra_kwargs
-    )
+    ) = _prepare_mmad_operands("mmad_mx", acc, lhs, rhs, init_c, unit_flag, compute_order, loc, extra_kwargs)
     _check_mx_provenance("mmad_mx", lhs_value, rhs_value)
 
     if bias is not None:
@@ -10734,9 +10015,7 @@ def mmad_mx(
     else:
         bias_value = None
 
-    _validate_mmad_contract(
-        acc_value, lhs_value, rhs_value, is_mx=True, bias=bias_value
-    )
+    _validate_mmad_contract(acc_value, lhs_value, rhs_value, is_mx=True, bias=bias_value)
     # hf32_mode is deliberately absent: it is an fp32 rounding mode, and MX
     # operands are fp8/fp4.
     # An fp4 operand states its encoding in its own element type, so there is
@@ -10829,11 +10108,7 @@ def full(
     if mask is not None:
         _require_category("full", "mask", mask, "mask_ssa", 2)
         mask_value = _as_value(mask)
-    if not (
-        isinstance(dtype, type)
-        and issubclass(dtype, Numeric)
-        and getattr(dtype, "dtype", "")
-    ):
+    if not (isinstance(dtype, type) and issubclass(dtype, Numeric) and getattr(dtype, "dtype", "")):
         _op_error(
             "full",
             f"invalid argument 'dtype' (position 1): expected concrete Numeric "
@@ -10881,9 +10156,7 @@ def full(
                 "64-bit fragment source is not supported: it needs a 64-bit "
                 "tla.reduce, which is not supported yet; pass a scalar instead",
             )
-        return VectorSSA(
-            _tla_ops_gen.full(_coerce_type(desc), src_value, mask=mask_value, loc=loc)
-        )
+        return VectorSSA(_tla_ops_gen.full(_coerce_type(desc), src_value, mask=mask_value, loc=loc))
 
     resolved = _resolve_bound_value(value)
     # Computed once for both the runtime-scalar and the literal paths below.
@@ -10906,17 +10179,12 @@ def full(
                     f"type {actual} does not match result element type "
                     f"{expected} (broadcast carrier {carrier}); cast the scalar first",
                 )
-            return VectorSSA(
-                _tla_ops_gen.full(
-                    _coerce_type(desc), resolved.value, mask=mask_value, loc=loc
-                )
-            )
+            return VectorSSA(_tla_ops_gen.full(_coerce_type(desc), resolved.value, mask=mask_value, loc=loc))
         resolved = resolved.value
     if not isinstance(resolved, (bool, int, float)):
         _op_error(
             "full",
-            "value must be a Python scalar literal, host Numeric, a runtime "
-            "scalar SSA, or one-lane vector fragment",
+            "value must be a Python scalar literal, host Numeric, a runtime scalar SSA, or one-lane vector fragment",
         )
     scalar_value = int(resolved) if isinstance(resolved, bool) else resolved
     scalar = _full_scalar_literal("full", dtype_token, scalar_value, context, loc=loc)
@@ -10946,9 +10214,7 @@ def _arange_integer_start_value(
         return _scalar_constant_for_element_type(op_name, const, element_type, loc=loc)
     resolved = _resolve_bound_value(base)
     if isinstance(resolved, float) or (
-        isinstance(resolved, Numeric)
-        and type(resolved).is_float
-        and isinstance(resolved.value, (int, float))
+        isinstance(resolved, Numeric) and type(resolved).is_float and isinstance(resolved.value, (int, float))
     ):
         value = resolved if isinstance(resolved, float) else resolved.value
         if isinstance(value, float) and not value.is_integer():
@@ -10956,9 +10222,7 @@ def _arange_integer_start_value(
                 op_name,
                 f"base must be an integer value; got {value!r}",
             )
-        return _scalar_constant_for_element_type(
-            op_name, int(value), element_type, loc=loc
-        )
+        return _scalar_constant_for_element_type(op_name, int(value), element_type, loc=loc)
     if require_constant:
         # Floating-point results are built from a constant base in the float
         # domain; a runtime base would be narrowed to the helper integer type
@@ -10978,11 +10242,7 @@ def _arange_integer_start_value(
                 loc=loc,
             ).results[0]
         _op_error(op_name, "base must be an integer literal or index SSA value")
-    if (
-        isinstance(resolved, Numeric)
-        and type(resolved).is_integer
-        and type(resolved).signed
-    ):
+    if isinstance(resolved, Numeric) and type(resolved).is_integer and type(resolved).signed:
         index_value = _runtime._coerce_index_value(resolved)
         return mlir_ir.Operation.create(
             "arith.index_cast",
@@ -11036,11 +10296,7 @@ def arange(
             f"order must be one of {sorted(_ARANGE_ORDERS)}; got {order!r}",
         )
     _require_dtype(op_name, "dtype", dtype, 2)
-    if not (
-        isinstance(dtype, type)
-        and issubclass(dtype, Numeric)
-        and getattr(dtype, "dtype", "")
-    ):
+    if not (isinstance(dtype, type) and issubclass(dtype, Numeric) and getattr(dtype, "dtype", "")):
         _op_error(
             op_name,
             f"invalid argument 'dtype' (position 2): expected concrete Numeric "
@@ -11126,8 +10382,7 @@ def _emit_vector_binary(
     if lhs_desc.element_type != rhs_desc.element_type:
         _op_error(
             op_name,
-            f"rhs has element type {rhs_desc.element_type}, expected "
-            f"{lhs_desc.element_type}",
+            f"rhs has element type {rhs_desc.element_type}, expected {lhs_desc.element_type}",
         )
     if mask_value is not None:
         _require_mask_matches_vector(op_name, mask_value, lhs_value)
@@ -11185,14 +10440,11 @@ def _runtime_scalar_as_signless_integer(
     if value.type == signless_ty:
         return value
     if isinstance(value.type, mlir_ir.IndexType):
-        return mlir_ir.Operation.create(
-            "arith.index_cast", operands=[value], results=[signless_ty], loc=loc
-        ).results[0]
+        return mlir_ir.Operation.create("arith.index_cast", operands=[value], results=[signless_ty], loc=loc).results[0]
     if not mlir_ir.IntegerType.isinstance(value.type):
         _op_error(
             op_name,
-            f"invalid scalar type {value.type} for {element_type}; "
-            "expected an integer scalar",
+            f"invalid scalar type {value.type} for {element_type}; expected an integer scalar",
         )
     src_int = mlir_ir.IntegerType(value.type)
     src_width = int(src_int.width)
@@ -11211,9 +10463,7 @@ def _runtime_scalar_as_signless_integer(
     op = "arith.trunci"
     if src_width < width:
         op = "arith.extui" if src_unsigned else "arith.extsi"
-    return mlir_ir.Operation.create(
-        op, operands=[value], results=[signless_ty], loc=loc
-    ).results[0]
+    return mlir_ir.Operation.create(op, operands=[value], results=[signless_ty], loc=loc).results[0]
 
 
 def _numeric_ir_value_for_element_type(
@@ -11247,9 +10497,7 @@ def _numeric_ir_value_for_element_type(
         and mlir_ir.IntegerType.isinstance(element_type)
         and mlir_ir.IntegerType(element_type).is_unsigned
     ):
-        return _runtime_scalar_as_signless_integer(
-            op_name, scalar, element_type, loc=loc
-        )
+        return _runtime_scalar_as_signless_integer(op_name, scalar, element_type, loc=loc)
     dest_cls = Numeric.from_mlir_type(element_type)
     return scalar.to(dest_cls, loc=loc).ir_value(loc=loc)
 
@@ -11276,14 +10524,11 @@ def _scalar_constant_for_element_type(
             op_name,
             f"invalid argument 'rhs' (position 1): expected scalar, got {_type_name(scalar)}",
         )
-    if isinstance(element_type, mlir_ir.IndexType) or mlir_ir.IntegerType.isinstance(
-        element_type
-    ):
+    if isinstance(element_type, mlir_ir.IndexType) or mlir_ir.IntegerType.isinstance(element_type):
         if isinstance(resolved, float) and not resolved.is_integer():
             _op_error(
                 op_name,
-                f"invalid argument 'rhs' (position 1): expected integer scalar for "
-                f"{element_type}, got {resolved!r}",
+                f"invalid argument 'rhs' (position 1): expected integer scalar for {element_type}, got {resolved!r}",
             )
         int_value = int(resolved)
         # Check the logical dtype range before emitting the literal.
@@ -11299,12 +10544,9 @@ def _scalar_constant_for_element_type(
         if not (lo <= int_value <= hi):
             _op_error(
                 op_name,
-                f"integer scalar {int_value} out of range for {element_type} "
-                f"(valid range [{lo}, {hi}])",
+                f"integer scalar {int_value} out of range for {element_type} (valid range [{lo}, {hi}])",
             )
-        return _emit_integer_literal(
-            element_type, int_value, normalize_unsigned=normalize_unsigned, loc=loc
-        )
+        return _emit_integer_literal(element_type, int_value, normalize_unsigned=normalize_unsigned, loc=loc)
     if (
         mlir_ir.F16Type.isinstance(element_type)
         or mlir_ir.F32Type.isinstance(element_type)
@@ -11319,14 +10561,10 @@ def _scalar_constant_for_element_type(
             attributes={"value": _float_literal_attr(element_type, float(resolved))},
             loc=loc,
         ).results[0]
-    _op_error(
-        op_name, f"unsupported vector element type for scalar literal: {element_type}"
-    )
+    _op_error(op_name, f"unsupported vector element type for scalar literal: {element_type}")
 
 
-def _full_scalar_carrier_type(
-    dtype_token: str, context: mlir_ir.Context
-) -> mlir_ir.Type:
+def _full_scalar_carrier_type(dtype_token: str, context: mlir_ir.Context) -> mlir_ir.Type:
     """MLIR type of the scalar operand ``tla.full`` broadcasts for ``dtype_token``.
 
     Bool/hif8/e8m0/fp4x2 broadcast an i8 byte and unsigned elements broadcast
@@ -11353,11 +10591,7 @@ def _full_byte_literal(op_name: str, dtype_token: str, value: Any) -> int:
         _op_error(op_name, f"Bool full requires 0 or 1, got {value!r}")
     if dtype_token in ("f4e2m1x2", "f4e1m2x2"):
         # The packed pair is one pre-encoded byte: two nibbles, low first.
-        if (
-            not isinstance(value, int)
-            or isinstance(value, bool)
-            or not -128 <= value <= 255
-        ):
+        if not isinstance(value, int) or isinstance(value, bool) or not -128 <= value <= 255:
             _op_error(
                 op_name,
                 f"{dtype_token} full requires one packed pair byte in [-128, 255], "
@@ -11366,15 +10600,10 @@ def _full_byte_literal(op_name: str, dtype_token: str, value: Any) -> int:
         return _full_byte_carrier_value(value)
     if dtype_token == "hif8":
         # No host hif8 encoder exists: the caller supplies the encoded byte.
-        if (
-            not isinstance(value, int)
-            or isinstance(value, bool)
-            or not -128 <= value <= 255
-        ):
+        if not isinstance(value, int) or isinstance(value, bool) or not -128 <= value <= 255:
             _op_error(
                 op_name,
-                f"hif8 full requires an explicit encoded byte in [-128, 255]; "
-                f"encode the value first, got {value!r}",
+                f"hif8 full requires an explicit encoded byte in [-128, 255]; encode the value first, got {value!r}",
             )
         return _full_byte_carrier_value(value)
     if dtype_token == "f8e8m0":
@@ -11412,21 +10641,18 @@ def _full_scalar_literal(
             if not value.is_integer():
                 _op_error(
                     op_name,
-                    f"invalid argument 'rhs' (position 1): expected integer scalar "
-                    f"for {dtype_token}, got {value!r}",
+                    f"invalid argument 'rhs' (position 1): expected integer scalar for {dtype_token}, got {value!r}",
                 )
             value = int(value)
         if not isinstance(value, int) or isinstance(value, bool):
             _op_error(
                 op_name,
-                f"invalid argument 'rhs' (position 1): expected integer scalar "
-                f"for {dtype_token}, got {value!r}",
+                f"invalid argument 'rhs' (position 1): expected integer scalar for {dtype_token}, got {value!r}",
             )
         if not 0 <= value <= 2**width - 1:
             _op_error(
                 op_name,
-                f"integer scalar {value} out of range for {dtype_token} "
-                f"(valid range [0, {2**width - 1}])",
+                f"integer scalar {value} out of range for {dtype_token} (valid range [0, {2**width - 1}])",
             )
         if value >= 2 ** (width - 1):
             value -= 2**width
@@ -11469,10 +10695,7 @@ def _emit_vector_scalar_binary(
         and not isinstance(_resolve_bound_value(rhs), (int, float))
     ):
         _op_error(op_name, f"rhs has type {rhs_num.dtype}, expected {dtype}")
-    unsigned = (
-        mlir_ir.IntegerType.isinstance(element_type)
-        and mlir_ir.IntegerType(element_type).is_unsigned
-    )
+    unsigned = mlir_ir.IntegerType.isinstance(element_type) and mlir_ir.IntegerType(element_type).is_unsigned
     rhs_value = _numeric_ir_value_for_element_type(
         op_name,
         rhs_num,
@@ -11511,17 +10734,11 @@ def _emit_vector_binary_or_scalar(
     lhs_num = _as_vector_scalar_numeric(lhs)
     rhs_num = _as_vector_scalar_numeric(rhs)
     if lhs_category == "vector_ssa" and rhs_category == "vector_ssa":
-        return _emit_vector_binary(
-            op_name, vector_emitter, lhs, rhs, mask=mask, loc=loc
-        )
+        return _emit_vector_binary(op_name, vector_emitter, lhs, rhs, mask=mask, loc=loc)
     if lhs_category == "vector_ssa" and rhs_num is not None:
-        return _emit_vector_scalar_binary(
-            op_name, getattr(_tla_ops_gen, scalar_op_name), lhs, rhs, mask=mask, loc=loc
-        )
+        return _emit_vector_scalar_binary(op_name, getattr(_tla_ops_gen, scalar_op_name), lhs, rhs, mask=mask, loc=loc)
     if commutative and lhs_num is not None and rhs_category == "vector_ssa":
-        return _emit_vector_scalar_binary(
-            op_name, getattr(_tla_ops_gen, scalar_op_name), rhs, lhs, mask=mask, loc=loc
-        )
+        return _emit_vector_scalar_binary(op_name, getattr(_tla_ops_gen, scalar_op_name), rhs, lhs, mask=mask, loc=loc)
     if lhs_category != "vector_ssa":
         _require_category(op_name, "lhs", lhs, "vector_ssa", 0)
     _op_error(op_name, "expected vector-vector or vector-scalar operands")
@@ -11546,9 +10763,7 @@ def _materialize_full_shift_mask(
 ) -> mlir_ir.Value:
     """Build an all-lanes-active mask matching ``source_desc`` element type."""
     ctx = loc.context if loc is not None else mlir_ir.Context.current
-    mask_ty = _mask_ssa_type_for_element_type(source_desc.element_type).to_mlir_type(
-        ctx
-    )
+    mask_ty = _mask_ssa_type_for_element_type(source_desc.element_type).to_mlir_type(ctx)
     return _tla_ops_gen.create_mask(
         mask_ty,
         pattern="ALL",
@@ -11603,33 +10818,22 @@ def _emit_vector_shift(
         if shift_desc.valid_lanes != source_desc.valid_lanes:
             _op_error(
                 op_name,
-                f"shift vector has {shift_desc.valid_lanes} valid lanes, expected "
-                f"{source_desc.valid_lanes}",
+                f"shift vector has {shift_desc.valid_lanes} valid lanes, expected {source_desc.valid_lanes}",
             )
         emitter = getattr(_tla_ops_gen, op_name)
     else:
         shift_num = _as_vector_scalar_numeric(shift)
-        if (
-            shift_num is None
-            or not type(shift_num).is_integer
-            or type(shift_num) is Bool
-        ):
+        if shift_num is None or not type(shift_num).is_integer or type(shift_num) is Bool:
             _op_error(
                 op_name,
                 f"invalid argument 'shift' (position 1): expected integer scalar "
                 f"or signed VectorSSA, got {_type_name(shift)}",
             )
         resolved_shift = _resolve_bound_value(shift_num)
-        literal = (
-            resolved_shift.value
-            if isinstance(resolved_shift, Numeric)
-            else resolved_shift
-        )
+        literal = resolved_shift.value if isinstance(resolved_shift, Numeric) else resolved_shift
         if isinstance(literal, int) and literal < 0:
             _op_error(op_name, "shift amount must be non-negative")
-        shift_value = _numeric_ir_value_for_element_type(
-            op_name, shift_num, Int16.mlir_type(), loc=loc
-        )
+        shift_value = _numeric_ir_value_for_element_type(op_name, shift_num, Int16.mlir_type(), loc=loc)
         emitter = getattr(_tla_ops_gen, f"{op_name}s")
 
     result = emitter(
@@ -11647,9 +10851,7 @@ _INTEGER_ABS_ELEMENT_TYPES = frozenset({"i8", "i16", "i32", "i64"})
 _ABS_ELEMENT_TYPES = _FLOAT_UNARY_ELEMENT_TYPES | _INTEGER_ABS_ELEMENT_TYPES
 # Packed FP4 pair carriers are byte-sized, so bitwise ops handle them exactly
 # like the integer carriers: both nibbles of a lane travel together.
-_BITWISE_UNARY_TYPES = (
-    _ABS_ELEMENT_TYPES | _FP4_PAIR_DTYPES | {"u8", "u16", "u32", "u64"}
-)
+_BITWISE_UNARY_TYPES = _ABS_ELEMENT_TYPES | _FP4_PAIR_DTYPES | {"u8", "u16", "u32", "u64"}
 
 
 def _emit_vector_unary(
@@ -11682,16 +10884,13 @@ def _emit_vector_unary(
             )
     elif op_name == "relu":
         if element_type not in ("f16", "f32", "i32", "i64"):
-            _op_error(
-                op_name, f"requires f16, f32, i32, or i64 elements, got {element_type}"
-            )
+            _op_error(op_name, f"requires f16, f32, i32, or i64 elements, got {element_type}")
         if element_type == "i64" and operand_desc.valid_lanes != 32:
             _op_error(op_name, "Int64 requires a full 32-lane vector register")
     elif op_name in {"abs", "neg"} and element_type not in _ABS_ELEMENT_TYPES:
         _op_error(
             op_name,
-            f"tla.{op_name} requires f16/f32 or i8/i16/i32/i64 element type, "
-            f"got {element_type}",
+            f"tla.{op_name} requires f16/f32 or i8/i16/i32/i64 element type, got {element_type}",
         )
     mask_value = _as_value(mask) if mask is not None else None
     if mask_value is not None:
@@ -11756,9 +10955,7 @@ _SCALAR_UNARY_ELEMENT_TYPE = Float32
 
 
 @dsl_user_op
-def _emit_simt_unary(
-    mnemonic: str, operand: Any, *, loc: mlir_ir.Location | None = None
-) -> Any:
+def _emit_simt_unary(mnemonic: str, operand: Any, *, loc: mlir_ir.Location | None = None) -> Any:
     _require_frontend_state(mnemonic)
     in_simt = _runtime._in_simt_vec_func()
     if not in_simt and mnemonic not in _SCALAR_UNARY_OPS:
@@ -11780,26 +10977,18 @@ def _emit_simt_unary(
         )
     value = num.ir_value(loc=loc)
     name = _SIMT_UNARY_OPS[mnemonic] if in_simt else _SCALAR_UNARY_OPS[mnemonic]
-    result = mlir_ir.Operation.create(
-        name, operands=[value], results=[value.type], loc=loc
-    ).results[0]
+    result = mlir_ir.Operation.create(name, operands=[value], results=[value.type], loc=loc).results[0]
     return type(num)(result)
 
 
-def _make_scalar_aware_unary_op(
-    mnemonic: str, doc: str | None = None
-) -> Callable[..., Any]:
+def _make_scalar_aware_unary_op(mnemonic: str, doc: str | None = None) -> Callable[..., Any]:
     vector_form = _make_unary_op(mnemonic, doc=doc)
 
     @dsl_user_op
-    def _unary(
-        operand: Any, *, mask: Any = None, loc: mlir_ir.Location | None = None
-    ) -> Any:
+    def _unary(operand: Any, *, mask: Any = None, loc: mlir_ir.Location | None = None) -> Any:
         if not isinstance(operand, VectorSSA):
             if mask is not None:
-                _op_error(
-                    mnemonic, "mask is not supported for the per-thread scalar form"
-                )
+                _op_error(mnemonic, "mask is not supported for the per-thread scalar form")
             return _emit_simt_unary(mnemonic, operand, loc=loc)
         return vector_form(operand, mask=mask, loc=loc)
 
@@ -11812,9 +11001,7 @@ _SIMT_BINARY_OPS = {"max": "tla.simt_max", "min": "tla.simt_min"}
 
 
 @dsl_user_op
-def _emit_simt_binary(
-    mnemonic: str, lhs: Any, rhs: Any, *, loc: mlir_ir.Location | None = None
-) -> Any:
+def _emit_simt_binary(mnemonic: str, lhs: Any, rhs: Any, *, loc: mlir_ir.Location | None = None) -> Any:
     _require_frontend_state(mnemonic)
     if not _runtime._in_simt_vec_func():
         _op_error(
@@ -11827,14 +11014,12 @@ def _emit_simt_binary(
     if type(left) is not type(right):
         _op_error(
             mnemonic,
-            f"needs both operands of the same type; got {type(left).__name__} "
-            f"and {type(right).__name__}",
+            f"needs both operands of the same type; got {type(left).__name__} and {type(right).__name__}",
         )
     if type(left) is Bool or (type(left).is_integer and not type(left).signed):
         _op_error(
             mnemonic,
-            "does not support unsigned integers or Bool operands; use signed "
-            "integers or floats",
+            "does not support unsigned integers or Bool operands; use signed integers or floats",
         )
     value = left.ir_value(loc=loc)
     result = mlir_ir.Operation.create(
@@ -11851,17 +11036,13 @@ def _make_scalar_aware_binary_op(mnemonic: str, vector_form: Callable[..., Any])
     # name: without it the location recorded for tla.max/tla.min would point at
     # this wrapper instead of the user's kernel line.
     @dsl_user_op
-    def _binary(
-        lhs: Any, rhs: Any, *, mask: Any = None, loc: mlir_ir.Location | None = None
-    ) -> Any:
+    def _binary(lhs: Any, rhs: Any, *, mask: Any = None, loc: mlir_ir.Location | None = None) -> Any:
         scalars = not isinstance(lhs, VectorSSA) and not isinstance(rhs, VectorSSA)
         # Only a SIMT region takes the per-thread op; elsewhere scalars keep
         # reaching the existing scalar form of the vector op.
         if scalars and _runtime._in_simt_vec_func():
             if mask is not None:
-                _op_error(
-                    mnemonic, "mask is not supported for the per-thread scalar form"
-                )
+                _op_error(mnemonic, "mask is not supported for the per-thread scalar form")
             return _emit_simt_binary(mnemonic, lhs, rhs, loc=loc)
         return vector_form(lhs, rhs, mask=mask, loc=loc)
 
@@ -11977,16 +11158,11 @@ def arch_sub_exp(
     rhs_value = _as_value(rhs)
     lhs_desc = _vector_ssa_type_for_mlir_value(lhs_value)
     rhs_desc = _vector_ssa_type_for_mlir_value(rhs_value)
-    if (
-        lhs_desc.element_type not in ("f16", "f32")
-        or rhs_desc.element_type != lhs_desc.element_type
-    ):
+    if lhs_desc.element_type not in ("f16", "f32") or rhs_desc.element_type != lhs_desc.element_type:
         _op_error(op_name, "lhs and rhs must have matching f16 or f32 element types")
     lanes = 128 if lhs_desc.element_type == "f16" else 64
     if mask is None:
-        input_dtype = mlir_ir.Type.parse(
-            lhs_desc.element_type, context=lhs_value.type.context
-        )
+        input_dtype = mlir_ir.Type.parse(lhs_desc.element_type, context=lhs_value.type.context)
         mask = create_mask(pattern="ALL", dtype=input_dtype, loc=loc)
     mask_value = _as_value(mask)
     mask_desc = _mask_ssa_type_for_mlir_value(mask_value)
@@ -11998,9 +11174,7 @@ def arch_sub_exp(
         mlir_ir.IntegerType.get_signless(32, context=context),
         0 if reg_slot is RegSlot.ZERO else 1,
     )
-    result = _tla_ops_gen.exp_sub(
-        result_type, lhs_value, rhs_value, mask_value, part_attr, loc=loc
-    )
+    result = _tla_ops_gen.exp_sub(result_type, lhs_value, rhs_value, mask_value, part_attr, loc=loc)
     return VectorSSA(result)
 
 
@@ -12070,9 +11244,7 @@ def log(
     extra_attrs = None
     if mode is LogAlgo.SUBNORMAL:
         ctx = loc.context if loc is not None else mlir_ir.Context.current
-        extra_attrs = {
-            "log_algo": mlir_ir.Attribute.parse("#tla.log_algo<subnormal>", context=ctx)
-        }
+        extra_attrs = {"log_algo": mlir_ir.Attribute.parse("#tla.log_algo<subnormal>", context=ctx)}
     return _emit_vector_unary(
         "log",
         _tla_ops_gen.log,
@@ -12249,9 +11421,7 @@ def pack(
     if not isinstance(part, RegPart):
         _op_error(
             "pack",
-            "invalid argument 'part': expected tla.RegPart.LOW or "
-            "tla.RegPart.HIGH, "
-            f"got {_type_name(part)}",
+            f"invalid argument 'part': expected tla.RegPart.LOW or tla.RegPart.HIGH, got {_type_name(part)}",
         )
     _require_frontend_state("pack")
     _runtime._require_enclosing_region("pack", "vec.func")
@@ -12267,33 +11437,22 @@ def pack(
         if dst_token is None:
             _op_error(
                 "pack",
-                f"unsupported vector element type {src_desc.element_type}; "
-                "expected a 16/32/64-bit integer source",
+                f"unsupported vector element type {src_desc.element_type}; expected a 16/32/64-bit integer source",
             )
-        if (
-            src_desc.valid_lanes
-            != _full_vector_ssa_descriptor(src_desc.element_type).valid_lanes
-        ):
-            _op_error(
-                "pack", "requires full 256-byte vector registers (RegTraitNumOne)"
-            )
+        if src_desc.valid_lanes != _full_vector_ssa_descriptor(src_desc.element_type).valid_lanes:
+            _op_error("pack", "requires full 256-byte vector registers (RegTraitNumOne)")
         result_desc = _full_vector_ssa_descriptor(dst_token)
-        result = _tla_ops_gen.pack(
-            result_desc.to_mlir_type(context), src_value, part_attr, loc=loc
-        )
+        result = _tla_ops_gen.pack(result_desc.to_mlir_type(context), src_value, part_attr, loc=loc)
         return VectorSSA(result)
 
     src_desc = _mask_ssa_type_for_mlir_value(src_value)
     if src_desc.physical_lanes not in (64, 128):
         _op_error(
             "pack",
-            f"unsupported mask width {src_desc.physical_lanes}; "
-            "supported source widths are 64 and 128",
+            f"unsupported mask width {src_desc.physical_lanes}; supported source widths are 64 and 128",
         )
     result_desc = TlaMaskSSATypeDescriptor(src_desc.physical_lanes * 2)
-    result = _tla_ops_gen.pack(
-        result_desc.to_mlir_type(context), src_value, part_attr, loc=loc
-    )
+    result = _tla_ops_gen.pack(result_desc.to_mlir_type(context), src_value, part_attr, loc=loc)
     return MaskSSA(result)
 
 
@@ -12349,13 +11508,10 @@ def unpack(
         if src_desc.physical_lanes not in (128, 256):
             _op_error(
                 "unpack",
-                f"unsupported mask width {src_desc.physical_lanes}; "
-                "supported source widths are 128 and 256",
+                f"unsupported mask width {src_desc.physical_lanes}; supported source widths are 128 and 256",
             )
         result_desc = TlaMaskSSATypeDescriptor(src_desc.physical_lanes // 2)
-        result = _tla_ops_gen.unpack(
-            result_desc.to_mlir_type(context), src_value, part_attr, loc=loc
-        )
+        result = _tla_ops_gen.unpack(result_desc.to_mlir_type(context), src_value, part_attr, loc=loc)
         return MaskSSA(result)
 
     src_desc = _vector_ssa_type_for_mlir_value(src_value)
@@ -12363,18 +11519,12 @@ def unpack(
     if dst_token is None:
         _op_error(
             "unpack",
-            f"unsupported vector element type {src_desc.element_type}; "
-            "expected an 8/16/32-bit integer source",
+            f"unsupported vector element type {src_desc.element_type}; expected an 8/16/32-bit integer source",
         )
-    if (
-        src_desc.valid_lanes
-        != _full_vector_ssa_descriptor(src_desc.element_type).valid_lanes
-    ):
+    if src_desc.valid_lanes != _full_vector_ssa_descriptor(src_desc.element_type).valid_lanes:
         _op_error("unpack", "requires full 256-byte vector registers (RegTraitNumOne)")
     result_desc = _full_vector_ssa_descriptor(dst_token)
-    result = _tla_ops_gen.unpack(
-        result_desc.to_mlir_type(context), src_value, part_attr, loc=loc
-    )
+    result = _tla_ops_gen.unpack(result_desc.to_mlir_type(context), src_value, part_attr, loc=loc)
     return VectorSSA(result)
 
 
@@ -12441,9 +11591,7 @@ def addc(
         total, carry_out = tla.addc(lhs, rhs, carry_in)
     ```
     """
-    lhs_value, rhs_value, carry_value, mask_value = _prepare_b32_carry_pair(
-        "addc", lhs, rhs, carry_in, mask, loc
-    )
+    lhs_value, rhs_value, carry_value, mask_value = _prepare_b32_carry_pair("addc", lhs, rhs, carry_in, mask, loc)
 
     sum_value, carry_out = _tla_ops_gen.addc(
         lhs_value.type,
@@ -12494,9 +11642,7 @@ def subc(
         diff, carry_out = tla.subc(lhs, rhs, carry_in)
     ```
     """
-    lhs_value, rhs_value, carry_value, mask_value = _prepare_b32_carry_pair(
-        "subc", lhs, rhs, carry_in, mask, loc
-    )
+    lhs_value, rhs_value, carry_value, mask_value = _prepare_b32_carry_pair("subc", lhs, rhs, carry_in, mask, loc)
     diff, carry_out = _tla_ops_gen.subc(
         lhs_value.type,
         carry_value.type,
@@ -12605,9 +11751,7 @@ def interleave(
                 "interleave",
                 "MaskSSA interleave supports mask<64>, mask<128>, and mask<256>; mask<32>/b64 is unsupported",
             )
-        dst0, dst1 = _tla_ops_gen.interleave(
-            src0_value.type, src0_value.type, src0_value, src1_value, loc=loc
-        )
+        dst0, dst1 = _tla_ops_gen.interleave(src0_value.type, src0_value.type, src0_value, src1_value, loc=loc)
         return MaskSSA(dst0), MaskSSA(dst1)
 
     src_desc = _vector_ssa_type_for_mlir_value(src0_value)
@@ -12686,12 +11830,9 @@ def deinterleave(
         if lanes not in (64, 128, 256):
             _op_error(
                 "deinterleave",
-                "MaskSSA deinterleave supports mask<64>, mask<128>, and mask<256>; "
-                "mask<32>/b64 is unsupported",
+                "MaskSSA deinterleave supports mask<64>, mask<128>, and mask<256>; mask<32>/b64 is unsupported",
             )
-        dst0, dst1 = _tla_ops_gen.deinterleave(
-            src0_value.type, src0_value.type, src0_value, src1_value, loc=loc
-        )
+        dst0, dst1 = _tla_ops_gen.deinterleave(src0_value.type, src0_value.type, src0_value, src1_value, loc=loc)
         return MaskSSA(dst0), MaskSSA(dst1)
 
     src_desc = _vector_ssa_type_for_mlir_value(src0_value)
@@ -12913,9 +12054,7 @@ def sub(
             # After: z holds the difference.
         ```
     """
-    return _emit_vector_binary_or_scalar(
-        "sub", _tla_ops_gen.sub, "subs", lhs, rhs, mask=mask, loc=loc
-    )
+    return _emit_vector_binary_or_scalar("sub", _tla_ops_gen.sub, "subs", lhs, rhs, mask=mask, loc=loc)
 
 
 @dsl_user_op
@@ -12959,13 +12098,9 @@ def arch_inplace_mul_add(
     """
     name = "arch.inplace_mul_add"
     _runtime._require_kernel_simd_region(name)
-    for position, (arg, value) in enumerate(
-        (("dst", dst), ("multiplier", multiplier), ("addend", addend))
-    ):
+    for position, (arg, value) in enumerate((("dst", dst), ("multiplier", multiplier), ("addend", addend))):
         _require_category(name, arg, value, "vector_ssa", position)
-    dst_value, multiplier_value, addend_value = map(
-        _as_value, (dst, multiplier, addend)
-    )
+    dst_value, multiplier_value, addend_value = map(_as_value, (dst, multiplier, addend))
     element_type = _vector_ssa_type_for_mlir_value(dst_value).element_type
     if element_type not in ("f16", "bf16", "f32"):
         _op_error(name, "expected Float16, BFloat16 or Float32 registers")
@@ -13081,10 +12216,7 @@ def arch_axpy(
     x_value, y_value = _as_value(x), _as_value(y)
     x_desc = _vector_ssa_type_for_mlir_value(x_value)
     dtype = x_desc.element_type
-    if (
-        dtype not in ("f16", "f32", "i64", "u64")
-        or _vector_ssa_type_for_mlir_value(y_value).element_type != dtype
-    ):
+    if dtype not in ("f16", "f32", "i64", "u64") or _vector_ssa_type_for_mlir_value(y_value).element_type != dtype:
         _op_error(op_name, "x and y must have matching f16, f32, i64, or u64 elements")
 
     resolved_alpha = _resolve_bound_value(alpha)
@@ -13097,23 +12229,15 @@ def arch_axpy(
     ):
         _op_error(op_name, f"scalar must match the input element type {dtype}")
     element_type = x_desc.element_mlir_type(x_value.type.context)
-    alpha_value = _numeric_ir_value_for_element_type(
-        op_name, numeric, element_type, normalize_unsigned=True, loc=loc
-    )
+    alpha_value = _numeric_ir_value_for_element_type(op_name, numeric, element_type, normalize_unsigned=True, loc=loc)
 
     if mask is None:
         mask = create_mask(pattern="ALL", dtype=element_type, loc=loc)
     _require_category(op_name, "mask", mask, "mask_ssa", 3)
     mask_value = _as_value(mask)
     _require_mask_matches_element_type(op_name, mask_value, dtype)
-    result_type = _coerce_type(
-        TlaVectorSSATypeDescriptor(256 // dtype_size_bytes(dtype), dtype)
-    )
-    return VectorSSA(
-        _tla_ops_gen.axpy(
-            result_type, x_value, y_value, alpha_value, mask_value, loc=loc
-        )
-    )
+    result_type = _coerce_type(TlaVectorSSATypeDescriptor(256 // dtype_size_bytes(dtype), dtype))
+    return VectorSSA(_tla_ops_gen.axpy(result_type, x_value, y_value, alpha_value, mask_value, loc=loc))
 
 
 @dsl_user_op
@@ -13155,10 +12279,7 @@ def arch_sub_abs(
     lhs_value, rhs_value = _as_value(lhs), _as_value(rhs)
     lhs_desc = _vector_ssa_type_for_mlir_value(lhs_value)
     dtype = lhs_desc.element_type
-    if (
-        dtype not in ("f16", "f32", "i64")
-        or _vector_ssa_type_for_mlir_value(rhs_value).element_type != dtype
-    ):
+    if dtype not in ("f16", "f32", "i64") or _vector_ssa_type_for_mlir_value(rhs_value).element_type != dtype:
         _op_error(
             op_name,
             "vector operands must have matching elements of type f16, f32, or i64",
@@ -13170,12 +12291,8 @@ def arch_sub_abs(
     _require_category(op_name, "mask", mask, "mask_ssa", 2)
     mask_value = _as_value(mask)
     _require_mask_matches_element_type(op_name, mask_value, dtype)
-    result_type = _coerce_type(
-        TlaVectorSSATypeDescriptor(256 // dtype_size_bytes(dtype), dtype)
-    )
-    return VectorSSA(
-        _tla_ops_gen.sub_abs(result_type, lhs_value, rhs_value, mask_value, loc=loc)
-    )
+    result_type = _coerce_type(TlaVectorSSATypeDescriptor(256 // dtype_size_bytes(dtype), dtype))
+    return VectorSSA(_tla_ops_gen.sub_abs(result_type, lhs_value, rhs_value, mask_value, loc=loc))
 
 
 @dsl_user_op
@@ -13226,9 +12343,7 @@ def arch_muls_cast(
     if not isinstance(numeric, Float32):
         _op_error(op_name, "scalar must match the input element type f32")
     element_type = Float32.mlir_type(context)
-    scalar_value = _numeric_ir_value_for_element_type(
-        op_name, numeric, element_type, loc=loc
-    )
+    scalar_value = _numeric_ir_value_for_element_type(op_name, numeric, element_type, loc=loc)
     if mask is None:
         mask = create_mask(pattern="ALL", dtype=Float32, loc=loc)
     _require_category(op_name, "mask", mask, "mask_ssa", 3)
@@ -13239,11 +12354,7 @@ def arch_muls_cast(
         0 if reg_slot is RegSlot.ZERO else 1,
     )
     result_type = _coerce_type(TlaVectorSSATypeDescriptor(128, "f16"))
-    return VectorSSA(
-        _tla_ops_gen.muls_cast(
-            result_type, src_value, scalar_value, mask_value, part, loc=loc
-        )
-    )
+    return VectorSSA(_tla_ops_gen.muls_cast(result_type, src_value, scalar_value, mask_value, part, loc=loc))
 
 
 @dsl_user_op
@@ -13292,9 +12403,7 @@ def arch_mul_inplace_add(
     """
     op_name = "arch.mul_inplace_add"
     _runtime._require_kernel_simd_region(op_name)
-    for position, (name, value) in enumerate(
-        (("accumulator", accumulator), ("lhs", lhs), ("rhs", rhs))
-    ):
+    for position, (name, value) in enumerate((("accumulator", accumulator), ("lhs", lhs), ("rhs", rhs))):
         _require_category(op_name, name, value, "vector_ssa", position)
     if mask is not None:
         _require_category(op_name, "mask", mask, "mask_ssa", 3)
@@ -13401,9 +12510,7 @@ def prelu(
     element_type = _vector_ssa_type_for_mlir_value(_as_value(src)).element_type
     if element_type not in ("f16", "f32"):
         _op_error("prelu", "src must have Float16 or Float32 elements")
-    return _emit_vector_binary(
-        "prelu", _tla_ops_gen.prelu, src, slope, mask=mask, loc=loc
-    )
+    return _emit_vector_binary("prelu", _tla_ops_gen.prelu, src, slope, mask=mask, loc=loc)
 
 
 @dsl_user_op
@@ -13451,17 +12558,13 @@ def leaky_relu(
     resolved_slope = _resolve_bound_value(slope)
     slope_num = _as_vector_scalar_numeric(resolved_slope)
     if not isinstance(slope_num, (Float16, Float32)):
-        _op_error(
-            "leaky_relu", "slope must be a Float16 or Float32 scalar or a Python float"
-        )
+        _op_error("leaky_relu", "slope must be a Float16 or Float32 scalar or a Python float")
     if not isinstance(resolved_slope, float) and slope_num.dtype != element_type:
         _op_error(
             "leaky_relu",
             f"slope must match the src element type {element_type}, got {slope_num.dtype}",
         )
-    return _emit_vector_scalar_binary(
-        "leaky_relu", _tla_ops_gen.leaky_relu, src, slope_num, mask=mask, loc=loc
-    )
+    return _emit_vector_scalar_binary("leaky_relu", _tla_ops_gen.leaky_relu, src, slope_num, mask=mask, loc=loc)
 
 
 @dsl_user_op
@@ -13606,9 +12709,7 @@ def div(
             # After: z holds the quotients.
         ```
     """
-    return _emit_vector_binary_or_scalar(
-        "div", _tla_ops_gen.div, "divs", lhs, rhs, mask=mask, loc=loc
-    )
+    return _emit_vector_binary_or_scalar("div", _tla_ops_gen.div, "divs", lhs, rhs, mask=mask, loc=loc)
 
 
 def _reduction_result_descriptor(
@@ -13643,8 +12744,7 @@ def _emit_vector_reduce(
     if not isinstance(kind, ReductionOp):
         _op_error(
             op_name,
-            "invalid argument 'kind' (position 1): "
-            f"expected ReductionOp, got {_type_name(kind)}",
+            f"invalid argument 'kind' (position 1): expected ReductionOp, got {_type_name(kind)}",
         )
     _require_frontend_state(op_name)
     _runtime._require_enclosing_region(op_name, "vec.func")
@@ -13656,9 +12756,7 @@ def _emit_vector_reduce(
     # frontend dispatch is merged here.
     if mode is ReduceMode.PAIR_WISE:
         if _runtime._in_simt_vec_func():
-            _op_error(
-                op_name, "PAIR_WISE is only supported in tla.vec.func(mode='simd')"
-            )
+            _op_error(op_name, "PAIR_WISE is only supported in tla.vec.func(mode='simd')")
         if kind is not ReductionOp.ADD:
             _op_error(op_name, "PAIR_WISE only supports ReductionOp.ADD")
         _check_pair_wise_element_type_supported(op_name, operand_desc.element_type)
@@ -13672,12 +12770,8 @@ def _emit_vector_reduce(
         return VectorSSA(result)
     if mode is ReduceMode.INTRA_BLOCK:
         if _runtime._in_simt_vec_func():
-            _op_error(
-                op_name, "INTRA_BLOCK is only supported in tla.vec.func(mode='simd')"
-            )
-        _check_reduce_intra_block_element_type_supported(
-            op_name, operand_desc.element_type
-        )
+            _op_error(op_name, "INTRA_BLOCK is only supported in tla.vec.func(mode='simd')")
+        _check_reduce_intra_block_element_type_supported(op_name, operand_desc.element_type)
         # ADD on 16-bit sources returns the widened 32-bit dst (same as vcadd):
         # the lane count halves per 32-bit result lane, rounding up so a tail's
         # last valid element keeps its widened lane (one valid i16 lane still
@@ -13685,19 +12779,13 @@ def _emit_vector_reduce(
         # in the widened result, matching the dynamic pass-through convention
         # of _cast_result_descriptor.
         if kind is ReductionOp.ADD and operand_desc.element_type in ("i16", "u16"):
-            widened_lanes = (
-                None
-                if operand_desc.valid_lanes is None
-                else (operand_desc.valid_lanes + 1) // 2
-            )
+            widened_lanes = None if operand_desc.valid_lanes is None else (operand_desc.valid_lanes + 1) // 2
             result_desc = TlaVectorSSATypeDescriptor(
                 widened_lanes,
                 "i32" if operand_desc.element_type == "i16" else "u32",
             )
         else:
-            result_desc = TlaVectorSSATypeDescriptor(
-                operand_desc.valid_lanes, operand_desc.element_type
-            )
+            result_desc = TlaVectorSSATypeDescriptor(operand_desc.valid_lanes, operand_desc.element_type)
         result = _tla_ops_gen.reduce_intra_block(
             result_desc.to_mlir_type(operand_value.type.context),
             operand_value,
@@ -13808,9 +12896,7 @@ def _vector_where(
     return VectorSSA(result)
 
 
-def _emit_simt_where(
-    condition: Any, x: Any, y: Any, *, loc: mlir_ir.Location | None = None
-) -> Any:
+def _emit_simt_where(condition: Any, x: Any, y: Any, *, loc: mlir_ir.Location | None = None) -> Any:
     """Per-thread select: `x` where the condition holds, `y` otherwise."""
     _require_frontend_state("where")
     if not _runtime._in_simt_vec_func():
@@ -13830,8 +12916,7 @@ def _emit_simt_where(
     if type(left) is not type(right):
         _op_error(
             "where",
-            f"needs both arms of the same type; got {type(left).__name__} "
-            f"and {type(right).__name__}",
+            f"needs both arms of the same type; got {type(left).__name__} and {type(right).__name__}",
         )
     x_value = left.ir_value(loc=loc)
     result = mlir_ir.Operation.create(
@@ -13992,11 +13077,7 @@ def unsqueeze(
     """
     op_name = "unsqueeze"
     _require_category(op_name, "mask", mask, "mask_ssa", 0)
-    if not (
-        isinstance(dtype, type)
-        and issubclass(dtype, Numeric)
-        and getattr(dtype, "dtype", "")
-    ):
+    if not (isinstance(dtype, type) and issubclass(dtype, Numeric) and getattr(dtype, "dtype", "")):
         _op_error(
             op_name,
             f"invalid argument 'dtype' (position 1): expected an integer Numeric "
@@ -14017,9 +13098,7 @@ def unsqueeze(
     _require_mask_matches_element_type(op_name, mask_value, dtype_token)
     desc = _full_vector_ssa_descriptor(dtype_token)
     context = loc.context if loc is not None else mlir_ir.Context.current
-    return VectorSSA(
-        _tla_ops_gen.unsqueeze(desc.to_mlir_type(context), mask_value, loc=loc)
-    )
+    return VectorSSA(_tla_ops_gen.unsqueeze(desc.to_mlir_type(context), mask_value, loc=loc))
 
 
 def _normalize_histograms_params(params: HistogramsParams) -> HistogramsParams:
@@ -14032,14 +13111,12 @@ def _normalize_histograms_params(params: HistogramsParams) -> HistogramsParams:
         except ValueError:
             _op_error(
                 "histograms",
-                f"invalid HistogramsParams.mode: expected HistogramsBinType or "
-                f"'bin0'|'bin1', got {mode!r}",
+                f"invalid HistogramsParams.mode: expected HistogramsBinType or 'bin0'|'bin1', got {mode!r}",
             )
     elif not isinstance(mode, HistogramsBinType):
         _op_error(
             "histograms",
-            f"invalid HistogramsParams.mode: expected HistogramsBinType, "
-            f"got {_type_name(mode)}",
+            f"invalid HistogramsParams.mode: expected HistogramsBinType, got {_type_name(mode)}",
         )
     if isinstance(hist_type, str):
         try:
@@ -14053,8 +13130,7 @@ def _normalize_histograms_params(params: HistogramsParams) -> HistogramsParams:
     elif not isinstance(hist_type, HistogramsType):
         _op_error(
             "histograms",
-            f"invalid HistogramsParams.type: expected HistogramsType, "
-            f"got {_type_name(hist_type)}",
+            f"invalid HistogramsParams.type: expected HistogramsType, got {_type_name(hist_type)}",
         )
     return HistogramsParams(mode=mode, type=hist_type)
 
@@ -14128,8 +13204,7 @@ def histograms(
     if not isinstance(params, HistogramsParams):
         _op_error(
             "histograms",
-            f"invalid argument 'params' (position 2): expected HistogramsParams, "
-            f"got {_type_name(params)}",
+            f"invalid argument 'params' (position 2): expected HistogramsParams, got {_type_name(params)}",
         )
     if mask is not None:
         _require_category("histograms", "mask", mask, "mask_ssa", 3)
@@ -14172,12 +13247,8 @@ def histograms(
 
     context = src_value.type.context
     # mode → histograms_bin; type → histograms_type.
-    mode_attr = mlir_ir.Attribute.parse(
-        f"#tla.histograms_bin<{mode_token}>", context=context
-    )
-    hist_type_attr = mlir_ir.Attribute.parse(
-        f"#tla.histograms_type<{type_token}>", context=context
-    )
+    mode_attr = mlir_ir.Attribute.parse(f"#tla.histograms_bin<{mode_token}>", context=context)
+    hist_type_attr = mlir_ir.Attribute.parse(f"#tla.histograms_type<{type_token}>", context=context)
 
     result = _tla_ops_gen.histograms(
         dst_desc.to_mlir_type(context),
@@ -14212,15 +13283,11 @@ def _emit_bitwise_unary(
     if mask_value is not None:
         if operand_category == "mask_ssa":
             if mask_value.type != operand_value.type:
-                _op_error(
-                    op_name, "optional mask must have the same MaskSSA type as operand"
-                )
+                _op_error(op_name, "optional mask must have the same MaskSSA type as operand")
         else:
             _require_mask_matches_vector(op_name, mask_value, operand_value)
     if operand_category == "mask_ssa":
-        return MaskSSA(
-            emitter(operand_value.type, operand_value, mask=mask_value, loc=loc)
-        )
+        return MaskSSA(emitter(operand_value.type, operand_value, mask=mask_value, loc=loc))
 
     result_desc = _vector_ssa_type_for_mlir_value(operand_value)
     element_type = str(result_desc.element_type)
@@ -14283,16 +13350,13 @@ def _emit_bitwise_binary(
         if src1_desc.element_type != src0_desc.element_type:
             _op_error(
                 op_name,
-                f"src1_reg has element type {src1_desc.element_type}, expected "
-                f"{src0_desc.element_type}",
+                f"src1_reg has element type {src1_desc.element_type}, expected {src0_desc.element_type}",
             )
     mask_value = _as_value(mask) if mask is not None else None
     if mask_value is not None:
         if src0_category == "mask_ssa":
             if mask_value.type != src0_value.type:
-                _op_error(
-                    op_name, "optional mask must have the same MaskSSA type as operands"
-                )
+                _op_error(op_name, "optional mask must have the same MaskSSA type as operands")
         else:
             _require_mask_matches_vector(op_name, mask_value, src0_value)
     result = emitter(
@@ -14385,23 +13449,18 @@ def cmp(
             normalize_unsigned=True,
             loc=loc,
         )
-    mask_ty = _mask_ssa_type_for_element_type(lhs_desc.element_type).to_mlir_type(
-        lhs_value.type.context
-    )
+    mask_ty = _mask_ssa_type_for_element_type(lhs_desc.element_type).to_mlir_type(lhs_value.type.context)
     mask_value = _as_value(mask) if mask is not None else None
     if rhs_category == "vector_ssa":
         rhs_desc = _vector_ssa_type_for_mlir_value(rhs_value)
         if rhs_desc.element_type != lhs_desc.element_type:
             _op_error(
                 "cmp",
-                f"rhs has element type {rhs_desc.element_type}, expected "
-                f"{lhs_desc.element_type}",
+                f"rhs has element type {rhs_desc.element_type}, expected {lhs_desc.element_type}",
             )
     if mask_value is not None:
         _require_mask_matches_vector("cmp", mask_value, lhs_value)
-    return MaskSSA(
-        _tla_ops_gen.cmp(mask_ty, lhs_value, rhs_value, mode, mask=mask_value, loc=loc)
-    )
+    return MaskSSA(_tla_ops_gen.cmp(mask_ty, lhs_value, rhs_value, mode, mask=mask_value, loc=loc))
 
 
 @dsl_user_op
@@ -14564,11 +13623,7 @@ def _require_reg_slot_reachable(src_token: str, dst_token: str, slot: RegSlot) -
     int_pair = (src_token.startswith("i") and dst_token.startswith("i")) or (
         src_token in _CAST_UNSIGNED_DTYPES and dst_token in _CAST_UNSIGNED_DTYPES
     )
-    ratio = (
-        _builtins.max(src_bytes, dst_bytes) // _builtins.min(src_bytes, dst_bytes)
-        if src_bytes and dst_bytes
-        else 0
-    )
+    ratio = _builtins.max(src_bytes, dst_bytes) // _builtins.min(src_bytes, dst_bytes) if src_bytes and dst_bytes else 0
     fp8_f32_pair = (src_token in _CAST_FP8_DTYPES and dst_token == "f32") or (
         src_token == "f32" and dst_token in _CAST_FP8_DTYPES
     )
@@ -14779,8 +13834,7 @@ def gather(
     if y_desc.element_type.lower() != "i32":
         _op_error(
             "gather",
-            f"invalid argument 'y' (position 1): gather indices must be i32, got "
-            f"{y_desc.element_type}",
+            f"invalid argument 'y' (position 1): gather indices must be i32, got {y_desc.element_type}",
         )
     if mask is not None:
         _require_category("gather", "mask", mask, "mask_ssa", 2)
@@ -14882,24 +13936,20 @@ def _arch_atomic_add_simt(
     elem_type = ptr_ty.pointee
     if mlir_ir.IntegerType.isinstance(elem_type):
         integer_type = mlir_ir.IntegerType(elem_type)
-        element_token = ("u" if integer_type.is_unsigned else "i") + str(
-            integer_type.width
-        )
+        element_token = ("u" if integer_type.is_unsigned else "i") + str(integer_type.width)
     else:
         element_token = str(elem_type)
     supported = ("i32", "u32", "i64", "u64", "f32", "f16", "bf16")
     if element_token not in supported:
         _op_error(
             "atomic_add",
-            f"unsupported pointee type {element_token}; supported types are "
-            f"{', '.join(supported)}",
+            f"unsupported pointee type {element_token}; supported types are {', '.join(supported)}",
         )
     # The atom unit's 64-bit forms exist only for GM.
     if element_token in ("i64", "u64") and addrspace != "gm":
         _op_error(
             "atomic_add",
-            f"invalid argument 'ptr' (position 0): 64-bit atomic add is only "
-            f"supported on gm pointers, got {addrspace}",
+            f"invalid argument 'ptr' (position 0): 64-bit atomic add is only supported on gm pointers, got {addrspace}",
         )
 
     def _atomic_addend(literal):
@@ -14938,9 +13988,7 @@ def _arch_atomic_add_simt(
                     attributes={"value": mlir_ir.IntegerAttr.get(signless, bits)},
                     loc=loc,
                 ).results[0]
-        return _scalar_constant_for_element_type(
-            "atomic_add", literal, elem_type, loc=loc
-        )
+        return _scalar_constant_for_element_type("atomic_add", literal, elem_type, loc=loc)
 
     resolved = _resolve_bound_value(value)
     if isinstance(resolved, (int, float)) and not isinstance(resolved, bool):
@@ -14960,8 +14008,7 @@ def _arch_atomic_add_simt(
         except (TypeError, ValueError, KeyError):
             _op_error(
                 "atomic_add",
-                f"invalid argument 'value' (position 1): expected Numeric or "
-                f"scalar literal, got {_type_name(value)}",
+                f"invalid argument 'value' (position 1): expected Numeric or scalar literal, got {_type_name(value)}",
             )
         dest_cls = Numeric.from_mlir_type(elem_type)
         if not isinstance(num, dest_cls):
@@ -14980,8 +14027,7 @@ def _arch_atomic_add_simt(
     if (
         mlir_ir.IntegerType.isinstance(elem_type)
         and mlir_ir.IntegerType(elem_type).is_unsigned
-        and add_value.type
-        == mlir_ir.IntegerType.get_signless(mlir_ir.IntegerType(elem_type).width)
+        and add_value.type == mlir_ir.IntegerType.get_signless(mlir_ir.IntegerType(elem_type).width)
     ):
         add_value = mlir_ir.Operation.create(
             "builtin.unrealized_conversion_cast",
@@ -14990,14 +14036,10 @@ def _arch_atomic_add_simt(
             loc=loc,
         ).results[0]
     if str(add_value.type) != str(elem_type):
-        raise TlaLoweringError(
-            f"tla.atomic_add value type mismatch: expected {elem_type}, got {add_value.type}"
-        )
+        raise TlaLoweringError(f"tla.atomic_add value type mismatch: expected {elem_type}, got {add_value.type}")
     old_value = _tla_ops_gen.simt_atomic_add(elem_type, p.value, add_value, loc=loc)
     if str(old_value.type) != str(elem_type):
-        raise TlaLoweringError(
-            f"tla.atomic_add result type mismatch: expected {elem_type}, got {old_value.type}"
-        )
+        raise TlaLoweringError(f"tla.atomic_add result type mismatch: expected {elem_type}, got {old_value.type}")
     # f16/bf16: the hardware return value is not the original element, so the
     # API returns nothing rather than hand out an unusable value.
     if element_token in ("f16", "bf16"):
@@ -15075,8 +14117,7 @@ def scatter(
     if dst_desc.addrspace.lower() != "ub":
         _op_error(
             "scatter",
-            f"invalid argument 'dst' (position 0): expected addrspace ub, "
-            f"got {dst_desc.addrspace}",
+            f"invalid argument 'dst' (position 0): expected addrspace ub, got {dst_desc.addrspace}",
         )
     src_token = src_desc.element_type.lower()
     if is_bool_element_type(src_token) or is_bool_element_type(dst_desc.element_type):
@@ -15084,9 +14125,7 @@ def scatter(
             "scatter",
             "Bool VectorSSA is move-only (load/store); scatter is not supported",
         )
-    supported_types = frozenset(
-        {"i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f16", "bf16", "f32"}
-    )
+    supported_types = frozenset({"i8", "u8", "i16", "u16", "i32", "u32", "i64", "u64", "f16", "bf16", "f32"})
     if src_token not in supported_types:
         _op_error(
             "scatter",
@@ -15096,8 +14135,7 @@ def scatter(
     if dst_desc.element_type.lower() != src_token:
         _op_error(
             "scatter",
-            f"src and dst element types must match, got {src_desc.element_type} "
-            f"and {dst_desc.element_type}",
+            f"src and dst element types must match, got {src_desc.element_type} and {dst_desc.element_type}",
         )
     element_bytes = dtype_size_bytes(src_token)
     index_types = {1: ("u16",), 2: ("u16",), 4: ("u32",), 8: ("u32", "u64")}
@@ -15109,11 +14147,7 @@ def scatter(
             f"got {indices_desc.element_type}",
         )
     if src_desc.valid_lanes is not None and indices_desc.valid_lanes is not None:
-        scatter_lanes = (
-            (src_desc.valid_lanes + 1) // 2
-            if element_bytes == 1
-            else src_desc.valid_lanes
-        )
+        scatter_lanes = (src_desc.valid_lanes + 1) // 2 if element_bytes == 1 else src_desc.valid_lanes
         if indices_desc.valid_lanes < scatter_lanes:
             _op_error(
                 "scatter",
@@ -15129,8 +14163,7 @@ def scatter(
         if mask_lanes != expected_mask_lanes:
             _op_error(
                 "scatter",
-                f"mask has {mask_lanes} predicate lanes, expected "
-                f"{expected_mask_lanes} for {src_token} scatter",
+                f"mask has {mask_lanes} predicate lanes, expected {expected_mask_lanes} for {src_token} scatter",
             )
     _tla_ops_gen.scatter(dst_value, src_value, indices_value, mask=mask_value, loc=loc)
 
@@ -15186,9 +14219,7 @@ def _require_scalar_icache_region(op_name: str) -> None:
     aiv = _runtime._has_enclosing_region("vector")
     aic = _runtime._has_enclosing_region("cube")
     if aiv == aic or _runtime._has_enclosing_region("vec.func"):
-        _op_error(
-            op_name, "requires one scalar vector or cube region outside tla.vec.func"
-        )
+        _op_error(op_name, "requires one scalar vector or cube region outside tla.vec.func")
 
 
 @dsl_user_op
@@ -15293,9 +14324,7 @@ def arch_warp_reduce_sync(
         )
     num = value if isinstance(value, Numeric) else as_numeric(value)
     if type(num) not in (Int8, Int16, Int32, UInt8, UInt16, UInt32, Float16, Float32):
-        _op_error(
-            "arch.warp_reduce_sync", f"unsupported value type {type(num).__name__}"
-        )
+        _op_error("arch.warp_reduce_sync", f"unsupported value type {type(num).__name__}")
     operand = num.ir_value(loc=loc)
     result = _tla_ops_gen.arch_warp_reduce(
         operand.type,
@@ -15308,9 +14337,7 @@ def arch_warp_reduce_sync(
 
 
 @dsl_user_op
-def arch_dcache_prefetch(
-    address: Pointer, byte_offset: int | Int16 | Int64 = 0, *, loc=None
-) -> None:
+def arch_dcache_prefetch(address: Pointer, byte_offset: int | Int16 | Int64 = 0, *, loc=None) -> None:
     """Directory: System Variable Access / Architecture Helpers
     Description:
         Request the data-cache line containing the effective GM address plus
@@ -15332,15 +14359,10 @@ def arch_dcache_prefetch(
     name = "arch.dcache_prefetch"
     _require_frontend_state(name)
     if _runtime._has_enclosing_region("vec.func") or not (
-        _runtime._has_enclosing_region("vector")
-        or _runtime._has_enclosing_region("cube")
+        _runtime._has_enclosing_region("vector") or _runtime._has_enclosing_region("cube")
     ):
         _op_error(name, "requires a scalar tla.vector() or tla.cube() region")
-    if (
-        not isinstance(address, _Pointer)
-        or address.value is None
-        or address.memspace != AddressSpace.gm
-    ):
+    if not isinstance(address, _Pointer) or address.value is None or address.memspace != AddressSpace.gm:
         _op_error(name, "address must be a typed GM pointer")
     if isinstance(byte_offset, int) and not isinstance(byte_offset, bool):
         if not -(1 << 63) <= byte_offset < (1 << 63):
@@ -15350,9 +14372,7 @@ def arch_dcache_prefetch(
         byte_offset = byte_offset.to(Int64)
     elif not isinstance(byte_offset, Int64):
         _op_error(name, "byte_offset must be a Python integer, Int16 or Int64")
-    _tla_ops_gen.arch_dcache_prefetch(
-        address.value, byte_offset.ir_value(loc=loc), loc=loc
-    )
+    _tla_ops_gen.arch_dcache_prefetch(address.value, byte_offset.ir_value(loc=loc), loc=loc)
 
 
 # --- scalar dcache maintenance --------------------------------------------
@@ -15379,9 +14399,7 @@ def _require_core_region(op_name: str) -> None:
 
 
 @dsl_user_op
-def arch_dcci_cacheline(
-    address: Pointer, *, loc: mlir_ir.Location | None = None
-) -> None:
+def arch_dcci_cacheline(address: Pointer, *, loc: mlir_ir.Location | None = None) -> None:
     """Directory: System Variable Access / Architecture Helpers
     Description:
         Clean and invalidate the one dcache line that holds `address`.
@@ -15434,16 +14452,12 @@ def arch_dcci_cacheline(
     ptr = _coerce_pointer_arg(address)
     if ptr.addrspace is not AddressSpace.gm:
         _op_error(name, f"expected a gm pointer, got {ptr.addrspace}")
-    byte_address = _tla_ops_gen.ptrtoint(
-        mlir_ir.IntegerType.get_signless(64), ptr.value, loc=loc
-    )
+    byte_address = _tla_ops_gen.ptrtoint(mlir_ir.IntegerType.get_signless(64), ptr.value, loc=loc)
     _tla_ops_gen.arch_dcci_cacheline(byte_address, loc=loc)
 
 
 @dsl_user_op
-def arch_dcci_cachelines(
-    target: Any = None, *, loc: mlir_ir.Location | None = None
-) -> None:
+def arch_dcci_cachelines(target: Any = None, *, loc: mlir_ir.Location | None = None) -> None:
     """Directory: System Variable Access / Architecture Helpers
     Description:
         Clean and invalidate every valid dcache line of one domain on this core.
@@ -15487,8 +14501,7 @@ def arch_dcci_cachelines(
     if not isinstance(selected, DcciTarget):
         _op_error(
             "arch.dcci_cachelines",
-            f"invalid argument 'target' (position 0): expected tla.params.DcciTarget, "
-            f"got {_type_name(target)}",
+            f"invalid argument 'target' (position 0): expected tla.params.DcciTarget, got {_type_name(target)}",
         )
     if selected is DcciTarget.UB:
         _op_error(
@@ -15497,9 +14510,7 @@ def arch_dcci_cachelines(
             "AIV-only and requires UB dcache enabled through CTRL[49]",
         )
     ctx = loc.context if loc is not None else mlir_ir.Context()
-    attr = mlir_ir.Attribute.parse(
-        f"#tla.dcci_target<{selected.mlir_token}>", context=ctx
-    )
+    attr = mlir_ir.Attribute.parse(f"#tla.dcci_target<{selected.mlir_token}>", context=ctx)
     _tla_ops_gen.arch_dcci_cachelines(attr, loc=loc)
 
 
@@ -15558,29 +14569,18 @@ def _bypass_dcache_alignment(pointer: _Pointer) -> int:
         offset = producer.operands[1]
         pointee = PtrType(value.type).pointee
         element_bytes = _builtins.max(1, Numeric.from_mlir_type(pointee).width // 8)
-        if (
-            not isinstance(offset.owner, mlir_ir.Block)
-            and offset.owner.name == "arith.index_cast"
-        ):
+        if not isinstance(offset.owner, mlir_ir.Block) and offset.owner.name == "arith.index_cast":
             offset = offset.owner.operands[0]
         offset_producer = offset.owner
-        if (
-            not isinstance(offset_producer, mlir_ir.Block)
-            and offset_producer.name == "arith.constant"
-        ):
-            constant_byte_offset += (
-                element_bytes
-                * mlir_ir.IntegerAttr(offset_producer.attributes["value"]).value
-            )
+        if not isinstance(offset_producer, mlir_ir.Block) and offset_producer.name == "arith.constant":
+            constant_byte_offset += element_bytes * mlir_ir.IntegerAttr(offset_producer.attributes["value"]).value
         else:
             alignment = math.gcd(alignment, element_bytes)
     return math.gcd(alignment, constant_byte_offset)
 
 
 @dsl_user_op
-def arch_load_bypass_dcache(
-    ptr: Pointer, *, loc: mlir_ir.Location | None = None
-) -> Numeric:
+def arch_load_bypass_dcache(ptr: Pointer, *, loc: mlir_ir.Location | None = None) -> Numeric:
     """Directory: System Variable Access / Architecture Helpers
 
     Description:
@@ -15611,10 +14611,7 @@ def arch_load_bypass_dcache(
     """
     name = "arch.load_bypass_dcache"
     _require_frontend_state(name)
-    if not (
-        _runtime._has_enclosing_region("cube")
-        or _runtime._has_enclosing_region("vector")
-    ):
+    if not (_runtime._has_enclosing_region("cube") or _runtime._has_enclosing_region("vector")):
         _op_error(name, "must be nested inside tla.cube() or tla.vector()")
     _require_core_region(name)
     _require_category(name, "ptr", ptr, "pointer", 0)
@@ -15631,17 +14628,13 @@ def arch_load_bypass_dcache(
         _op_error(name, "ptr must point to an 8-, 16-, 32-, or 64-bit integer")
     if _bypass_dcache_alignment(pointer) < pointee.width // 8:
         _op_error(name, "ptr must be naturally aligned for its pointee type")
-    byte_address = _tla_ops_gen.ptrtoint(
-        mlir_ir.IntegerType.get_signless(64), pointer.value, loc=loc
-    )
+    byte_address = _tla_ops_gen.ptrtoint(mlir_ir.IntegerType.get_signless(64), pointer.value, loc=loc)
     result = _tla_ops_gen.arch_load_bypass_dcache(pointee, byte_address, loc=loc)
     return Numeric.from_mlir_type(pointee)(result)
 
 
 @dsl_user_op
-def arch_store_bypass_dcache(
-    ptr: Pointer, value: IndexLike, *, loc: mlir_ir.Location | None = None
-) -> None:
+def arch_store_bypass_dcache(ptr: Pointer, value: IndexLike, *, loc: mlir_ir.Location | None = None) -> None:
     """Directory: System Variable Access / Architecture Helpers
 
     Description:
@@ -15685,12 +14678,8 @@ def arch_store_bypass_dcache(
     if not type(scalar).is_integer:
         _op_error(name, "value must be an integer scalar")
 
-    byte_address = _tla_ops_gen.ptrtoint(
-        mlir_ir.IntegerType.get_signless(64), pointer.value, loc=loc
-    )
-    _tla_ops_gen.arch_store_bypass_dcache(
-        byte_address, scalar.to(Int32, loc=loc).ir_value(loc=loc), loc=loc
-    )
+    byte_address = _tla_ops_gen.ptrtoint(mlir_ir.IntegerType.get_signless(64), pointer.value, loc=loc)
+    _tla_ops_gen.arch_store_bypass_dcache(byte_address, scalar.to(Int32, loc=loc).ir_value(loc=loc), loc=loc)
 
 
 # --- SIMD scalar atomics ---------------------------------------------------
@@ -15734,9 +14723,7 @@ def _atomic_scalar_operand(
         # A host literal is range-checked and emitted as the pointee type; for an
         # unsigned pointee the literal is a signless constant bridged by the cast
         # the op's operand type requires.
-        return _scalar_constant_for_element_type(
-            op_name, resolved, element_type, loc=loc
-        )
+        return _scalar_constant_for_element_type(op_name, resolved, element_type, loc=loc)
     if isinstance(resolved, Numeric):
         num = resolved
     elif isinstance(resolved, mlir_ir.Value):
@@ -15744,8 +14731,7 @@ def _atomic_scalar_operand(
     else:
         _op_error(
             op_name,
-            f"invalid argument 'value' (position 1): expected Numeric or scalar "
-            f"literal, got {_type_name(value)}",
+            f"invalid argument 'value' (position 1): expected Numeric or scalar literal, got {_type_name(value)}",
         )
     try:
         dest_cls = Numeric.from_mlir_type(element_type)
@@ -15759,9 +14745,7 @@ def _atomic_scalar_operand(
         )
     ir_value = num.ir_value(loc=loc)
     if str(ir_value.type) != str(element_type):
-        raise TlaLoweringError(
-            f"tla.{op_name} value type mismatch: expected {element_type}, got {ir_value.type}"
-        )
+        raise TlaLoweringError(f"tla.{op_name} value type mismatch: expected {element_type}, got {ir_value.type}")
     return ir_value
 
 
@@ -15788,22 +14772,17 @@ def _emit_simd_atomic(
     if token not in element_tokens:
         _op_error(
             op_name,
-            f"unsupported pointee type {token}; supported types are "
-            f"{', '.join(element_tokens)}",
+            f"unsupported pointee type {token}; supported types are {', '.join(element_tokens)}",
         )
     operand = _atomic_scalar_operand(op_name, element_type, value, loc=loc)
     old_value = emitter(element_type, p.value, operand, loc=loc)
     if str(old_value.type) != str(element_type):
-        raise TlaLoweringError(
-            f"tla.{op_name} result type mismatch: expected {element_type}, got {old_value.type}"
-        )
+        raise TlaLoweringError(f"tla.{op_name} result type mismatch: expected {element_type}, got {old_value.type}")
     return Numeric.from_mlir_type(element_type)(old_value)
 
 
 @dsl_user_op
-def arch_atomic_add(
-    ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = None
-) -> Numeric | None:
+def arch_atomic_add(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = None) -> Numeric | None:
     """Directory: System Variable Access / Architecture Helpers
     Description:
         Atomically add `value` to the element `ptr` addresses
@@ -15875,9 +14854,7 @@ def arch_atomic_add(
 
 
 @dsl_user_op
-def arch_atomic_exch(
-    ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = None
-) -> Numeric:
+def arch_atomic_exch(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = None) -> Numeric:
     """Directory: System Variable Access / Architecture Helpers
     Description:
         Atomically replace the element `ptr` addresses with `value`
@@ -16096,9 +15073,7 @@ def arch_activemask(*, loc: mlir_ir.Location | None = None) -> UInt32:
 
 
 @dsl_user_op
-def arch_vote_ballot_sync(
-    predicate: Any, *, loc: mlir_ir.Location | None = None
-) -> UInt32:
+def arch_vote_ballot_sync(predicate: Any, *, loc: mlir_ir.Location | None = None) -> UInt32:
     """Directory: System Variable Access / Architecture Helpers
     Description:
         Return a `UInt32` mask with bit `j` set when executing lane `j` has a
@@ -16279,9 +15254,7 @@ def arch_lanemask_ge(*, loc: mlir_ir.Location | None = None) -> UInt32:
 
 
 @dsl_user_op
-def arch_thread_idx(
-    *, loc: mlir_ir.Location | None = None
-) -> tuple[Int32, Int32, Int32]:
+def arch_thread_idx(*, loc: mlir_ir.Location | None = None) -> tuple[Int32, Int32, Int32]:
     """Directory: System Variable Access / Architecture Helpers
     Description:
         Return the calling thread's index `(x, y, z)` inside its thread block.
@@ -16384,8 +15357,7 @@ def _require_aiv_region(op_name: str, *, inside_vec_func: bool) -> None:
     if _runtime._has_enclosing_region("cube"):
         _op_error(
             op_name,
-            "uses the vector unit's AR register and is unavailable on the AIC; "
-            "place it inside tla.vector()",
+            "uses the vector unit's AR register and is unavailable on the AIC; place it inside tla.vector()",
         )
     if not _runtime._has_enclosing_region("vector"):
         _op_error(op_name, "must be nested inside tla.vector()")
@@ -16393,8 +15365,7 @@ def _require_aiv_region(op_name: str, *, inside_vec_func: bool) -> None:
     if in_vec_func and not inside_vec_func:
         _op_error(
             op_name,
-            "runs on the scalar unit and must be placed outside tla.vec.func, "
-            "directly in the tla.vector() region",
+            "runs on the scalar unit and must be placed outside tla.vec.func, directly in the tla.vector() region",
         )
     if in_vec_func and _runtime._in_simt_vec_func():
         _op_error(op_name, "is unavailable inside tla.vec.func(mode='simt')")
@@ -16537,8 +15508,7 @@ def _emit_arch_shuffle(
     if isinstance(operand, _WARP_SHUFFLE_REJECTED_TYPES):
         _op_error(
             api_name,
-            "does not support Bool operands; there is no 1-bit shuffle, so "
-            "shuffle an Int8 or wider value instead",
+            "does not support Bool operands; there is no 1-bit shuffle, so shuffle an Int8 or wider value instead",
         )
     if not isinstance(operand, _WARP_SHUFFLE_TYPES):
         _op_error(
@@ -16574,8 +15544,7 @@ def _emit_arch_shuffle(
         if mode != "idx" and index >= _WARP_SIZE:
             _op_error(
                 api_name,
-                f"{_SHUFFLE_INDEX_NAME[mode]} must be less than {_WARP_SIZE}; "
-                f"got {index}",
+                f"{_SHUFFLE_INDEX_NAME[mode]} must be less than {_WARP_SIZE}; got {index}",
             )
 
     ctx = loc.context if loc is not None else mlir_ir.Context.current
@@ -16586,9 +15555,7 @@ def _emit_arch_shuffle(
         results=[value_ir.type],
         attributes={
             "mode": mlir_ir.Attribute.parse(f"#tla.shuffle_mode<{mode}>", context=ctx),
-            "width": mlir_ir.IntegerAttr.get(
-                mlir_ir.IntegerType.get_signless(32, ctx), width
-            ),
+            "width": mlir_ir.IntegerAttr.get(mlir_ir.IntegerType.get_signless(32, ctx), width),
         },
         loc=loc,
     ).results[0]
@@ -16596,9 +15563,7 @@ def _emit_arch_shuffle(
 
 
 @dsl_user_op
-def arch_shuffle_sync(
-    value: Any, src_lane: Any, width: int = 32, *, loc: mlir_ir.Location | None = None
-) -> Any:
+def arch_shuffle_sync(value: Any, src_lane: Any, width: int = 32, *, loc: mlir_ir.Location | None = None) -> Any:
     """Directory: System Variable Access / Warp Functions
     Description:
         Return the `value` held by lane `src_lane` of the calling thread's warp.
@@ -16639,15 +15604,11 @@ def arch_shuffle_sync(
         ```
     """
     _require_frontend_state("arch.shuffle_sync")
-    return _emit_arch_shuffle(
-        "arch.shuffle_sync", "idx", value, src_lane, width, loc=loc
-    )
+    return _emit_arch_shuffle("arch.shuffle_sync", "idx", value, src_lane, width, loc=loc)
 
 
 @dsl_user_op
-def arch_shuffle_sync_up(
-    value: Any, delta: Any, width: int = 32, *, loc: mlir_ir.Location | None = None
-) -> Any:
+def arch_shuffle_sync_up(value: Any, delta: Any, width: int = 32, *, loc: mlir_ir.Location | None = None) -> Any:
     """Directory: System Variable Access / Warp Functions
     Description:
         Return the `value` held by the lane `delta` positions below this one.
@@ -16698,15 +15659,11 @@ def arch_shuffle_sync_up(
         ```
     """
     _require_frontend_state("arch.shuffle_sync_up")
-    return _emit_arch_shuffle(
-        "arch.shuffle_sync_up", "up", value, delta, width, loc=loc
-    )
+    return _emit_arch_shuffle("arch.shuffle_sync_up", "up", value, delta, width, loc=loc)
 
 
 @dsl_user_op
-def arch_shuffle_sync_down(
-    value: Any, delta: Any, width: int = 32, *, loc: mlir_ir.Location | None = None
-) -> Any:
+def arch_shuffle_sync_down(value: Any, delta: Any, width: int = 32, *, loc: mlir_ir.Location | None = None) -> Any:
     """Directory: System Variable Access / Warp Functions
     Description:
         Return the `value` held by the lane `delta` positions above this one.
@@ -16755,15 +15712,11 @@ def arch_shuffle_sync_down(
         ```
     """
     _require_frontend_state("arch.shuffle_sync_down")
-    return _emit_arch_shuffle(
-        "arch.shuffle_sync_down", "down", value, delta, width, loc=loc
-    )
+    return _emit_arch_shuffle("arch.shuffle_sync_down", "down", value, delta, width, loc=loc)
 
 
 @dsl_user_op
-def arch_shuffle_sync_bfly(
-    value: Any, lane_mask: Any, width: int = 32, *, loc: mlir_ir.Location | None = None
-) -> Any:
+def arch_shuffle_sync_bfly(value: Any, lane_mask: Any, width: int = 32, *, loc: mlir_ir.Location | None = None) -> Any:
     """Directory: System Variable Access / Warp Functions
     Description:
         Return the `value` held by the lane whose id is this one's XOR
@@ -16816,9 +15769,7 @@ def arch_shuffle_sync_bfly(
         ```
     """
     _require_frontend_state("arch.shuffle_sync_bfly")
-    return _emit_arch_shuffle(
-        "arch.shuffle_sync_bfly", "bfly", value, lane_mask, width, loc=loc
-    )
+    return _emit_arch_shuffle("arch.shuffle_sync_bfly", "bfly", value, lane_mask, width, loc=loc)
 
 
 @dsl_user_op
@@ -16910,9 +15861,7 @@ def arch_get_system_cycle(*, loc: mlir_ir.Location | None = None) -> Int64:
 
 
 @dsl_user_op
-def arch_thread_block_dim(
-    *, loc: mlir_ir.Location | None = None
-) -> tuple[Int32, Int32, Int32]:
+def arch_thread_block_dim(*, loc: mlir_ir.Location | None = None) -> tuple[Int32, Int32, Int32]:
     """Directory: System Variable Access / Architecture Helpers
     Description:
         Return the enclosing thread block's `(x, y, z)` extents.
@@ -17037,13 +15986,10 @@ def arch_get_capacity_in_bytes(mem_scope: AddressSpace) -> int:
     )
 
     if not isinstance(mem_scope, AddressSpace) or mem_scope not in _ON_CHIP_SCOPES:
-        supported = ", ".join(
-            f"tla.AddressSpace.{scope.name.upper()}" for scope in _ON_CHIP_SCOPES
-        )
+        supported = ", ".join(f"tla.AddressSpace.{scope.name.upper()}" for scope in _ON_CHIP_SCOPES)
         _op_error(
             "arch.get_capacity_in_bytes",
-            f"expected a tla.arch memory-scope token ({supported}); got "
-            f"{_type_name(mem_scope)}",
+            f"expected a tla.arch memory-scope token ({supported}); got {_type_name(mem_scope)}",
         )
     return get_localmem_capacity_bytes(mem_scope.name.upper())
 
@@ -17115,8 +16061,7 @@ def allocate(
     if mem_scope in (AddressSpace.generic, AddressSpace.gm):
         _op_error(
             "allocate",
-            "invalid argument 'mem_scope' (position 2): expected on-chip AddressSpace "
-            "(l1, l0a, l0b, l0c, ub, biasbuf)",
+            "invalid argument 'mem_scope' (position 2): expected on-chip AddressSpace (l1, l0a, l0b, l0c, ub, biasbuf)",
         )
     align = _resolve_allocation_alignment("allocate", mem_scope, align)
     size_bytes = _round_up(
@@ -17185,9 +16130,7 @@ def arch_get_dyn_ub(
 
     ctx = loc.context if loc is not None else mlir_ir.Context.current
     ptr_ty = PtrType.get(dtype.mlir_type(ctx), str(AddressSpace.ub), align, context=ctx)
-    op = mlir_ir.Operation.create(
-        "tla.dynamic_ub_base", operands=[], results=[ptr_ty], loc=loc
-    )
+    op = mlir_ir.Operation.create("tla.dynamic_ub_base", operands=[], results=[ptr_ty], loc=loc)
     # No alloc_size_bytes: the extent is not known here, and claiming one would
     # let the scratch planner believe it owns bytes it has not reserved.
     return _Pointer(op.results[0])
@@ -17197,9 +16140,7 @@ def _emit_arch_bit_op(name: str, mode: str, value: Any, *, loc) -> Int64:
     _require_frontend_state(name)
     _require_core_region(name)
     operand = _as_u64_bit_operand(name, value, loc=loc)
-    result = _tla_ops_gen.scalar_bit_op(
-        mlir_ir.IntegerType.get_signless(64), operand, mode, loc=loc
-    )
+    result = _tla_ops_gen.scalar_bit_op(mlir_ir.IntegerType.get_signless(64), operand, mode, loc=loc)
     return Int64(result)
 
 
@@ -17398,9 +16339,7 @@ def _bare_int_ssa_width(value: mlir_ir.Value, *, op_name: str, what: str) -> int
     return int_type.width
 
 
-def _wrap_bare_uint_ssa(
-    value: mlir_ir.Value, width: int, *, what: str, loc: mlir_ir.Location | None
-) -> Numeric:
+def _wrap_bare_uint_ssa(value: mlir_ir.Value, width: int, *, what: str, loc: mlir_ir.Location | None) -> Numeric:
     """Wrap a bare integer SSA as ``UInt32`` / ``UInt64`` of ``width``.
 
     A bare value carries no signedness, so it is read as an unsigned bit
@@ -17500,29 +16439,22 @@ def _fast_div_divisor_numeric(divisor: Any, *, loc: mlir_ir.Location | None) -> 
         return UInt64(resolved)
 
     if isinstance(resolved, mlir_ir.Value):
-        value_width = _bare_int_ssa_width(
-            resolved, op_name="fast_div_get_divisor", what="divisor"
-        )
+        value_width = _bare_int_ssa_width(resolved, op_name="fast_div_get_divisor", what="divisor")
         if value_width > 64:
             _op_error(
                 "fast_div_get_divisor",
                 f"divisor width {value_width} is wider than 64 bits",
             )
         target_width = 32 if value_width <= 32 else 64
-        return _wrap_bare_uint_ssa(
-            resolved, target_width, what="fast_div_get_divisor divisor", loc=loc
-        )
+        return _wrap_bare_uint_ssa(resolved, target_width, what="fast_div_get_divisor divisor", loc=loc)
 
     _op_error(
         "fast_div_get_divisor",
-        "divisor must be a UInt32/UInt64 scalar or a Python int, "
-        f"got {_type_name(divisor)}",
+        f"divisor must be a UInt32/UInt64 scalar or a Python int, got {_type_name(divisor)}",
     )
 
 
-def _as_unsigned_view(
-    value: mlir_ir.Value, width: int, *, loc: mlir_ir.Location | None = None
-) -> mlir_ir.Value:
+def _as_unsigned_view(value: mlir_ir.Value, width: int, *, loc: mlir_ir.Location | None = None) -> mlir_ir.Value:
     """View a signless ``i<width>`` SSA value as its unsigned ``ui<width>``.
 
     ``arith.bitcast`` does not accept an unsigned result type, so the same-bit
@@ -17549,9 +16481,7 @@ def _numeric_to_signless_int(
     return _as_signless_int_ssa(value.ir_value(loc=loc), width, what=what, loc=loc)
 
 
-def _emit_fast_div_divisor(
-    divisor: Numeric, *, loc: mlir_ir.Location | None
-) -> tuple[mlir_ir.Value, mlir_ir.Value]:
+def _emit_fast_div_divisor(divisor: Numeric, *, loc: mlir_ir.Location | None) -> tuple[mlir_ir.Value, mlir_ir.Value]:
     """Emit ``tla.scalar_fast_div_divisor``; return the signless results.
 
     The raw ``i<width>`` results are returned so the SIMD fast div/mod ops can
@@ -17560,16 +16490,12 @@ def _emit_fast_div_divisor(
     """
     width = type(divisor).width
     int_type = mlir_ir.IntegerType.get_signless(width)
-    operand = _numeric_to_signless_int(
-        divisor, width, what="fast_div_get_divisor divisor", loc=loc
-    )
+    operand = _numeric_to_signless_int(divisor, width, what="fast_div_get_divisor divisor", loc=loc)
     values = _tla_ops_gen.scalar_fast_div_divisor(int_type, int_type, operand, loc=loc)
     return values[0], values[1]
 
 
-def _fast_div_dividend_numeric(
-    value: Any, width: int, *, loc: mlir_ir.Location | None
-) -> Numeric:
+def _fast_div_dividend_numeric(value: Any, width: int, *, loc: mlir_ir.Location | None) -> Numeric:
     """Coerce a fast-division dividend to ``UInt32`` / ``UInt64``.
 
     The dividend is forced to the divisor's width: a narrower integer widens, a
@@ -17594,15 +16520,12 @@ def _fast_div_dividend_numeric(
         if type(resolved).width > width:
             _op_error(
                 _FAST_DIVMOD_OP,
-                f"dividend is {type(resolved).width}-bit, wider than the "
-                f"{width}-bit divisor",
+                f"dividend is {type(resolved).width}-bit, wider than the {width}-bit divisor",
             )
         host = resolved.value
         if isinstance(host, int) and not isinstance(host, bool):
             if not 0 <= host <= limit:
-                _op_error(
-                    _FAST_DIVMOD_OP, f"dividend must be in [0, {limit}], got {host}"
-                )
+                _op_error(_FAST_DIVMOD_OP, f"dividend must be in [0, {limit}], got {host}")
             return target(host)
         if isinstance(resolved, target):
             return resolved
@@ -17616,28 +16539,21 @@ def _fast_div_dividend_numeric(
 
     if isinstance(resolved, int) and not isinstance(resolved, bool):
         if not 0 <= resolved <= limit:
-            _op_error(
-                _FAST_DIVMOD_OP, f"dividend must be in [0, {limit}], got {resolved}"
-            )
+            _op_error(_FAST_DIVMOD_OP, f"dividend must be in [0, {limit}], got {resolved}")
         return target(resolved)
 
     if isinstance(resolved, mlir_ir.Value):
-        value_width = _bare_int_ssa_width(
-            resolved, op_name=_FAST_DIVMOD_OP, what="dividend"
-        )
+        value_width = _bare_int_ssa_width(resolved, op_name=_FAST_DIVMOD_OP, what="dividend")
         if value_width > width:
             _op_error(
                 _FAST_DIVMOD_OP,
                 f"dividend is {value_width}-bit, wider than the {width}-bit divisor",
             )
-        return _wrap_bare_uint_ssa(
-            resolved, width, what="fast_divmod dividend", loc=loc
-        )
+        return _wrap_bare_uint_ssa(resolved, width, what="fast_divmod dividend", loc=loc)
 
     _op_error(
         _FAST_DIVMOD_OP,
-        "dividend must be a UInt32/UInt64 scalar or a Python int, "
-        f"got {_type_name(value)}",
+        f"dividend must be a UInt32/UInt64 scalar or a Python int, got {_type_name(value)}",
     )
 
 
@@ -17659,9 +16575,7 @@ class FastDivDivisor:
         self.divisor_mlir: Numeric = _fast_div_divisor_numeric(divisor, loc=loc)
         width = type(self.divisor_mlir).width
         target = UInt32 if width == 32 else UInt64
-        self._magic_ssa, self._shift_ssa = _emit_fast_div_divisor(
-            self.divisor_mlir, loc=loc
-        )
+        self._magic_ssa, self._shift_ssa = _emit_fast_div_divisor(self.divisor_mlir, loc=loc)
         self._magic = target(_as_unsigned_view(self._magic_ssa, width, loc=loc))
         self._shift = target(_as_unsigned_view(self._shift_ssa, width, loc=loc))
 
@@ -17681,9 +16595,7 @@ class FastDivDivisor:
         return self.divisor_mlir
 
     @dsl_user_op
-    def __rfloordiv__(
-        self, dividend: Any, *, loc: mlir_ir.Location | None = None
-    ) -> Numeric:
+    def __rfloordiv__(self, dividend: Any, *, loc: mlir_ir.Location | None = None) -> Numeric:
         """Fast ``dividend // divisor`` using this pair (SIMD: ``x // fd``).
 
         The dividend must fit the divisor's width and be at most ``INT32_MAX``
@@ -17698,9 +16610,7 @@ class FastDivDivisor:
         int_type = mlir_ir.IntegerType.get_signless(width)
         quotient = _tla_ops_gen.scalar_simd_fast_div(
             int_type,
-            _numeric_to_signless_int(
-                value, width, what="fast_divmod dividend", loc=loc
-            ),
+            _numeric_to_signless_int(value, width, what="fast_divmod dividend", loc=loc),
             self._magic_ssa,
             self._shift_ssa,
             loc=loc,
@@ -17708,9 +16618,7 @@ class FastDivDivisor:
         return target(_as_unsigned_view(quotient, width, loc=loc))
 
     @dsl_user_op
-    def __rmod__(
-        self, dividend: Any, *, loc: mlir_ir.Location | None = None
-    ) -> Numeric:
+    def __rmod__(self, dividend: Any, *, loc: mlir_ir.Location | None = None) -> Numeric:
         """Fast ``dividend % divisor`` using this pair (SIMD: ``x % fd``).
 
         Same dividend/divisor domain as ``__rfloordiv__``. Returns a `UInt32` /
@@ -17724,12 +16632,8 @@ class FastDivDivisor:
         int_type = mlir_ir.IntegerType.get_signless(width)
         remainder = _tla_ops_gen.scalar_simd_fast_mod(
             int_type,
-            _numeric_to_signless_int(
-                value, width, what="fast_divmod dividend", loc=loc
-            ),
-            _numeric_to_signless_int(
-                self.divisor_mlir, width, what="fast_divmod divisor", loc=loc
-            ),
+            _numeric_to_signless_int(value, width, what="fast_divmod dividend", loc=loc),
+            _numeric_to_signless_int(self.divisor_mlir, width, what="fast_divmod divisor", loc=loc),
             self._magic_ssa,
             self._shift_ssa,
             loc=loc,
@@ -17738,9 +16642,7 @@ class FastDivDivisor:
 
 
 @dsl_user_op
-def fast_div_get_divisor(
-    divisor: Any, *, loc: mlir_ir.Location | None = None
-) -> FastDivDivisor:
+def fast_div_get_divisor(divisor: Any, *, loc: mlir_ir.Location | None = None) -> FastDivDivisor:
     """Directory: Scalar Compute
 
     Description:
@@ -17826,9 +16728,7 @@ def make_ptr(
         ptr = tla.make_ptr(tla.Float16, addr, mem_space=tla.AddressSpace.gm)
         ```
     """
-    if dtype is not None and (
-        not isinstance(dtype, type) or not issubclass(dtype, Numeric) or not dtype.dtype
-    ):
+    if dtype is not None and (not isinstance(dtype, type) or not issubclass(dtype, Numeric) or not dtype.dtype):
         _op_error("make_ptr", f"expects dtype to be a type of Numeric, but got {dtype}")
     dt = Int8 if dtype is None else dtype
 
@@ -17836,17 +16736,14 @@ def make_ptr(
         if not isinstance(value, int):
             _op_error(
                 "make_ptr",
-                "outside a kernel, value must be a Python int device address; "
-                f"got {type(value).__name__}",
+                f"outside a kernel, value must be a Python int device address; got {type(value).__name__}",
             )
         if not isinstance(mem_space, AddressSpace):
             _op_error(
                 "make_ptr",
                 f"expects mem_space to be AddressSpace, got {type(mem_space).__name__}",
             )
-        return _Pointer._from_host(
-            dt, int(value), mem_space, assumed_align=assumed_align
-        )
+        return _Pointer._from_host(dt, int(value), mem_space, assumed_align=assumed_align)
 
     _require_frontend_state("make_ptr")
     ctx = loc.context if loc is not None else mlir_ir.Context()
@@ -17894,26 +16791,20 @@ def recast_ptr(
     _require_frontend_state("recast_ptr")
     _require_category("recast_ptr", "ptr", ptr, "pointer", 0)
     if not isinstance(dtype, type) or not issubclass(dtype, Numeric) or not dtype.dtype:
-        _op_error(
-            "recast_ptr", f"expects dtype to be a type of Numeric, but got {dtype}"
-        )
+        _op_error("recast_ptr", f"expects dtype to be a type of Numeric, but got {dtype}")
     ctx = loc.context if loc is not None else mlir_ir.Context()
     alloc_size_bytes = getattr(ptr, "_alloc_size_bytes", None)
     p = _coerce_pointer_arg(ptr)
     src_ty = p._ptr_ty
     new_pointee = dtype.mlir_type(ctx)
-    out_ptr_ty = PtrType.get(
-        new_pointee, src_ty.addrspace, src_ty.alignment, context=ctx
-    )
+    out_ptr_ty = PtrType.get(new_pointee, src_ty.addrspace, src_ty.alignment, context=ctx)
     return _Pointer(
         _tla_ops_gen.recast_ptr(out_ptr_ty, p.value, loc=loc, ip=None),
         alloc_size_bytes=alloc_size_bytes,
     )
 
 
-def _emit_tensor_ptr(
-    source: mlir_ir.Value, loc: mlir_ir.Location | None = None
-) -> _Pointer:
+def _emit_tensor_ptr(source: mlir_ir.Value, loc: mlir_ir.Location | None = None) -> _Pointer:
     """Emit ``tla.tensor_ptr`` extracting the backing ``!tla.ptr`` of a tensor value.
 
     Shared by :meth:`catlass.tla.tensor._Tensor.ptr` and the execution-mode
@@ -17931,9 +16822,7 @@ def _emit_tensor_ptr(
     return _Pointer(op.results[0])
 
 
-def _emit_tensor_ptr_with_coord(
-    source: mlir_ir.Value, loc: mlir_ir.Location | None = None
-) -> _Pointer:
+def _emit_tensor_ptr_with_coord(source: mlir_ir.Value, loc: mlir_ir.Location | None = None) -> _Pointer:
     """Emit ``tla.tensor_ptr_with_coord``: the view-start address of a tensor.
 
     The result is the address element ``t[0]`` of the view accesses --
@@ -18124,8 +17013,8 @@ arch._set("ColumnMajor", _LayoutTag("ColumnMajor"))
 arch._set("L0Clayout", _LayoutTag("L0Clayout"))
 arch._set("zNUnAlign", _LayoutTag("zNUnAlign"))
 arch._set("VectorLayout", _LayoutTag("VectorLayout"))
-from .dsl import C1V1 as _C1V1
-from .dsl import C1V2 as _C1V2
+from .dsl import C1V1 as _C1V1  # noqa: E402
+from .dsl import C1V2 as _C1V2  # noqa: E402
 
 arch._set("C1V1", _C1V1)
 arch._set("C1V2", _C1V2)
@@ -18171,9 +17060,7 @@ _MASK_PATTERN_TOKENS = (
 )
 
 
-def _mask_elem_type(
-    op_name: str, dtype: Any, loc: mlir_ir.Location | None
-) -> mlir_ir.Type:
+def _mask_elem_type(op_name: str, dtype: Any, loc: mlir_ir.Location | None) -> mlir_ir.Type:
     """Resolve a mask ``dtype`` (Numeric type or mlir.ir.Type) to an element type.
 
     The element width fixes the mask lane count (256 bytes / dtype size).
@@ -18246,15 +17133,9 @@ def create_mask(
     _require_frontend_state("create_mask")
     _runtime._require_enclosing_region("create_mask", "vec.func")
     elem_type = _mask_elem_type("create_mask", dtype, loc)
-    mask_ty = _mask_ssa_type_for_element_type(_dtype_to_str(elem_type)).to_mlir_type(
-        elem_type.context
-    )
+    mask_ty = _mask_ssa_type_for_element_type(_dtype_to_str(elem_type)).to_mlir_type(elem_type.context)
     token = pattern._token if isinstance(pattern, _MaskPattern) else str(pattern)
-    return MaskSSA(
-        _tla_ops_gen.create_mask(
-            mask_ty, pattern=token, dtype=mlir_ir.TypeAttr.get(elem_type), loc=loc
-        )
-    )
+    return MaskSSA(_tla_ops_gen.create_mask(mask_ty, pattern=token, dtype=mlir_ir.TypeAttr.get(elem_type), loc=loc))
 
 
 @dsl_user_op
@@ -18287,9 +17168,7 @@ def update_mask(
     _runtime._require_enclosing_region("update_mask", "vec.func")
     elem_type = _mask_elem_type("update_mask", dtype, loc)
     true_shape_value = _as_index_value(true_shape)
-    mask_ty = _mask_ssa_type_for_element_type(_dtype_to_str(elem_type)).to_mlir_type(
-        elem_type.context
-    )
+    mask_ty = _mask_ssa_type_for_element_type(_dtype_to_str(elem_type)).to_mlir_type(elem_type.context)
     index_ty = mlir_ir.IndexType.get()
     mask_value, new_true_shape = _tla_ops_gen.update_mask(
         mask_ty, index_ty, true_shape_value, mlir_ir.TypeAttr.get(elem_type), loc=loc
@@ -18307,8 +17186,7 @@ def _generate_mask_offset_limit(op_name: str, element_type: str) -> int:
     if element_bytes not in (2, 4):
         _op_error(
             op_name,
-            f"unsupported source element type {element_type}; "
-            "generate_mask only supports 16- and 32-bit elements",
+            f"unsupported source element type {element_type}; generate_mask only supports 16- and 32-bit elements",
         )
     return _GENERATE_MASK_OFFSET_LIMITS[element_bytes * 8]
 
@@ -18351,13 +17229,9 @@ def _emit_extern_call(
         )
 
     operands: list[mlir_ir.Value] = []
-    for position, (arg, expected) in enumerate(
-        zip(args, extern_function.arg_types, strict=True)
-    ):
+    for position, (arg, expected) in enumerate(zip(args, extern_function.arg_types, strict=True)):
         if isinstance(expected, TlaVectorSSATypeDescriptor):
-            _require_category(
-                "extern", f"argument {position}", arg, "vector_ssa", position
-            )
+            _require_category("extern", f"argument {position}", arg, "vector_ssa", position)
             value = _as_value(arg)
             actual = _vector_ssa_type_for_mlir_value(value)
             if actual != expected:
@@ -18371,8 +17245,7 @@ def _emit_extern_call(
             # Pointer case: get and validate ptr type, pointee type and address space.
             resolved = _resolve_bound_value(arg)
             if isinstance(arg, Tensor) or (
-                isinstance(resolved, mlir_ir.Value)
-                and _tla_type_bridge.type_is_tensor(resolved.type)
+                isinstance(resolved, mlir_ir.Value) and _tla_type_bridge.type_is_tensor(resolved.type)
             ):
                 _op_error(
                     "extern",
@@ -18443,14 +17316,8 @@ def _emit_extern_call(
         )
 
     # Create the call op and record it in usage.
-    result_types = (
-        [extern_function.return_type.to_mlir_type()]
-        if extern_function.return_type is not None
-        else []
-    )
-    call_op = _tla_ops_gen.CallExternOp(
-        result_types, extern_function.symbol, operands, loc=loc
-    ).operation
+    result_types = [extern_function.return_type.to_mlir_type()] if extern_function.return_type is not None else []
+    call_op = _tla_ops_gen.CallExternOp(result_types, extern_function.symbol, operands, loc=loc).operation
     if usage is None:
         usage = _ExternUsage(function=extern_function)
         state.extern_usages[extern_function.symbol] = usage
@@ -18465,10 +17332,7 @@ for _mask_pattern_token in _MASK_PATTERN_TOKENS:
     _mask_namespace._set(_mask_pattern_token, _MaskPattern(_mask_pattern_token))
 
 
-def __getattr__(name: str) -> Any:
-    if name == "mask":
-        return _mask_namespace
-    raise AttributeError(name)
+mask = _mask_namespace
 
 
 def _resolve_arch_layout_tag(value: Any | None, *, for_op: str) -> str:
@@ -18479,8 +17343,7 @@ def _resolve_arch_layout_tag(value: Any | None, *, for_op: str) -> str:
         return token
     if not isinstance(value, _LayoutTag):
         raise TypeError(
-            f"{for_op}: layout_tag must be a tla.arch layout sentinel "
-            f"(e.g. tla.arch.RowMajor); got {_type_name(value)}"
+            f"{for_op}: layout_tag must be a tla.arch layout sentinel (e.g. tla.arch.RowMajor); got {_type_name(value)}"
         )
     token = _name_token(value)
     if token is None:
@@ -18714,9 +17577,7 @@ _ast_preprocessor._register_trusted_lazy_callables(
     tuple(
         value
         for value in globals().values()
-        if callable(value)
-        and getattr(value, "__module__", None) == __name__
-        and not inspect.isclass(value)
+        if callable(value) and getattr(value, "__module__", None) == __name__ and not inspect.isclass(value)
     )
     + (_runtime.const_expr,),
     _dsl_module,
@@ -18734,7 +17595,6 @@ _tla_ast_decorators._register_trusted_dsl_types(
         candidate
         for namespace in (globals(), vars(_dsl_typing))
         for candidate in namespace.values()
-        if isinstance(candidate, type)
-        and getattr(candidate, "__module__", None) in _TRUSTED_DSL_TYPE_MODULES
+        if isinstance(candidate, type) and getattr(candidate, "__module__", None) in _TRUSTED_DSL_TYPE_MODULES
     )
 )

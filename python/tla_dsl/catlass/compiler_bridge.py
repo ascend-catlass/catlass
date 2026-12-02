@@ -85,8 +85,7 @@ class BridgeLoweringError(RuntimeError):
         """Render bridge diagnostics without hiding their structured payload."""
 
         rendered = "\n".join(
-            render_bridge_diagnostic(diagnostic, input_mlir=self.input_mlir)
-            for diagnostic in self.diagnostics
+            render_bridge_diagnostic(diagnostic, input_mlir=self.input_mlir) for diagnostic in self.diagnostics
         )
         if not rendered:
             rendered = str(self.args[0])
@@ -98,9 +97,7 @@ class BridgeLoweringError(RuntimeError):
         return self.format(verbose=verbose_errors_enabled())
 
 
-def render_bridge_diagnostic(
-    diagnostic: BridgeDiagnostic, *, input_mlir: str = ""
-) -> str:
+def render_bridge_diagnostic(diagnostic: BridgeDiagnostic, *, input_mlir: str = "") -> str:
     """Format a compiler record with its preferred provenance source frame."""
 
     if diagnostic.message:
@@ -163,15 +160,9 @@ class KernelAbiScalarDescriptor:
     def __post_init__(self) -> None:
         if not isinstance(self.category, KernelAbiScalarCategory):
             raise ValueError("kernel ABI scalar descriptor has an invalid category")
-        if self.integer_signedness is not None and not isinstance(
-            self.integer_signedness, KernelAbiIntegerSignedness
-        ):
-            raise ValueError(
-                "kernel ABI scalar descriptor has invalid integer signedness"
-            )
-        if self.float_format is not None and not isinstance(
-            self.float_format, KernelAbiFloatFormat
-        ):
+        if self.integer_signedness is not None and not isinstance(self.integer_signedness, KernelAbiIntegerSignedness):
+            raise ValueError("kernel ABI scalar descriptor has invalid integer signedness")
+        if self.float_format is not None and not isinstance(self.float_format, KernelAbiFloatFormat):
             raise ValueError("kernel ABI scalar descriptor has an invalid float format")
         if self.category is KernelAbiScalarCategory.INTEGER:
             if self.bit_width not in (1, 8, 16, 32, 64):
@@ -179,11 +170,7 @@ class KernelAbiScalarDescriptor:
             if self.integer_signedness is None or self.float_format is not None:
                 raise ValueError("kernel ABI integer scalar descriptor is incoherent")
         elif self.category is KernelAbiScalarCategory.INDEX:
-            if (
-                self.bit_width != 64
-                or self.integer_signedness is not None
-                or self.float_format is not None
-            ):
+            if self.bit_width != 64 or self.integer_signedness is not None or self.float_format is not None:
                 raise ValueError("kernel ABI index scalar descriptor is incoherent")
         elif self.category is KernelAbiScalarCategory.FLOAT:
             expected_width = {
@@ -238,9 +225,7 @@ def kernel_abi_from_dict(value: Mapping[str, Any] | None) -> KernelAbiLayout | N
                     integer_signedness=(
                         None
                         if scalar_value.get("integer_signedness") is None
-                        else KernelAbiIntegerSignedness(
-                            str(scalar_value["integer_signedness"])
-                        )
+                        else KernelAbiIntegerSignedness(str(scalar_value["integer_signedness"]))
                     ),
                     float_format=(
                         None
@@ -251,22 +236,16 @@ def kernel_abi_from_dict(value: Mapping[str, Any] | None) -> KernelAbiLayout | N
             except (KeyError, TypeError, ValueError) as exc:
                 raise ValueError("Invalid kernel ABI scalar descriptor.") from exc
         if kind is KernelAbiArgumentKind.POINTER and scalar is not None:
-            raise ValueError(
-                "Kernel ABI pointer argument cannot have a scalar descriptor."
-            )
+            raise ValueError("Kernel ABI pointer argument cannot have a scalar descriptor.")
         if kind is KernelAbiArgumentKind.SCALAR and scalar is None:
             raise ValueError("Kernel ABI scalar argument requires a scalar descriptor.")
         if kind is KernelAbiArgumentKind.MEMREF_FIELD and scalar is not None:
-            raise ValueError(
-                "Kernel ABI memref_field argument cannot have a scalar descriptor."
-            )
+            raise ValueError("Kernel ABI memref_field argument cannot have a scalar descriptor.")
         storage_size = int(arg["storage_size"])
         if kind is KernelAbiArgumentKind.POINTER and storage_size != 8:
             raise ValueError("Kernel ABI pointer argument has invalid storage size.")
         if kind is KernelAbiArgumentKind.MEMREF_FIELD and storage_size != 8:
-            raise ValueError(
-                "Kernel ABI memref_field argument has invalid storage size."
-            )
+            raise ValueError("Kernel ABI memref_field argument has invalid storage size.")
         field_value = arg.get("field")
         if kind is KernelAbiArgumentKind.MEMREF_FIELD:
             if field_value is None:
@@ -275,15 +254,9 @@ def kernel_abi_from_dict(value: Mapping[str, Any] | None) -> KernelAbiLayout | N
         else:
             field = None
         if scalar is not None:
-            expected_size = (
-                8
-                if scalar.category is KernelAbiScalarCategory.INDEX
-                else max(1, scalar.bit_width // 8)
-            )
+            expected_size = 8 if scalar.category is KernelAbiScalarCategory.INDEX else max(1, scalar.bit_width // 8)
             if storage_size != expected_size:
-                raise ValueError(
-                    "Kernel ABI scalar descriptor and storage size are inconsistent."
-                )
+                raise ValueError("Kernel ABI scalar descriptor and storage size are inconsistent.")
         abi_index = int(arg["index"])
         logical_raw = arg.get("logical_index")
         logical_index = abi_index if logical_raw is None else int(logical_raw)
@@ -318,9 +291,7 @@ def kernel_abi_to_dict(layout: KernelAbiLayout | None) -> dict[str, Any] | None:
         "arguments": [
             {
                 "index": arg.index,
-                "logical_index": (
-                    arg.index if arg.logical_index is None else arg.logical_index
-                ),
+                "logical_index": (arg.index if arg.logical_index is None else arg.logical_index),
                 "kind": arg.kind.value,
                 "field": arg.field,
                 "scalar": (
@@ -330,15 +301,9 @@ def kernel_abi_to_dict(layout: KernelAbiLayout | None) -> dict[str, Any] | None:
                         "category": arg.scalar.category.value,
                         "bit_width": arg.scalar.bit_width,
                         "integer_signedness": (
-                            None
-                            if arg.scalar.integer_signedness is None
-                            else arg.scalar.integer_signedness.value
+                            None if arg.scalar.integer_signedness is None else arg.scalar.integer_signedness.value
                         ),
-                        "float_format": (
-                            None
-                            if arg.scalar.float_format is None
-                            else arg.scalar.float_format.value
-                        ),
+                        "float_format": (None if arg.scalar.float_format is None else arg.scalar.float_format.value),
                     }
                 ),
                 "mlir_type": arg.mlir_type,
@@ -374,14 +339,10 @@ def _bridge_diagnostic(value: Any) -> BridgeDiagnostic:
     """Decode the bridge's location-preserving diagnostic envelope."""
 
     if not isinstance(value, Mapping):
-        return BridgeDiagnostic(
-            severity="error", message=str(value), rendered=str(value)
-        )
+        return BridgeDiagnostic(severity="error", message=str(value), rendered=str(value))
     locations: list[BridgeSourceLocation] = []
     raw_locations = value.get("locations", ())
-    if not isinstance(raw_locations, Sequence) or isinstance(
-        raw_locations, (str, bytes, bytearray)
-    ):
+    if not isinstance(raw_locations, Sequence) or isinstance(raw_locations, (str, bytes, bytearray)):
         raw_locations = ()
     for raw_location in raw_locations:
         if not isinstance(raw_location, Mapping):
@@ -447,17 +408,11 @@ def lower_tlair_module_to_mlir(
     pass_ir_dump = str(result.get("pass_ir_dump", ""))
     if result.get("success", True) is False:
         raw_diagnostics = result.get("diagnostics", ())
-        if not isinstance(raw_diagnostics, Sequence) or isinstance(
-            raw_diagnostics, (str, bytes, bytearray)
-        ):
+        if not isinstance(raw_diagnostics, Sequence) or isinstance(raw_diagnostics, (str, bytes, bytearray)):
             raw_diagnostics = ()
         raise BridgeLoweringError(
             str(result.get("error", "Failed to run Tla pipeline.")),
-            diagnostics=tuple(
-                _bridge_diagnostic(value)
-                for value in raw_diagnostics
-                if value is not None
-            ),
+            diagnostics=tuple(_bridge_diagnostic(value) for value in raw_diagnostics if value is not None),
             pass_ir_dump=pass_ir_dump,
             input_mlir=input_mlir,
         )

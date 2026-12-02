@@ -42,11 +42,7 @@ class _RuntimeArgumentProxy:
         from ...base_dsl.op import _capture_user_loc
         from ...core_api import _as_value, _emit_tensor_ptr
 
-        loc = (
-            _capture_user_loc()
-            if runtime._current_frontend_state() is not None
-            else None
-        )
+        loc = _capture_user_loc() if runtime._current_frontend_state() is not None else None
         return _emit_tensor_ptr(_as_value(self), loc)
 
     @property
@@ -56,11 +52,7 @@ class _RuntimeArgumentProxy:
         from ...base_dsl.op import _capture_user_loc
         from ...core_api import _as_value, _emit_tensor_ptr_with_coord
 
-        loc = (
-            _capture_user_loc()
-            if runtime._current_frontend_state() is not None
-            else None
-        )
+        loc = _capture_user_loc() if runtime._current_frontend_state() is not None else None
         return _emit_tensor_ptr_with_coord(_as_value(self), loc)
 
     def _metadata(self, field: str) -> Any:
@@ -88,11 +80,7 @@ class _RuntimeArgumentProxy:
 
         # ``_Tensor.__getitem__`` resolves the proxy through frontend state.
         # Keep the location capture here so diagnostics point at user code.
-        loc = (
-            _capture_user_loc()
-            if runtime._current_frontend_state() is not None
-            else None
-        )
+        loc = _capture_user_loc() if runtime._current_frontend_state() is not None else None
         return _Tensor.__getitem__(self, crd, loc=loc)
 
     def __setitem__(self, crd: Any, data: Any) -> None:
@@ -101,11 +89,7 @@ class _RuntimeArgumentProxy:
         from ...base_dsl.op import _capture_user_loc
         from ...tla.tensor import _Tensor
 
-        loc = (
-            _capture_user_loc()
-            if runtime._current_frontend_state() is not None
-            else None
-        )
+        loc = _capture_user_loc() if runtime._current_frontend_state() is not None else None
         return _Tensor.__setitem__(self, crd, data, loc=loc)
 
 

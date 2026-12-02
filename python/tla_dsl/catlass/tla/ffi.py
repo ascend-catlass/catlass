@@ -47,10 +47,7 @@ _EXTERN_REGISTER_DTYPES = _FULL_REGISTER_DTYPES - {"i1"}
 def _full_register_type(element_type: str) -> TlaVectorSSATypeDescriptor:
     """Describe a full 256-byte VectorSSA of ``element_type`` (includes Bool)."""
     if element_type not in _FULL_REGISTER_DTYPES:
-        raise TypeError(
-            "VectorSSA annotations support Bool, Float16, BFloat16, "
-            "Float32 and Int/UInt8/16/32/64"
-        )
+        raise TypeError("VectorSSA annotations support Bool, Float16, BFloat16, Float32 and Int/UInt8/16/32/64")
     elem_bytes = dtype_size_bytes(element_type)
     return TlaVectorSSATypeDescriptor(256 // elem_bytes, element_type)
 
@@ -58,10 +55,7 @@ def _full_register_type(element_type: str) -> TlaVectorSSATypeDescriptor:
 def _extern_register_type(element_type: str) -> TlaVectorSSATypeDescriptor:
     """Like :func:`_full_register_type`, but rejects Bool (not an extern ABI)."""
     if element_type not in _EXTERN_REGISTER_DTYPES:
-        raise TypeError(
-            "extern VectorSSA annotations support Float16, BFloat16, "
-            "Float32 and Int/UInt8/16/32/64"
-        )
+        raise TypeError("extern VectorSSA annotations support Float16, BFloat16, Float32 and Int/UInt8/16/32/64")
     return _full_register_type(element_type)
 
 
@@ -103,11 +97,7 @@ def _validate_arg_type(annotation: object, *, parameter: str) -> ExternArgType:
         return annotation
     if isinstance(annotation, TypedPointer):
         return annotation
-    if (
-        isinstance(annotation, type)
-        and issubclass(annotation, Numeric)
-        and annotation.dtype
-    ):
+    if isinstance(annotation, type) and issubclass(annotation, Numeric) and annotation.dtype:
         return annotation
     raise TypeError(
         "tla.extern parameter annotations must be Pointer[dtype, memory_space], "
@@ -197,22 +187,10 @@ def extern(
     def decorator(fn: Callable[..., object]) -> ExternFunction:
         signature = inspect.signature(fn)
         hints = get_type_hints(fn)
-        symbol = (
-            explicit_symbol
-            if explicit_symbol is not None
-            else _validate_symbol(fn.__name__)
-        )
+        symbol = explicit_symbol if explicit_symbol is not None else _validate_symbol(fn.__name__)
         source_file = inspect.getsourcefile(fn)
-        declaration_dir = (
-            Path(source_file).expanduser().resolve().parent
-            if source_file
-            else Path.cwd()
-        )
-        include_dir_values = (
-            (include_dirs,)
-            if isinstance(include_dirs, (str, os.PathLike))
-            else include_dirs
-        )
+        declaration_dir = Path(source_file).expanduser().resolve().parent if source_file else Path.cwd()
+        include_dir_values = (include_dirs,) if isinstance(include_dirs, (str, os.PathLike)) else include_dirs
         resolved_include_dir_list: list[Path] = []
         for include_dir in include_dir_values:
             path = Path(include_dir).expanduser()
@@ -251,9 +229,7 @@ def extern(
                 )
             annotation = hints.get(parameter.name, parameter.annotation)
             if annotation is inspect.Parameter.empty:
-                raise TypeError(
-                    f"tla.extern parameter {parameter.name!r} is missing an annotation"
-                )
+                raise TypeError(f"tla.extern parameter {parameter.name!r} is missing an annotation")
             # Add to arg_types after validation
             arg_types.append(_validate_arg_type(annotation, parameter=parameter.name))
 

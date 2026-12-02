@@ -46,22 +46,17 @@ def _dataclass_members(
     values: list[Any] = []
     constexpr_names: list[str] = []
     declared_names = {item.name for item in fields(value)}
-    extra_names = (
-        vars(value).keys() - declared_names if hasattr(value, "__dict__") else set()
-    )
+    extra_names = vars(value).keys() - declared_names if hasattr(value, "__dict__") else set()
     if extra_names:
         raise ArgumentTreeError(
-            f"dataclass {type(value).__name__} has undeclared instance fields: "
-            f"{', '.join(sorted(extra_names))}"
+            f"dataclass {type(value).__name__} has undeclared instance fields: {', '.join(sorted(extra_names))}"
         )
     annotations = _resolved_field_annotations(type(value))
     for item in fields(value):
         try:
             field_value = getattr(value, item.name)
         except AttributeError as exc:
-            raise ArgumentTreeError(
-                f"dataclass {type(value).__name__} is missing field {item.name!r}"
-            ) from exc
+            raise ArgumentTreeError(f"dataclass {type(value).__name__} is missing field {item.name!r}") from exc
         names.append(item.name)
         values.append(field_value)
         if _is_constexpr_annotation(annotations.get(item.name, item.type)):
@@ -69,33 +64,26 @@ def _dataclass_members(
     return tuple(names), values, tuple(constexpr_names)
 
 
-def _flatten_dataclass(
-    value: Any, expected_metadata: TreeMetadata | None
-) -> tuple[TreeMetadata, list[Any]]:
+def _flatten_dataclass(value: Any, expected_metadata: TreeMetadata | None) -> tuple[TreeMetadata, list[Any]]:
     if expected_metadata is not None:
         metadata = expected_metadata
         names = metadata.fields
         extra_names = vars(value).keys() - names
         if extra_names:
             raise ArgumentTreeError(
-                f"dataclass {type(value).__name__} has undeclared instance fields: "
-                f"{', '.join(sorted(extra_names))}"
+                f"dataclass {type(value).__name__} has undeclared instance fields: {', '.join(sorted(extra_names))}"
             )
         try:
             return metadata, [getattr(value, name) for name in names]
         except AttributeError as exc:
-            raise ArgumentTreeError(
-                f"dataclass {type(value).__name__} is missing a compiled field"
-            ) from exc
+            raise ArgumentTreeError(f"dataclass {type(value).__name__} is missing a compiled field") from exc
     names, values, constexpr_names = _dataclass_members(value)
     _validate_dataclass_kernel_arg(value)
     return (
         TreeMetadata(
             python_type=type(value),
             fields=names,
-            constexpr_indices=tuple(
-                i for i, name in enumerate(names) if name in constexpr_names
-            ),
+            constexpr_indices=tuple(i for i, name in enumerate(names) if name in constexpr_names),
             child_keys=names,
         ),
         values,
@@ -173,9 +161,7 @@ def _validate_dataclass_kernel_arg(value: Any) -> None:
 _CONSTEXPR_RO_CACHE: dict[tuple[type, tuple[str, ...]], type] = {}
 
 
-def _constexpr_readonly_dataclass_cls(
-    cls: type, constexpr_names: frozenset[str]
-) -> type:
+def _constexpr_readonly_dataclass_cls(cls: type, constexpr_names: frozenset[str]) -> type:
     key = (cls, tuple(sorted(constexpr_names)))
     cached = _CONSTEXPR_RO_CACHE.get(key)
     if cached is not None:
@@ -184,8 +170,7 @@ def _constexpr_readonly_dataclass_cls(
     def __setattr__(self: Any, name: str, value: Any) -> None:
         if name in constexpr_names and name in self.__dict__:
             raise AttributeError(
-                f"{cls.__name__}.{name} is a tla.Constexpr field and is read-only "
-                "(compile-time constant)"
+                f"{cls.__name__}.{name} is a tla.Constexpr field and is read-only (compile-time constant)"
             )
         cls.__setattr__(self, name, value)
 
@@ -197,9 +182,7 @@ def _constexpr_readonly_dataclass_cls(
 def _unflatten_dataclass(metadata: TreeMetadata, children: Iterable[Any]) -> Any:
     cls = metadata.python_type
     if metadata.constexpr_fields:
-        cls = _constexpr_readonly_dataclass_cls(
-            cls, frozenset(metadata.constexpr_fields)
-        )
+        cls = _constexpr_readonly_dataclass_cls(cls, frozenset(metadata.constexpr_fields))
     return cls(**dict(zip(metadata.fields, children, strict=True)))
 
 
@@ -227,16 +210,12 @@ class JitArgAdapterRegistry:
     jit_arg_adapter_registry: dict[type[Any], Callable[[Any], Any]] = {}
 
     @classmethod
-    def register_jit_arg_adapter(
-        cls, python_type: type[Any]
-    ) -> Callable[[Callable[[Any], Any]], Callable[[Any], Any]]:
+    def register_jit_arg_adapter(cls, python_type: type[Any]) -> Callable[[Callable[[Any], Any]], Callable[[Any], Any]]:
         """Register a JIT argument adapter for ``python_type``."""
 
         def decorator(fn: Callable[[Any], Any]) -> Callable[[Any], Any]:
             if python_type in cls.jit_arg_adapter_registry:
-                raise RuntimeError(
-                    f"JIT argument adapter for {python_type} is already registered!"
-                )
+                raise RuntimeError(f"JIT argument adapter for {python_type} is already registered!")
             cls.jit_arg_adapter_registry[python_type] = fn
             return fn
 
@@ -264,11 +243,7 @@ def _adapt_registered_launch_args(args: Sequence[Any]) -> Sequence[Any]:
     adapted = None
     for index, arg in enumerate(args):
         adapter = registry.get(type(arg))
-        if (
-            adapter is None
-            or isinstance(arg, Numeric)
-            or hasattr(arg, "__c_pointers__")
-        ):
+        if adapter is None or isinstance(arg, Numeric) or hasattr(arg, "__c_pointers__"):
             continue
         if adapted is None:
             adapted = list(args)
@@ -355,9 +330,7 @@ def is_argument_constexpr(
     if is_arg_annotation_constexpr(arg_annotation, arg_name, arg_index, owning_func):
         return True
     # ``Type[X]`` / bare type tokens participate in specialization, not launch.
-    if isinstance(arg, type) and (
-        arg_annotation is inspect.Parameter.empty or get_origin(arg_annotation) is type
-    ):
+    if isinstance(arg, type) and (arg_annotation is inspect.Parameter.empty or get_origin(arg_annotation) is type):
         return True
     return False
 

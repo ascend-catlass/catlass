@@ -149,9 +149,7 @@ class CatlassBaseDSL(BaseDSL):
 
         """
         if auto_sync not in (None, "v0"):
-            raise ValueError(
-                f"tla.kernel auto_sync must be 'v0' or None, got {auto_sync!r}"
-            )
+            raise ValueError(f"tla.kernel auto_sync must be 'v0' or None, got {auto_sync!r}")
         if core_ratio is not None:
             from ..dsl import parse_core_ratio
 
@@ -161,12 +159,8 @@ class CatlassBaseDSL(BaseDSL):
                 raise ValueError(str(exc)) from exc
         site = cls._capture_call_site()
         if fn is None:
-            return BaseDSL.jit_runner(
-                cls, "_kernel_helper", site, auto_sync=auto_sync, core_ratio=core_ratio
-            )
-        return BaseDSL.jit_runner(
-            cls, "_kernel_helper", site, fn, auto_sync=auto_sync, core_ratio=core_ratio
-        )
+            return BaseDSL.jit_runner(cls, "_kernel_helper", site, auto_sync=auto_sync, core_ratio=core_ratio)
+        return BaseDSL.jit_runner(cls, "_kernel_helper", site, fn, auto_sync=auto_sync, core_ratio=core_ratio)
 
     @classmethod
     def jit(cls, fn: Callable[..., Any] | None = None) -> Any:

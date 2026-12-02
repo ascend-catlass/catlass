@@ -117,10 +117,7 @@ class BaseDSL:
                 return _wrap(candidate)
             case _:
                 kind = "kernel" if executor_name == "_kernel_helper" else "jit"
-                raise TypeError(
-                    f"tla.{kind}() takes at most one positional argument, "
-                    f"got {len(dargs)}"
-                )
+                raise TypeError(f"tla.{kind}() takes at most one positional argument, got {len(dargs)}")
 
     def __init__(self) -> None:
         self._ctx = _LoweringContext()
@@ -181,9 +178,7 @@ class BaseDSL:
             bound_args = sig.bind_partial(*args, **kwargs)
             bound_args.apply_defaults()
         except Exception as exc:  # pragma: no cover - pass-through for callers
-            raise RuntimeError(
-                f"Failed to bind arguments to function `{func_name}` with signature `{sig}`"
-            ) from exc
+            raise RuntimeError(f"Failed to bind arguments to function `{func_name}` with signature `{sig}`") from exc
         return bound_args
 
     def _require_python_fn(self) -> Callable[..., Any]:
@@ -204,18 +199,11 @@ class BaseDSL:
         sig = self._get_signature(fn)
         bound_args = self._get_function_bound_args(sig, fn.__name__, *args, **kwargs)
         for param in sig.parameters.values():
-            if (
-                param.default is inspect.Parameter.empty
-                and param.name not in bound_args.arguments
-            ):
-                raise RuntimeError(
-                    f"Missing required argument in `{fn.__name__}`: '{param.name}'"
-                )
+            if param.default is inspect.Parameter.empty and param.name not in bound_args.arguments:
+                raise RuntimeError(f"Missing required argument in `{fn.__name__}`: '{param.name}'")
         return sig
 
-    def mangle_name(
-        self, function_name: str, args: tuple[Any, ...], args_spec: inspect.FullArgSpec
-    ) -> str:
+    def mangle_name(self, function_name: str, args: tuple[Any, ...], args_spec: inspect.FullArgSpec) -> str:
         """Derive a filesystem-/symbol-safe key from ``function_name`` + args."""
         parts: list[str] = [function_name]
         annotations = args_spec.annotations

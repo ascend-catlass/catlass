@@ -85,10 +85,7 @@ def _is_safe_python_value(value: Any, seen: set[int] | None = None) -> bool:
     if value_class in _SAFE_ATOMIC_TYPES:
         return True
     if value_class is slice:
-        return all(
-            item is None or _exact_class(item) is int
-            for item in (value.start, value.stop, value.step)
-        )
+        return all(item is None or _exact_class(item) is int for item in (value.start, value.stop, value.step))
     if value_class not in _SAFE_CONTAINER_TYPES:
         return False
     seen = seen or set()
@@ -98,10 +95,7 @@ def _is_safe_python_value(value: Any, seen: set[int] | None = None) -> bool:
     seen.add(identity)
     items = value.items() if value_class is dict else value
     if value_class is dict:
-        return all(
-            _is_safe_python_value(key, seen) and _is_safe_python_value(item, seen)
-            for key, item in items
-        )
+        return all(_is_safe_python_value(key, seen) and _is_safe_python_value(item, seen) for key, item in items)
     return all(_is_safe_python_value(item, seen) for item in items)
 
 
@@ -116,10 +110,7 @@ def _is_trusted_dsl_value(value: Any) -> bool:
 
 
 def _raise_unknown_protocol(kind: str, value: Any) -> None:
-    raise SyntaxError(
-        f"trace-time effect unknown for {kind} on {_exact_class(value).__name__} "
-        "in runtime-lazy operand"
-    )
+    raise SyntaxError(f"trace-time effect unknown for {kind} on {_exact_class(value).__name__} in runtime-lazy operand")
 
 
 def _internal_lazy_attribute(value: Any, name: str) -> Any:
@@ -145,15 +136,10 @@ def _internal_lazy_subscript(value: Any, index: Any) -> Any:
         return value[index]
     sequence_types = (tuple, list, str, bytes, range)
     if _exact_class(value) in sequence_types and (
-        _exact_class(index) is int
-        or (_exact_class(index) is slice and _is_safe_python_value(index))
+        _exact_class(index) is int or (_exact_class(index) is slice and _is_safe_python_value(index))
     ):
         return value[index]
-    if (
-        _exact_class(value) is dict
-        and _is_safe_python_value(value)
-        and _is_safe_python_value(index)
-    ):
+    if _exact_class(value) is dict and _is_safe_python_value(value) and _is_safe_python_value(index):
         return value[index]
     _raise_unknown_protocol("subscription", value)
 
@@ -194,9 +180,7 @@ def _internal_lazy_binop(op: str, left: Any, right: Any) -> Any:
 
 def _internal_lazy_unary(op: str, value: Any) -> Any:
     operation = _LAZY_UNARYOPS[op]
-    if _IN_DYNAMIC_LAZY_REGION.get() and not (
-        _is_safe_python_value(value) or _is_trusted_dsl_value(value)
-    ):
+    if _IN_DYNAMIC_LAZY_REGION.get() and not (_is_safe_python_value(value) or _is_trusted_dsl_value(value)):
         _raise_unknown_protocol(f"unary {op}", value)
     return operation(value)
 
@@ -210,9 +194,7 @@ def _source_info_for(fn: Callable[..., Any]) -> dict[str, Any] | None:
     return info if isinstance(info, dict) else None
 
 
-def _control_flow_error_parts(
-    fn: Callable[..., Any], exc: Exception
-) -> tuple[str, SourceLocation | None, str] | None:
+def _control_flow_error_parts(fn: Callable[..., Any], exc: Exception) -> tuple[str, SourceLocation | None, str] | None:
     info = _source_info_for(fn)
     if info is None:
         return None
@@ -229,26 +211,18 @@ def _control_flow_error_parts(
         SourceLocation(
             filename=filename,
             lineno=lineno,
-            col_offset=(
-                location.col_offset
-                if location is not None
-                else int(info.get("col_offset") or 0)
-            ),
+            col_offset=(location.col_offset if location is not None else int(info.get("col_offset") or 0)),
             end_col_offset=(location.end_col_offset if location is not None else None),
         ),
         f"{_exact_class(exc).__name__}: {exc}",
     )
 
 
-def _wrap_control_flow_exception(
-    fn: Callable[..., Any], exc: Exception
-) -> Exception | None:
+def _wrap_control_flow_exception(fn: Callable[..., Any], exc: Exception) -> Exception | None:
     # An inner generated region may already have found and rendered the user
     # source span.  Do not replace that more specific provenance with the
     # outer region's synthetic helper location.
-    if isinstance(exc, FrontendDiagnosticError) and (
-        exc.location is not None or exc.cause_trace
-    ):
+    if isinstance(exc, FrontendDiagnosticError) and (exc.location is not None or exc.cause_trace):
         return exc
     parts = _control_flow_error_parts(fn, exc)
     if parts is None:
@@ -318,8 +292,7 @@ class ScfGenerator:
         initial_pytree_def: tuple[list[Any], list[str]] | None = None,
         initial_ir_types: list[Any] | None = None,
         result_tensor_type_metadata: list[Any] | None = None,
-        block_term_op_builder: dict[Callable[..., Any], Callable[..., None]]
-        | None = None,
+        block_term_op_builder: dict[Callable[..., Any], Callable[..., None]] | None = None,
     ) -> Any:
         from catlass._mlir import ir as mlir_ir  # type: ignore[assignment]
         from catlass._mlir.dialects import scf  # type: ignore[import-not-found]
@@ -335,11 +308,7 @@ class ScfGenerator:
         else:
             ir_values = initial_ir_values
             pytree_def = initial_pytree_def
-        expected_types = (
-            initial_ir_types
-            if initial_ir_types is not None
-            else [value.type for value in ir_values]
-        )
+        expected_types = initial_ir_types if initial_ir_types is not None else [value.type for value in ir_values]
         custom_terminators = block_term_op_builder or {}
 
         def unpack_and_validate_region_values(region_result: Any) -> list[Any]:
@@ -352,16 +321,11 @@ class ScfGenerator:
             )
             if pytree_def[0] != yield_pytree_def[0]:
                 if len(region_values) != len(expected_types):
-                    name = _dynamic_region_structure_name(
-                        pytree_def, yield_pytree_def, mix_iter_arg_names
-                    )
+                    name = _dynamic_region_structure_name(pytree_def, yield_pytree_def, mix_iter_arg_names)
                     raise TlaCoreAPIError(
-                        f"Dynamic {op_type_name} region result {name} has "
-                        "incompatible carried value structure"
+                        f"Dynamic {op_type_name} region result {name} has incompatible carried value structure"
                     )
-                for actual, expected_type in zip(
-                    region_values, expected_types, strict=False
-                ):
+                for actual, expected_type in zip(region_values, expected_types, strict=False):
                     if str(actual.type) != str(expected_type):
                         name = _dynamic_region_leaf_name(yield_pytree_def, 0)
                         raise TlaCoreAPIError(
@@ -369,9 +333,7 @@ class ScfGenerator:
                             f"{actual.type}, expected {expected_type}"
                         )
             else:
-                for index, (actual, expected_type) in enumerate(
-                    zip(region_values, expected_types, strict=False)
-                ):
+                for index, (actual, expected_type) in enumerate(zip(region_values, expected_types, strict=False)):
                     if str(actual.type) != str(expected_type):
                         name = _dynamic_region_leaf_name(yield_pytree_def, index)
                         raise TlaCoreAPIError(
@@ -427,9 +389,7 @@ def _internal_frontend_bool_and(*values: Any) -> Any:
     current = _coerce_bool_value(values[0])
     for value in values[1:]:
         rhs = _coerce_bool_value(value)
-        op = mlir_ir.Operation.create(
-            "arith.andi", operands=[current, rhs], results=[current.type]
-        )
+        op = mlir_ir.Operation.create("arith.andi", operands=[current, rhs], results=[current.type])
         current = op.results[0]
     return Bool(current)
 
@@ -470,9 +430,7 @@ def _find_tensor_leaves(value: Any, path: str, found: list[str]) -> None:
         return
     if tree_utils.is_frontend_if_dataclass_instance(value):
         for field in fields(value):
-            _find_tensor_leaves(
-                getattr(value, field.name), f"{path}.{field.name}", found
-            )
+            _find_tensor_leaves(getattr(value, field.name), f"{path}.{field.name}", found)
 
 
 # Method-only captures are restricted to objects from these packages: a method
@@ -544,20 +502,14 @@ def _internal_frontend_for(
     from . import core_api as _core_api
 
     if not isinstance(range_value, FrontendRange):
-        raise TlaCoreAPIError(
-            "for loops over tla.range require frontend range metadata"
-        )
-    all_names = tree_utils.normalize_frontend_if_carried_names(
-        carried_names, len(carried_values)
-    )
+        raise TlaCoreAPIError("for loops over tla.range require frontend range metadata")
+    all_names = tree_utils.normalize_frontend_if_carried_names(carried_names, len(carried_values))
     _reject_host_captures(captured_names, captured_values, "range")
     loop_values = carried_values
     loop_names = all_names
 
     carried_specs = [tree_utils.frontend_if_tree_spec(value) for value in loop_values]
-    _, carried_pytree_def = _core_api.unpack_to_irvalue(
-        loop_values, "for", len(loop_values), loop_names
-    )
+    _, carried_pytree_def = _core_api.unpack_to_irvalue(loop_values, "for", len(loop_values), loop_names)
     carried_leaf_names = carried_pytree_def[1]
 
     mlir_loc = _capture_caller_location()
@@ -581,13 +533,9 @@ def _internal_frontend_for(
         _mix_iter_args: list[Any] | tuple[Any, ...],
         _full_write_args_count: int,
     ) -> list[Any]:
-        loop_args = _core_api.pack_from_irvalue(
-            block_args[1:], carried_pytree_def, loop_values, len(loop_values)
-        )
+        loop_args = _core_api.pack_from_irvalue(block_args[1:], carried_pytree_def, loop_values, len(loop_values))
         # ``as_numeric(induction_variable)``; IV SSA is already i32.
-        body_result = _call_with_control_flow_source(
-            body_fn, as_numeric(block_args[0]), *list(loop_args)
-        )
+        body_result = _call_with_control_flow_source(body_fn, as_numeric(block_args[0]), *list(loop_args))
         return tree_utils.extract_frontend_if_yields(
             body_result,
             loop_values,
@@ -622,17 +570,11 @@ def _while_execute_dynamic(
     from . import core_api as _core_api
 
     if _runtime._has_enclosing_region("vec.func"):
-        raise TlaCoreAPIError(
-            "while loops are not currently supported inside tla.vec.func()"
-        )
+        raise TlaCoreAPIError("while loops are not currently supported inside tla.vec.func()")
     carried_count = (
-        len(carried_values)
-        if full_write_args_count is None or full_write_args_count == 0
-        else full_write_args_count
+        len(carried_values) if full_write_args_count is None or full_write_args_count == 0 else full_write_args_count
     )
-    carried_names_tuple = tree_utils.normalize_frontend_if_carried_names(
-        carried_names, len(carried_values)
-    )
+    carried_names_tuple = tree_utils.normalize_frontend_if_carried_names(carried_names, len(carried_values))
     _reject_host_captures(captured_names, captured_values, "while")
     initial_ir_values, carried_pytree_def = _core_api.unpack_to_irvalue(
         carried_values, "while", carried_count, carried_names_tuple
@@ -653,9 +595,7 @@ def _while_execute_dynamic(
         mix_iter_args: list[Any] | tuple[Any, ...],
         full_write_args_count: int,
     ) -> Any:
-        before_args = _core_api.pack_from_irvalue(
-            block_args, pytree_def, mix_iter_args, full_write_args_count
-        )
+        before_args = _core_api.pack_from_irvalue(block_args, pytree_def, mix_iter_args, full_write_args_count)
         return _call_with_control_flow_source(while_before_block, *before_args)
 
     def before_terminator(
@@ -666,11 +606,7 @@ def _while_execute_dynamic(
         full_write_args_count: int,
     ) -> None:
         cond, before_results = _normalize_while_before_result(cond_and_results)
-        ir_cond = (
-            _const_i1(int(bool(cond)))
-            if _is_safe_python_value(cond)
-            else _coerce_bool_value(cond)
-        )
+        ir_cond = _const_i1(int(bool(cond))) if _is_safe_python_value(cond) else _coerce_bool_value(cond)
         result_values, result_pytree_def = _core_api.unpack_to_irvalue(
             before_results,
             "while",
@@ -694,9 +630,7 @@ def _while_execute_dynamic(
         mix_iter_args: list[Any] | tuple[Any, ...],
         full_write_args_count: int,
     ) -> Any:
-        after_args = _core_api.pack_from_irvalue(
-            block_args, pytree_def, mix_iter_args, full_write_args_count
-        )
+        after_args = _core_api.pack_from_irvalue(block_args, pytree_def, mix_iter_args, full_write_args_count)
         return _call_with_control_flow_source(while_after_block, *after_args)
 
     return ScfGenerator().scf_execute_dynamic(
@@ -715,9 +649,7 @@ def _while_execute_dynamic(
 
 def _normalize_while_before_result(result: Any) -> tuple[Any, list[Any]]:
     if not isinstance(result, (list, tuple)) or len(result) != 2:
-        raise TlaCoreAPIError(
-            "Dynamic while condition block must return (condition, carried_values)"
-        )
+        raise TlaCoreAPIError("Dynamic while condition block must return (condition, carried_values)")
     cond = result[0]
     carried = result[1]
     if carried is None:
@@ -740,30 +672,22 @@ def _validate_dynamic_while_results(
     actual_specs = actual_pytree_def[0]
     expected_specs = expected_pytree_def[0]
     specs_ok = len(actual_specs) == len(expected_specs) and all(
-        actual == expected
-        for actual, expected in zip(actual_specs, expected_specs, strict=True)
+        actual == expected for actual, expected in zip(actual_specs, expected_specs, strict=True)
     )
     if not specs_ok:
-        name = _dynamic_region_structure_name(
-            expected_pytree_def, actual_pytree_def, tuple()
-        )
+        name = _dynamic_region_structure_name(expected_pytree_def, actual_pytree_def, tuple())
         raise TlaCoreAPIError(
-            f"Dynamic while {region_name} region result {name} has incompatible "
-            "carried value structure"
+            f"Dynamic while {region_name} region result {name} has incompatible carried value structure"
         )
     if len(actual_values) != len(expected_types):
         raise TlaCoreAPIError(
-            f"Dynamic while {region_name} region produced "
-            f"{len(actual_values)} value(s), expected {len(expected_types)}"
+            f"Dynamic while {region_name} region produced {len(actual_values)} value(s), expected {len(expected_types)}"
         )
-    for index, (actual, expected_type) in enumerate(
-        zip(actual_values, expected_types, strict=False)
-    ):
+    for index, (actual, expected_type) in enumerate(zip(actual_values, expected_types, strict=False)):
         if str(actual.type) != str(expected_type):
             name = _dynamic_region_leaf_name(actual_pytree_def, index)
             raise TlaCoreAPIError(
-                f"Dynamic while {region_name} region result {name} has type "
-                f"{actual.type}, expected {expected_type}"
+                f"Dynamic while {region_name} region result {name} has type {actual.type}, expected {expected_type}"
             )
 
 
@@ -774,9 +698,7 @@ def _dynamic_region_structure_name(
 ) -> str:
     expected_specs = expected_pytree_def[0]
     actual_specs = actual_pytree_def[0]
-    for index, (expected, actual) in enumerate(
-        zip(expected_specs, actual_specs, strict=False)
-    ):
+    for index, (expected, actual) in enumerate(zip(expected_specs, actual_specs, strict=False)):
         if expected != actual:
             if index < len(carried_names):
                 return repr(carried_names[index])
@@ -790,9 +712,7 @@ def _dynamic_region_structure_name(
     return "values"
 
 
-def _dynamic_region_leaf_name(
-    pytree_def: tuple[list[Any], list[str]], index: int
-) -> str:
+def _dynamic_region_leaf_name(pytree_def: tuple[list[Any], list[str]], index: int) -> str:
     leaf_names = pytree_def[1]
     if index < len(leaf_names):
         return repr(leaf_names[index])
@@ -811,9 +731,7 @@ def _internal_frontend_bool_or(*values: Any) -> Any:
     current = _coerce_bool_value(values[0])
     for value in values[1:]:
         rhs = _coerce_bool_value(value)
-        op = mlir_ir.Operation.create(
-            "arith.ori", operands=[current, rhs], results=[current.type]
-        )
+        op = mlir_ir.Operation.create("arith.ori", operands=[current, rhs], results=[current.type])
         current = op.results[0]
     return Bool(current)
 
@@ -829,9 +747,7 @@ def _internal_frontend_bool_not(value: Any) -> Any:
         _raise_unknown_protocol("truth testing", value)
     operand = _coerce_bool_value(value)
     one = _const_i1(1)
-    op = mlir_ir.Operation.create(
-        "arith.xori", operands=[operand, one], results=[operand.type]
-    )
+    op = mlir_ir.Operation.create("arith.xori", operands=[operand, one], results=[operand.type])
     return Bool(op.results[0])
 
 
@@ -930,11 +846,7 @@ def _select_minmax_numeric(kind: str, left: Any, right: Any) -> Any:
             f"got {_exact_class(lhs).__name__} and {_exact_class(rhs).__name__}"
         )
     if isinstance(lhs.value, (int, bool)) and isinstance(rhs.value, (int, bool)):
-        pick_left = (
-            int(lhs.value) < int(rhs.value)
-            if kind == "min"
-            else int(lhs.value) > int(rhs.value)
-        )
+        pick_left = int(lhs.value) < int(rhs.value) if kind == "min" else int(lhs.value) > int(rhs.value)
         return lhs if pick_left else rhs
     cond = (lhs < rhs) if kind == "min" else (lhs > rhs)
     selected = arith.SelectOp(
@@ -945,14 +857,9 @@ def _select_minmax_numeric(kind: str, left: Any, right: Any) -> Any:
     return _exact_class(lhs)(selected)
 
 
-def _internal_frontend_compare(
-    left: Any, comparators: tuple[Any, ...], ops: tuple[str, ...]
-) -> Any:
+def _internal_frontend_compare(left: Any, comparators: tuple[Any, ...], ops: tuple[str, ...]) -> Any:
     if len(comparators) != len(ops):
-        raise TlaCoreAPIError(
-            "Comparison metadata mismatch: "
-            f"{len(comparators)} comparator(s), {len(ops)} operator(s)"
-        )
+        raise TlaCoreAPIError(f"Comparison metadata mismatch: {len(comparators)} comparator(s), {len(ops)} operator(s)")
     current = left
     results: list[Any] = []
     for op, comparator in zip(ops, comparators, strict=False):
@@ -1060,12 +967,8 @@ def _internal_frontend_if(
     from catlass._mlir.dialects import scf  # type: ignore[import-not-found]
     from . import core_api as _core_api
 
-    carried_names_tuple = tree_utils.normalize_frontend_if_carried_names(
-        carried_names, len(carried_values)
-    )
-    carried_specs = [
-        tree_utils.frontend_if_tree_spec(value) for value in carried_values
-    ]
+    carried_names_tuple = tree_utils.normalize_frontend_if_carried_names(carried_names, len(carried_values))
+    carried_specs = [tree_utils.frontend_if_tree_spec(value) for value in carried_values]
     if _is_safe_python_value(condition):
         selected = then_fn if condition else else_fn
         if selected is None:
@@ -1097,9 +1000,7 @@ def _internal_frontend_if(
         mix_iter_args: list[Any] | tuple[Any, ...],
         full_write_args_count: int,
     ) -> list[Any]:
-        then_args = _core_api.pack_from_irvalue(
-            ir_values, pytree_def, mix_iter_args, full_write_args_count
-        )
+        then_args = _core_api.pack_from_irvalue(ir_values, pytree_def, mix_iter_args, full_write_args_count)
         then_result = _call_with_control_flow_source(then_fn, *then_args)
         return tree_utils.extract_frontend_if_yields(
             then_result,
@@ -1135,9 +1036,7 @@ def _internal_frontend_if(
         ) -> list[Any]:
             if else_fn is None:
                 return ir_values
-            else_args = _core_api.pack_from_irvalue(
-                ir_values, pytree_def, mix_iter_args, full_write_args_count
-            )
+            else_args = _core_api.pack_from_irvalue(ir_values, pytree_def, mix_iter_args, full_write_args_count)
             else_result = _call_with_control_flow_source(else_fn, *else_args)
             return tree_utils.extract_frontend_if_yields(
                 else_result,
@@ -1160,9 +1059,7 @@ def _internal_frontend_if(
     )
 
 
-def _internal_frontend_if_expr(
-    condition: Any, true_fn: Callable[[], Any], false_fn: Callable[[], Any]
-) -> Any:
+def _internal_frontend_if_expr(condition: Any, true_fn: Callable[[], Any], false_fn: Callable[[], Any]) -> Any:
     from catlass._mlir import ir as mlir_ir  # type: ignore[assignment]
     from catlass._mlir.dialects import scf  # type: ignore[import-not-found]
     from . import core_api as _core_api
@@ -1181,22 +1078,16 @@ def _internal_frontend_if_expr(
     with mlir_ir.InsertionPoint(execution_region.region.blocks[0]):
         with _dynamic_lazy_region():
             true_probe = _call_with_control_flow_source(true_fn)
-        true_mlir, result_pytree_def = _core_api.unpack_to_irvalue(
-            [true_probe], "if expression", 1, ["if expression"]
-        )
+        true_mlir, result_pytree_def = _core_api.unpack_to_irvalue([true_probe], "if expression", 1, ["if expression"])
         result_spec = result_pytree_def[0][0]
         true_leaf_names = result_pytree_def[1]
         with _dynamic_lazy_region():
             false_probe = _call_with_control_flow_source(false_fn)
-        false_mlir, false_pytree_def = _core_api.unpack_to_irvalue(
-            [false_probe], "if expression", 1, ["if expression"]
-        )
+        false_mlir, false_pytree_def = _core_api.unpack_to_irvalue([false_probe], "if expression", 1, ["if expression"])
         false_spec = false_pytree_def[0][0]
         false_leaf_names = false_pytree_def[1]
         result_types = [value.type for value in true_mlir]
-        result_tensor_type_metadata = _core_api._collect_tla_tensor_type_metadata(
-            true_mlir
-        )
+        result_tensor_type_metadata = _core_api._collect_tla_tensor_type_metadata(true_mlir)
         result_type_names = [str(value_type) for value_type in result_types]
         _validate_if_expr_branch(
             false_mlir,
@@ -1222,9 +1113,7 @@ def _internal_frontend_if_expr(
     ) -> list[Any]:
         with _dynamic_lazy_region():
             true_result = _call_with_control_flow_source(true_fn)
-        true_values, true_pytree_def = _core_api.unpack_to_irvalue(
-            [true_result], "if expression", 1, ["if expression"]
-        )
+        true_values, true_pytree_def = _core_api.unpack_to_irvalue([true_result], "if expression", 1, ["if expression"])
         true_spec = true_pytree_def[0][0]
         true_names = true_pytree_def[1]
         _validate_if_expr_branch(
@@ -1288,17 +1177,13 @@ def _validate_if_expr_branch(
     branch_name: str,
 ) -> None:
     if actual_spec != expected_spec:
-        raise TlaCoreAPIError(
-            f"Conditional expression {branch_name} branch has incompatible structure"
-        )
+        raise TlaCoreAPIError(f"Conditional expression {branch_name} branch has incompatible structure")
     if len(actual_values) != len(expected_type_names):
         raise TlaCoreAPIError(
             f"Conditional expression {branch_name} branch returned "
             f"{len(actual_values)} value(s), expected {len(expected_type_names)}"
         )
-    for index, (actual, expected_type_name) in enumerate(
-        zip(actual_values, expected_type_names)
-    ):
+    for index, (actual, expected_type_name) in enumerate(zip(actual_values, expected_type_names)):
         if str(actual.type) != expected_type_name:
             leaf_name = actual_names[index] if index < len(actual_names) else None
             if leaf_name is None and index < len(expected_names):

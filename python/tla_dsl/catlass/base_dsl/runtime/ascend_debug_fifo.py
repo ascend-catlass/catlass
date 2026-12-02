@@ -117,9 +117,7 @@ class _DebugBusMapping:
         *,
         driver_hal: tuple[Any, Any] | None = None,
     ) -> _DebugBusMapping:
-        map_resource, unmap_resource = (
-            _driver_hal() if driver_hal is None else driver_hal
-        )
+        map_resource, unmap_resource = _driver_hal() if driver_hal is None else driver_hal
         info = _DriverResourceMapInfo(
             _DRIVER_PROCESS_CP1,
             _DRIVER_RESOURCE_DEBUG_ADDRESS,
@@ -147,9 +145,7 @@ class _DebugBusMapping:
                 if not address.value
                 else "a zero-length mapping"
             )
-            raise AscDebugFifoError(
-                f"halResMap(RES_DBG_ADDR, res_id={resource_id}) returned {detail}"
-            )
+            raise AscDebugFifoError(f"halResMap(RES_DBG_ADDR, res_id={resource_id}) returned {detail}")
         return cls(
             device=int(device),
             info=info,
@@ -164,9 +160,7 @@ class _DebugBusMapping:
         self.closed = True
         result = int(self.unmap_resource(self.device, ctypes.byref(self.info)))
         if result:
-            raise AscDebugFifoError(
-                f"halResUnmap(RES_DBG_ADDR) failed with driver error {result}"
-            )
+            raise AscDebugFifoError(f"halResUnmap(RES_DBG_ADDR) failed with driver error {result}")
 
 
 _DEBUG_TUNNEL_LOG_BUFFER_BYTES = 16 * 1024
@@ -319,18 +313,14 @@ def _acl_free(ptr: int) -> None:
     import acl
 
     if ptr:
-        check_acl_errors(
-            acl.rt.free(int(ptr)), "acl.rt.free", error_cls=AscDebugFifoError
-        )
+        check_acl_errors(acl.rt.free(int(ptr)), "acl.rt.free", error_cls=AscDebugFifoError)
 
 
 def _acl_free_host(ptr: int) -> None:
     import acl
 
     if ptr:
-        check_acl_errors(
-            acl.rt.free_host(int(ptr)), "acl.rt.free_host", error_cls=AscDebugFifoError
-        )
+        check_acl_errors(acl.rt.free_host(int(ptr)), "acl.rt.free_host", error_cls=AscDebugFifoError)
 
 
 def _acl_memcpy(dst: int, src: int, size: int, kind: int) -> None:
@@ -348,9 +338,7 @@ def _driver_device_id(device: int) -> int:
     try:
         translate = ctypes.CDLL("libascendcl.so").aclrtGetLogicDevIdByUserDevId
     except (OSError, AttributeError) as exc:
-        raise AscDebugUnsupportedError(
-            "L1 tensor printing requires aclrtGetLogicDevIdByUserDevId"
-        ) from exc
+        raise AscDebugUnsupportedError("L1 tensor printing requires aclrtGetLogicDevIdByUserDevId") from exc
     translate.argtypes = [ctypes.c_int32, ctypes.POINTER(ctypes.c_int32)]
     translate.restype = ctypes.c_int
     logic_device = ctypes.c_int32(-1)
@@ -372,8 +360,7 @@ def _driver_hal() -> tuple[Any, Any]:
         unmap_resource = lib.halResUnmap
     except (OSError, AttributeError) as exc:
         raise AscDebugUnsupportedError(
-            "L1 tensor printing requires driver HAL support for "
-            "halGetMaxResMapType, halResMap, and halResUnmap"
+            "L1 tensor printing requires driver HAL support for halGetMaxResMapType, halResMap, and halResUnmap"
         ) from exc
     get_max.restype = ctypes.c_uint
     map_resource.argtypes = [
@@ -386,9 +373,7 @@ def _driver_hal() -> tuple[Any, Any]:
     unmap_resource.argtypes = [ctypes.c_uint, ctypes.POINTER(_DriverResourceMapInfo)]
     unmap_resource.restype = ctypes.c_int
     if int(get_max()) < _DRIVER_RESOURCE_DEBUG_ADDRESS:
-        raise AscDebugUnsupportedError(
-            "L1 tensor printing requires a driver that supports RES_DBG_ADDR"
-        )
+        raise AscDebugUnsupportedError("L1 tensor printing requires a driver that supports RES_DBG_ADDR")
     return map_resource, unmap_resource
 
 
@@ -417,9 +402,7 @@ def open_fifo(
     ):
         raise AscDebugFifoError("invalid AIV subblock count for print FIFO")
     if _RING_BUFFER_BYTES <= 0 or _RING_BUFFER_BYTES % 8:
-        raise AscDebugFifoError(
-            "print FIFO capacity must preserve 8-byte write-control alignment"
-        )
+        raise AscDebugFifoError("print FIFO capacity must preserve 8-byte write-control alignment")
     driver_device = _driver_device_id(device) if needs_debug_bus else device
     ring_offset = _ring_buffer_offset()
     block_length = _align_up(ring_offset + _RING_BUFFER_BYTES + _WRITE_SIZE, 64)
@@ -467,9 +450,7 @@ def open_fifo(
             for i in range(_DEBUG_CORE_RECORDS):
                 mapping = _DebugBusMapping.open(driver_device, i, driver_hal=driver_hal)
                 debug_bus_mappings.append(mapping)
-                ctypes.c_uint64.from_address(
-                    host_ptr + i * block_length + 32
-                ).value = mapping.address
+                ctypes.c_uint64.from_address(host_ptr + i * block_length + 32).value = mapping.address
         _acl_memcpy(device_ptr, host_ptr, region_size, _ACL_MEMCPY_HOST_TO_DEVICE)
         host_ptr_to_free, host_ptr = host_ptr, 0
         _acl_free_host(host_ptr_to_free)
@@ -532,9 +513,7 @@ def destroy_fifo(fifo: _FifoData | None) -> None:
 
 def _args_to_u64_list(args: bytes) -> list[int]:
     if len(args) % 8 != 0:
-        raise AscDebugFifoError(
-            "debug workspace kernel arguments must be a multiple of 8 bytes"
-        )
+        raise AscDebugFifoError("debug workspace kernel arguments must be a multiple of 8 bytes")
     return list(struct.unpack("<" + "Q" * (len(args) // 8), args))
 
 
@@ -557,31 +536,23 @@ def prepare_launch_args(
     debug_tunnel_value: int | None = None
     if expects_debug_tunnel:
         if not values or values[-1] != DEBUG_TUNNEL_STATE_SENTINEL:
-            raise AscDebugFifoError(
-                "debug tunnel state marker must occupy the final packed kernel argument"
-            )
+            raise AscDebugFifoError("debug tunnel state marker must occupy the final packed kernel argument")
         if not debug_tunnel_device_ptr:
             raise AscDebugFifoError("debug tunnel state allocation is null")
         values.pop()
         debug_tunnel_value = int(debug_tunnel_device_ptr)
     if expects_debug_fifo and expects_print_tensor:
-        raise AscDebugFifoError(
-            "scalar debug FIFO and native tensor print cannot share a launch"
-        )
+        raise AscDebugFifoError("scalar debug FIFO and native tensor print cannot share a launch")
     if expects_debug_fifo:
         if not values or values[-1] != DEBUG_PRINT_WORKSPACE_SENTINEL:
-            raise AscDebugFifoError(
-                "debug print FIFO marker must occupy the final packed kernel argument"
-            )
+            raise AscDebugFifoError("debug print FIFO marker must occupy the final packed kernel argument")
         values[-1] = int(fifo_device_ptr)
         if debug_tunnel_value is not None:
             values.append(debug_tunnel_value)
         return _u64_list_to_args(values)
     if expects_print_tensor:
         if not values or values[-1] != PRINT_TENSOR_WORKSPACE_SENTINEL:
-            raise AscDebugFifoError(
-                "tensor print FIFO marker must occupy the final packed kernel argument"
-            )
+            raise AscDebugFifoError("tensor print FIFO marker must occupy the final packed kernel argument")
         workspace = int(fifo_device_ptr)
         if mixed_tensor_handoff:
             values[-1] = workspace
@@ -636,9 +607,7 @@ def _print_tensor_dtype(code: int) -> tuple[str, int] | None:
 
 
 def _decode_subblock(descriptor: int) -> int:
-    if (descriptor & _PRINT_TENSOR_DESCRIPTOR_NAMESPACE_MASK) != (
-        _PRINT_TENSOR_DESCRIPTOR_NAMESPACE
-    ):
+    if (descriptor & _PRINT_TENSOR_DESCRIPTOR_NAMESPACE_MASK) != (_PRINT_TENSOR_DESCRIPTOR_NAMESPACE):
         return -2
     tag = (descriptor >> 16) & 0x3
     if tag == 0:
@@ -708,30 +677,19 @@ def _format_scalar_body(fmt: bytes, args: bytes) -> str | None:
 
 def _print_scalar_tlv(record: memoryview, total: int, core: int) -> bool:
     if total < _PRINT_TLV_SIZE:
-        _write_stdout(
-            f"TLA printf: core={core} malformed scalar printf TLV (short record)\n"
-        )
+        _write_stdout(f"TLA printf: core={core} malformed scalar printf TLV (short record)\n")
         return True
-    _typ, _length, block_idx, _reserved, fmt_offset = struct.unpack_from(
-        "<IIIIQ", record, 0
-    )
+    _typ, _length, block_idx, _reserved, fmt_offset = struct.unpack_from("<IIIIQ", record, 0)
     if fmt_offset < _PRINT_SLOT_BYTES or (fmt_offset % _PRINT_SLOT_BYTES) != 0:
-        _write_stdout(
-            f"TLA printf: core={core} malformed scalar printf TLV (bad fmtOffset)\n"
-        )
+        _write_stdout(f"TLA printf: core={core} malformed scalar printf TLV (bad fmtOffset)\n")
         return True
     fmt_start = _PRINT_FMT_OFFSET_BASE + fmt_offset
     if fmt_start >= total:
-        _write_stdout(
-            f"TLA printf: core={core} malformed scalar printf TLV "
-            f"(fmtOffset out of bounds)\n"
-        )
+        _write_stdout(f"TLA printf: core={core} malformed scalar printf TLV (fmtOffset out of bounds)\n")
         return True
     args_start = _PRINT_FMT_OFFSET_BASE + _PRINT_SLOT_BYTES
     if fmt_start < args_start or ((fmt_start - args_start) % _PRINT_SLOT_BYTES) != 0:
-        _write_stdout(
-            f"TLA printf: core={core} malformed scalar printf TLV (argument layout)\n"
-        )
+        _write_stdout(f"TLA printf: core={core} malformed scalar printf TLV (argument layout)\n")
         return True
     fmt_bytes = bytes(record[fmt_start:total]).split(b"\0", 1)[0]
     if not _is_supported_scalar_printf_format(fmt_bytes):
@@ -761,24 +719,16 @@ def _print_scalar_records(host: memoryview, fifo: _FifoData) -> None:
             total = 8 + length
             if length == 0 or total > written - offset:
                 if typ == _FIFO_SCALAR:
-                    _write_stdout(
-                        f"TLA printf: core={i} malformed scalar printf TLV "
-                        f"(length out of bounds)\n"
-                    )
+                    _write_stdout(f"TLA printf: core={i} malformed scalar printf TLV (length out of bounds)\n")
                     printed = True
                 break
             if typ == _FIFO_SCALAR:
-                printed = (
-                    _print_scalar_tlv(ring[offset : offset + total], total, i)
-                    or printed
-                )
+                printed = _print_scalar_tlv(ring[offset : offset + total], total, i) or printed
             elif typ == _FIFO_TENSOR:
                 # SIMD VF dumps share the scalar debug FIFO and may be
                 # interleaved with formatted scalar records in program order.
                 chunk = ring[offset : offset + total]
-                shape, logical, subblock = _tensor_record_metadata(
-                    chunk, total, fifo, vf_record=True
-                )
+                shape, logical, subblock = _tensor_record_metadata(chunk, total, fifo, vf_record=True)
                 _render_tensor(chunk, shape, logical, subblock=subblock)
                 printed = True
             offset += total
@@ -846,9 +796,7 @@ def _render_tensor(
     shape_text = ",".join(str(shape[i]) for i in range(shape_dim))
     parts.append(f"data_type={name}, position={pos_name}, shape=[{shape_text}] ")
     parts.append(f"dump_size={count} [")
-    parts.append(
-        ", ".join(_format_tensor_value(data_type, payload, i) for i in range(count))
-    )
+    parts.append(", ".join(_format_tensor_value(data_type, payload, i) for i in range(count)))
     parts.append("]\n")
     _write_stdout("".join(parts))
 
@@ -886,9 +834,7 @@ def _validate_tensor_tlv(tlv: memoryview, total: int, shape_tlv: memoryview) -> 
         raise AscDebugFifoError("malformed tensor print FIFO: truncated tensor header")
     length = struct.unpack_from("<I", tlv, 4)[0]
     if length != total - 8:
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: tensor length does not match record"
-        )
+        raise AscDebugFifoError("malformed tensor print FIFO: tensor length does not match record")
     data_type = struct.unpack_from("<I", tlv, 12)[0]
     desc = struct.unpack_from("<I", tlv, 16)[0]
     position = struct.unpack_from("<H", tlv, 24)[0]
@@ -906,38 +852,20 @@ def _validate_tensor_tlv(tlv: memoryview, total: int, shape_tlv: memoryview) -> 
         _LEVEL0C_MEMORY_POSITION,
         _REGISTER_POSITION,
     ):
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: unsupported tensor position"
-        )
+        raise AscDebugFifoError("malformed tensor print FIFO: unsupported tensor position")
     if dim == 0:
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: tensor dimension must be set"
-        )
+        raise AscDebugFifoError("malformed tensor print FIFO: tensor dimension must be set")
     if _decode_subblock(desc) < -1:
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: invalid tensor descriptor namespace"
-        )
-    if (
-        dump_size == 0
-        or dump_size % width != 0
-        or dump_size > _MAX_TENSOR_ELEMENTS * width
-    ):
+        raise AscDebugFifoError("malformed tensor print FIFO: invalid tensor descriptor namespace")
+    if dump_size == 0 or dump_size % width != 0 or dump_size > _MAX_TENSOR_ELEMENTS * width:
         raise AscDebugFifoError("malformed tensor print FIFO: invalid tensor dump size")
-    expected_total = _PRINT_TENSOR_TLV_SIZE + _align_up(
-        dump_size, _TENSOR_PAYLOAD_ALIGNMENT
-    )
+    expected_total = _PRINT_TENSOR_TLV_SIZE + _align_up(dump_size, _TENSOR_PAYLOAD_ALIGNMENT)
     if total != expected_total:
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: tensor payload size does not match record"
-        )
+        raise AscDebugFifoError("malformed tensor print FIFO: tensor payload size does not match record")
     if any(extent == 0 for extent in tensor_shape[:dim]):
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: tensor shape extents must be set"
-        )
+        raise AscDebugFifoError("malformed tensor print FIFO: tensor shape extents must be set")
     if len(shape_tlv) != _PRINT_SHAPE_TLV_SIZE:
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: missing or invalid tensor shape record"
-        )
+        raise AscDebugFifoError("malformed tensor print FIFO: missing or invalid tensor shape record")
     shape_type, shape_length, shape_dim = struct.unpack_from("<III", shape_tlv, 0)
     shape_extents = struct.unpack_from("<8I", shape_tlv, 12)
     shape_reserved = struct.unpack_from("<I", shape_tlv, 44)[0]
@@ -947,22 +875,16 @@ def _validate_tensor_tlv(tlv: memoryview, total: int, shape_tlv: memoryview) -> 
         or shape_reserved != 0
         or shape_dim not in (1, 2)
     ):
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: missing or invalid tensor shape record"
-        )
+        raise AscDebugFifoError("malformed tensor print FIFO: missing or invalid tensor shape record")
     # CANN leaves shape slots beyond the declared rank untouched.
     shape_elements = 1
     for index, extent in enumerate(shape_extents):
         if index < shape_dim:
             if extent == 0:
-                raise AscDebugFifoError(
-                    "malformed tensor print FIFO: tensor shape contains a zero extent"
-                )
+                raise AscDebugFifoError("malformed tensor print FIFO: tensor shape contains a zero extent")
             shape_elements *= extent
     if shape_elements < dump_size // width:
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: tensor shape is smaller than the dump size"
-        )
+        raise AscDebugFifoError("malformed tensor print FIFO: tensor shape is smaller than the dump size")
 
 
 def _tensor_record_metadata(
@@ -970,9 +892,7 @@ def _tensor_record_metadata(
 ) -> tuple[memoryview, int, int]:
     shape = _embedded_shape_tlv(chunk)
     if shape is None:
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: tensor record missing shape"
-        )
+        raise AscDebugFifoError("malformed tensor print FIFO: tensor record missing shape")
     _validate_tensor_tlv(chunk, total, shape)
     desc = struct.unpack_from("<I", chunk, 16)[0]
     block_idx = struct.unpack_from("<H", chunk, 26)[0]
@@ -980,27 +900,18 @@ def _tensor_record_metadata(
     logical = int(block_idx)
     if vf_record:
         position = struct.unpack_from("<H", chunk, 24)[0]
-        if (
-            position not in (_REGISTER_POSITION, _UNIFIED_BUFFER_POSITION)
-            or subblock != -1
-        ):
-            raise AscDebugFifoError(
-                "malformed VF print FIFO: invalid position or descriptor"
-            )
+        if position not in (_REGISTER_POSITION, _UNIFIED_BUFFER_POSITION) or subblock != -1:
+            raise AscDebugFifoError("malformed VF print FIFO: invalid position or descriptor")
         # CANN VF records encode block * subblockdim + subblockid, without
         # the descriptor tag used by the legacy native Tensor helper.
         if fifo.mixed_handoff:
             logical, subblock = divmod(block_idx, fifo.aiv_subblock_count)
     elif fifo.mixed_handoff and subblock >= 0:
         if block_idx % fifo.aiv_subblock_count != subblock:
-            raise AscDebugFifoError(
-                "malformed tensor print FIFO: tensor block index does not match mixed AIV subblock"
-            )
+            raise AscDebugFifoError("malformed tensor print FIFO: tensor block index does not match mixed AIV subblock")
         logical = block_idx // fifo.aiv_subblock_count
     if logical >= fifo.launch_block_count:
-        raise AscDebugFifoError(
-            "malformed tensor print FIFO: tensor block index exceeds launch block_num"
-        )
+        raise AscDebugFifoError("malformed tensor print FIFO: tensor block index exceeds launch block_num")
     return shape, logical, subblock
 
 
@@ -1012,37 +923,25 @@ def _decode_tensor_records(host: memoryview, fifo: _FifoData) -> None:
         if magic != _MAGIC:
             raise AscDebugFifoError("malformed tensor print FIFO: invalid record magic")
         ring = record[fifo.ring_buffer_offset :]
-        write_type, write_len, buf_offset = struct.unpack_from(
-            "<IIQ", ring, fifo.ring_buffer_bytes
-        )
+        write_type, write_len, buf_offset = struct.unpack_from("<IIQ", ring, fifo.ring_buffer_bytes)
         if write_type != _FIFO_BUF_IN or write_len != 16:
-            raise AscDebugFifoError(
-                "malformed tensor print FIFO: invalid write-control record"
-            )
+            raise AscDebugFifoError("malformed tensor print FIFO: invalid write-control record")
         if buf_offset > fifo.ring_buffer_bytes:
-            raise AscDebugFifoError(
-                "malformed tensor print FIFO: ring write offset exceeds 1 MiB capacity"
-            )
+            raise AscDebugFifoError("malformed tensor print FIFO: ring write offset exceeds 1 MiB capacity")
         offset = 0
         written = int(buf_offset)
         while offset < written:
             if offset + 8 > written:
-                raise AscDebugFifoError(
-                    "malformed tensor print FIFO: truncated TLV header"
-                )
+                raise AscDebugFifoError("malformed tensor print FIFO: truncated TLV header")
             typ, length = struct.unpack_from("<II", ring, offset)
             total = 8 + length
             if length == 0 or offset + total > written:
-                raise AscDebugFifoError(
-                    "malformed tensor print FIFO: TLV length exceeds captured bytes"
-                )
+                raise AscDebugFifoError("malformed tensor print FIFO: TLV length exceeds captured bytes")
             chunk = ring[offset : offset + total]
             # CANN 9.2 writes dim/shape straight into the tensor TLV and emits no
             # standalone shape record. That is the only layout supported here.
             if typ != _FIFO_TENSOR:
-                raise AscDebugFifoError(
-                    "malformed tensor print FIFO: unexpected record type"
-                )
+                raise AscDebugFifoError("malformed tensor print FIFO: unexpected record type")
             shape_tlv, logical, _ = _tensor_record_metadata(chunk, total, fifo)
             records.append((shape_tlv, chunk, logical))
             offset += total
@@ -1057,9 +956,7 @@ def read_print_fifo(fifo: _FifoData) -> None:
     """Decode a shared FIFO record by record, without taking resource ownership."""
     host_ptr = _acl_malloc_host(fifo.region_size)
     try:
-        _acl_memcpy(
-            host_ptr, fifo.device_ptr, fifo.region_size, _ACL_MEMCPY_DEVICE_TO_HOST
-        )
+        _acl_memcpy(host_ptr, fifo.device_ptr, fifo.region_size, _ACL_MEMCPY_DEVICE_TO_HOST)
         host = (ctypes.c_char * fifo.region_size).from_address(host_ptr)
         view = memoryview(host).cast("B")
         printed = False
@@ -1068,35 +965,23 @@ def read_print_fifo(fifo: _FifoData) -> None:
             if struct.unpack_from("<H", record, 16)[0] != _MAGIC:
                 raise AscDebugFifoError("malformed print FIFO: invalid magic")
             ring = record[fifo.ring_buffer_offset :]
-            control, length, written = struct.unpack_from(
-                "<IIQ", ring, fifo.ring_buffer_bytes
-            )
-            if (
-                control != _FIFO_BUF_IN
-                or length != 16
-                or written > fifo.ring_buffer_bytes
-            ):
+            control, length, written = struct.unpack_from("<IIQ", ring, fifo.ring_buffer_bytes)
+            if control != _FIFO_BUF_IN or length != 16 or written > fifo.ring_buffer_bytes:
                 raise AscDebugFifoError("malformed print FIFO: invalid write control")
             offset = 0
             while offset < written:
                 if written - offset < 8:
-                    raise AscDebugFifoError(
-                        "malformed print FIFO: truncated record header"
-                    )
+                    raise AscDebugFifoError("malformed print FIFO: truncated record header")
                 kind, length = struct.unpack_from("<II", ring, offset)
                 total = length + 8
                 if not length or total > written - offset:
-                    raise AscDebugFifoError(
-                        "malformed print FIFO: record length out of bounds"
-                    )
+                    raise AscDebugFifoError("malformed print FIFO: record length out of bounds")
                 chunk = ring[offset : offset + total]
                 if kind == _FIFO_SCALAR:
                     printed = _print_scalar_tlv(chunk, total, core) or printed
                 elif kind == _FIFO_TENSOR:
                     if total < _PRINT_TENSOR_TLV_SIZE:
-                        raise AscDebugFifoError(
-                            "malformed print FIFO: truncated tensor"
-                        )
+                        raise AscDebugFifoError("malformed print FIFO: truncated tensor")
                     descriptor = struct.unpack_from("<I", chunk, 16)[0]
                     shape, block, subblock = _tensor_record_metadata(
                         chunk, total, fifo, vf_record=bool(descriptor & _VF_RECORD_TAG)
@@ -1109,9 +994,7 @@ def read_print_fifo(fifo: _FifoData) -> None:
                     )
                     printed = True
                 else:
-                    raise AscDebugFifoError(
-                        "malformed print FIFO: unexpected record type"
-                    )
+                    raise AscDebugFifoError("malformed print FIFO: unexpected record type")
                 offset += total
         truncated = [
             core
@@ -1123,9 +1006,7 @@ def read_print_fifo(fifo: _FifoData) -> None:
             )[0]
         ]
         if truncated:
-            _write_stdout(
-                f"TLA print: output truncated; capacity exhausted on core(s) {truncated}\n"
-            )
+            _write_stdout(f"TLA print: output truncated; capacity exhausted on core(s) {truncated}\n")
         if not printed:
             _write_stdout("TLA debug: no records captured\n")
     finally:
@@ -1227,9 +1108,7 @@ def launch_with_debug_fifo(
             args,
             print_config=print_config,
             fifo_device_ptr=fifo.device_ptr,
-            debug_tunnel_device_ptr=(
-                debug_tunnel_state.state_ptr if debug_tunnel_state is not None else 0
-            ),
+            debug_tunnel_device_ptr=(debug_tunnel_state.state_ptr if debug_tunnel_state is not None else 0),
         )
     except Exception as primary_error:
         cleanup_error: Exception | None = None

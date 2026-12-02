@@ -36,9 +36,7 @@ _INTERNAL_INDEX_ADD = "__tladsl_internal_index_add__"
 _INTERNAL_INDEX_SUB = "__tladsl_internal_index_sub__"
 _INTERNAL_ATTACH_SOURCE_INFO = "__tladsl_internal_attach_source_info__"
 _INTERNAL_UNKNOWN_EFFECT_CALL = "__tladsl_internal_unknown_effect_call__"
-_INTERNAL_RUNTIME_BINDING_IS_COMPILETIME = (
-    "__tladsl_internal_runtime_binding_is_compiletime__"
-)
+_INTERNAL_RUNTIME_BINDING_IS_COMPILETIME = "__tladsl_internal_runtime_binding_is_compiletime__"
 _INTERNAL_RUNTIME_WRITE_CHECK = "__tladsl_internal_runtime_write_check__"
 _INTERNAL_STATIC_LOOP_ITERATION = "__tladsl_internal_static_loop_iteration__"
 _INTERNAL_RANGE_CONSTEXPR = "__tladsl_internal_range_constexpr__"
@@ -91,9 +89,7 @@ def _source_text_for_info(info: dict[str, Any]) -> str:
 def _is_exact_builtin_dict(value: object) -> bool:
     """Return whether *value* is a dict without subclass-defined behavior."""
 
-    return isinstance(value, dict) and (
-        object.__getattribute__(value, "__class__") is dict
-    )
+    return isinstance(value, dict) and (object.__getattribute__(value, "__class__") is dict)
 
 
 def _is_tla_owned_type(value_type: type[Any]) -> bool:
@@ -115,11 +111,7 @@ def reject_user_class_value(value: Any, *, context: str) -> None:
     def check(item: Any) -> None:
         if item is None or isinstance(item, (bool, int, float, str, bytes)):
             return
-        if (
-            inspect.isfunction(item)
-            or inspect.ismethod(item)
-            or isinstance(item, functools.partial)
-        ):
+        if inspect.isfunction(item) or inspect.ismethod(item) or isinstance(item, functools.partial):
             # Plain callables may be ``Constexpr`` kernel args; if not annotated,
             # lowering fails later with a Constexpr hint.
             return
@@ -143,8 +135,7 @@ def reject_user_class_value(value: Any, *, context: str) -> None:
         if _is_tla_owned_type(item_type):
             return
         raise TypeError(
-            f"user-defined class {item_type.__name__!r} is not supported in "
-            f"TLA Python functions ({context})"
+            f"user-defined class {item_type.__name__!r} is not supported in TLA Python functions ({context})"
         )
 
     check(value)
@@ -206,32 +197,18 @@ def _trusted_dsl_identities() -> _TrustedDslIdentities:
     )
 
 
-def _trusted_dsl_symbols(
-    global_symbols: dict[str, Any], identities: _TrustedDslIdentities
-) -> _TrustedDslSymbols:
+def _trusted_dsl_symbols(global_symbols: dict[str, Any], identities: _TrustedDslIdentities) -> _TrustedDslSymbols:
     return _TrustedDslSymbols(
-        range_names=frozenset(
-            _tla_function_names_from_globals(global_symbols, "range", identities)
-        ),
+        range_names=frozenset(_tla_function_names_from_globals(global_symbols, "range", identities)),
         builtin_range_names=frozenset(
-            name
-            for name in ("range",)
-            if global_symbols.get(name, builtins.range) is builtins.range
+            name for name in ("range",) if global_symbols.get(name, builtins.range) is builtins.range
         ),
         range_constexpr_names=frozenset(
-            _tla_function_names_from_globals(
-                global_symbols, "range_constexpr", identities
-            )
+            _tla_function_names_from_globals(global_symbols, "range_constexpr", identities)
         ),
-        const_expr_names=frozenset(
-            _tla_const_expr_names_from_globals(global_symbols, identities)
-        ),
-        as_numeric_names=frozenset(
-            _tla_as_numeric_names_from_globals(global_symbols, identities)
-        ),
-        module_aliases=frozenset(
-            _tla_module_aliases_from_globals(global_symbols, identities)
-        ),
+        const_expr_names=frozenset(_tla_const_expr_names_from_globals(global_symbols, identities)),
+        as_numeric_names=frozenset(_tla_as_numeric_names_from_globals(global_symbols, identities)),
+        module_aliases=frozenset(_tla_module_aliases_from_globals(global_symbols, identities)),
     )
 
 
@@ -306,9 +283,7 @@ class FunctionPlan:
         return (*self.arguments, *self.local_bindings, *self.captures)
 
     def resolve(self, name: str) -> Binding | None:
-        return next(
-            (binding for binding in self.bindings if binding.name == name), None
-        )
+        return next((binding for binding in self.bindings if binding.name == name), None)
 
 
 def _symtable_type(table: Any) -> str:
@@ -331,10 +306,7 @@ class _FunctionScopeFacts:
 def _function_scope_id(
     node: ast.FunctionDef | ast.AsyncFunctionDef,
 ) -> str:
-    return (
-        f"{node.name}@{int(getattr(node, 'lineno', 0) or 0)}:"
-        f"{int(getattr(node, 'col_offset', 0) or 0)}"
-    )
+    return f"{node.name}@{int(getattr(node, 'lineno', 0) or 0)}:{int(getattr(node, 'col_offset', 0) or 0)}"
 
 
 _FUNCTION_SCOPE_WRAPPERS = frozenset(
@@ -357,11 +329,7 @@ def _root_function_tables(namespace: Any) -> list[Any]:
         return [] if ".0" in namespace.get_parameters() else [namespace]
     if kind not in _FUNCTION_SCOPE_WRAPPERS:
         return []
-    return [
-        function_table
-        for child in namespace.get_children()
-        for function_table in _root_function_tables(child)
-    ]
+    return [function_table for child in namespace.get_children() for function_table in _root_function_tables(child)]
 
 
 def _root_function_scope_facts(
@@ -376,33 +344,22 @@ def _root_function_scope_facts(
         namespaces = root.lookup(target.name).get_namespaces()
     except KeyError:
         namespaces = ()
-    tables = [
-        function_table
-        for namespace in namespaces
-        for function_table in _root_function_tables(namespace)
-    ]
+    tables = [function_table for namespace in namespaces for function_table in _root_function_tables(namespace)]
     if len(tables) != 1:
-        raise RuntimeError(
-            "expected exactly one root symbol table for "
-            f"{target.name!r}, found {len(tables)}"
-        )
+        raise RuntimeError(f"expected exactly one root symbol table for {target.name!r}, found {len(tables)}")
     table = tables[0]
     symbols = {name: table.lookup(name) for name in table.get_identifiers()}
     collector = _FunctionLocalCollector(_function_scope_id(target))
     for statement in target.body:
         collector.visit(statement)
-    ast_owned_names = collector.names | {
-        argument.arg for argument in _ordered_function_args(target.args)
-    }
+    ast_owned_names = collector.names | {argument.arg for argument in _ordered_function_args(target.args)}
     return _FunctionScopeFacts(
         local_names=frozenset(
             name
             for name, symbol in symbols.items()
             if (symbol.is_local() or symbol.is_parameter()) and name in ast_owned_names
         ),
-        free_names=frozenset(
-            name for name, symbol in symbols.items() if symbol.is_free()
-        ),
+        free_names=frozenset(name for name, symbol in symbols.items() if symbol.is_free()),
         local_bindings=tuple(collector.bindings),
     )
 
@@ -426,9 +383,7 @@ def _scope_facts_for_transform(
 def _has_scope_declaration(
     target: ast.FunctionDef | ast.AsyncFunctionDef,
 ) -> bool:
-    return any(
-        isinstance(item, (ast.Global, ast.Nonlocal)) for item in ast.walk(target)
-    )
+    return any(isinstance(item, (ast.Global, ast.Nonlocal)) for item in ast.walk(target))
 
 
 def _contains_runtime_value(value: Any, seen: set[int] | None = None) -> bool:
@@ -457,22 +412,13 @@ def _contains_runtime_value(value: Any, seen: set[int] | None = None) -> bool:
     if isinstance(numeric_value, mlir_ir.Value):
         return True
     if isinstance(value, dict):
-        return any(
-            _contains_runtime_value(item, seen)
-            for pair in value.items()
-            for item in pair
-        )
+        return any(_contains_runtime_value(item, seen) for pair in value.items() for item in pair)
     if isinstance(value, (tuple, list, set, frozenset)):
         return any(_contains_runtime_value(item, seen) for item in value)
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        return any(
-            _contains_runtime_value(getattr(value, field.name), seen)
-            for field in dataclasses.fields(value)
-        )
+        return any(_contains_runtime_value(getattr(value, field.name), seen) for field in dataclasses.fields(value))
     attributes = getattr(value, "__dict__", None)
-    return isinstance(attributes, dict) and any(
-        _contains_runtime_value(item, seen) for item in attributes.values()
-    )
+    return isinstance(attributes, dict) and any(_contains_runtime_value(item, seen) for item in attributes.values())
 
 
 def _runtime_binding_is_compiletime(value: Any) -> bool:
@@ -496,11 +442,7 @@ def _runtime_write_check(
 ) -> None:
     from .. import runtime as runtime_mod
 
-    if (
-        runtime_mod._current_frontend_state() is None
-        or not compiletime_origin
-        or explicit_promotion
-    ):
+    if runtime_mod._current_frontend_state() is None or not compiletime_origin or explicit_promotion:
         return
     error = SyntaxError(
         f"compile-time binding {name!r} cannot be assigned in dynamic Tla "
@@ -533,9 +475,7 @@ class _FunctionAnalyzer:
         self.root_freevars = set(root_freevars or ())
         self.statement_facts = statement_facts or _StatementFactsCache()
         self.trusted_identities = trusted_identities or _trusted_dsl_identities()
-        self.trusted_symbols = trusted_symbols or _trusted_dsl_symbols(
-            self.global_symbols, self.trusted_identities
-        )
+        self.trusted_symbols = trusted_symbols or _trusted_dsl_symbols(self.global_symbols, self.trusted_identities)
 
     def analyze(self, node: ast.FunctionDef | ast.AsyncFunctionDef) -> FunctionPlan:
         scope_id = _function_scope_id(node)
@@ -609,9 +549,7 @@ class _FunctionAnalyzer:
                 continue
             seen.add(name)
             binding = Binding(
-                scope_id=(
-                    f"{node.name}@{int(getattr(node, 'lineno', 0) or 0)}:captures"
-                ),
+                scope_id=(f"{node.name}@{int(getattr(node, 'lineno', 0) or 0)}:captures"),
                 name=name,
                 lineno=int(getattr(load_node, "lineno", 0) or 0),
                 col_offset=int(getattr(load_node, "col_offset", 0) or 0),
@@ -636,9 +574,7 @@ class _FunctionAnalyzer:
                     ):
                         descendant_loads[candidate.id] = candidate
             remaining = [
-                name
-                for name in free_names
-                if name not in seen and name not in owned and name in descendant_loads
+                name for name in free_names if name not in seen and name not in owned and name in descendant_loads
             ]
             remaining.sort(
                 key=lambda name: (
@@ -650,9 +586,7 @@ class _FunctionAnalyzer:
             for name in remaining:
                 load_node = descendant_loads[name]
                 binding = Binding(
-                    scope_id=(
-                        f"{node.name}@{int(getattr(node, 'lineno', 0) or 0)}:captures"
-                    ),
+                    scope_id=(f"{node.name}@{int(getattr(node, 'lineno', 0) or 0)}:captures"),
                     name=name,
                     lineno=int(getattr(load_node, "lineno", 0) or 0),
                     col_offset=int(getattr(load_node, "col_offset", 0) or 0),
@@ -809,10 +743,7 @@ class ControlFlowPlan:
 
     @property
     def assigned_by_region(self) -> tuple[frozenset[str], ...]:
-        return tuple(
-            frozenset(binding.name for binding in region)
-            for region in self.assigned_by_region_bindings
-        )
+        return tuple(frozenset(binding.name for binding in region) for region in self.assigned_by_region_bindings)
 
     @property
     def assigned_names(self) -> frozenset[str]:
@@ -866,19 +797,12 @@ class _ControlFlowAnalyzer:
                 policy.visit(statement)
         statement_facts = self._statement_facts or _StatementFactsCache()
         assigned_names_by_region = tuple(
-            set().union(
-                *(statement_facts.get(statement).assigned_names for statement in region)
-            )
+            set().union(*(statement_facts.get(statement).assigned_names for statement in region))
             for region in assigned_regions
         )
         assigned_names = set().union(*assigned_names_by_region)
         invoked_names = (
-            set().union(
-                *(
-                    statement_facts.get(statement).invoked_names
-                    for statement in active_call_nodes
-                )
-            )
+            set().union(*(statement_facts.get(statement).invoked_names for statement in active_call_nodes))
             & active_symbols
         )
         # Local bare helpers are Python closures captured by the outlined
@@ -894,23 +818,13 @@ class _ControlFlowAnalyzer:
             bindings_by_name = {}
             for binding in function_plan.bindings:
                 bindings_by_name[binding.name] = binding
-        active_bindings = frozenset(
-            bindings_by_name[name]
-            for name in active_symbols
-            if name in bindings_by_name
-        )
+        active_bindings = frozenset(bindings_by_name[name] for name in active_symbols if name in bindings_by_name)
         assigned_by_region_bindings = tuple(
-            frozenset(
-                bindings_by_name[name]
-                for name in region_names
-                if name in bindings_by_name
-            )
+            frozenset(bindings_by_name[name] for name in region_names if name in bindings_by_name)
             for region_names in assigned_names_by_region
         )
         assigned_bindings = frozenset().union(*assigned_by_region_bindings)
-        invoked_bindings = frozenset(
-            bindings_by_name[name] for name in invoked_names if name in bindings_by_name
-        )
+        invoked_bindings = frozenset(bindings_by_name[name] for name in invoked_names if name in bindings_by_name)
         # Carriers follow control-flow semantics, not the runtime type of the
         # value. A name the body *assigns to* is redefined each iteration and
         # has to be carried; a name the body only invokes a method on is a side
@@ -922,12 +836,8 @@ class _ControlFlowAnalyzer:
         # legalize. Deciding it here rather than by inspecting the value keeps
         # one rule in one place, and covers a tile nested in a dataclass or
         # container, which a check on the carried value alone cannot see.
-        carried_bindings = tuple(
-            sorted(assigned_bindings & active_bindings, key=lambda b: b.name)
-        )
-        captured_bindings = tuple(
-            sorted(invoked_bindings - set(carried_bindings), key=lambda b: b.name)
-        )
+        carried_bindings = tuple(sorted(assigned_bindings & active_bindings, key=lambda b: b.name))
+        captured_bindings = tuple(sorted(invoked_bindings - set(carried_bindings), key=lambda b: b.name))
         return ControlFlowPlan(
             construct_name=construct_name,
             lineno=int(getattr(node, "lineno", 0) or 0),
@@ -1072,9 +982,7 @@ class _DynamicConditionValidator(ast.NodeVisitor):
         error.filename = self.filename
         error.lineno = self.line_offset + relative_lineno
         error.offset = (
-            int(getattr(node, "col_offset", 0)) + 1
-            if getattr(node, "col_offset", None) is not None
-            else None
+            int(getattr(node, "col_offset", 0)) + 1 if getattr(node, "col_offset", None) is not None else None
         )
         if 0 < relative_lineno <= len(self.source_lines):
             error.text = self.source_lines[relative_lineno - 1]
@@ -1126,16 +1034,12 @@ class _StatementFactsCache:
         assigned_names: set[str] = set()
         invoked_names: set[str] = set()
 
-        def include(
-            facts: _StatementFacts, hidden: set[str] | frozenset[str] = frozenset()
-        ) -> None:
+        def include(facts: _StatementFacts, hidden: set[str] | frozenset[str] = frozenset()) -> None:
             read_names.update(facts.read_names - hidden)
             assigned_names.update(facts.assigned_names)
             invoked_names.update(facts.invoked_names)
 
-        if isinstance(
-            node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)
-        ):
+        if isinstance(node, (ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp)):
             bound: set[str] = set()
             for generator in node.generators:
                 include(self.get(generator.iter), bound)
@@ -1146,11 +1050,7 @@ class _StatementFactsCache:
                 invoked_names.update(target.invoked_names)
                 for condition in generator.ifs:
                     include(self.get(condition), bound)
-            values = (
-                (node.key, node.value)
-                if isinstance(node, ast.DictComp)
-                else (node.elt,)
-            )
+            values = (node.key, node.value) if isinstance(node, ast.DictComp) else (node.elt,)
             for value in values:
                 include(self.get(value), bound)
         else:
@@ -1161,20 +1061,12 @@ class _StatementFactsCache:
                 if base is not None:
                     invoked_names.add(base)
             elif isinstance(node, ast.Import):
-                assigned_names.update(
-                    alias.asname or alias.name.split(".", 1)[0] for alias in node.names
-                )
+                assigned_names.update(alias.asname or alias.name.split(".", 1)[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom):
-                assigned_names.update(
-                    alias.asname or alias.name
-                    for alias in node.names
-                    if alias.name != "*"
-                )
+                assigned_names.update(alias.asname or alias.name for alias in node.names if alias.name != "*")
         if not read_names and not assigned_names and not invoked_names:
             return _EMPTY_STATEMENT_FACTS
-        return _StatementFacts(
-            frozenset(read_names), frozenset(assigned_names), frozenset(invoked_names)
-        )
+        return _StatementFacts(frozenset(read_names), frozenset(assigned_names), frozenset(invoked_names))
 
 
 @dataclass(frozen=True)
@@ -1192,11 +1084,7 @@ class _BlockLastReadIndex:
     ) -> "_BlockLastReadIndex":
         statement_facts = statement_facts or _StatementFactsCache()
         return cls(
-            {
-                name: index
-                for index, statement in enumerate(body)
-                for name in statement_facts.get(statement).read_names
-            }
+            {name: index for index, statement in enumerate(body) for name in statement_facts.get(statement).read_names}
         )
 
     def used_after(self, index: int, candidates: Iterable[str]) -> set[str]:
@@ -1244,9 +1132,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         self._trusted_identities = trusted_identities or _trusted_dsl_identities()
         self._root_plan = root_plan
         self._source_plan_membership: dict[int, bool] = {}
-        trusted_symbols = _trusted_dsl_symbols(
-            self._global_symbols, self._trusted_identities
-        )
+        trusted_symbols = _trusted_dsl_symbols(self._global_symbols, self._trusted_identities)
         self._tla_range_names = set(trusted_symbols.range_names)
         self._builtin_range_names = set(trusted_symbols.builtin_range_names)
         self._tla_range_constexpr_names = set(trusted_symbols.range_constexpr_names)
@@ -1342,24 +1228,15 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
     def _is_compiletime_dict_key_literal(value: ast.expr) -> bool:
         return isinstance(value, ast.Constant) or (
             isinstance(value, ast.Tuple)
-            and all(
-                _FrontendControlFlowTransformer._is_compiletime_dict_key_literal(
-                    element
-                )
-                for element in value.elts
-            )
+            and all(_FrontendControlFlowTransformer._is_compiletime_dict_key_literal(element) for element in value.elts)
         )
 
-    def _compiletime_comprehension_target_names(
-        self, generators: list[ast.comprehension]
-    ) -> set[str]:
+    def _compiletime_comprehension_target_names(self, generators: list[ast.comprehension]) -> set[str]:
         """Return targets whose literal source values are compile-time keys."""
 
         name_is_compiletime: dict[str, bool] = {}
 
-        def target_paths(
-            target: ast.expr, generator: ast.comprehension, path: tuple[int, ...] = ()
-        ) -> None:
+        def target_paths(target: ast.expr, generator: ast.comprehension, path: tuple[int, ...] = ()) -> None:
             if isinstance(target, ast.Name):
                 source_values: list[ast.expr] = []
                 if not isinstance(generator.iter, (ast.List, ast.Tuple)):
@@ -1368,22 +1245,15 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                     for element in generator.iter.elts:
                         source = element
                         for index in path:
-                            if not isinstance(source, (ast.List, ast.Tuple)) or (
-                                index >= len(source.elts)
-                            ):
+                            if not isinstance(source, (ast.List, ast.Tuple)) or (index >= len(source.elts)):
                                 break
                             source = source.elts[index]
                         else:
                             source_values.append(source)
-                    is_compiletime = len(source_values) == len(
-                        generator.iter.elts
-                    ) and all(
-                        self._is_compiletime_dict_key_literal(source)
-                        for source in source_values
+                    is_compiletime = len(source_values) == len(generator.iter.elts) and all(
+                        self._is_compiletime_dict_key_literal(source) for source in source_values
                     )
-                name_is_compiletime[target.id] = (
-                    name_is_compiletime.get(target.id, True) and is_compiletime
-                )
+                name_is_compiletime[target.id] = name_is_compiletime.get(target.id, True) and is_compiletime
                 return
             if isinstance(target, (ast.List, ast.Tuple)):
                 for index, element in enumerate(target.elts):
@@ -1391,27 +1261,18 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
 
         for generator in generators:
             target_paths(generator.target, generator)
-        return {
-            name
-            for name, is_compiletime in name_is_compiletime.items()
-            if is_compiletime
-        }
+        return {name for name, is_compiletime in name_is_compiletime.items() if is_compiletime}
 
-    def _is_static_runtime_comprehension(
-        self, value: ast.ListComp | ast.DictComp | ast.GeneratorExp
-    ) -> bool:
+    def _is_static_runtime_comprehension(self, value: ast.ListComp | ast.DictComp | ast.GeneratorExp) -> bool:
         if not value.generators or any(
-            generator.is_async
-            or generator.ifs
-            or not self._is_static_comprehension_iterable(generator.iter)
+            generator.is_async or generator.ifs or not self._is_static_comprehension_iterable(generator.iter)
             for generator in value.generators
         ):
             return False
         if isinstance(value, ast.DictComp):
             key_is_compiletime = self._is_compiletime_dict_key_literal(value.key) or (
                 isinstance(value.key, ast.Name)
-                and value.key.id
-                in self._compiletime_comprehension_target_names(value.generators)
+                and value.key.id in self._compiletime_comprehension_target_names(value.generators)
             )
             return self._is_direct_as_numeric_call(value.value) and key_is_compiletime
         return self._is_direct_as_numeric_call(value.elt)
@@ -1464,9 +1325,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
     ) -> list[ast.stmt]:
         if self._runtime_transform_depth == 0 or not self._function_plan_stack:
             return []
-        explicit_promotion = value is not None and self._is_explicit_runtime_promotion(
-            value
-        )
+        explicit_promotion = value is not None and self._is_explicit_runtime_promotion(value)
         function_plan = self._function_plan_stack[-1]
         source_lines = self._source_lines
         guards: list[ast.stmt] = []
@@ -1480,11 +1339,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                 continue
             relative_lineno = int(getattr(node, "lineno", 0) or 0)
             relative_col_offset = int(getattr(node, "col_offset", 0) or 0)
-            source_line = (
-                source_lines[relative_lineno - 1]
-                if 0 < relative_lineno <= len(source_lines)
-                else None
-            )
+            source_line = source_lines[relative_lineno - 1] if 0 < relative_lineno <= len(source_lines) else None
             call = ast.Call(
                 func=ast.Name(id=_INTERNAL_RUNTIME_WRITE_CHECK, ctx=ast.Load()),
                 args=[
@@ -1520,9 +1375,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             refresh = ast.Assign(
                 targets=[ast.Name(id=marker, ctx=ast.Store())],
                 value=ast.Call(
-                    func=ast.Name(
-                        id=_INTERNAL_RUNTIME_BINDING_IS_COMPILETIME, ctx=ast.Load()
-                    ),
+                    func=ast.Name(id=_INTERNAL_RUNTIME_BINDING_IS_COMPILETIME, ctx=ast.Load()),
                     args=[ast.Name(id=name, ctx=ast.Load())],
                     keywords=[],
                 ),
@@ -1544,10 +1397,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         construct: str,
         region: str,
     ) -> ast.Dict:
-        span = tuple(
-            getattr(node, field, None)
-            for field in ("lineno", "col_offset", "end_lineno", "end_col_offset")
-        )
+        span = tuple(getattr(node, field, None) for field in ("lineno", "col_offset", "end_lineno", "end_col_offset"))
         return ast.Dict(
             keys=[
                 ast.Constant(value="filename"),
@@ -1560,9 +1410,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             ],
             values=[
                 ast.Constant(value=self._filename),
-                ast.Constant(
-                    value=self._line_offset + int(getattr(node, "lineno", 0) or 0)
-                ),
+                ast.Constant(value=self._line_offset + int(getattr(node, "lineno", 0) or 0)),
                 ast.Constant(value=int(getattr(node, "col_offset", 0) or 0)),
                 ast.Constant(value=construct),
                 ast.Constant(value=region),
@@ -1585,9 +1433,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         construct: str,
         region: str,
     ) -> ast.stmt:
-        info = self._source_info_dict(
-            function_name, node, construct=construct, region=region
-        )
+        info = self._source_info_dict(function_name, node, construct=construct, region=region)
         stmt = ast.Assign(
             targets=[
                 ast.Attribute(
@@ -1648,9 +1494,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             active_call_nodes=active_call_nodes,
             active_symbols=set(self._local_scope()),
             active_callables=set(self._active_callables()),
-            function_plan=(
-                self._function_plan_stack[-1] if self._function_plan_stack else None
-            ),
+            function_plan=(self._function_plan_stack[-1] if self._function_plan_stack else None),
             filename=self._filename,
             line_offset=self._line_offset,
             source_text=self._source_text,
@@ -1673,12 +1517,8 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         class Visitor(ast.NodeVisitor):
             def visit_Call(self, node: ast.Call) -> None:
                 if isinstance(node.func, ast.Name):
-                    helper = transformer._scope_manager.get_callable_definition(
-                        node.func.id
-                    )
-                    if helper is not None and _has_nonlocal_or_global_declaration(
-                        helper
-                    ):
+                    helper = transformer._scope_manager.get_callable_definition(node.func.id)
+                    if helper is not None and _has_nonlocal_or_global_declaration(helper):
                         transformer._raise_source_syntax(
                             node.func,
                             "bare Python helpers called from runtime control flow "
@@ -1710,9 +1550,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             statements = [*guards, rewritten, *refreshes]
             return statements if len(statements) > 1 else rewritten
         if len(node.targets) != 1 or not isinstance(node.targets[0], ast.Subscript):
-            raise SyntaxError(
-                "dynamic Tla control flow requires a tensor store to have one target"
-            )
+            raise SyntaxError("dynamic Tla control flow requires a tensor store to have one target")
         target = node.targets[0]
         rewritten = ast.Expr(
             value=ast.Call(
@@ -1780,9 +1618,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
     def _visit_statement_list(self, body: list[ast.stmt]) -> list[ast.stmt]:
         rewritten_body: list[ast.stmt] = []
         aliases = self._range_aliases()
-        last_read_index = _BlockLastReadIndex.build(
-            body, statement_facts=self._statement_facts
-        )
+        last_read_index = _BlockLastReadIndex.build(body, statement_facts=self._statement_facts)
         for index, stmt in enumerate(body):
             self._following_loads_stack.append((last_read_index, index))
             try:
@@ -1803,9 +1639,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                     if assigned_names is None:
                         assigned_names = _assigned_names(out_stmt)
                     self._scope_manager.add_names_to_scope(assigned_names)
-                    for callable_name in _callable_names(
-                        out_stmt, self._scope_manager.get_active_callables()
-                    ):
+                    for callable_name in _callable_names(out_stmt, self._scope_manager.get_active_callables()):
                         self._scope_manager.add_to_callables(callable_name)
                     if isinstance(out_stmt, ast.FunctionDef):
                         self._scope_manager.add_callable_definition(out_stmt)
@@ -1815,9 +1649,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                         and isinstance(out_stmt.targets[0], ast.Name)
                         and isinstance(out_stmt.value, ast.Name)
                     ):
-                        self._scope_manager.add_callable_alias(
-                            out_stmt.targets[0].id, out_stmt.value.id
-                        )
+                        self._scope_manager.add_callable_alias(out_stmt.targets[0].id, out_stmt.value.id)
             finally:
                 self._following_loads_stack.pop()
         return rewritten_body
@@ -1830,13 +1662,9 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             # is never independently transformed.
             return node
         if self._root_plan is None:
-            raise RuntimeError(
-                "frontend transformer requires an authoritative root FunctionPlan"
-            )
+            raise RuntimeError("frontend transformer requires an authoritative root FunctionPlan")
         function_plan = self._root_plan
-        self._source_plan_membership = _align_function_child_plans(
-            node, function_plan.child_plans
-        )
+        self._source_plan_membership = _align_function_child_plans(node, function_plan.child_plans)
         self._function_plan_stack.append(function_plan)
         self._range_alias_stack.append(set())
         local_names = _function_arg_names(node.args) | _assigned_names_from_statements(
@@ -1849,9 +1677,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             try:
                 node.args = self.visit(node.args)
                 node.body = self._visit_statement_list(node.body) or [ast.Pass()]
-                node.decorator_list = [
-                    self.visit(decorator) for decorator in node.decorator_list
-                ]
+                node.decorator_list = [self.visit(decorator) for decorator in node.decorator_list]
                 if node.returns is not None:
                     node.returns = self.visit(node.returns)
                 return node
@@ -1864,21 +1690,17 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
     def visit_AsyncFunctionDef(self, node: ast.AsyncFunctionDef) -> Any:
         self._raise_source_syntax(
             node,
-            f"nested async function definition '{node.name}' is not supported "
-            "in a transformed Tla function",
+            f"nested async function definition '{node.name}' is not supported in a transformed Tla function",
         )
 
     def visit_ClassDef(self, node: ast.ClassDef) -> Any:
         self._raise_source_syntax(
             node,
-            f"nested class definition '{node.name}' is not supported "
-            "in a transformed Tla function",
+            f"nested class definition '{node.name}' is not supported in a transformed Tla function",
         )
 
     def visit_Global(self, node: ast.Global) -> Any:
-        self._raise_source_syntax(
-            node, "global declarations are not supported in a transformed Tla function"
-        )
+        self._raise_source_syntax(node, "global declarations are not supported in a transformed Tla function")
 
     def visit_Nonlocal(self, node: ast.Nonlocal) -> Any:
         self._raise_source_syntax(
@@ -2084,10 +1906,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             name=body_name,
             args=ast.arguments(
                 posonlyargs=[],
-                args=[
-                    ast.arg(arg=arg, annotation=None)
-                    for arg in [node.target.id, *carried_names]
-                ],
+                args=[ast.arg(arg=arg, annotation=None) for arg in [node.target.id, *carried_names]],
                 kwonlyargs=[],
                 kw_defaults=[],
                 defaults=[],
@@ -2134,9 +1953,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             helper_stmt = ast.Assign(
                 targets=[
                     ast.Tuple(
-                        elts=[
-                            ast.Name(id=name, ctx=ast.Store()) for name in carried_names
-                        ],
+                        elts=[ast.Name(id=name, ctx=ast.Store()) for name in carried_names],
                         ctx=ast.Store(),
                     )
                 ],
@@ -2153,9 +1970,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                 range_assign,
                 *self._runtime_write_guards(analysis),
                 body_fn,
-                self._source_info_stmt(
-                    body_name, node, construct="dynamic for", region="body"
-                ),
+                self._source_info_stmt(body_name, node, construct="dynamic for", region="body"),
                 helper_stmt,
             ]
         )
@@ -2182,9 +1997,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         if module_path == "range":
             checked_callable = self._checked_module_callable(node.iter.func, "range")
         elif direct_path in {"range", "builtin_range"}:
-            checked_callable = self._checked_direct_callable(
-                node.iter.func, direct_path
-            )
+            checked_callable = self._checked_direct_callable(node.iter.func, direct_path)
         else:
             raise RuntimeError("recognized explicit-step range lost its callable role")
 
@@ -2251,9 +2064,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             ast.Name(id=stop_name, ctx=ast.Load()),
             ast.Name(id=step_name, ctx=ast.Load()),
         ]
-        node.iter.func = ast.copy_location(
-            ast.Name(id=callable_name, ctx=ast.Load()), node.iter.func
-        )
+        node.iter.func = ast.copy_location(ast.Name(id=callable_name, ctx=ast.Load()), node.iter.func)
 
         target_name = node.target.id
         remap = _assign_name(
@@ -2280,9 +2091,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         self._validate_reserved_module_call(node.test)
         self._validate_dynamic_condition(node.test, "if")
         planned = self._source_plan_membership.get(id(node))
-        if planned is False or (
-            planned is None and self._is_static_control_flow_test(node.test)
-        ):
+        if planned is False or (planned is None and self._is_static_control_flow_test(node.test)):
             node.test = self.visit(node.test)
             node.body = self._transform_static_statement_region(node.body)
             node.orelse = self._transform_static_statement_region(node.orelse)
@@ -2312,13 +2121,9 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         result = self._runtime_write_guards(analysis)
 
         test = self.visit(node.test)
-        then_body = self._transform_nested_function_body(
-            node.body, carried_names, analysis.active_callables
-        )
+        then_body = self._transform_nested_function_body(node.body, carried_names, analysis.active_callables)
         else_body = (
-            self._transform_nested_function_body(
-                node.orelse, carried_names, analysis.active_callables
-            )
+            self._transform_nested_function_body(node.orelse, carried_names, analysis.active_callables)
             if node.orelse
             else [ast.Return(value=_names_list(carried_names))]
         )
@@ -2354,11 +2159,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             args=[
                 test,
                 ast.Name(id=then_name, ctx=ast.Load()),
-                (
-                    ast.Name(id=else_name, ctx=ast.Load())
-                    if else_name is not None
-                    else ast.Constant(value=None)
-                ),
+                (ast.Name(id=else_name, ctx=ast.Load()) if else_name is not None else ast.Constant(value=None)),
                 *[ast.Name(id=name, ctx=ast.Load()) for name in carried_names],
             ],
             keywords=[
@@ -2384,9 +2185,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             helper_stmt = ast.Assign(
                 targets=[
                     ast.Tuple(
-                        elts=[
-                            ast.Name(id=name, ctx=ast.Store()) for name in carried_names
-                        ],
+                        elts=[ast.Name(id=name, ctx=ast.Store()) for name in carried_names],
                         ctx=ast.Store(),
                     )
                 ],
@@ -2400,9 +2199,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         self._validate_reserved_module_call(node.test)
         self._validate_dynamic_condition(node.test, "while")
         planned = self._source_plan_membership.get(id(node))
-        if planned is False or (
-            planned is None and self._is_static_control_flow_test(node.test)
-        ):
+        if planned is False or (planned is None and self._is_static_control_flow_test(node.test)):
             is_constexpr_while = _is_constexpr_cf_test(
                 node.test,
                 self._tla_const_expr_names,
@@ -2427,9 +2224,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                 ast.copy_location(increment, node)
                 warn = ast.Expr(
                     value=ast.Call(
-                        func=ast.Name(
-                            id=_INTERNAL_STATIC_LOOP_ITERATION, ctx=ast.Load()
-                        ),
+                        func=ast.Name(id=_INTERNAL_STATIC_LOOP_ITERATION, ctx=ast.Load()),
                         args=[ast.Name(id=iteration_name, ctx=ast.Load())],
                         keywords=[
                             ast.keyword(
@@ -2472,9 +2267,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             carried_names,
             analysis.active_callables,
         )
-        after_body = self._transform_nested_function_body(
-            node.body, carried_names, analysis.active_callables
-        )
+        after_body = self._transform_nested_function_body(node.body, carried_names, analysis.active_callables)
         if not _ends_with_return(after_body):
             after_body.append(ast.Return(value=_names_list(carried_names)))
 
@@ -2501,9 +2294,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                 ast.keyword(
                     arg="write_args",
                     value=ast.List(
-                        elts=[
-                            ast.Name(id=name, ctx=ast.Load()) for name in carried_names
-                        ],
+                        elts=[ast.Name(id=name, ctx=ast.Load()) for name in carried_names],
                         ctx=ast.Load(),
                     ),
                 ),
@@ -2559,10 +2350,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                         ast.keyword(
                             arg="write_args",
                             value=ast.List(
-                                elts=[
-                                    ast.Name(id=name, ctx=ast.Load())
-                                    for name in carried_names
-                                ],
+                                elts=[ast.Name(id=name, ctx=ast.Load()) for name in carried_names],
                                 ctx=ast.Load(),
                             ),
                         )
@@ -2587,9 +2375,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             helper_stmt = ast.Assign(
                 targets=[
                     ast.Tuple(
-                        elts=[
-                            ast.Name(id=name, ctx=ast.Store()) for name in carried_names
-                        ],
+                        elts=[ast.Name(id=name, ctx=ast.Store()) for name in carried_names],
                         ctx=ast.Store(),
                     )
                 ],
@@ -2598,9 +2384,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         ast.copy_location(helper_stmt, node)
         return [*self._runtime_write_guards(analysis), region_fn, helper_stmt]
 
-    def _validate_dynamic_condition(
-        self, condition: ast.AST, construct_name: str
-    ) -> None:
+    def _validate_dynamic_condition(self, condition: ast.AST, construct_name: str) -> None:
         _DynamicConditionValidator(
             construct_name,
             filename=self._filename,
@@ -2615,34 +2399,24 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         initial_callables: set[str] | None = None,
         shadowed_range_aliases: set[str] | None = None,
     ) -> list[ast.stmt]:
-        self._range_alias_stack.append(
-            set(self._range_aliases()) - set(shadowed_range_aliases or ())
-        )
+        self._range_alias_stack.append(set(self._range_aliases()) - set(shadowed_range_aliases or ()))
         with self._runtime_transform_scope():
-            with self._scope_manager.enter_local_scope(
-                initial_scope, initial_callables
-            ):
+            with self._scope_manager.enter_local_scope(initial_scope, initial_callables):
                 try:
                     transformed = self._visit_statement_list(body)
                 finally:
                     self._range_alias_stack.pop()
         return transformed or [ast.Pass()]
 
-    def _transform_static_statement_region(
-        self, body: list[ast.stmt]
-    ) -> list[ast.stmt]:
+    def _transform_static_statement_region(self, body: list[ast.stmt]) -> list[ast.stmt]:
         self._range_alias_stack.append(set(self._range_aliases()))
-        with self._scope_manager.enter_local_scope(
-            self._local_scope(), self._active_callables()
-        ):
+        with self._scope_manager.enter_local_scope(self._local_scope(), self._active_callables()):
             try:
                 return self._visit_statement_list(body)
             finally:
                 self._range_alias_stack.pop()
 
-    def _branch_function(
-        self, name: str, args: list[str], body: list[ast.stmt]
-    ) -> ast.FunctionDef:
+    def _branch_function(self, name: str, args: list[str], body: list[ast.stmt]) -> ast.FunctionDef:
         branch_body = list(body)
         if args and not _ends_with_return(branch_body):
             branch_body.append(ast.Return(value=_names_list(args)))
@@ -2757,9 +2531,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                 original_rhs,
                 construct="boolean expression",
             )
-            if isinstance(original_rhs, ast.Constant) and isinstance(
-                original_rhs.value, bool
-            ):
+            if isinstance(original_rhs, ast.Constant) and isinstance(original_rhs.value, bool):
                 if isinstance(node.op, ast.And) and not original_rhs.value:
                     break
                 if isinstance(node.op, ast.Or) and original_rhs.value:
@@ -2805,9 +2577,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                 args=[
                     lhs,
                     ast.Tuple(elts=[rhs], ctx=ast.Load()),
-                    ast.Tuple(
-                        elts=[ast.Constant(value=_compare_op_name(op))], ctx=ast.Load()
-                    ),
+                    ast.Tuple(elts=[ast.Constant(value=_compare_op_name(op))], ctx=ast.Load()),
                 ],
                 keywords=[],
             )
@@ -2817,9 +2587,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             if index == len(comparators) - 1:
                 return compare_pair(lhs, rhs, node.ops[index])
             rhs_name = self._fresh("compare_rhs")
-            bound_rhs = ast.NamedExpr(
-                target=ast.Name(id=rhs_name, ctx=ast.Store()), value=rhs
-            )
+            bound_rhs = ast.NamedExpr(target=ast.Name(id=rhs_name, ctx=ast.Store()), value=rhs)
             condition_name = self._fresh("compare_result")
             bound_condition = ast.NamedExpr(
                 target=ast.Name(id=condition_name, ctx=ast.Store()),
@@ -2863,9 +2631,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                 func=ast.Name(id=_INTERNAL_ATTACH_SOURCE_INFO, ctx=ast.Load()),
                 args=[
                     function,
-                    self._source_info_dict(
-                        name, source_node, construct=construct, region=name
-                    ),
+                    self._source_info_dict(name, source_node, construct=construct, region=name),
                 ],
                 keywords=[],
             )
@@ -2885,15 +2651,11 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         module_path = self._module_qualified_dsl_path(node.func)
         direct_path = self._direct_dsl_path(node.func)
         if self._lazy_operand_context is not None and not (
-            module_path is not None
-            or direct_path is not None
-            or self._is_dsl_call(node)
+            module_path is not None or direct_path is not None or self._is_dsl_call(node)
         ):
             original = self.generic_visit(node)
             thunk = ast.Lambda(
-                args=ast.arguments(
-                    posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[]
-                ),
+                args=ast.arguments(posonlyargs=[], args=[], kwonlyargs=[], kw_defaults=[], defaults=[]),
                 body=original,
             )
             ast.copy_location(thunk, node)
@@ -2988,9 +2750,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             return None
         if current.id in shadowed_names:
             return None
-        return _resolve_global_attribute_chain(
-            self._global_symbols, current.id, tuple(reversed(attributes))
-        )
+        return _resolve_global_attribute_chain(self._global_symbols, current.id, tuple(reversed(attributes)))
 
     def visit_Attribute(self, node: ast.Attribute) -> Any:
         value = self.visit(node.value)
@@ -3078,8 +2838,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             )
             if planned is True and region_name is None:
                 raise RuntimeError(
-                    "authoritative FunctionPlan marked a planned runtime with, "
-                    "but region recognition no longer matches"
+                    "authoritative FunctionPlan marked a planned runtime with, but region recognition no longer matches"
                 )
             if region_name is not None:
                 region_mode, region_thread_block_dim = _region_mode_from_with_item(
@@ -3092,9 +2851,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                     raise RuntimeError("recognized DSL region context is not a call")
                 path = self._module_qualified_dsl_path(context_expr.func)
                 if path is not None:
-                    region_guard = self._checked_module_callable(
-                        context_expr.func, path
-                    )
+                    region_guard = self._checked_module_callable(context_expr.func, path)
                 analysis = self._control_flow_analyzer.analyze(
                     node=node,
                     construct_name="with",
@@ -3102,11 +2859,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                     active_call_nodes=node.body,
                     active_symbols=set(enclosing_symbols),
                     active_callables=set(self._active_callables()),
-                    function_plan=(
-                        self._function_plan_stack[-1]
-                        if self._function_plan_stack
-                        else None
-                    ),
+                    function_plan=(self._function_plan_stack[-1] if self._function_plan_stack else None),
                     filename=self._filename,
                     line_offset=self._line_offset,
                     source_text=self._source_text,
@@ -3131,11 +2884,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         # loop-carried values defined inside the region (seeded before a
         # ``tla.range`` loop and reassigned in it) be detected as carried.
         with_target_names = set().union(
-            *(
-                _assigned_names(item.optional_vars)
-                for item in node.items
-                if item.optional_vars is not None
-            )
+            *(_assigned_names(item.optional_vars) for item in node.items if item.optional_vars is not None)
         )
         self._range_alias_stack.append(set(self._range_aliases()) - with_target_names)
         try:
@@ -3158,9 +2907,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         # read on the RHS raises UnboundLocalError. Declare those names nonlocal
         # so they keep referring to the enclosing binding.
         region_body: list[ast.stmt] = node.body or [ast.Pass()]
-        nonlocal_names = sorted(
-            enclosing_symbols & _assigned_names_from_statements(region_body)
-        )
+        nonlocal_names = sorted(enclosing_symbols & _assigned_names_from_statements(region_body))
         if nonlocal_names:
             region_body = [ast.Nonlocal(names=nonlocal_names), *region_body]
         body_fn = ast.FunctionDef(
@@ -3189,19 +2936,11 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                     ast.Name(id=body_name, ctx=ast.Load()),
                 ],
                 keywords=(
-                    (
-                        []
-                        if region_mode is None
-                        else [ast.keyword(arg="mode", value=region_mode)]
-                    )
+                    ([] if region_mode is None else [ast.keyword(arg="mode", value=region_mode)])
                     + (
                         []
                         if region_thread_block_dim is None
-                        else [
-                            ast.keyword(
-                                arg="thread_block_dim", value=region_thread_block_dim
-                            )
-                        ]
+                        else [ast.keyword(arg="thread_block_dim", value=region_thread_block_dim)]
                     )
                 ),
             )
@@ -3209,11 +2948,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         ast.copy_location(helper_call, node)
         return [
             *self._runtime_write_guards(analysis),
-            *(
-                [ast.copy_location(ast.Expr(value=region_guard), node)]
-                if region_guard is not None
-                else []
-            ),
+            *([ast.copy_location(ast.Expr(value=region_guard), node)] if region_guard is not None else []),
             body_fn,
             self._source_info_stmt(
                 body_name,
@@ -3417,9 +3152,7 @@ class _ValidationReads:
         return entry[2]
 
     def is_replayable(self) -> bool:
-        return self.replayable and all(
-            reads.is_replayable() for _, _, reads in self._callees.values()
-        )
+        return self.replayable and all(reads.is_replayable() for _, _, reads in self._callees.values())
 
     def callee_entries(self) -> tuple[tuple[Any, CodeType, _ReadEntries], ...]:
         entries = []
@@ -3441,14 +3174,10 @@ class _ValidationReads:
         if _builtin_item_getter(container) is None:
             self.replayable = False
             return
-        self._entries.setdefault(
-            ("item", id(container), key), ("item", container, key, value)
-        )
+        self._entries.setdefault(("item", id(container), key), ("item", container, key, value))
 
     def attribute(self, owner: Any, attribute: str, value: Any) -> None:
-        self._entries.setdefault(
-            ("attr", id(owner), attribute), ("attr", owner, attribute, value)
-        )
+        self._entries.setdefault(("attr", id(owner), attribute), ("attr", owner, attribute, value))
 
     def entries(self) -> _ReadEntries:
         return tuple(self._entries.values())
@@ -3458,10 +3187,7 @@ def _validation_reads_hold(fn: FunctionType, reads: _ReadEntries) -> bool:
     # Identity, never ``==``: comparing the objects could run user ``__eq__``.
     for kind, subject, key, value in reads:
         if kind == "name":
-            held = all(
-                current is recorded
-                for current, recorded in zip(_symbol_sources(fn, subject), value)
-            )
+            held = all(current is recorded for current, recorded in zip(_symbol_sources(fn, subject), value))
         elif kind == "item":
             held = _read_element(subject, key) is value
         else:
@@ -3502,9 +3228,7 @@ def _collect_rewrite_source_facts(target: ast.FunctionDef) -> _RewriteSourceFact
                 current = current.value
             if attributes and isinstance(current, ast.Name):
                 paths.add((current.id, tuple(reversed(attributes))))
-    return _RewriteSourceFacts(
-        frozenset(names), frozenset(declared_globals), tuple(sorted(paths))
-    )
+    return _RewriteSourceFacts(frozenset(names), frozenset(declared_globals), tuple(sorted(paths)))
 
 
 def _symtable_global_names(prepared: _PreparedFunctionSource) -> set[str] | None:
@@ -3518,9 +3242,7 @@ def _symtable_global_names(prepared: _PreparedFunctionSource) -> set[str] | None
     pending = list(root.get_children())
     while pending:
         table = pending.pop()
-        names.update(
-            symbol.get_name() for symbol in table.get_symbols() if symbol.is_global()
-        )
+        names.update(symbol.get_name() for symbol in table.get_symbols() if symbol.is_global())
         pending.extend(table.get_children())
     return names
 
@@ -3546,11 +3268,7 @@ def _global_scope_names(
     mentions.
     """
 
-    facts = (
-        _collect_rewrite_source_facts(target)
-        if _source_facts is None
-        else _source_facts
-    )
+    facts = _collect_rewrite_source_facts(target) if _source_facts is None else _source_facts
     names = _symtable_global_names(prepared)
     if names is None:
         names = set(facts.mentioned_names)
@@ -3560,11 +3278,7 @@ def _global_scope_names(
     if target.returns is not None:
         signature.append(target.returns)
     for node in signature:
-        names.update(
-            n.id
-            for n in ast.walk(node)
-            if isinstance(n, ast.Name) and n.id not in closure_names
-        )
+        names.update(n.id for n in ast.walk(node) if isinstance(n, ast.Name) and n.id not in closure_names)
     return frozenset(names)
 
 
@@ -3581,16 +3295,9 @@ def _rewrite_global_deps(
     the global scope.
     """
 
-    facts = (
-        _collect_rewrite_source_facts(target)
-        if _source_facts is None
-        else _source_facts
-    )
+    facts = _collect_rewrite_source_facts(target) if _source_facts is None else _source_facts
     fn_globals = fn.__globals__
-    return tuple(
-        (name, fn_globals.get(name, _GLOBAL_MISSING))
-        for name in sorted(facts.mentioned_names & global_names)
-    )
+    return tuple((name, fn_globals.get(name, _GLOBAL_MISSING)) for name in sorted(facts.mentioned_names & global_names))
 
 
 def _resolve_global_attribute_chain(
@@ -3622,9 +3329,7 @@ def _resolve_global_attribute_chain(
     return target
 
 
-def _static_attribute_prefix(
-    global_symbols: dict[str, Any], root: str, attributes: tuple[str, ...]
-) -> tuple[Any, int]:
+def _static_attribute_prefix(global_symbols: dict[str, Any], root: str, attributes: tuple[str, ...]) -> tuple[Any, int]:
     """Resolve ``root.attr...`` without running user code.
 
     Returns the object reached and how many attributes were resolved. It stops
@@ -3659,11 +3364,7 @@ def _rewrite_attribute_deps(
     or a closure variable.
     """
 
-    facts = (
-        _collect_rewrite_source_facts(target)
-        if _source_facts is None
-        else _source_facts
-    )
+    facts = _collect_rewrite_source_facts(target) if _source_facts is None else _source_facts
     fn_globals = fn.__globals__
     return tuple(
         (root, chain, *_static_attribute_prefix(fn_globals, root, chain))
@@ -3684,17 +3385,12 @@ def _attribute_dep_holds(
     return current is resolved and current_depth == depth
 
 
-def _rewrite_memo_is_valid(
-    fn: FunctionType, memo: _RewriteMemo, hooks: tuple[tuple[str, Any], ...]
-) -> bool:
+def _rewrite_memo_is_valid(fn: FunctionType, memo: _RewriteMemo, hooks: tuple[tuple[str, Any], ...]) -> bool:
     if memo.code is not fn.__code__ or memo.hooks != hooks:
         return False
     fn_globals = fn.__globals__
     return (
-        all(
-            fn_globals.get(name, _GLOBAL_MISSING) is value
-            for name, value in memo.global_deps
-        )
+        all(fn_globals.get(name, _GLOBAL_MISSING) is value for name, value in memo.global_deps)
         and all(
             _attribute_dep_holds(fn_globals, root, attributes, resolved, depth)
             for root, attributes, resolved, depth in memo.attribute_deps
@@ -3718,15 +3414,9 @@ def _preprocess_for_lowering(fn: FunctionType, **hooks: Any) -> FunctionType:
             raise SyntaxError("Tla DSL function source could not be analyzed")
         # The rewrite mutates the target, so read the global state first.
         source_facts = _collect_rewrite_source_facts(prepared.target)
-        global_names = _global_scope_names(
-            fn, prepared, prepared.target, _source_facts=source_facts
-        )
-        global_deps = _rewrite_global_deps(
-            fn, prepared.target, global_names, _source_facts=source_facts
-        )
-        attribute_deps = _rewrite_attribute_deps(
-            fn, prepared.target, global_names, _source_facts=source_facts
-        )
+        global_names = _global_scope_names(fn, prepared, prepared.target, _source_facts=source_facts)
+        global_deps = _rewrite_global_deps(fn, prepared.target, global_names, _source_facts=source_facts)
+        attribute_deps = _rewrite_attribute_deps(fn, prepared.target, global_names, _source_facts=source_facts)
         memo = _RewriteMemo(
             code=fn.__code__,
             hooks=hook_key,
@@ -3786,9 +3476,7 @@ def maybe_transform_for_lowering(
     )
 
 
-def _build_rewrite_plan(
-    fn: FunctionType, prepared: _PreparedFunctionSource | None
-) -> _RewritePlan | None:
+def _build_rewrite_plan(fn: FunctionType, prepared: _PreparedFunctionSource | None) -> _RewritePlan | None:
     """Analyze and rewrite ``fn``; ``None`` when it needs no source-driven lowering."""
 
     if prepared is None:
@@ -3801,9 +3489,7 @@ def _build_rewrite_plan(
     if target is None:
         return None
     has_scope_declaration = _has_scope_declaration(target)
-    scope_facts = _scope_facts_for_transform(
-        source, filename, target, has_scope_declaration=has_scope_declaration
-    )
+    scope_facts = _scope_facts_for_transform(source, filename, target, has_scope_declaration=has_scope_declaration)
     root_freevars = set(fn.__code__.co_freevars)
     trusted_identities = _trusted_dsl_identities()
     shadow_plan = _FunctionAnalyzer(
@@ -3892,9 +3578,7 @@ def _bind_rewrite_plan(
     exec_globals[_INTERNAL_MIN] = internal_min
     exec_globals[_INTERNAL_MAX] = internal_max
     exec_globals[_INTERNAL_CF_SYMBOL_CHECK] = _cf_symbol_check
-    exec_globals[_INTERNAL_RUNTIME_BINDING_IS_COMPILETIME] = (
-        _runtime_binding_is_compiletime
-    )
+    exec_globals[_INTERNAL_RUNTIME_BINDING_IS_COMPILETIME] = _runtime_binding_is_compiletime
     exec_globals[_INTERNAL_RUNTIME_WRITE_CHECK] = _runtime_write_check
     exec_globals[_INTERNAL_CHECKED_DSL_MEMBER] = _checked_dsl_member
     exec_globals[_INTERNAL_CHECKED_DSL_IDENTITY] = _checked_dsl_identity
@@ -3940,9 +3624,7 @@ def _bind_rewrite_plan(
             return fn
         original_cells = dict(zip(fn.__code__.co_freevars, fn.__closure__ or ()))
         try:
-            closure = tuple(
-                original_cells[name] for name in template.__code__.co_freevars
-            )
+            closure = tuple(original_cells[name] for name in template.__code__.co_freevars)
         except KeyError:
             return fn
         rewritten = FunctionType(
@@ -4084,9 +3766,7 @@ def _validate_language_boundaries(
                 if reads is not None:
                     reads.item(container, node.slice.value, element)
                 return element
-            if _is_exact_builtin_dict(container) and isinstance(
-                node.slice, ast.Constant
-            ):
+            if _is_exact_builtin_dict(container) and isinstance(node.slice, ast.Constant):
                 try:
                     element = container[node.slice.value]
                 except (KeyError, TypeError):
@@ -4125,9 +3805,7 @@ def _validate_language_boundaries(
             fail(node, "@tla.jit helper source must be available for validation")
         helper_source = textwrap.dedent("".join(helper_lines))
         helper_filename = inspect.getsourcefile(helper) or "<unknown>"
-        helper_target = _find_function_def(
-            ast.parse(helper_source, filename=helper_filename), helper.__name__
-        )
+        helper_target = _find_function_def(ast.parse(helper_source, filename=helper_filename), helper.__name__)
         if helper_target is None:
             fail(node, "@tla.jit helper source could not be analyzed")
         _validate_language_boundaries(
@@ -4143,9 +3821,7 @@ def _validate_language_boundaries(
 
     def is_supported_isinstance_type(node: ast.AST) -> bool:
         if isinstance(node, ast.Tuple):
-            return bool(node.elts) and all(
-                is_supported_isinstance_type(element) for element in node.elts
-            )
+            return bool(node.elts) and all(is_supported_isinstance_type(element) for element in node.elts)
         value = resolve(node)
         # ``isinstance`` remains Python staging when its type operand is a
         # statically resolved class. User classes are valid staging objects;
@@ -4168,8 +3844,7 @@ def _validate_language_boundaries(
             name = getattr(value.fn, "__name__", "<kernel>")
             fail(
                 node.func,
-                f"calling @tla.kernel {name!r} from a TLA Python function is not "
-                "supported; use @tla.jit",
+                f"calling @tla.kernel {name!r} from a TLA Python function is not supported; use @tla.jit",
             )
         if inspect.isclass(value):
             return
@@ -4189,8 +3864,7 @@ def _validate_language_boundaries(
                 if not is_supported_isinstance_type(node.args[1]):
                     fail(
                         node.args[1],
-                        "isinstance only supports built-in or TLA Python types in "
-                        "TLA Python functions",
+                        "isinstance only supports built-in or TLA Python types in TLA Python functions",
                     )
                 return
             supported_builtins = {
@@ -4216,9 +3890,7 @@ def _validate_language_boundaries(
             if value in supported_builtins:
                 return
             name = getattr(value, "__name__", type(value).__name__)
-            fail(
-                node.func, f"builtin {name!r} is not supported in TLA Python functions"
-            )
+            fail(node.func, f"builtin {name!r} is not supported in TLA Python functions")
         if inspect.isfunction(value):
             # Bare Python functions execute directly during staging. They share
             # the caller's active frontend emission context, so TLA operations
@@ -4284,9 +3956,7 @@ def _validate_language_boundaries(
 
         def visit_If(self, node: ast.If) -> None:
             self.visit(node.test)
-            if isinstance(node.test, ast.Constant) and isinstance(
-                node.test.value, bool
-            ):
+            if isinstance(node.test, ast.Constant) and isinstance(node.test.value, bool):
                 for statement in node.body if node.test.value else node.orelse:
                     self.visit(statement)
                 return
@@ -4323,13 +3993,10 @@ def _validate_language_boundaries(
             value = resolve(node.func)
             validate_callable(node, value)
             if self._runtime_constructs and inspect.isclass(value):
-                if not _is_tla_owned_type(value) and not dataclasses.is_dataclass(
-                    value
-                ):
+                if not _is_tla_owned_type(value) and not dataclasses.is_dataclass(value):
                     fail(
                         node.func,
-                        f"user-defined class {value.__name__!r} cannot be "
-                        "constructed in dynamic Tla control flow",
+                        f"user-defined class {value.__name__!r} cannot be constructed in dynamic Tla control flow",
                     )
             for argument in node.args:
                 self.visit(argument)
@@ -4365,9 +4032,7 @@ def _validate_language_boundaries(
 _CLOSURE_FACTORY_NAME = "__tladsl_internal_closure_factory__"
 
 
-def _wrap_transformed_closure(
-    module: ast.Module, function_name: str, freevars: set[str]
-) -> ast.Module:
+def _wrap_transformed_closure(module: ast.Module, function_name: str, freevars: set[str]) -> ast.Module:
     """Compile a transformed closure without reading or copying its cells."""
 
     target = _find_function_def(module, function_name)
@@ -4448,9 +4113,7 @@ def _function_needs_frontend_transform(
         return True
     identities = trusted_identities or _trusted_dsl_identities()
     range_names = _tla_function_names_from_globals(global_symbols, "range", identities)
-    range_constexpr_names = _tla_function_names_from_globals(
-        global_symbols, "range_constexpr", identities
-    )
+    range_constexpr_names = _tla_function_names_from_globals(global_symbols, "range_constexpr", identities)
     module_aliases = _tla_module_aliases_from_globals(global_symbols, identities)
     lexical_shadows = set(lexical_shadow_names or ())
 
@@ -4556,47 +4219,29 @@ def _tla_function_names_from_globals(
     function_name: str,
     identities: _TrustedDslIdentities,
 ) -> set[str]:
-    target = (
-        identities.range_callable
-        if function_name == "range"
-        else identities.range_constexpr_callable
-    )
+    target = identities.range_callable if function_name == "range" else identities.range_constexpr_callable
+    return {name for name, value in global_symbols.items() if target is not None and value is target}
+
+
+def _tla_const_expr_names_from_globals(global_symbols: dict[str, Any], identities: _TrustedDslIdentities) -> set[str]:
     return {
         name
         for name, value in global_symbols.items()
-        if target is not None and value is target
+        if identities.const_expr_callable is not None and value is identities.const_expr_callable
     }
 
 
-def _tla_const_expr_names_from_globals(
-    global_symbols: dict[str, Any], identities: _TrustedDslIdentities
-) -> set[str]:
+def _tla_as_numeric_names_from_globals(global_symbols: dict[str, Any], identities: _TrustedDslIdentities) -> set[str]:
     return {
         name
         for name, value in global_symbols.items()
-        if identities.const_expr_callable is not None
-        and value is identities.const_expr_callable
+        if identities.as_numeric_callable is not None and value is identities.as_numeric_callable
     }
 
 
-def _tla_as_numeric_names_from_globals(
-    global_symbols: dict[str, Any], identities: _TrustedDslIdentities
-) -> set[str]:
+def _tla_module_aliases_from_globals(global_symbols: dict[str, Any], identities: _TrustedDslIdentities) -> set[str]:
     return {
-        name
-        for name, value in global_symbols.items()
-        if identities.as_numeric_callable is not None
-        and value is identities.as_numeric_callable
-    }
-
-
-def _tla_module_aliases_from_globals(
-    global_symbols: dict[str, Any], identities: _TrustedDslIdentities
-) -> set[str]:
-    return {
-        name
-        for name, value in global_symbols.items()
-        if identities.module is not None and value is identities.module
+        name for name, value in global_symbols.items() if identities.module is not None and value is identities.module
     }
 
 
@@ -4611,18 +4256,10 @@ def _is_tla_range_call(
     func = node.func
     if _is_checked_dsl_call(func, "range"):
         return True
-    if (
-        isinstance(func, ast.Name)
-        and func.id in tla_range_names
-        and func.id not in local_names
-    ):
+    if isinstance(func, ast.Name) and func.id in tla_range_names and func.id not in local_names:
         return True
     if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-        return (
-            func.value.id in tla_module_aliases
-            and func.value.id not in local_names
-            and func.attr == "range"
-        )
+        return func.value.id in tla_module_aliases and func.value.id not in local_names and func.attr == "range"
     return False
 
 
@@ -4637,17 +4274,11 @@ def _is_tla_range_constexpr_call(
     func = node.func
     if _is_checked_dsl_call(func, "range_constexpr"):
         return True
-    if (
-        isinstance(func, ast.Name)
-        and func.id in tla_range_constexpr_names
-        and func.id not in local_names
-    ):
+    if isinstance(func, ast.Name) and func.id in tla_range_constexpr_names and func.id not in local_names:
         return True
     if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
         return (
-            func.value.id in tla_module_aliases
-            and func.value.id not in local_names
-            and func.attr == "range_constexpr"
+            func.value.id in tla_module_aliases and func.value.id not in local_names and func.attr == "range_constexpr"
         )
     return False
 
@@ -4656,12 +4287,10 @@ def _is_checked_dsl_call(node: ast.AST, path: str) -> bool:
     return (
         isinstance(node, ast.Call)
         and isinstance(node.func, ast.Name)
-        and node.func.id
-        in {_INTERNAL_CHECKED_DSL_MEMBER, _INTERNAL_CHECKED_DSL_IDENTITY}
+        and node.func.id in {_INTERNAL_CHECKED_DSL_MEMBER, _INTERNAL_CHECKED_DSL_IDENTITY}
         and len(node.args) == 2
         and isinstance(node.args[1], ast.Constant)
-        and node.args[1].value
-        in ({path, "builtin_range"} if path == "range" else {path})
+        and node.args[1].value in ({path, "builtin_range"} if path == "range" else {path})
         and not node.keywords
     )
 
@@ -4671,8 +4300,7 @@ def _cf_symbol_check_stmts(range_call: ast.Call) -> list[ast.stmt]:
     if (
         isinstance(func, ast.Call)
         and isinstance(func.func, ast.Name)
-        and func.func.id
-        in {_INTERNAL_CHECKED_DSL_MEMBER, _INTERNAL_CHECKED_DSL_IDENTITY}
+        and func.func.id in {_INTERNAL_CHECKED_DSL_MEMBER, _INTERNAL_CHECKED_DSL_IDENTITY}
     ):
         return []
     if not isinstance(func, (ast.Attribute, ast.Name)):
@@ -4925,11 +4553,7 @@ def _region_name_from_with_item(
         return None
     func = context_expr.func
     if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-        if (
-            func.value.id in tla_module_aliases
-            and func.value.id not in local_names
-            and func.attr in {"cube", "vector"}
-        ):
+        if func.value.id in tla_module_aliases and func.value.id not in local_names and func.attr in {"cube", "vector"}:
             return func.attr
     if _is_tla_vec_func(func, tla_module_aliases, local_names):
         return "vec.func"
@@ -4998,11 +4622,7 @@ def _is_constexpr_cf_test(
         return False
     func = node.func
     if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name):
-        return (
-            func.value.id in tla_module_aliases
-            and func.value.id not in local_names
-            and func.attr == "const_expr"
-        )
+        return func.value.id in tla_module_aliases and func.value.id not in local_names and func.attr == "const_expr"
     if isinstance(func, ast.Name):
         return func.id in tla_const_expr_names and func.id not in local_names
     return False
@@ -5024,11 +4644,7 @@ def _is_static_python_if_test(
         and isinstance((global_symbols or {}).get(node.id), bool)
         or _is_constexpr_cf_test(
             node,
-            (
-                tla_const_expr_names
-                if tla_const_expr_names is not None
-                else {"const_expr"}
-            ),
+            (tla_const_expr_names if tla_const_expr_names is not None else {"const_expr"}),
             tla_module_aliases if tla_module_aliases is not None else {"tla"},
             locals_in_scope,
         )
@@ -5112,8 +4728,7 @@ def _ordered_function_loads(
 
         def visit_Name(self, name_node: ast.Name) -> None:
             if isinstance(name_node.ctx, ast.Load) and not any(
-                name_node.id in bindings
-                for bindings in reversed(self.comprehension_bindings)
+                name_node.id in bindings for bindings in reversed(self.comprehension_bindings)
             ):
                 loads.append((name_node.id, name_node))
 
@@ -5226,9 +4841,7 @@ def _function_child_plans(
                     global_symbols,
                 ):
                     self._record("if", statement)
-                self._visit_regions(
-                    (statement.body, statement.orelse), active_names, range_aliases
-                )
+                self._visit_regions((statement.body, statement.orelse), active_names, range_aliases)
                 return
             if isinstance(statement, ast.For):
                 is_runtime_for = _is_tla_range_iter(
@@ -5257,9 +4870,7 @@ def _function_child_plans(
                     global_symbols,
                 ):
                     self._record("while", statement)
-                self._visit_regions(
-                    (statement.body, statement.orelse), active_names, range_aliases
-                )
+                self._visit_regions((statement.body, statement.orelse), active_names, range_aliases)
                 return
             if isinstance(statement, ast.With):
                 if (
@@ -5275,18 +4886,14 @@ def _function_child_plans(
                 with_names = set(active_names)
                 for item in statement.items:
                     if item.optional_vars is not None:
-                        with_names.update(
-                            statement_facts.get(item.optional_vars).assigned_names
-                        )
+                        with_names.update(statement_facts.get(item.optional_vars).assigned_names)
                 self._visit_regions(
                     (statement.body,),
                     with_names,
                     range_aliases - (with_names - active_names),
                 )
                 return
-            if isinstance(
-                statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)
-            ):
+            if isinstance(statement, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 return
             try_nodes = (ast.Try,)
             try_star = getattr(ast, "TryStar", None)
@@ -5368,11 +4975,7 @@ def _align_function_child_plans(
     for statement in node.body:
         collector.visit(statement)
 
-    membership = {
-        id(candidate): False
-        for matching in candidates.values()
-        for candidate in matching
-    }
+    membership = {id(candidate): False for matching in candidates.values() for candidate in matching}
     seen: set[tuple[str, int, int]] = set()
     for plan in child_plans:
         key = (plan.construct_name, plan.lineno, plan.col_offset)
@@ -5392,11 +4995,7 @@ def _assigned_names_from_statements(
 ) -> set[str]:
     assigned: set[str] = set()
     for stmt in body:
-        assigned.update(
-            _assigned_names(stmt)
-            if statement_facts is None
-            else statement_facts.get(stmt).assigned_names
-        )
+        assigned.update(_assigned_names(stmt) if statement_facts is None else statement_facts.get(stmt).assigned_names)
     return assigned
 
 
@@ -5628,9 +5227,7 @@ class _DynamicControlFlowPolicy(ast.NodeVisitor):
     def visit_Lambda(self, node: ast.Lambda) -> None:
         del node
 
-    def _check_tensor_store(
-        self, assignment: ast.Assign, target: ast.Subscript
-    ) -> None:
+    def _check_tensor_store(self, assignment: ast.Assign, target: ast.Subscript) -> None:
         if _contains_slice(target.slice):
             self._raise(target, "does not support tensor slice assignment")
         self.assignment_targets.append("tensor subscript")
@@ -5642,15 +5239,12 @@ class _DynamicControlFlowPolicy(ast.NodeVisitor):
         if isinstance(target, ast.Name):
             self.assignment_targets.append(target.id)
             return
-        if isinstance(target, (ast.Tuple, ast.List)) and all(
-            isinstance(element, ast.Name) for element in target.elts
-        ):
+        if isinstance(target, (ast.Tuple, ast.List)) and all(isinstance(element, ast.Name) for element in target.elts):
             self.assignment_targets.extend(element.id for element in target.elts)
             return
         self._raise(
             target,
-            "only supports assignments to local names, tuples/lists of local "
-            "names, or Catlass tensor elements",
+            "only supports assignments to local names, tuples/lists of local names, or Catlass tensor elements",
         )
 
     def _unsupported_exit(self, node: ast.AST) -> None:
@@ -5670,9 +5264,7 @@ class _DynamicControlFlowPolicy(ast.NodeVisitor):
         error.filename = self.filename
         error.lineno = self.line_offset + relative_lineno
         error.offset = (
-            int(getattr(node, "col_offset", 0)) + 1
-            if getattr(node, "col_offset", None) is not None
-            else None
+            int(getattr(node, "col_offset", 0)) + 1 if getattr(node, "col_offset", None) is not None else None
         )
         if 0 < relative_lineno <= len(self.source_lines):
             error.text = self.source_lines[relative_lineno - 1]
@@ -5705,16 +5297,12 @@ def _reject_unsupported_dynamic_for_new_defs(
     following_loads: set[str],
 ) -> None:
     if target_name in following_loads:
-        raise SyntaxError(
-            "dynamic Tla for induction variables cannot be used after the loop: "
-            f"{target_name}"
-        )
+        raise SyntaxError(f"dynamic Tla for induction variables cannot be used after the loop: {target_name}")
     new_defs = (body_assigned - active_names) - {target_name}
     used_after = sorted(new_defs & following_loads)
     if used_after:
         raise SyntaxError(
-            "dynamic Tla for values used after the loop must be initialized "
-            f"before the loop: {', '.join(used_after)}"
+            f"dynamic Tla for values used after the loop must be initialized before the loop: {', '.join(used_after)}"
         )
 
 
@@ -5737,8 +5325,7 @@ def _reject_unsupported_dynamic_if_new_defs(
     if used_later:
         names = ", ".join(sorted(used_later))
         raise SyntaxError(
-            "dynamic Tla if requires variables used after the branch to be "
-            f"initialized before the if: {names}"
+            f"dynamic Tla if requires variables used after the branch to be initialized before the if: {names}"
         )
 
 
@@ -5752,8 +5339,7 @@ def _reject_unsupported_dynamic_while_new_defs(
     if used_later:
         names = ", ".join(sorted(used_later))
         raise SyntaxError(
-            "dynamic Tla while requires variables used after the loop to be "
-            f"initialized before the while: {names}"
+            f"dynamic Tla while requires variables used after the loop to be initialized before the while: {names}"
         )
 
 
@@ -5772,9 +5358,7 @@ def _captured_keywords(analysis: Any) -> list[ast.keyword]:
     return [
         ast.keyword(
             arg="captured_names",
-            value=ast.Tuple(
-                elts=[ast.Constant(value=name) for name in names], ctx=ast.Load()
-            ),
+            value=ast.Tuple(elts=[ast.Constant(value=name) for name in names], ctx=ast.Load()),
         ),
         ast.keyword(
             arg="captured_values",
@@ -5797,9 +5381,7 @@ def _ends_with_return(body: list[ast.stmt]) -> bool:
     return bool(body) and isinstance(body[-1], ast.Return)
 
 
-def _append_return_for_carried_names(
-    body: list[ast.stmt], carried_names: list[str]
-) -> list[ast.stmt]:
+def _append_return_for_carried_names(body: list[ast.stmt], carried_names: list[str]) -> list[ast.stmt]:
     if not carried_names or _ends_with_return(body):
         return body
     return [*body, ast.Return(value=_names_list(carried_names))]

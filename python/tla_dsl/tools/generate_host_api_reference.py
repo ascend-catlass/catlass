@@ -90,13 +90,11 @@ HOST_DIRECTORY_SECTIONS: list[tuple[str, str]] = [
     ),
     (
         "Compile and Launch / Launch",
-        "Run a compiled kernel on the NPU by calling the `JitCompiledFunction` "
-        "returned by `tla.compile`.",
+        "Run a compiled kernel on the NPU by calling the `JitCompiledFunction` returned by `tla.compile`.",
     ),
     (
         "Compile and Launch / Inspect",
-        "Dump frontend TLA IR without building a device binary or launching. "
-        "See `TlaJitFunction.dump_mlir`.",
+        "Dump frontend TLA IR without building a device binary or launching. See `TlaJitFunction.dump_mlir`.",
     ),
     (
         "Host Tensor",
@@ -469,8 +467,7 @@ def generate(*, docs_dir: Path | None = None) -> str:
             "Language APIs live in the [Language Reference](language/index.md).",
             "Interface descriptions and examples come from each API's source docstring "
             "(`Directory:` plus `Description:` / `Parameters:` / `Constraints:` / `Example:`).",
-            "These APIs are called from Python Host scripts, **outside** a `@tla.kernel` "
-            "function body.",
+            "These APIs are called from Python Host scripts, **outside** a `@tla.kernel` function body.",
         ],
         header_sources=(
             "Do not edit manually. Update Host docstrings in catlass/dsl.py,",
@@ -480,10 +477,7 @@ def generate(*, docs_dir: Path | None = None) -> str:
             "language-boundary text lives in this generator (`CONSTEXPR_CALLABLE_DOC`).",
         ),
         leftovers_title="Other Host APIs",
-        leftovers_blurb=(
-            "APIs still collected from Host sources but not yet filed under "
-            "the directory tree above."
-        ),
+        leftovers_blurb=("APIs still collected from Host sources but not yet filed under the directory tree above."),
         directory_order=DIRECTORY_ORDER,
         directory_intros=DIRECTORY_INTROS,
         default_source_path=DEFAULT_SOURCE_PATH,

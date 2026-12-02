@@ -20,11 +20,7 @@ from .typing import Tensor
 
 
 def _is_mx_tensor_pair(value):
-    return (
-        isinstance(value, tuple)
-        and len(value) == 2
-        and all(isinstance(part, Tensor) for part in value)
-    )
+    return isinstance(value, tuple) and len(value) == 2 and all(isinstance(part, Tensor) for part in value)
 
 
 _FORMATS = {
@@ -138,11 +134,7 @@ def _static_layout(tensor: Tensor, *, dynamic_coord=False, dynamic_shape=False):
     shape, stride, coord = tensor.shape, tensor.stride, tensor.coord
     if not all(isinstance(tree, tuple) for tree in (shape, stride, coord)):
         return None
-    if (
-        len(shape) not in (1, 2)
-        or len(stride) != len(shape)
-        or len(coord) != len(shape)
-    ):
+    if len(shape) not in (1, 2) or len(stride) != len(shape) or len(coord) != len(shape):
         return None
     values = shape + stride + coord
     if not all(isinstance(x, (int, Numeric)) for x in values):
@@ -158,8 +150,7 @@ def _static_layout(tensor: Tensor, *, dynamic_coord=False, dynamic_shape=False):
 
 def _statically_different(left, right):
     return len(left) != len(right) or any(
-        isinstance(a, int) and isinstance(b, int) and a != b
-        for a, b in zip(left, right, strict=True)
+        isinstance(a, int) and isinstance(b, int) and a != b for a, b in zip(left, right, strict=True)
     )
 
 
@@ -198,9 +189,7 @@ def _scale_layout(scale: Tensor, shape: tuple[int, ...], group_axis: int):
     if len(extent) != len(shape):
         return None
     if (
-        isinstance(extent[-1], int)
-        and isinstance(shape[-1], int)
-        and extent[-1] < (shape[-1] + 31) // 32
+        isinstance(extent[-1], int) and isinstance(shape[-1], int) and extent[-1] < (shape[-1] + 31) // 32
     ) or _statically_different(extent[:-1], shape[:-1]):
         return None
     return (
@@ -235,10 +224,7 @@ def validate_mx_tensor_arguments(src, dst):
             ps, ss = pd[0], sd[0]
             if all(isinstance(x, int) for x in (*ps, *ss)):
                 candidates = [
-                    axis
-                    for axis in (0, 1)
-                    if ss[axis] >= (ps[axis] + 31) // 32
-                    and ss[1 - axis] == ps[1 - axis]
+                    axis for axis in (0, 1) if ss[axis] >= (ps[axis] + 31) // 32 and ss[1 - axis] == ps[1 - axis]
                 ]
                 if len(candidates) > 1:
                     _op_error(
@@ -260,18 +246,14 @@ def validate_mx_tensor_arguments(src, dst):
         if len(ps) != len(ss):
             _op_error("mx_to", f"{name} scale rank must match payload rank")
         if all(isinstance(x, int) for x in (*ps, *ss)) and not any(
-            ss[axis] >= (ps[axis] + 31) // 32
-            and all(ss[i] == ps[i] for i in range(len(ps)) if i != axis)
+            ss[axis] >= (ps[axis] + 31) // 32 and all(ss[i] == ps[i] for i in range(len(ps)) if i != axis)
             for axis in range(len(ps))
         ):
             _op_error(
                 "mx_to",
                 f"{name} scale shape {ss} does not cover payload shape {ps} in groups of 32",
             )
-    a, b = (
-        _static_layout(payload, dynamic_coord=True, dynamic_shape=True)
-        for payload in payloads
-    )
+    a, b = (_static_layout(payload, dynamic_coord=True, dynamic_shape=True) for payload in payloads)
     if a is not None and b is not None and _statically_different(a[0], b[0]):
         _op_error(
             "mx_to",
@@ -299,8 +281,7 @@ def _emit_bitcode(symbol, pointers, scalars, loc):
     _tla_ops_gen.call_extern(
         [],
         symbol,
-        [_as_value(ptr) for ptr in pointers]
-        + [Int32(value).ir_value(loc=loc) for value in scalars],
+        [_as_value(ptr) for ptr in pointers] + [Int32(value).ir_value(loc=loc) for value in scalars],
         loc=loc,
     )
 
@@ -348,9 +329,7 @@ def _try_dense_gather_scatter(src, dst, params, mask_limit, loc, *, quant):
                 scratch,
             ]
             prefix = (rows, cols, row_stride, step, payload[2], scale[0], scale[2])
-            symbol = (
-                f"tla_mx_gather_quant_{_DENSE[dense.dtype][0]}_{_FORMATS[mx[0].dtype]}"
-            )
+            symbol = f"tla_mx_gather_quant_{_DENSE[dense.dtype][0]}_{_FORMATS[mx[0].dtype]}"
         else:
             args = [
                 _byte_ptr(mx[0], payload[3]),
@@ -384,11 +363,7 @@ def _try_mx_gather_scatter(src, dst, params, mask_limit, loc, *, gather):
         if _statically_different(shape, payload[0]):
             continue
         step = stride[-1]
-        if (
-            not isinstance(step, int)
-            or step <= int(packed and not gather)
-            or step * 31 + int(packed) > 65535
-        ):
+        if not isinstance(step, int) or step <= int(packed and not gather) or step * 31 + int(packed) > 65535:
             continue
         source_scale = _scale_layout(src[1], shape, axis)
         dest_scale = _scale_layout(dst[1], shape, axis)
@@ -410,11 +385,7 @@ def _try_mx_gather_scatter(src, dst, params, mask_limit, loc, *, gather):
                 _byte_ptr(dst[1], dest_scale[1]),
                 scratch,
             ]
-            prefix = (
-                (rows, cols, row_stride, step, offset)
-                if packed
-                else (rows, cols, row_stride, step)
-            )
+            prefix = (rows, cols, row_stride, step, offset) if packed else (rows, cols, row_stride, step)
             values = prefix + (
                 source_scale[0],
                 source_scale[2],
@@ -485,14 +456,7 @@ def _try_strided(src, dst, params, mask_limit, loc):
                 _scale_layout(src[1], shape, axis),
                 _scale_layout(dst[1], shape, axis),
             )
-            if (
-                ss is None
-                or ds is None
-                or any(
-                    isinstance(c, int) and c % 32
-                    for c in (src_coord[-1], dst_coord[-1])
-                )
-            ):
+            if ss is None or ds is None or any(isinstance(c, int) and c % 32 for c in (src_coord[-1], dst_coord[-1])):
                 continue
         else:
             mx = src if src_mx else dst
@@ -563,8 +527,7 @@ def _try_strided(src, dst, params, mask_limit, loc):
 
 def _try_regroup(src, dst, params, mask_limit, loc):
     source, dest, scale_raw = (
-        _static_layout(x, dynamic_coord=True, dynamic_shape=True)
-        for x in (src[0], dst[0], src[1])
+        _static_layout(x, dynamic_coord=True, dynamic_shape=True) for x in (src[0], dst[0], src[1])
     )
     if source is None or dest is None or scale_raw is None or len(source[0]) != 2:
         return False
@@ -577,11 +540,7 @@ def _try_regroup(src, dst, params, mask_limit, loc):
         dest_scale = _scale_layout(dst[1], shape, axis)
         if dest_scale is None or _statically_different(qshape[1:], shape[1:]):
             continue
-        if (
-            isinstance(qshape[0], int)
-            and isinstance(shape[0], int)
-            and qshape[0] < (shape[0] + 31) // 32
-        ):
+        if isinstance(qshape[0], int) and isinstance(shape[0], int) and qshape[0] < (shape[0] + 31) // 32:
             continue
         sx, dx, qstep = ss[-1], ds[-1], qs[-1]
         if (
@@ -597,14 +556,7 @@ def _try_regroup(src, dst, params, mask_limit, loc):
         so = sum(c * st for c, st in zip(sc, ss, strict=True))
         do = sum(c * st for c, st in zip(dc, ds, strict=True))
         dp4 = dst[0].dtype in ("f4e2m1", "f4e1m2")
-        if (
-            dp4
-            and dx == 1
-            and (
-                (isinstance(do, int) and do % 2)
-                or (isinstance(ds[0], int) and ds[0] % 2)
-            )
-        ):
+        if dp4 and dx == 1 and ((isinstance(do, int) and do % 2) or (isinstance(ds[0], int) and ds[0] % 2)):
             continue
         scale_offset = sum(c * st for c, st in zip(qc, qs, strict=True))
         rows, cols = shape
@@ -699,11 +651,7 @@ def _layout_scale_axis(scale_shape, payload_shape):
             other_payload, other_scale = payload_shape[1 - axis], scale_shape[1 - axis]
             if isinstance(grouped, int) and grouped < 32:
                 continue
-            if (
-                isinstance(other_payload, int)
-                and isinstance(other_scale, int)
-                and other_payload != other_scale
-            ):
+            if isinstance(other_payload, int) and isinstance(other_scale, int) and other_payload != other_scale:
                 continue
             if (
                 isinstance(grouped, int)
@@ -716,10 +664,7 @@ def _layout_scale_axis(scale_shape, payload_shape):
     candidates = [
         axis
         for axis in (1, 0)
-        if (
-            scale_shape[axis] >= (payload_shape[axis] + 31) // 32
-            and scale_shape[1 - axis] == payload_shape[1 - axis]
-        )
+        if (scale_shape[axis] >= (payload_shape[axis] + 31) // 32 and scale_shape[1 - axis] == payload_shape[1 - axis])
     ]
     return candidates[0] if len(candidates) == 1 else None
 
@@ -728,12 +673,7 @@ def _try_general_layout(src, dst, params, mask_limit, loc):
     src_mx, dst_mx = _is_mx_tensor_pair(src), _is_mx_tensor_pair(dst)
     sp, dp = (src[0] if src_mx else src), (dst[0] if dst_mx else dst)
     a, b = _layout_descriptor(sp), _layout_descriptor(dp)
-    if (
-        a is None
-        or b is None
-        or len(sp.shape) != len(dp.shape)
-        or _statically_different(a[0], b[0])
-    ):
+    if a is None or b is None or len(sp.shape) != len(dp.shape) or _statically_different(a[0], b[0]):
         return False
     shape = a[0]
     q = _layout_descriptor(src[1]) if src_mx else None
@@ -746,11 +686,7 @@ def _try_general_layout(src, dst, params, mask_limit, loc):
             return None
         if len(scale.shape) == 1:
             count, width = descriptor[0][1], shape[1]
-            if (
-                isinstance(count, int)
-                and isinstance(width, int)
-                and count < (width + 31) // 32
-            ):
+            if isinstance(count, int) and isinstance(width, int) and count < (width + 31) // 32:
                 return None
             return 1
         return _layout_scale_axis(descriptor[0], shape)
@@ -765,13 +701,7 @@ def _try_general_layout(src, dst, params, mask_limit, loc):
         (sp, source_axis if src_mx else None),
         (dp, dest_axis if dst_mx else None),
     ):
-        coord = (
-            tensor.coord[0]
-            if len(tensor.coord) == 1
-            else tensor.coord[axis]
-            if axis is not None
-            else 0
-        )
+        coord = tensor.coord[0] if len(tensor.coord) == 1 else tensor.coord[axis] if axis is not None else 0
         if axis is not None and isinstance(coord, int) and coord % 32:
             return False
     rows, cols = (shape[0], shape[1]) if dest_axis == 1 else (shape[1], shape[0])
@@ -800,12 +730,7 @@ def _try_general_layout(src, dst, params, mask_limit, loc):
         _byte_ptr(dst[1], 0) if dst_mx else _byte_ptr(dp, 0),
         scratch,
     ]
-    descriptor = (
-        a[1]
-        + b[1]
-        + (q[1] if q else (1, 1, 0, 0, 0, 0, 0, 0))
-        + (p[1] if p else (1, 1, 0, 0, 0, 0, 0, 0))
-    )
+    descriptor = a[1] + b[1] + (q[1] if q else (1, 1, 0, 0, 0, 0, 0, 0)) + (p[1] if p else (1, 1, 0, 0, 0, 0, 0, 0))
     kind = "requant" if src_mx and dst_mx else "dequant" if src_mx else "quant"
     sn = _FORMATS[sp.dtype] if src_mx else _DENSE[sp.dtype][0]
     dn = _FORMATS[dp.dtype] if dst_mx else _DENSE[dp.dtype][0]
@@ -828,13 +753,9 @@ def try_mx_tensor_bitcode(src, dst, params, mask, *, loc=None) -> bool:
         return False
     src_payload = src[0] if src_mx else src
     dst_payload = dst[0] if dst_mx else dst
-    if (src_mx and src_payload.dtype not in _FORMATS) or (
-        dst_mx and dst_payload.dtype not in _FORMATS
-    ):
+    if (src_mx and src_payload.dtype not in _FORMATS) or (dst_mx and dst_payload.dtype not in _FORMATS):
         return False
-    if (not src_mx and src_payload.dtype not in _DENSE) or (
-        not dst_mx and dst_payload.dtype not in _DENSE
-    ):
+    if (not src_mx and src_payload.dtype not in _DENSE) or (not dst_mx and dst_payload.dtype not in _DENSE):
         return False
     if src_mx and dst_mx:
         # A different scale mapping may alias the source. The general path
@@ -842,28 +763,15 @@ def try_mx_tensor_bitcode(src, dst, params, mask, *, loc=None) -> bool:
         source_desc, dest_desc = _layout_descriptor(src[1]), _layout_descriptor(dst[1])
         if source_desc is not None and dest_desc is not None:
             s, d = source_desc[1], dest_desc[1]
-            same_mapping = all(
-                isinstance(x, int) and isinstance(y, int) and x == y
-                for x, y in zip(s, d, strict=True)
-            )
+            same_mapping = all(isinstance(x, int) and isinstance(y, int) and x == y for x, y in zip(s, d, strict=True))
             payload_desc = _layout_descriptor(src_payload)
-            src_axis = (
-                _layout_scale_axis(source_desc[0], payload_desc[0])
-                if payload_desc
-                else None
-            )
-            dst_axis = (
-                _layout_scale_axis(dest_desc[0], payload_desc[0])
-                if payload_desc
-                else None
-            )
+            src_axis = _layout_scale_axis(source_desc[0], payload_desc[0]) if payload_desc else None
+            dst_axis = _layout_scale_axis(dest_desc[0], payload_desc[0]) if payload_desc else None
             source_base, dest_base = _backing_pointer(src[1]), _backing_pointer(dst[1])
             separate_allocations = (
                 source_base != dest_base
-                and getattr(getattr(source_base, "owner", None), "name", None)
-                == "tla.alloc_ptr"
-                and getattr(getattr(dest_base, "owner", None), "name", None)
-                == "tla.alloc_ptr"
+                and getattr(getattr(source_base, "owner", None), "name", None) == "tla.alloc_ptr"
+                and getattr(getattr(dest_base, "owner", None), "name", None) == "tla.alloc_ptr"
             )
             if (
                 not separate_allocations
@@ -885,40 +793,28 @@ def try_mx_tensor_bitcode(src, dst, params, mask, *, loc=None) -> bool:
         shape = sl[0]
         source_scale = _scale_layout(src[1], shape, group_axis) if src_mx else None
         dest_scale = _scale_layout(dst[1], shape, group_axis) if dst_mx else None
-        if (
-            src_mx
-            and (
-                source_scale is None or (isinstance(sl[1][-1], int) and sl[1][-1] % 32)
-            )
-        ) or (
-            dst_mx
-            and (dest_scale is None or (isinstance(dl[1][-1], int) and dl[1][-1] % 32))
+        if (src_mx and (source_scale is None or (isinstance(sl[1][-1], int) and sl[1][-1] % 32))) or (
+            dst_mx and (dest_scale is None or (isinstance(dl[1][-1], int) and dl[1][-1] % 32))
         ):
             continue
         break
     else:
         if not src_mx and dst_mx:
             return (
-                _try_dense_gather_scatter(
-                    src, dst, params, prefix_mask, loc, quant=True
-                )
+                _try_dense_gather_scatter(src, dst, params, prefix_mask, loc, quant=True)
                 or _try_strided(src, dst, params, prefix_mask, loc)
                 or _try_general_layout(src, dst, params, prefix_mask, loc)
             )
         if src_mx and not dst_mx:
             return (
-                _try_dense_gather_scatter(
-                    src, dst, params, prefix_mask, loc, quant=False
-                )
+                _try_dense_gather_scatter(src, dst, params, prefix_mask, loc, quant=False)
                 or _try_strided(src, dst, params, prefix_mask, loc)
                 or _try_general_layout(src, dst, params, prefix_mask, loc)
             )
         if src_mx and dst_mx:
             return (
                 _try_mx_gather_scatter(src, dst, params, prefix_mask, loc, gather=True)
-                or _try_mx_gather_scatter(
-                    src, dst, params, prefix_mask, loc, gather=False
-                )
+                or _try_mx_gather_scatter(src, dst, params, prefix_mask, loc, gather=False)
                 or _try_strided(src, dst, params, prefix_mask, loc)
                 or _try_regroup(src, dst, params, prefix_mask, loc)
                 or _try_general_layout(src, dst, params, prefix_mask, loc)
@@ -937,19 +833,9 @@ def try_mx_tensor_bitcode(src, dst, params, mask, *, loc=None) -> bool:
     a, b = _byte_ptr(src_payload, sl[3]), _byte_ptr(dst_payload, dl[3])
     source_step = source_scale[2] if src_mx else 1
     dest_step = dest_scale[2] if dst_mx else 1
-    if not (
-        isinstance(source_step, int)
-        and source_step == 1
-        and isinstance(dest_step, int)
-        and dest_step == 1
-    ):
+    if not (isinstance(source_step, int) and source_step == 1 and isinstance(dest_step, int) and dest_step == 1):
         if src_mx and dst_mx:
-            kind = (
-                "widen"
-                if src_payload.dtype.startswith("f4")
-                and dst_payload.dtype.startswith("f8")
-                else "requant"
-            )
+            kind = "widen" if src_payload.dtype.startswith("f4") and dst_payload.dtype.startswith("f8") else "requant"
             src_name, dst_name = (
                 _FORMATS[src_payload.dtype],
                 _FORMATS[dst_payload.dtype],
@@ -984,19 +870,10 @@ def try_mx_tensor_bitcode(src, dst, params, mask, *, loc=None) -> bool:
             round_mode,
             rows * cols if prefix_mask is None else prefix_mask,
         )
-        _emit_bitcode(
-            f"tla_mx_scale_stride_{kind}_{src_name}_{dst_name}", args, values, loc
-        )
+        _emit_bitcode(f"tla_mx_scale_stride_{kind}_{src_name}_{dst_name}", args, values, loc)
         return True
-    if (
-        src_mx
-        and dst_mx
-        and src_payload.dtype.startswith("f4")
-        and dst_payload.dtype.startswith("f8")
-    ):
-        symbol = (
-            f"tla_mx_tensor_{_FORMATS[src_payload.dtype]}_{_FORMATS[dst_payload.dtype]}"
-        )
+    if src_mx and dst_mx and src_payload.dtype.startswith("f4") and dst_payload.dtype.startswith("f8"):
+        symbol = f"tla_mx_tensor_{_FORMATS[src_payload.dtype]}_{_FORMATS[dst_payload.dtype]}"
         if prefix_mask is not None:
             symbol += "_masked"
         args = [

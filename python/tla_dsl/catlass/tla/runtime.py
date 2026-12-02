@@ -42,9 +42,7 @@ def _as_host_index_tree(value: Any, *, what: str) -> Any:
         return (value,)
     if isinstance(value, tuple):
         return value
-    raise TypeError(
-        f"{what} must be an int or nested int tuple, got {type(value).__name__}"
-    )
+    raise TypeError(f"{what} must be an int or nested int tuple, got {type(value).__name__}")
 
 
 def _zeros_index_tree(tree: Any) -> Any:
@@ -142,17 +140,11 @@ def _require_nz_origin(origin: Any, *, for_op: str, allow_dynamic: bool) -> None
     if not isinstance(origin, tuple) or len(origin) != 2:
         valid = False
     else:
-        valid = all(
-            (allow_dynamic and extent is None) or (type(extent) is int and extent >= 0)
-            for extent in origin
-        )
+        valid = all((allow_dynamic and extent is None) or (type(extent) is int and extent >= 0) for extent in origin)
     if not valid:
-        expected = (
-            "non-negative integers or None" if allow_dynamic else "concrete integers"
-        )
+        expected = "non-negative integers or None" if allow_dynamic else "concrete integers"
         raise RuntimeTensorError(
-            f"{for_op} requires a flat NZFamily origin_shape=(M, N) with "
-            f"{expected}; got {origin!r}"
+            f"{for_op} requires a flat NZFamily origin_shape=(M, N) with {expected}; got {origin!r}"
         )
 
 
@@ -217,13 +209,9 @@ def dlpack_device_type(tensor: Any) -> int | None:
 def export_dlpack_capsule(tensor: Any, *, stream: int | None = -1) -> Any:
     """Call ``__dlpack__``, preferring ``stream=-1`` when supported."""
     if not hasattr(tensor, "__dlpack__"):
-        raise DlpackBridgeError(
-            f"object {type(tensor).__name__!r} does not implement __dlpack__()"
-        )
+        raise DlpackBridgeError(f"object {type(tensor).__name__!r} does not implement __dlpack__()")
     if hasattr(tensor, "__dlpack_device__") and not hasattr(tensor, "__dlpack__"):
-        raise DlpackBridgeError(
-            "tensor exposes __dlpack_device__ only; full __dlpack__() is required"
-        )
+        raise DlpackBridgeError("tensor exposes __dlpack_device__ only; full __dlpack__() is required")
     # A stream is a device-queue handle, so it is meaningless for a host buffer
     # and producers say so bluntly: torch asserts `stream should be None on cpu`.
     # Ask for no stream up front rather than relying on the retry below -- an
@@ -393,9 +381,7 @@ class _Tensor(TensorABC):
 
         shape_tree = _as_host_index_tree(shape, what="shape")
         resolved_flat_shape = (
-            tuple(int(value) for value in _flatten_int_leaves_tree(shape_tree))
-            if flat_shape is None
-            else flat_shape
+            tuple(int(value) for value in _flatten_int_leaves_tree(shape_tree)) if flat_shape is None else flat_shape
         )
         self._flat_shape = resolved_flat_shape
         self._shape = shape_tree
@@ -404,9 +390,7 @@ class _Tensor(TensorABC):
             raise TypeError("Tensor origin_shape is required")
         self.origin_shape = _as_host_index_tree(origin_shape, what="origin_shape")
 
-        rs_stride, rs_coord = _try_remap_stride_coord_trees(
-            shape_tree, self.origin_shape, self._dtype, self.layout_tag
-        )
+        rs_stride, rs_coord = _try_remap_stride_coord_trees(shape_tree, self.origin_shape, self._dtype, self.layout_tag)
 
         if coord is None:
             if rs_coord is None:
@@ -429,9 +413,7 @@ class _Tensor(TensorABC):
         else:
             stride_tree = _as_host_index_tree(stride, what="stride")
             if _tree_structure_mask(stride_tree) != _tree_structure_mask(shape_tree):
-                raise ValueError(
-                    "Tensor stride component tree must match shape tree structure"
-                )
+                raise ValueError("Tensor stride component tree must match shape tree structure")
             self._stride = stride_tree
         resolved_flat_stride = (
             tuple(int(value) for value in _flatten_int_leaves_tree(self._stride))
@@ -481,16 +463,8 @@ class _Tensor(TensorABC):
         self._stride = stride_tree
         self.origin_shape = origin_tree
         self.coord = coord_tree
-        self._flat_shape = (
-            tuple(_flatten_int_leaves_tree(shape_tree))
-            if flat_shape is None
-            else flat_shape
-        )
-        self._flat_stride = (
-            tuple(_flatten_int_leaves_tree(stride_tree))
-            if flat_stride is None
-            else flat_stride
-        )
+        self._flat_shape = tuple(_flatten_int_leaves_tree(shape_tree)) if flat_shape is None else flat_shape
+        self._flat_stride = tuple(_flatten_int_leaves_tree(stride_tree)) if flat_stride is None else flat_stride
         self._cache_key_memo: tuple[Any, ...] | None = None
         self._memref_launch_metadata = None
         return self
@@ -551,12 +525,9 @@ class _Tensor(TensorABC):
         # Dynamic GM ABI hard-codes root coord/offset 0 (same rule as
         # TlaLowerFuncPass::validateKernelTensorArg).
         coord_leaves = _flat_layout_leaves(self.coord, allow_dynamic=True)
-        if any(leaf is None for leaf in coord_leaves) or not all(
-            int(leaf) == 0 for leaf in coord_leaves
-        ):
+        if any(leaf is None for leaf in coord_leaves) or not all(int(leaf) == 0 for leaf in coord_leaves):
             raise RuntimeTensorError(
-                "mark_*_dynamic requires a root tensor with zero coordinates; "
-                f"got coord={self.coord!r}"
+                f"mark_*_dynamic requires a root tensor with zero coordinates; got coord={self.coord!r}"
             )
         flat_strides = _flat_layout_leaves(self.stride)
         shape_tuple = self._flat_shape or ()
@@ -572,13 +543,8 @@ class _Tensor(TensorABC):
             # leading-dim inference below would either pick a 0-stride leaf and
             # reject it, or freeze a pitch that must stay runtime-varying.
             pitch_leaf = _MX_SCALE_GM_DYNAMIC_STRIDE_LEAF[self.layout_tag]
-            new_stride_leaves = [
-                None if index == pitch_leaf else int(leaf)
-                for index, leaf in enumerate(flat_strides)
-            ]
-            self._dynamic_stride_tree = _replace_flat_leaves_in_tree(
-                self.stride, new_stride_leaves
-            )
+            new_stride_leaves = [None if index == pitch_leaf else int(leaf) for index, leaf in enumerate(flat_strides)]
+            self._dynamic_stride_tree = _replace_flat_leaves_in_tree(self.stride, new_stride_leaves)
             self._mark_shape_modes_dynamic(range(len(shape_tuple)))
             return self
         if leading_dim is None:
@@ -594,26 +560,16 @@ class _Tensor(TensorABC):
             elif self.layout_tag in _COLUMN_MAJOR_LAYOUT_TOKENS:
                 leading_dim = 0
             else:
-                leading_dim = _deduce_compact_stride_order(
-                    shape_tuple, flat_strides, strict_unit_stride=True
-                )[-1]
+                leading_dim = _deduce_compact_stride_order(shape_tuple, flat_strides, strict_unit_stride=True)[-1]
         if leading_dim < 0 or leading_dim >= len(flat_strides):
-            raise RuntimeTensorError(
-                f"leading_dim={leading_dim} out of range for rank {len(flat_strides)}"
-            )
+            raise RuntimeTensorError(f"leading_dim={leading_dim} out of range for rank {len(flat_strides)}")
         if int(flat_strides[leading_dim]) != 1:
-            raise RuntimeTensorError(
-                f"leading_dim={leading_dim} has stride {flat_strides[leading_dim]}, expected 1"
-            )
+            raise RuntimeTensorError(f"leading_dim={leading_dim} has stride {flat_strides[leading_dim]}, expected 1")
         new_stride_leaves = [
-            1
-            if index == leading_dim
-            else (0 if int(flat_strides[index]) == 0 else None)
+            1 if index == leading_dim else (0 if int(flat_strides[index]) == 0 else None)
             for index in range(len(flat_strides))
         ]
-        self._dynamic_stride_tree = _replace_flat_leaves_in_tree(
-            self.stride, new_stride_leaves
-        )
+        self._dynamic_stride_tree = _replace_flat_leaves_in_tree(self.stride, new_stride_leaves)
         self._mark_shape_modes_dynamic(range(len(shape_tuple)))
         return self
 
@@ -650,25 +606,18 @@ class _Tensor(TensorABC):
 
         """
         coord_leaves = _flat_layout_leaves(self.coord, allow_dynamic=True)
-        if any(leaf is None for leaf in coord_leaves) or not all(
-            int(leaf) == 0 for leaf in coord_leaves
-        ):
+        if any(leaf is None for leaf in coord_leaves) or not all(int(leaf) == 0 for leaf in coord_leaves):
             raise RuntimeTensorError(
-                "mark_*_dynamic requires a root tensor with zero coordinates; "
-                f"got coord={self.coord!r}"
+                f"mark_*_dynamic requires a root tensor with zero coordinates; got coord={self.coord!r}"
             )
         flat_shape = list(self._flat_shape or ())
         rank = len(flat_shape)
         if mode < 0 or mode >= rank:
             raise RuntimeTensorError(f"mode={mode} out of range for rank {rank}")
         if stride_order is None:
-            stride_order = _deduce_compact_stride_order(
-                flat_shape, _flat_layout_leaves(self.stride)
-            )
+            stride_order = _deduce_compact_stride_order(flat_shape, _flat_layout_leaves(self.stride))
         elif len(stride_order) != rank or sorted(stride_order) != list(range(rank)):
-            raise RuntimeTensorError(
-                f"stride_order {stride_order!r} is not a permutation of range({rank})"
-            )
+            raise RuntimeTensorError(f"stride_order {stride_order!r} is not a permutation of range({rank})")
 
         self._mark_shape_modes_dynamic((mode,))
 
@@ -684,9 +633,7 @@ class _Tensor(TensorABC):
         for index in major_modes:
             if int(flat_strides[index] or 0) != 0:
                 flat_strides[index] = None
-        self._dynamic_stride_tree = _replace_flat_leaves_in_tree(
-            self.stride, flat_strides
-        )
+        self._dynamic_stride_tree = _replace_flat_leaves_in_tree(self.stride, flat_strides)
         return self
 
     def _mark_shape_modes_dynamic(self, modes: Any) -> None:
@@ -699,9 +646,7 @@ class _Tensor(TensorABC):
         rank = len(self._flat_shape or ())
         mode_indices = tuple(int(mode) for mode in modes)
         if any(mode < 0 or mode >= rank for mode in mode_indices):
-            raise RuntimeTensorError(
-                f"dynamic shape mode out of range for rank {rank}: {mode_indices!r}"
-            )
+            raise RuntimeTensorError(f"dynamic shape mode out of range for rank {rank}: {mode_indices!r}")
         shape_leaves = _flat_layout_leaves(
             self._layout_shape_components(),
             allow_dynamic=True,
@@ -724,28 +669,19 @@ class _Tensor(TensorABC):
                 self.layout_tag in _NZ_FAMILY_LAYOUT_TOKENS
                 and rank == 4
                 and len(origin_leaves) == 2
-                and _tree_structure_mask(self._layout_shape_components())
-                == ((None, None), (None, None))
-                and _tree_structure_mask(self._layout_origin_shape_components())
-                == (None, None)
+                and _tree_structure_mask(self._layout_shape_components()) == ((None, None), (None, None))
+                and _tree_structure_mask(self._layout_origin_shape_components()) == (None, None)
             )
             if not is_nz_family_2x2:
-                raise RuntimeTensorError(
-                    f"layout tree rank mismatch: expected {rank} leaves, "
-                    f"got {len(origin_leaves)}"
-                )
+                raise RuntimeTensorError(f"layout tree rank mismatch: expected {rank} leaves, got {len(origin_leaves)}")
             origin_mode_indices = tuple(sorted({mode // 2 for mode in mode_indices}))
 
         for mode in mode_indices:
             shape_leaves[mode] = None
         for mode in origin_mode_indices:
             origin_leaves[mode] = None
-        self._dynamic_shape_tree = _replace_flat_leaves_in_tree(
-            shape_components, shape_leaves
-        )
-        self._dynamic_origin_shape_tree = _replace_flat_leaves_in_tree(
-            self.origin_shape, origin_leaves
-        )
+        self._dynamic_shape_tree = _replace_flat_leaves_in_tree(shape_components, shape_leaves)
+        self._dynamic_origin_shape_tree = _replace_flat_leaves_in_tree(self.origin_shape, origin_leaves)
 
     def build_memref_launch_fields(self) -> tuple[int, ...]:
         """Build unified schema-v4 GM launch values in canonical ABI order.
@@ -769,14 +705,10 @@ class _Tensor(TensorABC):
             self._memref_launch_metadata = (origin, layout_tag, fields)
         return (data_ptr, data_ptr, 0, *fields)
 
-    def _build_memref_metadata_fields(
-        self, origin: tuple[Any, ...], layout_tag: str
-    ) -> tuple[int, ...]:
+    def _build_memref_metadata_fields(self, origin: tuple[Any, ...], layout_tag: str) -> tuple[int, ...]:
         shape = self._flat_shape or ()
         if not shape:
-            raise RuntimeTensorError(
-                "build_memref_launch_fields requires a concrete DLPack shape"
-            )
+            raise RuntimeTensorError("build_memref_launch_fields requires a concrete DLPack shape")
         rank = len(shape)
         if rank > 4:
             raise RuntimeTensorError(
@@ -793,22 +725,15 @@ class _Tensor(TensorABC):
                 f"{0 if strides is None else len(strides)}"
             )
         if any(type(leaf) is not int for leaf in (*shape, *strides)):
-            raise RuntimeTensorError(
-                "build_memref_launch_fields requires concrete integer shape/stride leaves"
-            )
+            raise RuntimeTensorError("build_memref_launch_fields requires concrete integer shape/stride leaves")
         # Rank-4 alone is not NZFamily — linear views can also pad to 4 leaves.
         from ..core_api import _NZ_FAMILY_LAYOUT_TOKENS
 
         if layout_tag in _NZ_FAMILY_LAYOUT_TOKENS and rank == 4:
-            _require_nz_origin(
-                origin, for_op="build_memref_launch_fields", allow_dynamic=False
-            )
-        elif not origin or any(
-            type(leaf) is not int or leaf < 0 for leaf in origin[:2]
-        ):
+            _require_nz_origin(origin, for_op="build_memref_launch_fields", allow_dynamic=False)
+        elif not origin or any(type(leaf) is not int or leaf < 0 for leaf in origin[:2]):
             raise RuntimeTensorError(
-                "build_memref_launch_fields requires concrete integer origin_shape "
-                f"slots; got {origin!r}"
+                f"build_memref_launch_fields requires concrete integer origin_shape slots; got {origin!r}"
             )
 
         return (
@@ -910,9 +835,7 @@ class _Tensor(TensorABC):
             layout=TlaLayoutDescriptor(
                 shape=TlaIndexTreeType("shape", self._layout_shape_components()),
                 stride=TlaIndexTreeType("stride", self._layout_stride_components()),
-                origin_shape=TlaIndexTreeType(
-                    "shape", self._layout_origin_shape_components()
-                ),
+                origin_shape=TlaIndexTreeType("shape", self._layout_origin_shape_components()),
                 layout_tag=str(self.layout_tag),
             ),
             coord=self.coord,
@@ -928,9 +851,7 @@ class _Tensor(TensorABC):
         self._require_bound()
         return [int(self.data_ptr)]
 
-    def __get_mlir_types__(
-        self, context: mlir_ir.Context | None = None
-    ) -> list[mlir_ir.Type]:
+    def __get_mlir_types__(self, context: mlir_ir.Context | None = None) -> list[mlir_ir.Type]:
         return [self.tla_tensor_type_descriptor().to_mlir_type(context)]
 
     def __new_from_mlir_values__(self, values: list[Any]) -> "_Tensor":
@@ -1066,8 +987,7 @@ def _canonical_origin_shape_leaf(value: Any) -> Any:
     # bool is an int subclass, so it must be excluded before the int test.
     if isinstance(value, bool) or not isinstance(value, int):
         raise TypeError(
-            "from_dlpack origin_shape=... must be an int tree / tuple "
-            "(Kernel tla.make_shape is not a Host API)"
+            "from_dlpack origin_shape=... must be an int tree / tuple (Kernel tla.make_shape is not a Host API)"
         )
     if value < 0:
         raise ValueError(
@@ -1087,9 +1007,7 @@ def _packed_nz_view_matches(
     # TLA stride for the ABI, including when a producer reports 1 for that mode.
     return phys_shape == remapped.flat_shape and all(
         extent <= 1 or step == expected_stride
-        for extent, step, expected_stride in zip(
-            phys_shape, phys_strides, remapped.flat_stride
-        )
+        for extent, step, expected_stride in zip(phys_shape, phys_strides, remapped.flat_stride)
     )
 
 
@@ -1121,14 +1039,10 @@ def _derive_bind_metadata(
     )
 
     if any(extent < 0 for extent in phys_shape):
-        raise RuntimeTensorError(
-            f"from_dlpack requires non-negative DLPack extents; got {phys_shape}"
-        )
+        raise RuntimeTensorError(f"from_dlpack requires non-negative DLPack extents; got {phys_shape}")
     dtype = _dlpack_dtype_map().get((dtype_code, dtype_bits))
     if dtype is None:
-        raise RuntimeTensorError(
-            f"unsupported DLPack dtype code={dtype_code} bits={dtype_bits} lanes=1"
-        )
+        raise RuntimeTensorError(f"unsupported DLPack dtype code={dtype_code} bits={dtype_bits} lanes=1")
 
     element_bits = dtype_bits
     if element_type is not None:
@@ -1136,8 +1050,7 @@ def _derive_bind_metadata(
             declared_bits = int(element_type.width)
         except (AttributeError, TypeError, ValueError) as exc:
             raise RuntimeTensorError(
-                "from_dlpack element_type override must declare a width; "
-                f"got {element_type!r}"
+                f"from_dlpack element_type override must declare a width; got {element_type!r}"
             ) from exc
         # Bool has an i1 IR type but occupies one byte. Logical FP4 elements
         # are packed two-per-byte in the exported integer buffer.
@@ -1170,8 +1083,7 @@ def _derive_bind_metadata(
         # any other element type under them would be a silent reinterpretation
         # downstream, where the bc layer hands the buffer to e8m0-typed copies.
         raise RuntimeTensorError(
-            f"from_dlpack layout_tag={layout_token!r} requires element_type "
-            f"tla.Float8E8M0, got {dtype_token!r}"
+            f"from_dlpack layout_tag={layout_token!r} requires element_type tla.Float8E8M0, got {dtype_token!r}"
         )
     # A flat one-dimensional layout is unit-stride by definition, but the DLPack
     # strides are the only place a strided view shows up: ``make_tensor`` never
@@ -1191,9 +1103,7 @@ def _derive_bind_metadata(
                 f"from_dlpack layout_tag={layout_token!r} requires "
                 "origin_shape=(M, N) when the DLPack shape cannot supply it"
             )
-        _require_nz_origin(
-            logical_origin, for_op="from_dlpack", allow_dynamic=host_resident
-        )
+        _require_nz_origin(logical_origin, for_op="from_dlpack", allow_dynamic=host_resident)
     elif origin_shape is None:
         # A physically contiguous buffer is passed here (stride = (shape[1], 1)).
         # A size-1 extent is exempt: torch is free to leave its stride at 1,
@@ -1204,24 +1114,14 @@ def _derive_bind_metadata(
             and (phys_shape[1] == 1 or phys_strides[1] == 1)
             and (phys_shape[0] == 1 or phys_strides[0] == phys_shape[1])
         )
-        if (
-            len(phys_shape) == 2
-            and layout_token in ("RowMajor", "ColumnMajor")
-            and not compact
-        ):
-            torch_hint = (
-                "tensor.contiguous()"
-                if layout_token == "RowMajor"
-                else "tensor.permute(1, 0).contiguous()"
-            )
+        if len(phys_shape) == 2 and layout_token in ("RowMajor", "ColumnMajor") and not compact:
+            torch_hint = "tensor.contiguous()" if layout_token == "RowMajor" else "tensor.permute(1, 0).contiguous()"
             raise RuntimeTensorError(
                 f"from_dlpack layout_tag={layout_token!r} requires a buffer prepared as "
                 f"{torch_hint}; got shape={phys_shape}, strides={phys_strides}"
             )
         logical_origin = (
-            (phys_shape[1], phys_shape[0])
-            if len(phys_shape) == 2 and layout_token == "ColumnMajor"
-            else phys_shape
+            (phys_shape[1], phys_shape[0]) if len(phys_shape) == 2 and layout_token == "ColumnMajor" else phys_shape
         )
     else:
         # Already a canonical int tuple tree: _canonical_origin_shape normalizes
@@ -1257,16 +1157,12 @@ def _derive_bind_metadata(
         # Validate the export with concrete sizes while retaining the dynamic
         # geometry for the CPU-only compile sample.
         concrete_origin = tuple(
-            padded if extent is None else extent
-            for extent, padded in zip(logical_origin, padded_origin)
+            padded if extent is None else extent for extent, padded in zip(logical_origin, padded_origin)
         )
-        view_geometry = _remap_tensor_like_prefix_fields_for_layout_trees(
-            concrete_origin, dtype_token, layout_token
-        )
+        view_geometry = _remap_tensor_like_prefix_fields_for_layout_trees(concrete_origin, dtype_token, layout_token)
     if remapped is None or view_geometry is None:
         raise RuntimeTensorError(
-            f"from_dlpack cannot derive layout metadata for "
-            f"origin_shape={logical_origin!r} layout={layout_tag!r}"
+            f"from_dlpack cannot derive layout metadata for origin_shape={logical_origin!r} layout={layout_tag!r}"
         )
     if is_packed_nz_view:
         if element_bits != dtype_bits:
@@ -1288,16 +1184,10 @@ def _derive_bind_metadata(
             extents, strides = remapped.flat_shape, remapped.flat_stride
             # The last address follows descriptor strides, including MxScale
             # pair padding. DLPack extents count exported storage elements.
-            span = (
-                1 + sum((extent - 1) * step for extent, step in zip(extents, strides))
-                if all(extents)
-                else 0
-            )
+            span = 1 + sum((extent - 1) * step for extent, step in zip(extents, strides)) if all(extents) else 0
             expected_storage = (span * element_bits + dtype_bits - 1) // dtype_bits
         if is_mx_scale:
-            _require_mx_scale_buffer(
-                layout_token, phys_shape, phys_strides, expected_storage
-            )
+            _require_mx_scale_buffer(layout_token, phys_shape, phys_strides, expected_storage)
         else:
             _require_packed_nz_buffer(
                 layout_token,
@@ -1476,9 +1366,7 @@ def from_dlpack(
         ```
     """
     if layout_tag is None:
-        raise RuntimeTensorError(
-            "from_dlpack requires layout_tag (e.g. tla.arch.RowMajor or tla.arch.zN)"
-        )
+        raise RuntimeTensorError("from_dlpack requires layout_tag (e.g. tla.arch.RowMajor or tla.arch.zN)")
     try:
         dlpack_data = export_dlpack_capsule(tensor_dlpack, stream=stream)
     except DlpackBridgeError as exc:
@@ -1549,9 +1437,7 @@ def from_dlpack(
     # that can reject the capsule has run by now, so a failure past this point
     # cannot leave a consumed-but-unowned DLManagedTensor behind.
     _consume_capsule(dlpack_data)
-    tensor._dlpack_release = weakref.finalize(
-        tensor, _release_managed_tensor, int(parsed["managed_ptr"])
-    )
+    tensor._dlpack_release = weakref.finalize(tensor, _release_managed_tensor, int(parsed["managed_ptr"]))
     # Also retain the producer object: its deleter may be a no-op while the
     # object itself owns the allocation, and a temporary source (e.g.
     # ``x.contiguous().to(device)``) would otherwise be freed on return and the
@@ -1578,14 +1464,10 @@ def _host_make_tensor(ptr: Any, layout: Any, *, coord: Any | None = None) -> _Te
     from ..execution_lowering import TlaLoweringError
 
     if not isinstance(ptr, _Pointer) or ptr.value is not None:
-        raise TypeError(
-            "make_tensor ptr must come from tla.make_ptr outside a kernel; "
-            f"got {type(ptr).__name__}"
-        )
+        raise TypeError(f"make_tensor ptr must come from tla.make_ptr outside a kernel; got {type(ptr).__name__}")
     if not isinstance(layout, _Layout) or layout._layout_value is not None:
         raise TypeError(
-            "make_tensor layout must come from tla.make_layout outside a kernel; "
-            f"got {type(layout).__name__}"
+            f"make_tensor layout must come from tla.make_layout outside a kernel; got {type(layout).__name__}"
         )
     shape_obj = layout.shape
     stride_obj = layout.stride
@@ -1601,21 +1483,15 @@ def _host_make_tensor(ptr: Any, layout: Any, *, coord: Any | None = None) -> _Te
     is_nz_family = layout_token in _NZ_FAMILY_LAYOUT_TOKENS
     # Some compile samples describe an on-chip NZ tensor as a logical matrix.
     # An explicit physical layout must give the nesting for both trees.
-    is_physical_nz = is_nz_family and not (
-        _is_flat_pair(shape_tree) and _is_flat_pair(stride_tree)
-    )
-    if is_physical_nz and not (
-        _is_nz_family_2x2_tree(shape_tree) and _is_nz_family_2x2_tree(stride_tree)
-    ):
+    is_physical_nz = is_nz_family and not (_is_flat_pair(shape_tree) and _is_flat_pair(stride_tree))
+    if is_physical_nz and not (_is_nz_family_2x2_tree(shape_tree) and _is_nz_family_2x2_tree(stride_tree)):
         raise RuntimeTensorError(
             f"make_tensor layout {layout_token!r} requires shape and stride as "
             f"nested pairs ((m0, m1), (n0, n1)); got {shape_tree!r} and {stride_tree!r}"
         )
     if origin_obj is None:
         if is_nz_family:
-            origin_tree = _infer_padded_origin_tree_from_nz_family_shape(
-                shape_tree, for_op="make_tensor"
-            )
+            origin_tree = _infer_padded_origin_tree_from_nz_family_shape(shape_tree, for_op="make_tensor")
         else:
             origin_tree = shape_tree
     else:
@@ -1627,9 +1503,7 @@ def _host_make_tensor(ptr: Any, layout: Any, *, coord: Any | None = None) -> _Te
     # validate layout traits, but do not require equality with a full-tile
     # remap — cropped fractal tiles keep a smaller ceil leaf than origin.
     if is_physical_nz:
-        _require_nz_origin(
-            origin_tree, for_op="make_tensor", allow_dynamic=ptr.data_ptr == 0
-        )
+        _require_nz_origin(origin_tree, for_op="make_tensor", allow_dynamic=ptr.data_ptr == 0)
         try:
             _validate_static_make_tensor_layout(
                 shape_tree,
@@ -1646,9 +1520,7 @@ def _host_make_tensor(ptr: Any, layout: Any, *, coord: Any | None = None) -> _Te
     else:
         if isinstance(coord, _Coord):
             if coord._coord_value is not None:
-                raise TypeError(
-                    "make_tensor coord must come from tla.make_coord outside a kernel"
-                )
+                raise TypeError("make_tensor coord must come from tla.make_coord outside a kernel")
             coord = coord._components
         coord_tree = _as_host_index_tree(coord, what="coord")
 
@@ -1744,21 +1616,15 @@ def make_fake_tensor(
     shape_tree = _as_host_index_tree(shape, what="shape")
     layout_token = _resolve_arch_layout_tag(layout_tag, for_op="Tensor")
     if origin_shape is None and layout_token in _NZ_FAMILY_LAYOUT_TOKENS:
-        origin_shape = _infer_padded_origin_tree_from_nz_family_shape(
-            shape_tree, for_op="make_fake_tensor"
-        )
-    origin_tree = _as_host_index_tree(
-        shape if origin_shape is None else origin_shape, what="origin_shape"
-    )
+        origin_shape = _infer_padded_origin_tree_from_nz_family_shape(shape_tree, for_op="make_fake_tensor")
+    origin_tree = _as_host_index_tree(shape if origin_shape is None else origin_shape, what="origin_shape")
     resolved_stride = stride
     resolved_coord = coord
     # Match historical ``_Tensor(..., stride=None, coord=None)``: derive from
     # the same layout remap helper, then feed concrete trees into Host make_*.
     if resolved_stride is None or resolved_coord is None:
         dtype_token = _coerce_host_tensor_dtype(dtype)
-        rs_stride, rs_coord = _try_remap_stride_coord_trees(
-            shape_tree, origin_tree, dtype_token, layout_token
-        )
+        rs_stride, rs_coord = _try_remap_stride_coord_trees(shape_tree, origin_tree, dtype_token, layout_token)
         if resolved_stride is None:
             if rs_stride is None:
                 raise ValueError(
@@ -1778,9 +1644,7 @@ def make_fake_tensor(
 
     host_shape = _make_shape(*_as_components(shape_tree))
     host_stride = _make_stride(*_as_components(resolved_stride))
-    host_origin = (
-        None if origin_shape is None else _make_shape(*_as_components(origin_tree))
-    )
+    host_origin = None if origin_shape is None else _make_shape(*_as_components(origin_tree))
     return _host_make_tensor(
         _make_ptr(dtype, 0, addrspace, assumed_align=assumed_align),
         _make_layout(

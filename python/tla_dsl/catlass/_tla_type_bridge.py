@@ -21,21 +21,15 @@ _DYNAMIC = -(2**63)
 
 
 def shape_type_get(context: mlir_ir.Context, tree: Any) -> mlir_ir.Type:
-    return _load_bridge_extension().shape_type_get(
-        context, list(_encode_index_tree(tree))
-    )
+    return _load_bridge_extension().shape_type_get(context, list(_encode_index_tree(tree)))
 
 
 def coord_type_get(context: mlir_ir.Context, tree: Any) -> mlir_ir.Type:
-    return _load_bridge_extension().coord_type_get(
-        context, list(_encode_index_tree(tree))
-    )
+    return _load_bridge_extension().coord_type_get(context, list(_encode_index_tree(tree)))
 
 
 def stride_type_get(context: mlir_ir.Context, tree: Any) -> mlir_ir.Type:
-    return _load_bridge_extension().stride_type_get(
-        context, list(_encode_index_tree(tree))
-    )
+    return _load_bridge_extension().stride_type_get(context, list(_encode_index_tree(tree)))
 
 
 def layout_type_get(
@@ -68,10 +62,7 @@ def tensor_type_get(
     ptr_alignment: int,
 ) -> mlir_ir.Type:
     if not isinstance(element_type, mlir_ir.Type):
-        raise TypeError(
-            "Tla tensor bridge expects element_type as mlir.ir.Type, "
-            f"got {type(element_type).__name__}"
-        )
+        raise TypeError(f"Tla tensor bridge expects element_type as mlir.ir.Type, got {type(element_type).__name__}")
     return _load_bridge_extension().tensor_type_get(
         context,
         list(_encode_index_tree(shape)),
@@ -91,14 +82,10 @@ def ptr_type_get(
     addrspace: str,
     alignment: int,
 ) -> mlir_ir.Type:
-    return _load_bridge_extension().ptr_type_get(
-        context, pointee, str(addrspace), int(alignment)
-    )
+    return _load_bridge_extension().ptr_type_get(context, pointee, str(addrspace), int(alignment))
 
 
-def ptr_pointee_type_get(
-    context: mlir_ir.Context, ptr_type: mlir_ir.Type
-) -> mlir_ir.Type:
+def ptr_pointee_type_get(context: mlir_ir.Context, ptr_type: mlir_ir.Type) -> mlir_ir.Type:
     del context
     return _load_bridge_extension().ptr_pointee_type_get(ptr_type)
 
@@ -133,21 +120,11 @@ def vector_ssa_type_get(
     valid_lanes: int | None,
     element_type: mlir_ir.Type,
 ) -> mlir_ir.Type:
-    if valid_lanes is not None and (
-        isinstance(valid_lanes, bool) or not isinstance(valid_lanes, int)
-    ):
-        raise TypeError(
-            "Tla vector bridge expects valid_lanes as int or None, "
-            f"got {type(valid_lanes).__name__}"
-        )
+    if valid_lanes is not None and (isinstance(valid_lanes, bool) or not isinstance(valid_lanes, int)):
+        raise TypeError(f"Tla vector bridge expects valid_lanes as int or None, got {type(valid_lanes).__name__}")
     if not isinstance(element_type, mlir_ir.Type):
-        raise TypeError(
-            "Tla vector bridge expects element_type as mlir.ir.Type, "
-            f"got {type(element_type).__name__}"
-        )
-    return _load_bridge_extension().vector_ssa_type_get(
-        context, valid_lanes, element_type
-    )
+        raise TypeError(f"Tla vector bridge expects element_type as mlir.ir.Type, got {type(element_type).__name__}")
+    return _load_bridge_extension().vector_ssa_type_get(context, valid_lanes, element_type)
 
 
 def vector_ssa_element_type_get(vector_type: mlir_ir.Type) -> mlir_ir.Type:
@@ -161,9 +138,7 @@ def vector_ssa_valid_lanes_get(vector_type: mlir_ir.Type) -> int | None:
 
 def mask_ssa_type_get(context: mlir_ir.Context, physical_lanes: int) -> mlir_ir.Type:
     if isinstance(physical_lanes, bool) or not isinstance(physical_lanes, int):
-        raise TypeError(
-            f"Tla mask bridge expects physical_lanes as int, got {type(physical_lanes).__name__}"
-        )
+        raise TypeError(f"Tla mask bridge expects physical_lanes as int, got {type(physical_lanes).__name__}")
     return _load_bridge_extension().mask_ssa_type_get(context, physical_lanes)
 
 
@@ -300,21 +275,16 @@ def _encode_index_tree(tree: Any) -> tuple[int, ...]:
             if len(node) == 0:
                 raise ValueError("empty tuple in index tree")
             if tuple_depth >= 2:
-                raise ValueError(
-                    "Tla index tree supports only top-level leaves or one-level leaf groups"
-                )
+                raise ValueError("Tla index tree supports only top-level leaves or one-level leaf groups")
             encoded.append(_TREE_OPEN)
             for child in node:
                 append(child, tuple_depth=tuple_depth + 1)
             encoded.append(_TREE_CLOSE)
             return
         if isinstance(node, list):
-            raise ValueError(
-                "expected nested tuple tree for index components (use parentheses, not brackets)"
-            )
+            raise ValueError("expected nested tuple tree for index components (use parentheses, not brackets)")
         raise TypeError(
-            "Tla index type metadata expects static int leaves or None for dynamic leaves; "
-            f"got {type(node).__name__}"
+            f"Tla index type metadata expects static int leaves or None for dynamic leaves; got {type(node).__name__}"
         )
 
     if isinstance(tree, tuple):
@@ -337,12 +307,9 @@ def _load_bridge_extension() -> ModuleType:
     if path is None:
         _EXTENSION = False
         raise TlaTypeBridgeUnavailableError(
-            "Tla type bridge extension not found. Build the native type bridge "
-            "module (e.g. via build.sh)."
+            "Tla type bridge extension not found. Build the native type bridge module (e.g. via build.sh)."
         )
-    spec = importlib.util.spec_from_file_location(
-        "catlass._tla_type_bridge_native", path
-    )
+    spec = importlib.util.spec_from_file_location("catlass._tla_type_bridge_native", path)
     if spec is None or spec.loader is None:
         _EXTENSION = False
         raise TlaTypeBridgeUnavailableError(f"Failed to load Tla type bridge: {path}")
@@ -356,11 +323,7 @@ def _resolve_bridge_extension_path() -> Path | None:
     packaged_root = Path(__file__).resolve().parent
     # Nested in Catlass: .../python/tla_dsl/catlass/this.py -> .../python/tla_dsl/csrc/mlir/build/...
     dsl_root = Path(__file__).resolve().parents[1]
-    nested = sorted(
-        (dsl_root / "csrc" / "mlir" / "build" / "python" / "catlass").glob(
-            "_tla_type_bridge_native*.so"
-        )
-    )
+    nested = sorted((dsl_root / "csrc" / "mlir" / "build" / "python" / "catlass").glob("_tla_type_bridge_native*.so"))
     if nested:
         return nested[0]
     # A source worktree can retain an older editable-install artifact in the
@@ -371,11 +334,7 @@ def _resolve_bridge_extension_path() -> Path | None:
         return packaged[0]
     # Legacy standalone ascend-catlass-DSL repo: .../python/<pkg>/this.py -> repo/mlir/build/...
     repo_root = Path(__file__).resolve().parents[2]
-    candidates = sorted(
-        (repo_root / "mlir" / "build" / "python" / "catlass").glob(
-            "_tla_type_bridge_native*.so"
-        )
-    )
+    candidates = sorted((repo_root / "mlir" / "build" / "python" / "catlass").glob("_tla_type_bridge_native*.so"))
     if candidates:
         return candidates[0]
     return None

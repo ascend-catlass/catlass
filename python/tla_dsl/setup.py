@@ -207,9 +207,7 @@ class CMakeBuild(build_ext):
 
         installed_catlass = install_prefix / "catlass"
         if not installed_catlass.is_dir():
-            raise RuntimeError(
-                f"cmake --install produced no catlass/ tree at {installed_catlass}"
-            )
+            raise RuntimeError(f"cmake --install produced no catlass/ tree at {installed_catlass}")
 
         if not self._inplace:
             # Copy cmake install artifacts INTO the setuptools wheel staging dir.
@@ -217,9 +215,7 @@ class CMakeBuild(build_ext):
             # Python source files (__init__.py etc.) via normal package discovery.
             so_files = list(installed_catlass.glob("_tla_type_bridge_native*.so"))
             if not so_files:
-                raise RuntimeError(
-                    f"_tla_type_bridge_native*.so not found in {installed_catlass}"
-                )
+                raise RuntimeError(f"_tla_type_bridge_native*.so not found in {installed_catlass}")
             for so in so_files:
                 self._install(so, extension_dir / so.name)
             for subdir in ("_mlir", "csrc", "include"):
@@ -249,10 +245,7 @@ class CMakeBuild(build_ext):
                 path = PROJECT_ROOT / path
             return path.resolve()
 
-        python_tag = (
-            sys.implementation.cache_tag
-            or f"py{sys.version_info.major}{sys.version_info.minor}"
-        )
+        python_tag = sys.implementation.cache_tag or f"py{sys.version_info.major}{sys.version_info.minor}"
         platform_tag = sysconfig.get_platform()
 
         fingerprint_source = "\0".join(
@@ -268,17 +261,9 @@ class CMakeBuild(build_ext):
                 *extra_cmake_args,
             ]
         )
-        fingerprint = hashlib.sha256(fingerprint_source.encode("utf-8")).hexdigest()[
-            :12
-        ]
+        fingerprint = hashlib.sha256(fingerprint_source.encode("utf-8")).hexdigest()[:12]
 
-        return (
-            PROJECT_ROOT
-            / "build"
-            / "cmake"
-            / python_tag
-            / (f"{platform_tag}-{build_type.lower()}-{fingerprint}")
-        )
+        return PROJECT_ROOT / "build" / "cmake" / python_tag / (f"{platform_tag}-{build_type.lower()}-{fingerprint}")
 
 
 class EditableWheel(editable_wheel):

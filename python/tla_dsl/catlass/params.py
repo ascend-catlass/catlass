@@ -445,9 +445,7 @@ class CopyUbToGmParams(CopyParams):
     def _validate(self):
         cls_name = type(self).__name__
         if not isinstance(self.atomic_mode, AtomicMode):
-            raise ValueError(
-                f"{cls_name}.atomic_mode must be one of {tuple(AtomicMode)}"
-            )
+            raise ValueError(f"{cls_name}.atomic_mode must be one of {tuple(AtomicMode)}")
         if not isinstance(self.compact, bool):
             raise TypeError(f"{cls_name}.compact must be a bool")
         if self.compact and self.atomic_mode != AtomicMode.NONE:
@@ -554,9 +552,7 @@ class CopyPadParams(CopyParams):
                         )
             if elem_nbytes == 8:
                 if _copy_pad_static_nonzero_padding_value(self.padding_value):
-                    raise ValueError(
-                        f"{cls_name}.padding_value must be 0 when element width is 8B"
-                    )
+                    raise ValueError(f"{cls_name}.padding_value must be 0 when element width is 8B")
 
 
 @dataclass
@@ -581,22 +577,16 @@ class CopyL0C2DstParams(CopyParams):
         if self.unit_flag not in VALID_UNIT_FLAG:
             raise ValueError(f"{cls_name}.unit_flag must be one of {VALID_UNIT_FLAG}")
         if not isinstance(self.relu_enable, bool):
-            raise TlaLoweringError(
-                f"{cls_name}.relu_enable must be a compile-time bool"
-            )
+            raise TlaLoweringError(f"{cls_name}.relu_enable must be a compile-time bool")
         if not isinstance(self.quant_mode, QuantMode):
-            raise TlaLoweringError(
-                f"{cls_name}.quant_mode must be a {QuantMode}, got {type(self.quant_mode).__name__}"
-            )
+            raise TlaLoweringError(f"{cls_name}.quant_mode must be a {QuantMode}, got {type(self.quant_mode).__name__}")
         if not isinstance(self.l0c2ub_mode, L0C2UBMode):
             raise TlaLoweringError(
                 f"{cls_name}.l0c2ub_mode must be a {L0C2UBMode}, got {type(self.l0c2ub_mode).__name__}"
             )
         if self.quant_mode == QuantMode.PER_TENSOR:
             if self.quant_scale is None:
-                raise TlaLoweringError(
-                    f"{cls_name}.quant_scale is required when quant_mode is PER_TENSOR"
-                )
+                raise TlaLoweringError(f"{cls_name}.quant_scale is required when quant_mode is PER_TENSOR")
             if self.quant_offset is not None:
                 if isinstance(self.quant_offset, int):
                     if not -256 <= self.quant_offset <= 255:
@@ -605,18 +595,14 @@ class CopyL0C2DstParams(CopyParams):
                             f"Offset field [-256, 255], got {self.quant_offset}"
                         )
         elif self.quant_offset is not None:
-            raise TlaLoweringError(
-                f"{cls_name}.quant_offset is only meaningful with QuantMode.PER_TENSOR"
-            )
+            raise TlaLoweringError(f"{cls_name}.quant_offset is only meaningful with QuantMode.PER_TENSOR")
         if self.quant_mode == QuantMode.PER_CHANNEL:
             if _category(self.quant_tensor) != "tensor":
                 raise TlaLoweringError(
                     f"{cls_name}.quant_tensor must be a tensor, got {type(self.quant_tensor).__name__}"
                 )
         if not isinstance(self.atomic_mode, AtomicMode):
-            raise ValueError(
-                f"{cls_name}.atomic_mode must be one of {tuple(AtomicMode)}"
-            )
+            raise ValueError(f"{cls_name}.atomic_mode must be one of {tuple(AtomicMode)}")
 
 
 # ---------------------------------------------------------------------------

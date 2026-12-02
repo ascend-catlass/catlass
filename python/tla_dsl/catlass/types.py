@@ -5,8 +5,38 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Iterable, Iterator, Literal, TypeAlias
 
+from .base_dsl.op import annotation_to_category, register_annotation_category
 from .base_dsl.typing import (
+    DslType,
+    NumericMeta,
+    IntegerMeta,
+    FloatMeta,
     Numeric,
+    Integer,
+    Float,
+    cast,
+    Bool,
+    Int4x2,
+    Int8,
+    Int16,
+    Int32,
+    Int64,
+    UInt8,
+    UInt16,
+    UInt32,
+    UInt64,
+    Float16,
+    BFloat16,
+    Float32,
+    Float64,
+    Float8E4M3FN,
+    Float8E5M2,
+    Float4E2M1,
+    Float4E1M2,
+    Float8E8M0,
+    HiFloat8,
+    Float4E2M1x2,
+    Float4E1M2x2,
     Pointer as PointerABC,
 )
 
@@ -20,23 +50,17 @@ def _coerce_host_tensor_dtype(value: Any) -> str:
     if isinstance(value, type) and issubclass(value, Numeric):
         token = getattr(value, "dtype", "") or ""
         if not token:
-            raise TypeError(
-                "Tensor dtype=... expected a concrete Tla element type (e.g. tla.Float16)"
-            )
+            raise TypeError("Tensor dtype=... expected a concrete Tla element type (e.g. tla.Float16)")
         return str(token).strip().lower()
     raise TypeError(
-        "Tensor dtype=... expected a Tla element type (e.g. tla.Float16), not str; "
-        f"got {type(value).__name__}"
+        f"Tensor dtype=... expected a Tla element type (e.g. tla.Float16), not str; got {type(value).__name__}"
     )
 
 
 def _coerce_host_tensor_addrspace(value: Any) -> str:
     if isinstance(value, AddressSpace):
         return value.name
-    raise TypeError(
-        "Tensor addrspace=... expected tla.AddressSpace, not str; "
-        f"got {type(value).__name__}"
-    )
+    raise TypeError(f"Tensor addrspace=... expected tla.AddressSpace, not str; got {type(value).__name__}")
 
 
 _cached_ptr_typeid: mlir_ir.TypeID | None = None
@@ -81,9 +105,7 @@ class PtrType(mlir_ir.Type):
     ) -> PtrType:
         """Build ``!tla.ptr<pointee, token, align>`` (frontend uses arch tokens, e.g. ``l0c``)."""
         ctx = context if context is not None else pointee.context
-        return PtrType(
-            _tla_type_bridge.ptr_type_get(ctx, pointee, str(addrspace), int(alignment))
-        )
+        return PtrType(_tla_type_bridge.ptr_type_get(ctx, pointee, str(addrspace), int(alignment)))
 
     @property
     def pointee(self) -> mlir_ir.Type:
@@ -133,38 +155,23 @@ class LayoutType(mlir_ir.Type):
     ) -> "LayoutType":
         """Construct a structured ``!tla.layout`` from shape/stride SSA values."""
         if not isinstance(shape_val, mlir_ir.Value):
-            raise TypeError(
-                f"LayoutType.get shape_val expects mlir.ir.Value, got {type(shape_val).__name__}"
-            )
+            raise TypeError(f"LayoutType.get shape_val expects mlir.ir.Value, got {type(shape_val).__name__}")
         if not isinstance(stride_val, mlir_ir.Value):
+            raise TypeError(f"LayoutType.get stride_val expects mlir.ir.Value, got {type(stride_val).__name__}")
+        if origin_shape_val is not None and not isinstance(origin_shape_val, mlir_ir.Value):
             raise TypeError(
-                f"LayoutType.get stride_val expects mlir.ir.Value, got {type(stride_val).__name__}"
-            )
-        if origin_shape_val is not None and not isinstance(
-            origin_shape_val, mlir_ir.Value
-        ):
-            raise TypeError(
-                "LayoutType.get origin_shape_val expects mlir.ir.Value or None, "
-                f"got {type(origin_shape_val).__name__}"
+                f"LayoutType.get origin_shape_val expects mlir.ir.Value or None, got {type(origin_shape_val).__name__}"
             )
         ctx = context if context is not None else shape_val.type.context
         tag = str(layout_tag).strip()
         if not tag:
             raise TypeError("LayoutType.get layout_tag must be non-empty")
         if not _tla_type_bridge.type_is_shape(shape_val.type):
-            raise TypeError(
-                f"LayoutType.get expected !tla.shape operand, got {shape_val.type}"
-            )
+            raise TypeError(f"LayoutType.get expected !tla.shape operand, got {shape_val.type}")
         if not _tla_type_bridge.type_is_stride(stride_val.type):
-            raise TypeError(
-                f"LayoutType.get expected !tla.stride operand, got {stride_val.type}"
-            )
-        if origin_shape_val is not None and not _tla_type_bridge.type_is_shape(
-            origin_shape_val.type
-        ):
-            raise TypeError(
-                f"LayoutType.get expected !tla.shape origin operand, got {origin_shape_val.type}"
-            )
+            raise TypeError(f"LayoutType.get expected !tla.stride operand, got {stride_val.type}")
+        if origin_shape_val is not None and not _tla_type_bridge.type_is_shape(origin_shape_val.type):
+            raise TypeError(f"LayoutType.get expected !tla.shape origin operand, got {origin_shape_val.type}")
         return LayoutType(
             _tla_type_bridge.layout_type_from_components_get(
                 ctx,
@@ -202,31 +209,22 @@ def _normalize_index_tree_leaf(value: Any) -> int | None:
         return None
     if isinstance(value, int):
         if value < 0:
-            raise ValueError(
-                "Tla index tree leaves must be non-negative integers or None"
-            )
+            raise ValueError("Tla index tree leaves must be non-negative integers or None")
         return int(value)
     raise TypeError(
-        "Tla index type metadata expects static int leaves or None for dynamic leaves; "
-        f"got {type(value).__name__}"
+        f"Tla index type metadata expects static int leaves or None for dynamic leaves; got {type(value).__name__}"
     )
 
 
 def _normalize_index_tree(tree: Any, *, _tuple_depth: int = 0) -> Any:
     if isinstance(tree, list):
-        raise ValueError(
-            "expected nested tuple tree for index components (use parentheses, not brackets)"
-        )
+        raise ValueError("expected nested tuple tree for index components (use parentheses, not brackets)")
     if isinstance(tree, tuple):
         if len(tree) == 0:
             raise ValueError("empty tuple in index tree")
         if _tuple_depth >= 2:
-            raise ValueError(
-                "Tla index tree supports only top-level leaves or one-level leaf groups"
-            )
-        return tuple(
-            _normalize_index_tree(x, _tuple_depth=_tuple_depth + 1) for x in tree
-        )
+            raise ValueError("Tla index tree supports only top-level leaves or one-level leaf groups")
+        return tuple(_normalize_index_tree(x, _tuple_depth=_tuple_depth + 1) for x in tree)
     return _normalize_index_tree_leaf(tree)
 
 
@@ -263,9 +261,7 @@ class TlaIndexTreeType:
         object.__setattr__(self, "tree", _normalize_index_tree(self.tree))
 
     @classmethod
-    def from_components(
-        cls, kind: TlaIndexTreeKind, components: tuple[Any, ...]
-    ) -> "TlaIndexTreeType":
+    def from_components(cls, kind: TlaIndexTreeKind, components: tuple[Any, ...]) -> "TlaIndexTreeType":
         return cls(kind, tuple(_normalize_index_tree(c) for c in components))
 
     def body_asm(self) -> str:
@@ -308,9 +304,7 @@ class TlaLayoutDescriptor:
     def to_mlir_type(self, context: mlir_ir.Context | None = None) -> mlir_ir.Type:
         ctx = _tla_type_context(context)
         origin_tree = self.origin_shape.tree if self.origin_shape is not None else None
-        return _tla_type_bridge.layout_type_get(
-            ctx, self.shape.tree, self.stride.tree, origin_tree, self.layout_tag
-        )
+        return _tla_type_bridge.layout_type_get(ctx, self.shape.tree, self.stride.tree, origin_tree, self.layout_tag)
 
 
 @dataclass(frozen=True)
@@ -324,18 +318,12 @@ class TlaVectorSSATypeDescriptor:
         lanes = self.valid_lanes
         if lanes is not None:
             if isinstance(lanes, bool) or not isinstance(lanes, int):
-                raise TypeError(
-                    "TlaVectorSSATypeDescriptor valid_lanes must be int or None"
-                )
+                raise TypeError("TlaVectorSSATypeDescriptor valid_lanes must be int or None")
             if lanes <= 0:
-                raise ValueError(
-                    "TlaVectorSSATypeDescriptor valid_lanes must be positive"
-                )
+                raise ValueError("TlaVectorSSATypeDescriptor valid_lanes must be positive")
         element_type = str(self.element_type).strip().lower()
         if not element_type:
-            raise ValueError(
-                "TlaVectorSSATypeDescriptor element_type must be non-empty"
-            )
+            raise ValueError("TlaVectorSSATypeDescriptor element_type must be non-empty")
         # dtype_size_bytes("i1")==1 matches AscendC TypeGet<bool> → vector_s8
         # (1 byte/lane); VectorSSA capacity is VL_bytes / element_bytes.
         element_bytes = dtype_size_bytes(element_type)
@@ -343,9 +331,7 @@ class TlaVectorSSATypeDescriptor:
             raise ValueError(f"unsupported VectorSSA element type {element_type!r}")
         capacity = 256 // element_bytes
         if lanes is not None and lanes > capacity:
-            raise ValueError(
-                f"VectorSSA valid_lanes must be <= {capacity} for {element_type}, got {lanes}"
-            )
+            raise ValueError(f"VectorSSA valid_lanes must be <= {capacity} for {element_type}, got {lanes}")
         object.__setattr__(self, "element_type", element_type)
 
     def element_mlir_type(self, context: mlir_ir.Context | None = None) -> mlir_ir.Type:
@@ -369,20 +355,15 @@ class TlaMaskSSATypeDescriptor:
     physical_lanes: int
 
     def __post_init__(self) -> None:
-        if isinstance(self.physical_lanes, bool) or not isinstance(
-            self.physical_lanes, int
-        ):
+        if isinstance(self.physical_lanes, bool) or not isinstance(self.physical_lanes, int):
             raise TypeError("TlaMaskSSATypeDescriptor physical_lanes must be int")
         if self.physical_lanes not in (32, 64, 128, 256):
             raise ValueError(
-                "TlaMaskSSATypeDescriptor physical_lanes must be one of "
-                f"32, 64, 128, or 256, got {self.physical_lanes}"
+                f"TlaMaskSSATypeDescriptor physical_lanes must be one of 32, 64, 128, or 256, got {self.physical_lanes}"
             )
 
     def to_mlir_type(self, context: mlir_ir.Context | None = None) -> mlir_ir.Type:
-        return _tla_type_bridge.mask_ssa_type_get(
-            _tla_type_context(context), self.physical_lanes
-        )
+        return _tla_type_bridge.mask_ssa_type_get(_tla_type_context(context), self.physical_lanes)
 
 
 @dataclass(frozen=True)
@@ -432,9 +413,7 @@ class TlaTensorTypeDescriptor:
     @property
     def ptr_asm(self) -> str:
         ctx = _tla_type_context()
-        return str(
-            PtrType.get(self.element_mlir_type(ctx), self.addrspace, self.ptr_alignment)
-        )
+        return str(PtrType.get(self.element_mlir_type(ctx), self.addrspace, self.ptr_alignment))
 
     def element_mlir_type(self, context: mlir_ir.Context | None = None) -> mlir_ir.Type:
         ctx = _tla_type_context(context)
@@ -466,9 +445,7 @@ class TlaTensorTypeDescriptor:
             ("origin_shape", "origin_shape", "shape"),
         ):
             if source_key in updates:
-                layout_updates[target_key] = TlaIndexTreeType(
-                    kind, updates.pop(source_key)
-                )
+                layout_updates[target_key] = TlaIndexTreeType(kind, updates.pop(source_key))
         if "layout_tag" in updates:
             layout_updates["layout_tag"] = updates.pop("layout_tag")
         layout = self.layout
@@ -564,8 +541,6 @@ _ANNOTATION_CATEGORY = {
     TlaRegion: "region",
     PointerABC: "pointer",
 }
-
-from .base_dsl.op import annotation_to_category, register_annotation_category
 
 for _annotation, _category in _ANNOTATION_CATEGORY.items():
     register_annotation_category(_annotation, _category)
@@ -723,24 +698,18 @@ def _flat_layout_leaves(
         if node is None:
             if not allow_dynamic:
                 raise TypeError(
-                    "layout tree expects int leaves; pass allow_dynamic=True "
-                    "to accept None dynamic markers"
+                    "layout tree expects int leaves; pass allow_dynamic=True to accept None dynamic markers"
                 )
             return [None]
         if isinstance(node, int):
             return [node]
         raise TypeError(
-            "layout tree expects int"
-            + (" or None" if allow_dynamic else "")
-            + f" leaves, got {type(node).__name__}"
+            "layout tree expects int" + (" or None" if allow_dynamic else "") + f" leaves, got {type(node).__name__}"
         )
 
     leaves = _visit(tree)
     if expected_rank is not None and len(leaves) != expected_rank:
-        raise RuntimeTensorError(
-            f"layout tree rank mismatch: expected {expected_rank} leaves, "
-            f"got {len(leaves)}"
-        )
+        raise RuntimeTensorError(f"layout tree rank mismatch: expected {expected_rank} leaves, got {len(leaves)}")
     return leaves
 
 
@@ -764,9 +733,7 @@ def _deduce_compact_stride_order(
     if rank == 0:
         return ()
     if len(strides) != rank:
-        raise RuntimeTensorError(
-            f"stride rank {len(strides)} does not match shape rank {rank}"
-        )
+        raise RuntimeTensorError(f"stride rank {len(strides)} does not match shape rank {rank}")
 
     unit_dims = [index for index, stride in enumerate(strides) if int(stride) == 1]
     innermost: int | None = None
@@ -774,14 +741,10 @@ def _deduce_compact_stride_order(
         innermost = unit_dims[0]
     elif strict_unit_stride:
         if not unit_dims:
-            raise RuntimeTensorError(
-                "cannot deduce leading_dim: no dimension has stride 1"
-            )
+            raise RuntimeTensorError("cannot deduce leading_dim: no dimension has stride 1")
         sized = [index for index in unit_dims if int(shape[index]) > 1]
         if len(sized) != 1:
-            raise RuntimeTensorError(
-                "cannot deduce leading_dim: multiple dimensions have stride 1"
-            )
+            raise RuntimeTensorError("cannot deduce leading_dim: multiple dimensions have stride 1")
         innermost = sized[0]
     else:
         order = sorted(range(rank), key=lambda index: (int(strides[index]), index))
@@ -802,38 +765,6 @@ def _replace_flat_leaves_in_tree(tree: Any, new_leaves: Iterable[Any]) -> Any:
 
     return _visit(tree)
 
-
-from .base_dsl.typing import (
-    DslType,
-    NumericMeta,
-    IntegerMeta,
-    FloatMeta,
-    Integer,
-    Float,
-    cast,
-    Bool,
-    Int4x2,
-    Int8,
-    Int16,
-    Int32,
-    Int64,
-    UInt8,
-    UInt16,
-    UInt32,
-    UInt64,
-    Float16,
-    BFloat16,
-    Float32,
-    Float64,
-    Float8E4M3FN,
-    Float8E5M2,
-    Float4E2M1,
-    Float4E1M2,
-    Float8E8M0,
-    HiFloat8,
-    Float4E2M1x2,
-    Float4E1M2x2,
-)
 
 __all__ = [
     "AddressSpace",

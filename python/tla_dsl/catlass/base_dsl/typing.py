@@ -80,9 +80,7 @@ def _binary_op(
 
         in_frontend = _current_frontend_state() is not None
         host_fold = (
-            not in_frontend
-            and isinstance(lhs.value, (int, float, bool))
-            and isinstance(rhs.value, (int, float, bool))
+            not in_frontend and isinstance(lhs.value, (int, float, bool)) and isinstance(rhs.value, (int, float, bool))
         )
 
         # No silent promotion: both operands must already share a concrete type.
@@ -96,8 +94,7 @@ def _binary_op(
         # ``/`` is float-only; integers must use ``//`` (no truncate / promote).
         if op is operator.truediv and type(lhs).is_integer:
             raise TypeError(
-                "Numeric '/' is only supported for float types; "
-                "use '//' for integer division, or cast to Float32 first"
+                "Numeric '/' is only supported for float types; use '//' for integer division, or cast to Float32 first"
             )
 
         # ``**`` is float-only; Ascend/TLA backend does not lower ``math.ipowi``.
@@ -116,9 +113,7 @@ def _binary_op(
             return res_type(op(a, b))
 
         if not in_frontend:
-            raise RuntimeError(
-                "Numeric arithmetic on SSA values requires TLA frontend lowering context"
-            )
+            raise RuntimeError("Numeric arithmetic on SSA values requires TLA frontend lowering context")
 
         lhs_ir = lhs.ir_value(loc=loc)
         rhs_ir = rhs.ir_value(loc=loc)
@@ -162,20 +157,11 @@ def _binary_op(
                 operator.ge: ("OGE", "sge"),
             }[op]
             if type(lhs).is_float:
-                result = arith.CmpFOp(
-                    getattr(arith.CmpFPredicate, fpred), lhs_ir, rhs_ir, loc=loc
-                ).result
+                result = arith.CmpFOp(getattr(arith.CmpFPredicate, fpred), lhs_ir, rhs_ir, loc=loc).result
             else:
-                if (
-                    op in (operator.lt, operator.le, operator.gt, operator.ge)
-                    and not type(lhs).signed
-                ):
-                    ipred = {"slt": "ult", "sle": "ule", "sgt": "ugt", "sge": "uge"}[
-                        ipred
-                    ]
-                result = arith.CmpIOp(
-                    getattr(arith.CmpIPredicate, ipred), lhs_ir, rhs_ir, loc=loc
-                ).result
+                if op in (operator.lt, operator.le, operator.gt, operator.ge) and not type(lhs).signed:
+                    ipred = {"slt": "ult", "sle": "ule", "sgt": "ugt", "sge": "uge"}[ipred]
+                result = arith.CmpIOp(getattr(arith.CmpIPredicate, ipred), lhs_ir, rhs_ir, loc=loc).result
             return Bool(result)
 
         unsigned = not res_type.signed
@@ -196,18 +182,12 @@ def _binary_op(
 
             # tla.simt_div lowers integers to arith.divsi, so an unsigned '//'
             # keeps the general path and its arith.divui.
-            simt_eligible = not (
-                op is operator.floordiv and not res_type.is_float and unsigned
-            )
+            simt_eligible = not (op is operator.floordiv and not res_type.is_float and unsigned)
             if _in_simt_vec_func() and simt_eligible:
                 if op is operator.truediv and not res_type.is_float:
-                    raise TypeError(
-                        "Numeric '/' is only supported for float types; use '//' for integers"
-                    )
+                    raise TypeError("Numeric '/' is only supported for float types; use '//' for integers")
                 if op is operator.floordiv and res_type.is_float:
-                    raise TypeError(
-                        "Numeric '//' is only supported for integer types; use '/' for floats"
-                    )
+                    raise TypeError("Numeric '//' is only supported for integer types; use '/' for floats")
                 result = mlir_ir.Operation.create(
                     _SIMT_OPS[op],
                     operands=[lhs_ir, rhs_ir],
@@ -226,9 +206,7 @@ def _binary_op(
             name = "arith.divf"
         elif op is operator.floordiv:
             if res_type.is_float:
-                raise TypeError(
-                    "Numeric '//' is only supported for integer types; use '/' for floats"
-                )
+                raise TypeError("Numeric '//' is only supported for integer types; use '/' for floats")
             name = "arith.divui" if unsigned else "arith.divsi"
         elif op is operator.mod:
             if res_type.is_float:
@@ -349,10 +327,7 @@ def _validate_scalar_round_mode(value: "Numeric", dtype: Any, round_mode: Any) -
             "tla.params.ScalarRoundMode"
         )
     if not isinstance(round_mode, ScalarRoundMode):
-        raise TypeError(
-            "round_mode must be a tla.params.ScalarRoundMode, got "
-            f"{type(round_mode).__name__}"
-        )
+        raise TypeError(f"round_mode must be a tla.params.ScalarRoundMode, got {type(round_mode).__name__}")
     src_ty = type(value)
     if not (isinstance(dtype, NumericMeta) and not dtype.is_abstract):
         raise TypeError(
@@ -497,9 +472,7 @@ def _emit_scalar_cast(cast_name, src, dst_ty, loc):
             attributes={"kind": mlir_ir.StringAttr.get(cast_name.split(".")[1])},
             loc=loc,
         ).results[0]
-    return mlir_ir.Operation.create(
-        cast_name, operands=[src], results=[dst_ty], loc=loc
-    ).results[0]
+    return mlir_ir.Operation.create(cast_name, operands=[src], results=[dst_ty], loc=loc).results[0]
 
 
 def _round_f32_encoding_to_bf16(bits: int) -> int:
@@ -507,19 +480,13 @@ def _round_f32_encoding_to_bf16(bits: int) -> int:
 
 
 def _is_bf16_f32_cast(src_ty: type[Numeric], dst_ty: type[Numeric]) -> bool:
-    return (src_ty is Float32 and dst_ty is BFloat16) or (
-        src_ty is BFloat16 and dst_ty is Float32
-    )
+    return (src_ty is Float32 and dst_ty is BFloat16) or (src_ty is BFloat16 and dst_ty is Float32)
 
 
 def _fold_bf16_cast(source: Float, dtype: type[Float]) -> float:
     source_bits = type(source)._host_bits(float(source.value))
     if dtype is BFloat16:
-        bits = (
-            0x7FFF
-            if (source_bits & 0x7FFFFFFF) > 0x7F800000
-            else _round_f32_encoding_to_bf16(source_bits)
-        )
+        bits = 0x7FFF if (source_bits & 0x7FFFFFFF) > 0x7F800000 else _round_f32_encoding_to_bf16(source_bits)
         return struct.unpack("f", struct.pack("I", bits << 16))[0]
     if source_bits == 0x7FA0:
         return dtype.signaling_nan
@@ -542,9 +509,7 @@ def _round_f32_to_bf16_bits(source, loc):
 
     # Encode all FP32 NaNs as BF16 0x7fff.
     magnitude = arith.andi(bits, constant(0x7FFFFFFF), loc=loc)
-    is_nan = arith.cmpi(
-        arith.CmpIPredicate.ugt, magnitude, constant(0x7F800000), loc=loc
-    )
+    is_nan = arith.cmpi(arith.CmpIPredicate.ugt, magnitude, constant(0x7F800000), loc=loc)
     result = arith.select(is_nan, constant(0x7FFF), rounded_upper, loc=loc)
     return arith.trunci(mlir_ir.IntegerType.get_signless(16), result, loc=loc)
 
@@ -573,9 +538,7 @@ def _decode_hif8_bits(bits, loc):
 
     exponent_field = arith.shrui(magnitude, mantissa_width, loc=loc)
     exponent_sign = arith.andi(exponent_field, exponent_sign_bit, loc=loc)
-    exponent_is_negative = arith.cmpi(
-        arith.CmpIPredicate.ne, exponent_sign, zero, loc=loc
-    )
+    exponent_is_negative = arith.cmpi(arith.CmpIPredicate.ne, exponent_sign, zero, loc=loc)
     exponent_mask = arith.subi(exponent_sign_bit, one, loc=loc)
     exponent_low = arith.andi(exponent_field, exponent_mask, loc=loc)
     # The sign bit occupies the position of the implicit 1 in the exponent's magnitude.
@@ -583,9 +546,7 @@ def _decode_hif8_bits(bits, loc):
     exponent_bias = constant(127)
     negative_exponent = arith.subi(exponent_bias, exponent_abs, loc=loc)
     positive_exponent = arith.addi(exponent_bias, exponent_abs, loc=loc)
-    biased_exponent = arith.select(
-        exponent_is_negative, negative_exponent, positive_exponent, loc=loc
-    )
+    biased_exponent = arith.select(exponent_is_negative, negative_exponent, positive_exponent, loc=loc)
     biased_exponent = arith.select(below16, exponent_bias, biased_exponent, loc=loc)
 
     mantissa_mask = arith.shli(one, mantissa_width, loc=loc)
@@ -657,9 +618,7 @@ def _emit_low_precision_scalar_cast(source, source_dtype, result_type, loc):
         if source_dtype is HiFloat8:
             result_bits = _decode_hif8_bits(bits, loc)
         else:
-            result_bits = _decode_packed_fp4_bits(
-                bits, source_dtype is Float4E2M1x2, loc
-            )
+            result_bits = _decode_packed_fp4_bits(bits, source_dtype is Float4E2M1x2, loc)
 
     return arith.bitcast(result_type, result_bits, loc=loc)
 
@@ -693,13 +652,9 @@ class NumericMeta(DslType):
         def _extract_mlir_values(self: "Numeric") -> tuple[mlir_ir.Value, ...]:
             return (self.ir_value(),)
 
-        def _new_from_mlir_values(
-            self: "Numeric", values: list[Any] | tuple[Any, ...]
-        ) -> "Numeric":
+        def _new_from_mlir_values(self: "Numeric", values: list[Any] | tuple[Any, ...]) -> "Numeric":
             if len(values) != 1:
-                raise TypeError(
-                    f"Numeric expects 1 MLIR value after dynamic if, got {len(values)}"
-                )
+                raise TypeError(f"Numeric expects 1 MLIR value after dynamic if, got {len(values)}")
             return type(self)(values[0])
 
         new_attrs = {
@@ -761,9 +716,7 @@ class IntegerMeta(NumericMeta):
         # Inject ``__c_pointers__`` on Integer family (host bits as ``list[int]``).
         def _c_pointers(self: "Integer") -> list[int]:
             if isinstance(self.value, mlir_ir.Value):
-                raise TypeError(
-                    f"{type(self).__name__} SSA value cannot provide host __c_pointers__"
-                )
+                raise TypeError(f"{type(self).__name__} SSA value cannot provide host __c_pointers__")
             if width == 1:
                 return [1 if bool(self.value) else 0]
             if width % 8:
@@ -839,9 +792,7 @@ def _signaling_nan_bits(dtype: str, value: float) -> int | None:
 def _float_literal_attr(element_type: mlir_ir.Type, value: float) -> mlir_ir.Attribute:
     bits = _signaling_nan_bits(str(element_type), value) if math.isnan(value) else None
     if bits is not None:
-        return mlir_ir.Attribute.parse(
-            f"0x{bits:X} : {element_type}", context=element_type.context
-        )
+        return mlir_ir.Attribute.parse(f"0x{bits:X} : {element_type}", context=element_type.context)
     return mlir_ir.FloatAttr.get(element_type, value)
 
 
@@ -1011,8 +962,7 @@ def cast(
     if type_.is_abstract:
         if not isinstance(obj, type_):
             raise TypeError(
-                f"can't cast {obj!r} to abstract {type_.__name__}. "
-                "Pass a concrete type instead, e.g. Int32, Float32."
+                f"can't cast {obj!r} to abstract {type_.__name__}. Pass a concrete type instead, e.g. Int32, Float32."
             )
         return obj
     ctor = typing_cast(Callable[..., Numeric], type_)
@@ -1120,9 +1070,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
     def __new__(cls, value: Any = None, *args: Any, **kwargs: Any) -> Any:
         del args, kwargs
         if cls.is_abstract:
-            raise TypeError(
-                f"{cls.__name__} is abstract; use a concrete type (e.g. Int32, Float32)"
-            )
+            raise TypeError(f"{cls.__name__} is abstract; use a concrete type (e.g. Int32, Float32)")
         if value is None:
             raise TypeError(f"{cls.__name__}() missing required argument: 'value'")
         return object.__new__(cls)
@@ -1162,9 +1110,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
                 # into the requested signed integer type.
                 if isinstance(value.type, mlir_ir.IndexType):
                     if not (cls.is_integer and cls.signed):
-                        raise TypeError(
-                            f"unsupported cast from MLIR index to {cls.__name__}"
-                        )
+                        raise TypeError(f"unsupported cast from MLIR index to {cls.__name__}")
                     value = mlir_ir.Operation.create(
                         "arith.index_cast",
                         operands=[value],
@@ -1184,8 +1130,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
             self.__tla_category__ = "numeric"
         else:
             raise TypeError(
-                f"{type(self).__name__} expects bool|int|float|mlir.ir.Value|Numeric, "
-                f"got {type(value).__name__}"
+                f"{type(self).__name__} expects bool|int|float|mlir.ir.Value|Numeric, got {type(value).__name__}"
             )
 
     @classmethod
@@ -1242,12 +1187,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
     def ir_value(self, *, loc: mlir_ir.Location | None = None) -> mlir_ir.Value:
         if isinstance(self.value, mlir_ir.Value):
             expected = _scalar_mlir_type(type(self))
-            if (
-                type(self).is_integer
-                and not type(self).signed
-                and expected.is_signless
-                and self.value.type != expected
-            ):
+            if type(self).is_integer and not type(self).signed and expected.is_signless and self.value.type != expected:
                 # Convert at this use; caching would cross region/branch boundaries.
                 return mlir_ir.Operation.create(
                     "builtin.unrealized_conversion_cast",
@@ -1267,21 +1207,13 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
             return mlir_ir.Operation.create(
                 "arith.constant",
                 results=[element_type],
-                attributes={
-                    "value": _float_literal_attr(element_type, float(self.value))
-                },
+                attributes={"value": _float_literal_attr(element_type, float(self.value))},
                 loc=loc,
             ).results[0]
         if isinstance(self.value, float) and not float(self.value).is_integer():
-            raise TypeError(
-                f"expected integer literal for {cls.__name__}, got {self.value!r}"
-            )
+            raise TypeError(f"expected integer literal for {cls.__name__}, got {self.value!r}")
         int_value = int(self.value)
-        if (
-            not cls.signed
-            and element_type.is_signless
-            and (1 << (cls.width - 1)) <= int_value < (1 << cls.width)
-        ):
+        if not cls.signed and element_type.is_signless and (1 << (cls.width - 1)) <= int_value < (1 << cls.width):
             # The IntegerAttr binding accepts int64_t when given signless i64.
             # Pass the signed spelling of the same unsigned bit pattern.
             int_value -= 1 << cls.width
@@ -1361,10 +1293,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
         if not isinstance(dtype, NumericMeta):
             raise TypeError(f"unsupported to() target: {dtype!r}")
         if dtype.is_abstract:
-            raise TypeError(
-                f"can't convert to abstract {dtype.__name__}; "
-                "use a concrete type (e.g. Int32, Float32)"
-            )
+            raise TypeError(f"can't convert to abstract {dtype.__name__}; use a concrete type (e.g. Int32, Float32)")
         if dtype is type(self):
             return self
         # f64 is storage-only (flat GM→L1 VectorLayout staging). Refuse every
@@ -1373,8 +1302,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
         src_ty = type(self)
         if src_ty.dtype == "f64" or getattr(dtype, "dtype", None) == "f64":
             raise TypeError(
-                "Numeric.to does not support f64 (storage-only Float64); "
-                f"got {src_ty.__name__} -> {dtype.__name__}"
+                f"Numeric.to does not support f64 (storage-only Float64); got {src_ty.__name__} -> {dtype.__name__}"
             )
         bf16_cast = _is_bf16_f32_cast(src_ty, dtype)
         if isinstance(self.value, (bool, int, float)):
@@ -1446,9 +1374,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
             cast_name = "arith.fptoui" if not dtype.signed else "arith.fptosi"
             result = _emit_scalar_cast(cast_name, src, dst_ty, loc)
             return dtype(result)
-        raise TypeError(
-            f"unsupported Numeric.to({dtype.__name__}) from {type(self).__name__}"
-        )
+        raise TypeError(f"unsupported Numeric.to({dtype.__name__}) from {type(self).__name__}")
 
     @dsl_user_op
     def bitcast(
@@ -1479,9 +1405,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
             ```
         """
         if not isinstance(dtype, NumericMeta) or dtype.is_abstract:
-            raise TypeError(
-                f"bitcast dtype must be a concrete Numeric type, got {dtype!r}"
-            )
+            raise TypeError(f"bitcast dtype must be a concrete Numeric type, got {dtype!r}")
         if dtype is type(self):
             return self
         if dtype.width != type(self).width:
@@ -1520,13 +1444,10 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
         if isinstance(self.value, (int, float, bool)):
             return bool(self.value)
         raise TypeError(
-            f"{type(self).__name__} SSA cannot be converted to Python bool; "
-            "use explicit comparison in the DSL"
+            f"{type(self).__name__} SSA cannot be converted to Python bool; use explicit comparison in the DSL"
         )
 
-    def __get_mlir_types__(
-        self, context: mlir_ir.Context | None = None
-    ) -> list[mlir_ir.Type]:
+    def __get_mlir_types__(self, context: mlir_ir.Context | None = None) -> list[mlir_ir.Type]:
         ctx = context
         if ctx is None:
             ctx = mlir_ir.Context.current
@@ -1547,13 +1468,9 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
     __mul__ = _binary_method("Numeric", "__mul__", operator.mul)
     __rmul__ = _binary_method("Numeric", "__rmul__", operator.mul)
     __truediv__ = _binary_method("Numeric", "__truediv__", operator.truediv)
-    __rtruediv__ = _binary_method(
-        "Numeric", "__rtruediv__", operator.truediv, flip=True
-    )
+    __rtruediv__ = _binary_method("Numeric", "__rtruediv__", operator.truediv, flip=True)
     __floordiv__ = _binary_method("Numeric", "__floordiv__", operator.floordiv)
-    __rfloordiv__ = _binary_method(
-        "Numeric", "__rfloordiv__", operator.floordiv, flip=True
-    )
+    __rfloordiv__ = _binary_method("Numeric", "__rfloordiv__", operator.floordiv, flip=True)
     __mod__ = _binary_method("Numeric", "__mod__", operator.mod)
     __rmod__ = _binary_method("Numeric", "__rmod__", operator.mod, flip=True)
 
@@ -1565,14 +1482,10 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
             raise RuntimeError("Numeric.__neg__ on SSA requires frontend context")
         v = self.ir_value(loc=loc)
         if type(self).is_float:
-            result = mlir_ir.Operation.create(
-                "arith.negf", operands=[v], results=[v.type], loc=loc
-            ).results[0]
+            result = mlir_ir.Operation.create("arith.negf", operands=[v], results=[v.type], loc=loc).results[0]
         else:
             zero = type(self)(0).ir_value(loc=loc)
-            result = mlir_ir.Operation.create(
-                "arith.subi", operands=[zero, v], results=[v.type], loc=loc
-            ).results[0]
+            result = mlir_ir.Operation.create("arith.subi", operands=[zero, v], results=[v.type], loc=loc).results[0]
         return type(self)(result)
 
     @dsl_user_op
@@ -1588,13 +1501,9 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
             from ..runtime import _in_simt_vec_func
 
             name = "tla.simt_abs" if _in_simt_vec_func() else "math.absf"
-            result = mlir_ir.Operation.create(
-                name, operands=[v], results=[v.type], loc=loc
-            ).results[0]
+            result = mlir_ir.Operation.create(name, operands=[v], results=[v.type], loc=loc).results[0]
         else:
-            result = mlir_ir.Operation.create(
-                "math.absi", operands=[v], results=[v.type], loc=loc
-            ).results[0]
+            result = mlir_ir.Operation.create("math.absi", operands=[v], results=[v.type], loc=loc).results[0]
         return type(self)(result)
 
     # Type mismatches must raise here; returning NotImplemented would let Python
@@ -1660,9 +1569,7 @@ def as_numeric(obj: Any) -> Numeric:
     return Numeric._from_python_value(obj)
 
 
-class Integer(
-    Numeric, metaclass=IntegerMeta, width=32, mlir_type=_mlir_i(32), is_abstract=True
-):
+class Integer(Numeric, metaclass=IntegerMeta, width=32, mlir_type=_mlir_i(32), is_abstract=True):
     """Abstract integer numeric family."""
 
     @dsl_user_op
@@ -1694,9 +1601,7 @@ class Integer(
             raise RuntimeError("Integer.__invert__ on SSA requires frontend context")
         v = self.ir_value(loc=loc)
         ones = cls(-1).ir_value(loc=loc)
-        result = mlir_ir.Operation.create(
-            "arith.xori", operands=[v, ones], results=[v.type], loc=loc
-        ).results[0]
+        result = mlir_ir.Operation.create("arith.xori", operands=[v, ones], results=[v.type], loc=loc).results[0]
         return cls(result)
 
     __lshift__ = _binary_method("Integer", "__lshift__", operator.lshift)
@@ -1711,9 +1616,7 @@ class Integer(
     __rxor__ = _reflected_method("Integer", "__rxor__", "__xor__")
 
 
-class Float(
-    Numeric, metaclass=FloatMeta, width=32, mlir_type=_mlir_f32, is_abstract=True
-):
+class Float(Numeric, metaclass=FloatMeta, width=32, mlir_type=_mlir_f32, is_abstract=True):
     """Abstract floating-point numeric family."""
 
     _encode_host_bits: ClassVar[Callable[[float], int]]
@@ -1765,17 +1668,13 @@ class Float(
             )
         v = self.ir_value(loc=loc)
         name = "tla.simt_sqrt" if in_simt else "math.sqrt"
-        result = mlir_ir.Operation.create(
-            name, operands=[v], results=[v.type], loc=loc
-        ).results[0]
+        result = mlir_ir.Operation.create(name, operands=[v], results=[v.type], loc=loc).results[0]
         return type(self)(result)
 
     def __c_pointers__(self) -> list[int]:
         cls = type(self)
         if isinstance(self.value, mlir_ir.Value):
-            raise TypeError(
-                f"{cls.__name__} SSA value cannot provide host __c_pointers__"
-            )
+            raise TypeError(f"{cls.__name__} SSA value cannot provide host __c_pointers__")
         return [cls._host_bits(float(self.value))]
 
 
@@ -1905,9 +1804,7 @@ class Float16(Float, metaclass=FloatMeta, width=16, dtype="f16", mlir_type=_mlir
         return int(f16_val.view(np.uint16))
 
 
-class BFloat16(
-    Float, metaclass=FloatMeta, width=16, dtype="bf16", mlir_type=_mlir_bf16
-):
+class BFloat16(Float, metaclass=FloatMeta, width=16, dtype="bf16", mlir_type=_mlir_bf16):
     @staticmethod
     def _encode_host_bits(value: float) -> int:
         bits = Float32._encode_host_bits(value)
@@ -1943,9 +1840,7 @@ class Float64(Float, metaclass=FloatMeta, width=64, dtype="f64", mlir_type=_mlir
         return bits
 
 
-class Float8E4M3FN(
-    Float, metaclass=FloatMeta, width=8, dtype="f8e4m3fn", mlir_type=_mlir_f8e4m3fn
-):
+class Float8E4M3FN(Float, metaclass=FloatMeta, width=8, dtype="f8e4m3fn", mlir_type=_mlir_f8e4m3fn):
     """OCP E4M3 with finite-only encoding, the cube's 8-bit float operand format.
 
     Named for MLIR's ``Float8E4M3FN``, which is the type this maps to. MLIR also
@@ -1955,9 +1850,7 @@ class Float8E4M3FN(
     """
 
 
-class Float8E5M2(
-    Float, metaclass=FloatMeta, width=8, dtype="f8e5m2", mlir_type=_mlir_f8e5m2
-):
+class Float8E5M2(Float, metaclass=FloatMeta, width=8, dtype="f8e5m2", mlir_type=_mlir_f8e5m2):
     """OCP E5M2, the wider-exponent 8-bit float operand format."""
 
 
@@ -1965,9 +1858,7 @@ class HiFloat8(Float, metaclass=FloatMeta, width=8, dtype="hif8", mlir_type=_mli
     """HiF8 encoding; use SIMD conversion to Float32 for arithmetic."""
 
 
-class Float4E2M1x2(
-    Numeric, metaclass=NumericMeta, width=8, dtype="f4e2m1x2", mlir_type=_mlir_f4e2m1x2
-):
+class Float4E2M1x2(Numeric, metaclass=NumericMeta, width=8, dtype="f4e2m1x2", mlir_type=_mlir_f4e2m1x2):
     """A byte containing two E2M1 values, low nibble first.
 
     Vector lane counts and memory offsets count packed pairs. This is a
@@ -1976,9 +1867,7 @@ class Float4E2M1x2(
     """
 
 
-class Float4E1M2x2(
-    Numeric, metaclass=NumericMeta, width=8, dtype="f4e1m2x2", mlir_type=_mlir_f4e1m2x2
-):
+class Float4E1M2x2(Numeric, metaclass=NumericMeta, width=8, dtype="f4e1m2x2", mlir_type=_mlir_f4e1m2x2):
     """A byte containing two E1M2 values, low nibble first.
 
     Like Float4E2M1x2, shapes and offsets count pairs, not 4-bit elements.
@@ -1988,9 +1877,7 @@ class Float4E1M2x2(
 _BYTE_ENCODED_SCALAR_DTYPES = (HiFloat8, Float4E1M2x2, Float4E2M1x2)
 
 
-class Float4E2M1(
-    Float, metaclass=FloatMeta, width=4, dtype="f4e2m1", mlir_type=_mlir_f4e2m1
-):
+class Float4E2M1(Float, metaclass=FloatMeta, width=4, dtype="f4e2m1", mlir_type=_mlir_f4e2m1):
     """OCP MXFP4: packed 4-bit float, 2-bit exponent / 1-bit mantissa.
 
     Storage stays byte-addressable -- a tile of these is buffered as i8 with
@@ -2003,9 +1890,7 @@ class Float4E2M1(
     """
 
 
-class Float4E1M2(
-    Float, metaclass=FloatMeta, width=4, dtype="f4e1m2", mlir_type=_mlir_f4e1m2
-):
+class Float4E1M2(Float, metaclass=FloatMeta, width=4, dtype="f4e1m2", mlir_type=_mlir_f4e1m2):
     """Packed 4-bit float, 1-bit exponent / 2-bit mantissa.
 
     The same width as [`Float4E2M1`] and a different format; the two are told
@@ -2013,9 +1898,7 @@ class Float4E1M2(
     """
 
 
-class Float8E8M0(
-    Float, metaclass=FloatMeta, width=8, dtype="f8e8m0", mlir_type=_mlir_f8e8m0
-):
+class Float8E8M0(Float, metaclass=FloatMeta, width=8, dtype="f8e8m0", mlir_type=_mlir_f8e8m0):
     """OCP E8M0 shared exponent -- the element of a microscaling scale block.
 
     One per 32 elements along K. No arithmetic is ever performed on it here: it
@@ -2094,19 +1977,10 @@ class TypedPointer:
 
     def __post_init__(self) -> None:
         # Validate `dtype` and `space`
-        if (
-            not isinstance(self.dtype, type)
-            or not issubclass(self.dtype, Numeric)
-            or not self.dtype.dtype
-        ):
-            raise TypeError(
-                "TypedPointer dtype must be a concrete Numeric type, "
-                f"got {self.dtype!r}"
-            )
+        if not isinstance(self.dtype, type) or not issubclass(self.dtype, Numeric) or not self.dtype.dtype:
+            raise TypeError(f"TypedPointer dtype must be a concrete Numeric type, got {self.dtype!r}")
         if not isinstance(self.space, AddressSpace):
-            raise TypeError(
-                f"TypedPointer memory space must be AddressSpace, got {self.space!r}"
-            )
+            raise TypeError(f"TypedPointer memory space must be AddressSpace, got {self.space!r}")
 
     def __repr__(self) -> str:
         return f"TypedPointer[{self.dtype}, {self.space}]"

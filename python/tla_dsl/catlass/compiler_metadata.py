@@ -52,9 +52,7 @@ class KernelRuntimeMetadata:
     def from_dict(cls, data: Mapping[str, Any]) -> KernelRuntimeMetadata:
         """Reject absent/old schemas and inconsistent launch facts explicitly."""
         if not isinstance(data, Mapping) or set(data) != {f.name for f in fields(cls)}:
-            raise ValueError(
-                "missing or unknown runtime metadata fields; rebuild the DSL or recompile the cache"
-            )
+            raise ValueError("missing or unknown runtime metadata fields; rebuild the DSL or recompile the cache")
         if type(data["schema_version"]) is not int or data["schema_version"] != 2:
             raise ValueError("unsupported runtime metadata schema")
         values = dict(data)
@@ -68,9 +66,7 @@ class KernelRuntimeMetadata:
             values[name] = tuple(values[name])
         records = []
         for raw in values["tensor_records"]:
-            if not isinstance(raw, Mapping) or set(raw) != {
-                f.name for f in fields(PrintTensorMetadata)
-            }:
+            if not isinstance(raw, Mapping) or set(raw) != {f.name for f in fields(PrintTensorMetadata)}:
                 raise ValueError("invalid Tensor print metadata fields")
             shape = raw["shape"]
             if (
@@ -82,9 +78,7 @@ class KernelRuntimeMetadata:
             count = raw["count"]
             if count is not None and (type(count) is not int or count <= 0):
                 raise ValueError("invalid Tensor print count metadata")
-            dtype = {"ui8": "u8", "ui16": "u16", "ui32": "u32"}.get(
-                raw["dtype"], raw["dtype"]
-            )
+            dtype = {"ui8": "u8", "ui16": "u16", "ui32": "u32"}.get(raw["dtype"], raw["dtype"])
             position = str(raw["position"]).upper()
             if dtype not in {
                 "f16",
@@ -98,16 +92,10 @@ class KernelRuntimeMetadata:
             } or position not in {"GM", "UB", "L1", "L0C"}:
                 raise ValueError("invalid Tensor print dtype or position metadata")
             maximum = 8 if position == "L1" else 256 if position == "L0C" else 262112
-            if count is not None and (
-                count > maximum or (all(n > 0 for n in shape) and count > prod(shape))
-            ):
+            if count is not None and (count > maximum or (all(n > 0 for n in shape) and count > prod(shape))):
                 raise ValueError("Tensor print count exceeds the shape or record limit")
-            if (count is None or any(n < 0 for n in shape)) and not raw[
-                "dynamic_execution"
-            ]:
-                raise ValueError(
-                    "dynamic Tensor print metadata is missing its execution flag"
-                )
+            if (count is None or any(n < 0 for n in shape)) and not raw["dynamic_execution"]:
+                raise ValueError("dynamic Tensor print metadata is missing its execution flag")
             if (
                 type(raw["call"]) is not int
                 or raw["call"] != len(records)
@@ -150,18 +138,10 @@ class KernelRuntimeMetadata:
             if not isinstance(flag, bool):
                 raise ValueError("invalid runtime metadata print flag")
         layout = self.print_argument_layout
-        has_print = (
-            self.uses_scalar_print
-            or self.uses_tensor_print
-            or self.uses_debug_tunnel
-            or self.uses_simt_print
-        )
+        has_print = self.uses_scalar_print or self.uses_tensor_print or self.uses_debug_tunnel or self.uses_simt_print
         if any(not isinstance(role, str) for role in layout) or (
             bool(layout) != bool(has_print)
-            or (
-                layout
-                and (layout.count("user") != 1 or len(layout) != len(set(layout)))
-            )
+            or (layout and (layout.count("user") != 1 or len(layout) != len(set(layout))))
             or set(layout) - {"user", "fifo", "simt", "tunnel"}
             or ("fifo" in layout) != (self.uses_scalar_print or self.uses_tensor_print)
             or ("simt" in layout) != self.uses_simt_print
@@ -181,18 +161,12 @@ class KernelRuntimeMetadata:
             "both",
         } or self.uses_tensor_print != (self.print_helper_core is not None):
             raise ValueError("invalid Tensor print helper core metadata")
-        if any(
-            position not in {"L1", "L0C"} for position in self.local_print_positions
-        ):
+        if any(position not in {"L1", "L0C"} for position in self.local_print_positions):
             raise ValueError("invalid local Tensor print position metadata")
         if len(self.local_print_positions) > 1:
             raise ValueError("one kernel cannot mix L1 and L0C tensor prints")
         if bool(self.local_print_positions) != self.uses_debug_tunnel:
             raise ValueError("local Tensor print and debug tunnel metadata disagree")
-        shared = (
-            self.uses_scalar_print
-            or self.uses_simt_print
-            or self.print_helper_core == "both"
-        )
+        shared = self.uses_scalar_print or self.uses_simt_print or self.print_helper_core == "both"
         if bool(self.tensor_records) != (self.uses_tensor_print and not shared):
             raise ValueError("missing or unexpected static Tensor print metadata")

@@ -123,18 +123,10 @@ def mx_to(
             f"dst must be a Tensor or (payload, scale) tuple, got {type(dst).__name__}",
         )
     if not src_is_mx and not dst_is_mx:
-        _op_error(
-            "mx_to", "at least one of src or dst must be a `(payload, scale)` pair"
-        )
+        _op_error("mx_to", "at least one of src or dst must be a `(payload, scale)` pair")
     if not isinstance(round_mode, RoundMode):
-        _op_error(
-            "mx_to", f"round_mode must be RoundMode, got {type(round_mode).__name__}"
-        )
-    if (
-        dst_is_mx
-        and dst[0].dtype in {"f4e2m1", "f4e1m2"}
-        and round_mode != RoundMode.CAST_ROUND
-    ):
+        _op_error("mx_to", f"round_mode must be RoundMode, got {type(round_mode).__name__}")
+    if dst_is_mx and dst[0].dtype in {"f4e2m1", "f4e1m2"} and round_mode != RoundMode.CAST_ROUND:
         _op_error("mx_to", "MXFP4 destinations support only RoundMode.CAST_ROUND")
     params = CastParams(round_mode=round_mode)
     if mask is not None and not isinstance(mask, (Tensor, _MaskPattern, str)):
@@ -299,9 +291,7 @@ def img2col(
         ```
     """
     if not isinstance(params, Img2colParams):
-        _op_error(
-            "img2col", f"params must be an Img2colParams, got {type(params).__name__}"
-        )
+        _op_error("img2col", f"params must be an Img2colParams, got {type(params).__name__}")
     _require_category("img2col", "dst", dst, "tensor", 0)
     _require_category("img2col", "src", src, "tensor", 1)
     dst_value = _as_value(dst)
@@ -341,29 +331,18 @@ def img2col(
         or len(filter_hw) != 2
         or any(type(v) is not int or not 1 <= v <= 511 for v in filter_hw)
     ):
-        _op_error(
-            "img2col", "filter_hw must contain two compile-time integers in 1..511"
-        )
+        _op_error("img2col", "filter_hw must contain two compile-time integers in 1..511")
     src_shape = list(_flatten_tla_tuple(src_desc.shape))
     dst_shape = list(_flatten_tla_tuple(dst_desc.shape))
     dst_origin = list(_flatten_tla_tuple(dst_desc.origin_shape))
     dst_coord = list(_flatten_tla_tuple(dst_desc.coord))
     c0 = 32 // dtype_size_bytes(src_desc.element_type)
-    if (
-        len(src_shape) != 4
-        or len(dst_shape) != 4
-        or len(dst_origin) != 2
-        or len(dst_coord) != 2
-    ):
+    if len(src_shape) != 4 or len(dst_shape) != 4 or len(dst_origin) != 2 or len(dst_coord) != 2:
         _op_error(
             "img2col",
             "requires four-leaf tensor shapes and two-axis destination origin shape and coordinate",
         )
-    if (
-        src_shape[2] != c0
-        or not isinstance(src_shape[3], int)
-        or not 1 <= src_shape[3] <= 65535 // c0
-    ):
+    if src_shape[2] != c0 or not isinstance(src_shape[3], int) or not 1 <= src_shape[3] <= 65535 // c0:
         _op_error(
             "img2col",
             "source channels must be static whole C1 slices within 1..65535 channels",
@@ -383,15 +362,9 @@ def img2col(
         )
     k_extent = ((logical_k + c0 - 1) // c0) * c0
     if k_extent > dst_k_block * k_blocks:
-        _op_error(
-            "img2col", "destination K storage is smaller than the K transfer length"
-        )
+        _op_error("img2col", "destination K storage is smaller than the K transfer length")
     k_start = dst_coord[1]
-    if (
-        not isinstance(k_start, int)
-        or not 0 <= k_start <= 65535
-        or k_start % dst_k_block
-    ):
+    if not isinstance(k_start, int) or not 0 <= k_start <= 65535 or k_start % dst_k_block:
         _op_error(
             "img2col",
             f"destination K coordinate must be static, within 0..65535 and aligned to {dst_k_block} elements",
@@ -411,31 +384,21 @@ def img2col(
     if isinstance(params.pad_value, bool) or not isinstance(params.pad_value, int):
         _op_error(
             "img2col",
-            "pad_value must be a trace-time int holding the fill value's bit pattern, "
-            f"got {params.pad_value!r}",
+            f"pad_value must be a trace-time int holding the fill value's bit pattern, got {params.pad_value!r}",
         )
 
     def _require_int_range(name: str, value: Any, lo: int, hi: int) -> int:
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, int)
-            or not lo <= value <= hi
-        ):
+        if isinstance(value, bool) or not isinstance(value, int) or not lo <= value <= hi:
             _op_error("img2col", f"{name} must be an int in {lo}..{hi}, got {value!r}")
         return value
 
-    repeat_stride = _require_int_range(
-        "repeat_load_stride", params.repeat_load_stride, 0, 65535
-    )
-    repeat_time = _require_int_range(
-        "repeat_load_time", params.repeat_load_time, 0, 255
-    )
+    repeat_stride = _require_int_range("repeat_load_stride", params.repeat_load_stride, 0, 65535)
+    repeat_time = _require_int_range("repeat_load_time", params.repeat_load_time, 0, 255)
     repeat_axis = params.repeat_load_axis
     if not isinstance(repeat_axis, _RepeatLoadAxis):
         _op_error(
             "img2col",
-            "repeat_load_axis must be tla.experimental.height or tla.experimental.width, "
-            f"got {repeat_axis!r}",
+            f"repeat_load_axis must be tla.experimental.height or tla.experimental.width, got {repeat_axis!r}",
         )
 
     if repeat_time > 0:

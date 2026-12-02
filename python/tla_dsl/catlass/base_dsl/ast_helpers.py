@@ -48,9 +48,7 @@ def range(
     return FrontendRange(start, end, step)
 
 
-def range_constexpr(
-    start: int, end: int | None = None, step: int | None = None
-) -> builtins.range:
+def range_constexpr(start: int, end: int | None = None, step: int | None = None) -> builtins.range:
     """Create a frontend-time static Python range."""
 
     if end is None and step is None:
@@ -68,9 +66,7 @@ def _checked_range_constexpr(*args: int) -> builtins.range:
     return result
 
 
-def _warn_static_loop(
-    iterations: int, *, once_at_threshold: bool = False, stacklevel: int = 2
-) -> None:
+def _warn_static_loop(iterations: int, *, once_at_threshold: bool = False, stacklevel: int = 2) -> None:
     if iterations < _STATIC_LOOP_WARNING_THRESHOLD or (
         once_at_threshold and iterations != _STATIC_LOOP_WARNING_THRESHOLD
     ):

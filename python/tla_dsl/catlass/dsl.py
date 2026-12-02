@@ -47,9 +47,7 @@ _CORE_RATIO_BY_ID: dict[int, _CoreRatioToken] = {
 _NORMALIZED_CORE_RATIOS: frozenset[tuple[int, int]] = frozenset({(1, 1), (1, 2)})
 
 
-def parse_core_ratio(
-    value: Any, *, allow_normalized_tuple: bool = False
-) -> tuple[int, int]:
+def parse_core_ratio(value: Any, *, allow_normalized_tuple: bool = False) -> tuple[int, int]:
     """Normalize a user ``core_ratio`` to ``(aic, aiv)``.
 
     Public surface accepts only ``tla.arch.C1V1`` / ``tla.arch.C1V2``
@@ -69,9 +67,7 @@ def parse_core_ratio(
         and all(isinstance(x, int) and not isinstance(x, bool) for x in value)
     ):
         return (value[0], value[1])
-    raise ValueError(
-        f"tla.kernel core_ratio must be tla.arch.C1V1 or tla.arch.C1V2, got {value!r}"
-    )
+    raise ValueError(f"tla.kernel core_ratio must be tla.arch.C1V1 or tla.arch.C1V2, got {value!r}")
 
 
 def _kernel_signature(fn: Callable[..., Any] | None) -> inspect.Signature | None:
@@ -86,9 +82,7 @@ def _kernel_signature(fn: Callable[..., Any] | None) -> inspect.Signature | None
 #: Compile/launch kwargs consumed by the runtime rather than by the kernel
 #: signature. A kernel parameter sharing one of these names is ambiguous, so
 #: ``_bind_kernel_call_args`` reports the clash instead of guessing.
-_RESERVED_CALL_KWARGS = frozenset(
-    {"options", "block_num", "device", "stream", "cache", "cache_dir", "type_args"}
-)
+_RESERVED_CALL_KWARGS = frozenset({"options", "block_num", "device", "stream", "cache", "cache_dir", "type_args"})
 
 
 def _bind_kernel_call_args(
@@ -149,22 +143,18 @@ def _bind_kernel_call_args(
     return tuple(values), remaining
 
 
-def _strip_constexpr_launch_args(
-    args: Sequence[Any], fn: Callable[..., Any] | None
-) -> tuple[Any, ...]:
+def _strip_constexpr_launch_args(args: Sequence[Any], fn: Callable[..., Any] | None) -> tuple[Any, ...]:
     """Drop ``Constexpr`` params from a launch arg list."""
     if fn is None:
         return tuple(args)
-    return ExecutionArgs(
-        original_signature=BaseDSL()._get_signature(fn)
-    ).get_rectified_args_from_original_args(args)
+    return ExecutionArgs(original_signature=BaseDSL()._get_signature(fn)).get_rectified_args_from_original_args(args)
 
 
 _TLA_JIT_MARKER = "_tla_jit"
 
-_JIT_HELPER_INLINE: contextvars.ContextVar[
-    Callable[[Callable[..., Any]], Callable[..., Any]] | None
-] = contextvars.ContextVar("tla_jit_helper_inline", default=None)
+_JIT_HELPER_INLINE: contextvars.ContextVar[Callable[[Callable[..., Any]], Callable[..., Any]] | None] = (
+    contextvars.ContextVar("tla_jit_helper_inline", default=None)
+)
 
 
 @contextlib.contextmanager
@@ -194,9 +184,7 @@ def unwrap_jit_callable(value: Any) -> Any:
     return inspect.unwrap(value)
 
 
-def _make_jit_wrapper(
-    fn: Callable[..., Any], *, location: DSLLocation | None
-) -> Callable[..., Any]:
+def _make_jit_wrapper(fn: Callable[..., Any], *, location: DSLLocation | None) -> Callable[..., Any]:
     """Build a ``@tla.jit`` helper wrapper (Phase-1 inline staging path)."""
 
     @functools.wraps(fn)
@@ -244,9 +232,7 @@ class TlaJitFunction:
             getattr(self.fn, "__module__", type(self).__module__),
         )
         annotations = getattr(self.fn, "__annotations__", {})
-        object.__setattr__(
-            self, "__annotations__", dict(annotations) if annotations else {}
-        )
+        object.__setattr__(self, "__annotations__", dict(annotations) if annotations else {})
 
     def __get__(self, obj: Any, objtype: type | None = None) -> TlaJitFunction:
         """Bind the kernel to ``obj`` the way a plain method would."""
@@ -263,9 +249,7 @@ class TlaJitFunction:
             "with `compiled(*runtime_args, block_num=...)`."
         )
 
-    def compile(
-        self, *, type_args: Sequence[Any] | None = None, **kwargs: Any
-    ) -> JitCompiledFunction:
+    def compile(self, *, type_args: Sequence[Any] | None = None, **kwargs: Any) -> JitCompiledFunction:
         """Directory: Compile and Launch / Compile
         Description:
             Compile this `@tla.kernel` function and return a
@@ -391,9 +375,7 @@ kernel = TlaDSL.kernel
 
 def _reject_async_dsl_function(fn: Callable[..., Any], *, kind: str) -> None:
     unwrapped = inspect.unwrap(fn)
-    if not (
-        inspect.iscoroutinefunction(unwrapped) or inspect.isasyncgenfunction(unwrapped)
-    ):
+    if not (inspect.iscoroutinefunction(unwrapped) or inspect.isasyncgenfunction(unwrapped)):
         return
     filename = inspect.getsourcefile(unwrapped) or "<unknown>"
     try:

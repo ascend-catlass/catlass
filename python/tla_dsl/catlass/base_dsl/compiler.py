@@ -24,9 +24,7 @@ def _check_jit_call_is_pure_forwarding(
 
     try:
         source, _ = inspect.getsourcelines(fn)
-        target = _find_function_def(
-            ast.parse(textwrap.dedent("".join(source))), fn.__name__
-        )
+        target = _find_function_def(ast.parse(textwrap.dedent("".join(source))), fn.__name__)
     except (OSError, TypeError, SyntaxError, ValueError):
         target = None
     if target is None:
@@ -46,27 +44,18 @@ def _check_jit_call_is_pure_forwarding(
     if call.keywords:
         reject("passes keyword arguments.")
     callee = call.func
-    if (
-        not isinstance(callee, ast.Attribute)
-        or not isinstance(callee.value, ast.Name)
-        or callee.value.id != params[0]
-    ):
+    if not isinstance(callee, ast.Attribute) or not isinstance(callee.value, ast.Name) or callee.value.id != params[0]:
         reject(f"calls {ast.unparse(callee)}, not {params[0]}.<kernel>(...).")
     computed = [ast.unparse(arg) for arg in call.args if not isinstance(arg, ast.Name)]
     if computed:
         reject(f"passes {', '.join(computed)} instead of its own parameter names.")
     forwarded = [arg.id for arg in call.args]
     if forwarded != params[1:]:
-        reject(
-            f"forwards ({', '.join(forwarded)}) instead of its own parameters "
-            f"({', '.join(params[1:])}) in order."
-        )
+        reject(f"forwards ({', '.join(forwarded)}) instead of its own parameters ({', '.join(params[1:])}) in order.")
     return callee.attr, tuple(forwarded)
 
 
-def _resolve_kernel_target(
-    func: Any, *, error_type: type[Exception]
-) -> tuple[Any, Any]:
+def _resolve_kernel_target(func: Any, *, error_type: type[Exception]) -> tuple[Any, Any]:
     """Return ``(kernel, receiver)`` for one ``tla.compile`` entry."""
 
     from ..dsl import TlaJitFunction, is_jit_callable, unwrap_jit_callable
@@ -75,15 +64,10 @@ def _resolve_kernel_target(
     if isinstance(func, TlaJitFunction):
         return func, func.receiver
     if isinstance(func, (type, functools.partial)) or inspect.isroutine(func):
-        raise error_type(
-            "tla.compile expects a @tla.kernel function, or an instance of a class "
-            "that declares one."
-        )
+        raise error_type("tla.compile expects a @tla.kernel function, or an instance of a class that declares one.")
     class_name = type(func).__name__
     # The class's own ``__call__``, not the metaclass's.
-    call = next(
-        (vars(k)["__call__"] for k in type(func).__mro__ if "__call__" in vars(k)), None
-    )
+    call = next((vars(k)["__call__"] for k in type(func).__mro__ if "__call__" in vars(k)), None)
     if call is None or not is_jit_callable(call):
         raise error_type(
             f"tla.compile() received an instance of {class_name!r}, but that class "
@@ -98,8 +82,7 @@ def _resolve_kernel_target(
     kernel = getattr(type(func), target, None)
     if not isinstance(kernel, TlaJitFunction) or kernel.kind != "kernel":
         raise error_type(
-            f"{class_name}.__call__ forwards to {target!r}, which is not one of that "
-            "class's @tla.kernel methods."
+            f"{class_name}.__call__ forwards to {target!r}, which is not one of that class's @tla.kernel methods."
         )
     params = list(inspect.signature(kernel.fn).parameters.values())
     if receiver_argument_name(params) is not None:
@@ -184,13 +167,10 @@ class CompileCallable:
         if func is None:
             raise TlaUnsupportedAbiError("Function is not set or invalid.")
 
-        kernel, receiver = _resolve_kernel_target(
-            func, error_type=TlaUnsupportedAbiError
-        )
+        kernel, receiver = _resolve_kernel_target(func, error_type=TlaUnsupportedAbiError)
         if "type_args" in kwargs:
             raise TypeError(
-                "tla.compile() does not accept `type_args`; "
-                "pass compile-time sample arguments positionally."
+                "tla.compile() does not accept `type_args`; pass compile-time sample arguments positionally."
             )
         if receiver is not None:
             if args and args[0] is receiver:

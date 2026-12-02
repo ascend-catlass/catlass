@@ -29,9 +29,7 @@ class Arch(str, Enum):
             return cls(resolve_npu_arch(token))
         except ValueError as exc:
             supported = ", ".join(arch.value for arch in cls)
-            raise ValueError(
-                f"Unsupported target architecture {value!r}. Supported: {supported}."
-            ) from exc
+            raise ValueError(f"Unsupported target architecture {value!r}. Supported: {supported}.") from exc
 
 
 # Public ``--npu-arch`` token → internal Arch.value used by KERNEL_TARGETS / cce_arch.
@@ -47,9 +45,7 @@ def resolve_npu_arch(npu_arch: str) -> str:
     target = _NPU_ARCH_TO_TARGET.get(normalized)
     if target is None:
         supported = ", ".join(sorted(_NPU_ARCH_TO_TARGET) or ["3510"])
-        raise ValueError(
-            f"Unsupported --npu-arch={npu_arch!r}. Supported: {supported}."
-        )
+        raise ValueError(f"Unsupported --npu-arch={npu_arch!r}. Supported: {supported}.")
     return target
 
 
@@ -156,21 +152,15 @@ def parse_arch_scope(arch_scope: str) -> tuple[str, str]:
     core_type, target_arch = normalized.split(".", 1)
     target = KERNEL_TARGETS.get((Arch.from_string(target_arch), core_type))
     if target is None:
-        supported = ", ".join(
-            sorted(target.arch_scope for target in KERNEL_TARGETS.values())
-        )
-        raise ValueError(
-            f"Unsupported arch_scope={arch_scope!r}. Supported: {supported}."
-        )
+        supported = ", ".join(sorted(target.arch_scope for target in KERNEL_TARGETS.values()))
+        raise ValueError(f"Unsupported arch_scope={arch_scope!r}. Supported: {supported}.")
     return target.target_arch, target.core_type
 
 
 def arch_scope_for_target(*, target_arch: str | Arch, core_type: str) -> str:
     target = KERNEL_TARGETS.get((Arch.from_string(target_arch), str(core_type).lower()))
     if target is None:
-        supported = ", ".join(
-            sorted(target.arch_scope for target in KERNEL_TARGETS.values())
-        )
+        supported = ", ".join(sorted(target.arch_scope for target in KERNEL_TARGETS.values()))
         raise ValueError(
             f"Unsupported target_arch/core_type combination: {target_arch!r}/{core_type!r}. "
             f"Supported scopes: {supported}."
@@ -178,14 +168,10 @@ def arch_scope_for_target(*, target_arch: str | Arch, core_type: str) -> str:
     return target.arch_scope
 
 
-def get_kernel_target(
-    *, target_arch: str | Arch, core_type: str, arch_scope: str | None = None
-) -> TlaKernelTarget:
+def get_kernel_target(*, target_arch: str | Arch, core_type: str, arch_scope: str | None = None) -> TlaKernelTarget:
     target = KERNEL_TARGETS.get((Arch.from_string(target_arch), str(core_type).lower()))
     if target is None:
-        supported = ", ".join(
-            sorted(target.arch_scope for target in KERNEL_TARGETS.values())
-        )
+        supported = ", ".join(sorted(target.arch_scope for target in KERNEL_TARGETS.values()))
         raise ValueError(
             f"Unsupported target_arch/core_type combination: {target_arch!r}/{core_type!r}. "
             f"Supported scopes: {supported}."
@@ -205,9 +191,7 @@ def get_localmem_capacity_bytes(mem_scope: str, arch: str | Arch | None = None) 
         return capacities[mem_scope]
     except KeyError as exc:
         supported = ", ".join(sorted(capacities))
-        raise ValueError(
-            f"Unsupported local-memory scope {mem_scope!r}. Supported: {supported}."
-        ) from exc
+        raise ValueError(f"Unsupported local-memory scope {mem_scope!r}. Supported: {supported}.") from exc
 
 
 def _get_localmem_align_bytes(mem_scope: str, arch: str | Arch | None = None) -> int:
@@ -222,9 +206,7 @@ def _get_localmem_align_bytes(mem_scope: str, arch: str | Arch | None = None) ->
         return alignments[mem_scope]
     except KeyError as exc:
         supported = ", ".join(sorted(alignments))
-        raise ValueError(
-            f"Unsupported local-memory scope {mem_scope!r}. Supported: {supported}."
-        ) from exc
+        raise ValueError(f"Unsupported local-memory scope {mem_scope!r}. Supported: {supported}.") from exc
 
 
 __all__ = [

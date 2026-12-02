@@ -18,18 +18,18 @@ from typing import Any
 
 from .. import params
 
-from .core import lower_copy
+from .core import lower_copy as lower_copy
 from .runtime import (
-    DlpackBridgeError,
-    export_dlpack_capsule,
-    from_dlpack,
-    make_fake_tensor,
+    DlpackBridgeError as DlpackBridgeError,
+    export_dlpack_capsule as export_dlpack_capsule,
+    from_dlpack as from_dlpack,
+    make_fake_tensor as make_fake_tensor,
 )
 from .tensor import (
-    normalize_tile_view_coord,
-    scale_tile_coord_by_shape,
+    normalize_tile_view_coord as normalize_tile_view_coord,
+    scale_tile_coord_by_shape as scale_tile_coord_by_shape,
 )
-from .typing import Tensor, TypedTensor
+from .typing import Tensor as Tensor, TypedTensor as TypedTensor
 
 sys.modules[f"{__name__}.params"] = params
 
@@ -239,9 +239,7 @@ def __getattr__(name: str) -> Any:
         try:
             value = getattr(_runtime, name)
         except AttributeError as exc:
-            raise AttributeError(
-                f"module 'catlass.tla' has no attribute {name!r}"
-            ) from exc
+            raise AttributeError(f"module 'catlass.tla' has no attribute {name!r}") from exc
 
     # Cache so subsequent ``tla.make_*`` / dtype / arch lookups are dict hits.
     globals()[name] = value
@@ -251,8 +249,4 @@ def __getattr__(name: str) -> Any:
 def __dir__() -> list[str]:
     from .. import runtime as _runtime
 
-    return sorted(
-        set(__all__)
-        | set(getattr(_runtime, "_CORE_API_EXPORTS", ()))
-        | set(dir(_runtime))
-    )
+    return sorted(set(__all__) | set(getattr(_runtime, "_CORE_API_EXPORTS", ())) | set(dir(_runtime)))

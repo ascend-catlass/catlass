@@ -46,28 +46,19 @@ def _bits(value, loc):
     i64 = ir.IntegerType.get_signless(64)
     if result.type == i64:
         return result
-    op = (
-        "arith.extui"
-        if isinstance(value, Bool)
-        else "builtin.unrealized_conversion_cast"
-    )
+    op = "arith.extui" if isinstance(value, Bool) else "builtin.unrealized_conversion_cast"
     return ir.Operation.create(op, results=[i64], operands=[result], loc=loc).result
 
 
 def _binary(name, left, right, loc):
-    return ir.Operation.create(
-        "arith." + name, operands=[left, right], results=[left.type], loc=loc
-    ).result
+    return ir.Operation.create("arith." + name, operands=[left, right], results=[left.type], loc=loc).result
 
 
 def _encode(name, value, lo, hi, loc):
     if isinstance(value, params.CTRLValue):
         if lo is not None or hi is not None:
             _op_error(name, "CTRLValue cannot be combined with bit endpoints")
-        if (
-            value.atomic_format is params.AtomicFormat.DISABLED
-            and value.atomic_operation is not None
-        ):
+        if value.atomic_format is params.AtomicFormat.DISABLED and value.atomic_operation is not None:
             _op_error(name, "atomic_operation requires an enabled atomic_format")
         fields = []
         for member, (first, last, dtype, invert) in _FIELDS.items():
@@ -93,9 +84,7 @@ def _encode(name, value, lo, hi, loc):
                 _op_error(name, "raw atomic fields require a compile-time integer")
             limit -= 1
         if isinstance(constant, int) and not 0 <= constant <= limit:
-            _op_error(
-                name, "raw value exceeds the field range or uses a reserved encoding"
-            )
+            _op_error(name, "raw value exceeds the field range or uses a reserved encoding")
         fields = [(lo, hi, value, False)]
     selected = 0
     literal = 0
@@ -143,6 +132,4 @@ def set_ctrl(value, *, start_bit=None, end_bit=None, loc=None):
     """Update one raw CTRL field or all fields selected by a CTRLValue patch."""
     _placement("arch.set_ctrl")
     bits, mask = _encode("arch.set_ctrl", value, start_bit, end_bit, loc)
-    ir.Operation.create(
-        "tla.arch.set_ctrl", operands=[bits], attributes={"mask": mask}, loc=loc
-    )
+    ir.Operation.create("tla.arch.set_ctrl", operands=[bits], attributes={"mask": mask}, loc=loc)

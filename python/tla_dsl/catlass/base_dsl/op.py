@@ -77,8 +77,8 @@ class _FrontendEmitState:
     allocated_bytes_by_scope: dict[str, int] = field(default_factory=dict)
 
 
-_FRONTEND_EMIT_STATE: contextvars.ContextVar[_FrontendEmitState | None] = (
-    contextvars.ContextVar("tla_frontend_emit_state", default=None)
+_FRONTEND_EMIT_STATE: contextvars.ContextVar[_FrontendEmitState | None] = contextvars.ContextVar(
+    "tla_frontend_emit_state", default=None
 )
 
 
@@ -114,9 +114,7 @@ def _current_frontend_state() -> _FrontendEmitState | None:
     return _FRONTEND_EMIT_STATE.get()
 
 
-def _resolve_identity_binding(
-    bindings: dict[int, _IdentityBinding], value: Any
-) -> Any | None:
+def _resolve_identity_binding(bindings: dict[int, _IdentityBinding], value: Any) -> Any | None:
     binding = bindings.get(id(value))
     if binding is None or binding[0] is not value:
         return None
@@ -192,9 +190,7 @@ def _capture_user_loc() -> mlir_ir.Location | None:
     frame = inspect.currentframe()
     caller = (
         frame.f_back.f_back
-        if frame is not None
-        and frame.f_back is not None
-        and frame.f_back.f_back is not None
+        if frame is not None and frame.f_back is not None and frame.f_back.f_back is not None
         else None
     )
     try:
@@ -221,9 +217,7 @@ def dsl_user_op(op_func: Callable[..., Any]) -> Callable[..., Any]:
     """Attach caller source location to user-facing DSL op calls."""
     return_category: str | None = None
     try:
-        return_annotation = get_type_hints(op_func, globalns=op_func.__globals__).get(
-            "return"
-        )
+        return_annotation = get_type_hints(op_func, globalns=op_func.__globals__).get("return")
         return_category = annotation_to_category(return_annotation)
     except Exception:
         return_category = None
@@ -234,9 +228,7 @@ def dsl_user_op(op_func: Callable[..., Any]) -> Callable[..., Any]:
         if loc is None and _current_frontend_state() is not None:
             loc = _capture_user_loc()
         elif loc is not None and not isinstance(loc, mlir_ir.Location):
-            raise TypeError(
-                f"loc must be mlir.ir.Location or None, got {type(loc).__name__}"
-            )
+            raise TypeError(f"loc must be mlir.ir.Location or None, got {type(loc).__name__}")
         result = op_func(*args, loc=loc, **kwargs)
         if return_category is not None and result is not None:
             _record_category(result, return_category)

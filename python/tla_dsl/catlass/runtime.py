@@ -19,23 +19,23 @@ from .execution import (
     TlaExecutionResult,
     TlaRuntimeUnavailableError,
     TlaUnsupportedAbiError,
-    compile_and_cache,
-    compile_option_for_launch,
-    compile_option_from_kwargs,
+    compile_and_cache as compile_and_cache,
+    compile_option_for_launch as compile_option_for_launch,
+    compile_option_from_kwargs as compile_option_from_kwargs,
 )
 from .base_dsl.op import (
     _FRONTEND_EMIT_STATE,
-    _FrontendEmitState,
-    _bind_frontend_category,
-    _bind_frontend_value,
+    _FrontendEmitState as _FrontendEmitState,
+    _bind_frontend_category as _bind_frontend_category,
+    _bind_frontend_value as _bind_frontend_value,
     _current_frontend_state,
     _frame_source_info,
     _frontend_emission,
     _has_enclosing_region,
-    _in_simt_vec_func,
-    _resolve_frontend_bound_category,
+    _in_simt_vec_func as _in_simt_vec_func,
+    _resolve_frontend_bound_category as _resolve_frontend_bound_category,
     _resolve_frontend_bound_value,
-    _resolve_identity_binding,
+    _resolve_identity_binding as _resolve_identity_binding,
 )
 from .frontend_diagnostics import FrontendDiagnosticError
 from .types import RuntimeTensorError
@@ -91,14 +91,10 @@ def _require_kernel_simd_region(op_name: str) -> None:
     while parent is not None and parent.name != "tla.func":
         parent = parent.parent
     if parent is None:
-        raise TlaCoreAPIError(
-            f"tla.{op_name} must be called inside a @tla.kernel-decorated kernel"
-        )
+        raise TlaCoreAPIError(f"tla.{op_name} must be called inside a @tla.kernel-decorated kernel")
     _require_enclosing_region(op_name, "vec.func")
     if not state.vec_func_modes or state.vec_func_modes[-1].lower() != "simd":
-        raise TlaCoreAPIError(
-            f"tla.{op_name} is only supported inside tla.vec.func(mode='simd')"
-        )
+        raise TlaCoreAPIError(f"tla.{op_name} is only supported inside tla.vec.func(mode='simd')")
 
 
 def _require_enclosing_cube_or_vector(op_name: str) -> None:
@@ -108,9 +104,7 @@ def _require_enclosing_cube_or_vector(op_name: str) -> None:
     region but not the bare tla.func scope. Mirrors the MLIR op verifier.
     """
     if not (_has_enclosing_region("cube") or _has_enclosing_region("vector")):
-        raise TlaCoreAPIError(
-            f"tla.{op_name} must be nested inside tla.cube() or tla.vector()"
-        )
+        raise TlaCoreAPIError(f"tla.{op_name} must be nested inside tla.cube() or tla.vector()")
 
 
 def _coerce_bool_value(value: Any) -> Any:
@@ -127,13 +121,8 @@ def _coerce_bool_value(value: Any) -> Any:
         return _const_i1(int(value))
 
     def require_scalar_i1(candidate: Any) -> Any:
-        if not (
-            isinstance(candidate.type, mlir_ir.IntegerType)
-            and candidate.type.width == 1
-        ):
-            raise TlaCoreAPIError(
-                f"Expected scalar Bool predicate, got {candidate.type}"
-            )
+        if not (isinstance(candidate.type, mlir_ir.IntegerType) and candidate.type.width == 1):
+            raise TlaCoreAPIError(f"Expected scalar Bool predicate, got {candidate.type}")
         return candidate
 
     if isinstance(value, mlir_ir.Value):
@@ -145,13 +134,9 @@ def _coerce_bool_value(value: Any) -> Any:
     try:
         num = as_numeric(value) if not isinstance(value, Numeric) else value
     except (TypeError, ValueError) as exc:
-        raise TlaCoreAPIError(
-            f"Expected bool-like value, got {type(value).__name__}"
-        ) from exc
+        raise TlaCoreAPIError(f"Expected bool-like value, got {type(value).__name__}") from exc
     if type(num) is not Bool:
-        raise TlaCoreAPIError(
-            f"Expected Bool, got {type(num).__name__}; cast explicitly if needed"
-        )
+        raise TlaCoreAPIError(f"Expected Bool, got {type(num).__name__}; cast explicitly if needed")
     return _coerce_bool_value(num)
 
 
@@ -176,10 +161,7 @@ def _coerce_index_value(value: Any) -> Any:
         """Cast a signless integer SSA value to ``index`` when needed."""
         if isinstance(ssa.type, mlir_ir.IndexType):
             return ssa
-        if (
-            mlir_ir.IntegerType.isinstance(ssa.type)
-            and mlir_ir.IntegerType(ssa.type).is_signless
-        ):
+        if mlir_ir.IntegerType.isinstance(ssa.type) and mlir_ir.IntegerType(ssa.type).is_signless:
             return mlir_ir.Operation.create(
                 "arith.index_cast",
                 operands=[ssa],
@@ -217,9 +199,7 @@ def _const_index(value: int) -> Any:
     op = mlir_ir.Operation.create(
         "arith.constant",
         results=[mlir_ir.IndexType.get()],
-        attributes={
-            "value": mlir_ir.IntegerAttr.get(mlir_ir.IndexType.get(), int(value))
-        },
+        attributes={"value": mlir_ir.IntegerAttr.get(mlir_ir.IndexType.get(), int(value))},
     )
     return op.results[0]
 
@@ -248,9 +228,7 @@ class _RegionStub:
         self._display_name = display_name
 
     def __enter__(self) -> None:
-        raise TlaIRNotExecutableError(
-            f"{self._display_name} is only available in lowered TLA MLIR"
-        )
+        raise TlaIRNotExecutableError(f"{self._display_name} is only available in lowered TLA MLIR")
 
     def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> bool:
         del exc_type, exc, tb
@@ -287,9 +265,7 @@ def _internal_frontend_for(
 ) -> Any:
     from . import tla_ast_decorators as _ast_decorators
 
-    return _ast_decorators._internal_frontend_for(
-        range_value, body_fn, *carried_values, carried_names=carried_names
-    )
+    return _ast_decorators._internal_frontend_for(range_value, body_fn, *carried_values, carried_names=carried_names)
 
 
 _VEC_FUNC_MODES = {"simd", "SIMD", "simt", "SIMT"}
@@ -297,14 +273,10 @@ _VEC_FUNC_MODES = {"simd", "SIMD", "simt", "SIMT"}
 
 def _validate_vec_func_mode(mode: Any) -> None:
     if not isinstance(mode, str):
-        raise TlaCoreAPIError(
-            f"tla.vec.func: mode must be a string; got {type(mode).__name__}"
-        )
+        raise TlaCoreAPIError(f"tla.vec.func: mode must be a string; got {type(mode).__name__}")
     if mode not in _VEC_FUNC_MODES:
         accepted = ", ".join(sorted(repr(value) for value in _VEC_FUNC_MODES))
-        raise TlaCoreAPIError(
-            f"tla.vec.func: mode must be one of {accepted}; got {mode!r}"
-        )
+        raise TlaCoreAPIError(f"tla.vec.func: mode must be one of {accepted}; got {mode!r}")
 
 
 # Mirrors kMaxSimtThreadsPerBlock in TlaOps.cpp; the op verifier enforces the
@@ -312,31 +284,23 @@ def _validate_vec_func_mode(mode: Any) -> None:
 _MAX_SIMT_THREADS_PER_BLOCK = 2048
 
 
-def _normalize_vec_func_thread_block_dim(
-    thread_block_dim: Any, mode: Any
-) -> tuple[int, int, int]:
+def _normalize_vec_func_thread_block_dim(thread_block_dim: Any, mode: Any) -> tuple[int, int, int]:
     """Validate ``thread_block_dim`` and normalize it to an (x, y, z) triple.
 
     Only meaningful for SIMT mode; an int ``n`` means ``(n, 1, 1)``.
     """
     if str(mode).lower() != "simt":
-        raise TlaCoreAPIError(
-            f"tla.vec.func: thread_block_dim is only allowed with mode='simt'; got mode={mode!r}"
-        )
+        raise TlaCoreAPIError(f"tla.vec.func: thread_block_dim is only allowed with mode='simt'; got mode={mode!r}")
     if isinstance(thread_block_dim, bool):
-        raise TlaCoreAPIError(
-            "tla.vec.func: thread_block_dim must be an int or a triple of ints"
-        )
+        raise TlaCoreAPIError("tla.vec.func: thread_block_dim must be an int or a triple of ints")
     if isinstance(thread_block_dim, int):
         values = (thread_block_dim, 1, 1)
     elif isinstance(thread_block_dim, (tuple, list)):
         if len(thread_block_dim) != 3 or any(
-            isinstance(value, bool) or not isinstance(value, int)
-            for value in thread_block_dim
+            isinstance(value, bool) or not isinstance(value, int) for value in thread_block_dim
         ):
             raise TlaCoreAPIError(
-                "tla.vec.func: thread_block_dim must be an int or a triple of ints; "
-                f"got {thread_block_dim!r}"
+                f"tla.vec.func: thread_block_dim must be an int or a triple of ints; got {thread_block_dim!r}"
             )
         values = (
             int(thread_block_dim[0]),
@@ -345,13 +309,10 @@ def _normalize_vec_func_thread_block_dim(
         )
     else:
         raise TlaCoreAPIError(
-            "tla.vec.func: thread_block_dim must be an int or a triple of ints; "
-            f"got {type(thread_block_dim).__name__}"
+            f"tla.vec.func: thread_block_dim must be an int or a triple of ints; got {type(thread_block_dim).__name__}"
         )
     if any(value <= 0 for value in values):
-        raise TlaCoreAPIError(
-            f"tla.vec.func: thread_block_dim must be positive; got {thread_block_dim!r}"
-        )
+        raise TlaCoreAPIError(f"tla.vec.func: thread_block_dim must be positive; got {thread_block_dim!r}")
     total = values[0] * values[1] * values[2]
     if total > _MAX_SIMT_THREADS_PER_BLOCK:
         raise TlaCoreAPIError(
@@ -388,9 +349,7 @@ def _internal_frontend_region(
     if kind == "vec.func":
         op.attributes["mode"] = mlir_ir.StringAttr.get("simd" if mode is None else mode)
         if thread_dims is not None:
-            op.attributes["thread_block_dim"] = mlir_ir.DenseI64ArrayAttr.get(
-                list(thread_dims)
-            )
+            op.attributes["thread_block_dim"] = mlir_ir.DenseI64ArrayAttr.get(list(thread_dims))
     block = op.regions[0].blocks.append()
     state = _FRONTEND_EMIT_STATE.get()
     with mlir_ir.InsertionPoint(block):
@@ -565,7 +524,6 @@ __all__ = [
     "export_dlpack_capsule",
     "from_dlpack",
     "make_fake_tensor",
-    "arch",
     "const_expr",
     "jit",
     "kernel",

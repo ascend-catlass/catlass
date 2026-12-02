@@ -31,9 +31,7 @@ def verbose_errors_enabled() -> bool:
     return _env_truthy("CATLASS_DSL_VERBOSE_ERRORS", default="0")
 
 
-def traceback_location_for_code(
-    exc: BaseException, code: CodeType
-) -> SourceLocation | None:
+def traceback_location_for_code(exc: BaseException, code: CodeType) -> SourceLocation | None:
     """Return the last traceback position belonging to *code*."""
 
     matched = None
@@ -44,20 +42,11 @@ def traceback_location_for_code(
         tb = tb.tb_next
     if matched is None:
         return None
-    positions = {
-        instruction.offset: instruction.positions
-        for instruction in dis.get_instructions(code)
-    }
+    positions = {instruction.offset: instruction.positions for instruction in dis.get_instructions(code)}
     position = positions.get(matched.tb_lasti)
-    lineno = int(
-        (position.lineno if position is not None else None) or matched.tb_lineno
-    )
+    lineno = int((position.lineno if position is not None else None) or matched.tb_lineno)
     col_offset = int((position.col_offset if position is not None else None) or 0)
-    end_col_offset = (
-        None
-        if position is None or position.end_col_offset is None
-        else int(position.end_col_offset)
-    )
+    end_col_offset = None if position is None or position.end_col_offset is None else int(position.end_col_offset)
     return SourceLocation(
         filename=code.co_filename,
         lineno=lineno,
@@ -78,9 +67,7 @@ def syntax_error_location(exc: SyntaxError) -> SourceLocation | None:
     offset = exc.offset if isinstance(exc.offset, int) else 1
     col_offset = max(0, offset - 1)
     end_offset = exc.end_offset if isinstance(exc.end_offset, int) else None
-    end_col_offset = (
-        max(col_offset + 1, end_offset - 1) if end_offset is not None else None
-    )
+    end_col_offset = max(col_offset + 1, end_offset - 1) if end_offset is not None else None
     return SourceLocation(
         filename=filename,
         lineno=lineno,
@@ -111,11 +98,7 @@ def render_code_frame(
 ) -> str:
     """Render a stable plain-text source frame from a file or supplied text."""
 
-    lines = (
-        source_text.splitlines()
-        if source_text is not None
-        else linecache.getlines(location.filename)
-    )
+    lines = source_text.splitlines() if source_text is not None else linecache.getlines(location.filename)
     if not lines or location.lineno <= 0 or location.lineno > len(lines):
         return ""
     first = max(1, location.lineno - context_lines)
@@ -156,10 +139,7 @@ class FrontendDiagnosticError(RuntimeError):
     def format(self, *, verbose: bool = False) -> str:
         rendered = self.args[0]
         if self.location is not None:
-            rendered += (
-                f"\n --> {self.location.filename}:{self.location.lineno}:"
-                f"{self.location.col_offset + 1}"
-            )
+            rendered += f"\n --> {self.location.filename}:{self.location.lineno}:{self.location.col_offset + 1}"
             frame = render_code_frame(self.location)
             if frame:
                 rendered += f"\n{frame}"
@@ -182,16 +162,12 @@ _delegate_excepthook = sys.excepthook
 
 
 def _is_catlass_diagnostic(exc: BaseException) -> bool:
-    return exc.__class__.__module__.startswith("catlass.") and callable(
-        getattr(exc, "format", None)
-    )
+    return exc.__class__.__module__.startswith("catlass.") and callable(getattr(exc, "format", None))
 
 
 def _is_internal_frame(filename: str) -> bool:
     try:
-        return os.path.commonpath(
-            (_CATLASS_PACKAGE_DIR, os.path.abspath(filename))
-        ) == (_CATLASS_PACKAGE_DIR)
+        return os.path.commonpath((_CATLASS_PACKAGE_DIR, os.path.abspath(filename))) == (_CATLASS_PACKAGE_DIR)
     except ValueError:
         return False
 
@@ -206,9 +182,7 @@ def _without_internal_frames(trace: TracebackType | None) -> TracebackType | Non
         trace = trace.tb_next
     filtered: TracebackType | None = None
     for frame in reversed(kept):
-        filtered = TracebackType(
-            filtered, frame.tb_frame, frame.tb_lasti, frame.tb_lineno
-        )
+        filtered = TracebackType(filtered, frame.tb_frame, frame.tb_lasti, frame.tb_lineno)
     return filtered
 
 
@@ -220,9 +194,7 @@ def _catlass_excepthook(
     """Hide implementation frames for uncaught, formatted Catlass errors."""
 
     if _is_catlass_diagnostic(exc_value) and not verbose_errors_enabled():
-        _delegate_excepthook(
-            exc_type, exc_value, _without_internal_frames(exc_traceback)
-        )
+        _delegate_excepthook(exc_type, exc_value, _without_internal_frames(exc_traceback))
         return
     _delegate_excepthook(exc_type, exc_value, exc_traceback)
 

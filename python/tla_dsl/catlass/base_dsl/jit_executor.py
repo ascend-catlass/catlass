@@ -58,9 +58,7 @@ def _rectify_legacy_launch_args(launch_args: Sequence[Any]) -> tuple[Any, ...]:
             rectified.append(arg)
             continue
         adapter = JitArgAdapterRegistry.get_registered_adapter(arg)
-        rectified.append(
-            adapter(arg) if adapter is not None else _adapt_from_data_ptr(arg)
-        )
+        rectified.append(adapter(arg) if adapter is not None else _adapt_from_data_ptr(arg))
     return tuple(rectified)
 
 
@@ -102,18 +100,10 @@ class ExecutionArgs:
     # One entry per logical (non-Constexpr) top-level argument when a compiled
     # tree plan is available. ``None`` means the legacy ABI-only binder path.
     argument_trees: tuple[Any | None, ...] | None = None
-    _runtime_argument_count: int | None = field(
-        default=None, init=False, repr=False, compare=False
-    )
-    _flat_runtime_arguments: bool = field(
-        default=False, init=False, repr=False, compare=False
-    )
-    _direct_abi_arguments: bool = field(
-        default=False, init=False, repr=False, compare=False
-    )
-    _adapt_launch_args: Callable[[Sequence[Any]], Sequence[Any]] = field(
-        init=False, repr=False, compare=False
-    )
+    _runtime_argument_count: int | None = field(default=None, init=False, repr=False, compare=False)
+    _flat_runtime_arguments: bool = field(default=False, init=False, repr=False, compare=False)
+    _direct_abi_arguments: bool = field(default=False, init=False, repr=False, compare=False)
+    _adapt_launch_args: Callable[[Sequence[Any]], Sequence[Any]] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         # Resolve after runtime initialization, not on each launch. The adapter
@@ -142,10 +132,7 @@ class ExecutionArgs:
         else:
             runtime_count = None
         object.__setattr__(self, "_runtime_argument_count", runtime_count)
-        if (
-            self.argument_trees is not None
-            and len(self.argument_trees) != runtime_count
-        ):
+        if self.argument_trees is not None and len(self.argument_trees) != runtime_count:
             raise ValueError(
                 "compiled runtime argument tree plan does not match kernel "
                 f"signature: got {len(self.argument_trees)}, expected {runtime_count}"
@@ -154,9 +141,7 @@ class ExecutionArgs:
             from .utils.tree_utils import Leaf
 
             if all(
-                tree is not None
-                and isinstance(tree.treedef, Leaf)
-                and tree.treedef.is_runtime
+                tree is not None and isinstance(tree.treedef, Leaf) and tree.treedef.is_runtime
                 for tree in self.argument_trees
             ):
                 object.__setattr__(self, "_flat_runtime_arguments", True)
@@ -164,8 +149,7 @@ class ExecutionArgs:
                     self,
                     "_direct_abi_arguments",
                     all(
-                        tree.bindings[tree.treedef.binding_index].kind
-                        in ("pointer", "scalar")
+                        tree.bindings[tree.treedef.binding_index].kind in ("pointer", "scalar")
                         for tree in self.argument_trees
                     ),
                 )
@@ -233,9 +217,7 @@ class ExecutionArgs:
         runtime_bound = inspect.BoundArguments(runtime_sig, bound.arguments)
         return tuple(runtime_bound.args) + tuple(runtime_bound.kwargs.values())
 
-    def get_rectified_args(
-        self, launch_args: Sequence[Any], **_kwargs: Any
-    ) -> tuple[Any, ...]:
+    def get_rectified_args(self, launch_args: Sequence[Any], **_kwargs: Any) -> tuple[Any, ...]:
         """Normalize call args before packing (adapters + passthrough)."""
         if self.argument_trees is not None:
             # Only top-level Constexpr parameters are omitted; zero-leaf trees
@@ -266,15 +248,12 @@ class ExecutionArgs:
 
         if self.kernel_abi is None:
             raise execution_mod.TlaUnsupportedAbiError(
-                "A compiler-produced kernel ABI layout is required before packing "
-                "launch arguments."
+                "A compiler-produced kernel ABI layout is required before packing launch arguments."
             )
         # Plain leaves already occupy their ABI positions. The packer checks
         # count, pointer/scalar kinds and scalar ranges without tree replay.
         rectified = (
-            self._adapt_launch_args(launch_args)
-            if self._direct_abi_arguments
-            else self.get_rectified_args(launch_args)
+            self._adapt_launch_args(launch_args) if self._direct_abi_arguments else self.get_rectified_args(launch_args)
         )
         if self.abi_packer is not None:
             return execution_mod._pack_launch_args_prepared(rectified, self.abi_packer)
@@ -394,9 +373,7 @@ class JitExecutor:
             )
 
         if launch_args and args is not None:
-            raise execution_mod.TlaUnsupportedAbiError(
-                "Launch arguments specified multiple times."
-            )
+            raise execution_mod.TlaUnsupportedAbiError("Launch arguments specified multiple times.")
         if args is None:
             args = launch_args
         if block_num is None:
@@ -405,9 +382,7 @@ class JitExecutor:
             raise execution_mod.TlaUnsupportedAbiError("`block_num` must be an int.")
 
         module = self.jit_module
-        dyn_ubuf_bytes = _resolved_dyn_ubuf_bytes(
-            module, int(launch_kwargs.get("ub", 0) or 0)
-        )
+        dyn_ubuf_bytes = _resolved_dyn_ubuf_bytes(module, int(launch_kwargs.get("ub", 0) or 0))
         print_config = module.print_config
         uses_tensor_print = print_config.uses_tensor_print
         print_metadata = print_config.print_metadata
@@ -423,11 +398,7 @@ class JitExecutor:
                 # Tensor-only launches retain their existing static preflight.
                 # Mixed/VF logs have no legacy aggregate metadata and rely on
                 # the device's bounded writer instead.
-                **(
-                    {"bounded": not print_metadata}
-                    if print_config.print_argument_layout
-                    else {}
-                ),
+                **({"bounded": not print_metadata} if print_config.print_argument_layout else {}),
             )
 
         payload = module.execution_args.generate_launch_payload(args)
@@ -487,9 +458,7 @@ class JitExecutor:
                 # for us to use. Our bound is therefore an upper bound, and a
                 # refusal here is a size problem, not a broken runtime -- say
                 # so, rather than leaving a bare ACL code.
-                if dyn_ubuf_bytes <= 0 or getattr(exc, "ret", None) != (
-                    ascend_rt.ACL_ERROR_INVALID_PARAM
-                ):
+                if dyn_ubuf_bytes <= 0 or getattr(exc, "ret", None) != (ascend_rt.ACL_ERROR_INVALID_PARAM):
                     raise
                 raise execution_mod.TlaExecutionError(
                     f"the runtime refused a launch declaring {dyn_ubuf_bytes} bytes of "
@@ -514,9 +483,7 @@ class JitExecutor:
             launch()
         else:
             native_output = execution_mod._capture_c_stdout(launch)
-            print_block_count = execution_mod._checked_print_tensor_block_count(
-                block_num
-            )
+            print_block_count = execution_mod._checked_print_tensor_block_count(block_num)
             helper_core = print_config.print_helper_core
             assert helper_core is not None
             expected_subblocks: tuple[int | None, ...] = (
