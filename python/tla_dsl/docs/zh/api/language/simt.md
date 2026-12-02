@@ -123,7 +123,7 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
 `Numeric` 上的算术与一元 math 在 SIMT 区域内仍用与 SIMD 相同的写法，但生成逐线程
 op：`+` / `-` / `*` / `/` 变为 `tla.simt_add` / `simt_sub` / `simt_mul` /
 `simt_div`；`tla.exp` / `log` / `abs` / `sqrt` / `max` / `min` 变为对应的
-`simt_` 形态。条目与 [SIMD 向量计算 / 基础算术](#基础算术) 共用，各条约束说明中写明
+`simt_` 形态。条目与 [SIMD 向量计算 / 基础算术](simd/arithmetic.md#基础算术) 共用，各条约束说明中写明
 SIMT 形态。
 
 `tla.exp` 与 `tla.log` *仅* 在此模式可用：核内标量单元没有它们，SIMT 区域外的
@@ -140,7 +140,7 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
 
 比较生成 `tla.simt_cmp`，结果为 `Bool` 而非 `MaskSSA`；对 `Bool` 条件的
 `tla.where` 生成逐线程 `tla.simt_where`。条目与
-[SIMD 向量计算 / 比较与选择](#比较与选择) 共用。
+[SIMD 向量计算 / 比较与选择](simd/compare_select.md#比较与选择) 共用。
 
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
