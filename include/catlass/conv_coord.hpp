@@ -1384,6 +1384,192 @@ public:
     }
 };
 
+/// Field limits for the Ascend 950 Conv3D Load3D path. Spatial fields apply to H/W.
+struct Conv3dLoad3dLimits {
+    static constexpr uint32_t MAX_STRIDE_HW = 63;
+    static constexpr uint32_t MAX_DILATION_HW = UINT8_MAX;
+    static constexpr uint32_t MAX_PADDING_HW = UINT8_MAX;
+    static constexpr uint32_t MAX_FILTER_HW = 511;
+    static constexpr uint32_t MAX_K_PER_PLANE = UINT16_MAX;
+    static constexpr uint32_t MAX_L1_SPATIAL = UINT16_MAX;
+    static constexpr uint32_t MAX_L1_CHANNELS = UINT16_MAX;
+};
+
+/// NCDHW problem parameters with the unpadded input channel count.
+struct Conv3dNcdhwParams : Conv3dParams {
+    CATLASS_HOST_DEVICE
+    Conv3dNcdhwParams() : Conv3dParams(), cin_(cin1() * cin0())
+    {}
+
+    CATLASS_HOST_DEVICE
+    Conv3dNcdhwParams(Conv3dParams const& problem, Index cin) : Conv3dParams(problem), cin_(cin)
+    {}
+
+    CATLASS_HOST_DEVICE
+    Index const& cin() const
+    {
+        return cin_;
+    }
+
+    /// Construct a Conv3D problem whose tensors are physically NCDHW.
+    /// fmapShape: [N, Cin, Di, Hi, Wi], filterShape: [Cout, Cin, Kd, Kh, Kw].
+    CATLASS_HOST_DEVICE
+    static bool TryMakeConvCoordNcdhw(
+        const uint32_t* fmapShape, const uint32_t* filterShape, const uint32_t* paddings, const uint32_t* strides,
+        const uint32_t* dilations, Conv3dNcdhwParams& result)
+    {
+        if (fmapShape[0] == 0 || fmapShape[1] == 0 || filterShape[0] == 0 || fmapShape[1] != filterShape[1]) {
+            return false;
+        }
+
+        const uint64_t cin1 = (uint64_t(fmapShape[1]) + N0 - 1) / N0;
+        const uint64_t cout1 = (uint64_t(filterShape[0]) + N0 - 1) / N0;
+        uint64_t reduction = cin1 * N0;
+        if (reduction > UINT32_MAX || cout1 * N0 > UINT32_MAX) {
+            return false;
+        }
+
+        Index output[3];
+        for (uint32_t axis = 0; axis < 3; ++axis) {
+            if (!TryOutputSize(
+                    fmapShape[axis + 2], filterShape[axis + 2], paddings[axis], strides[axis], dilations[axis],
+                    output[axis])) {
+                return false;
+            }
+            const Index kernel = filterShape[axis + 2];
+            if (reduction > UINT32_MAX / kernel) {
+                return false;
+            }
+            reduction *= kernel;
+        }
+        // FlatM aligns the output H/W product to a channel group in a 32-bit index.
+        if (uint64_t(output[1]) * output[2] > UINT32_MAX - (N0 - 1)) {
+            return false;
+        }
+
+        const Index cinGroups = static_cast<Index>(cin1);
+        const Index coutGroups = static_cast<Index>(cout1);
+        result = Conv3dNcdhwParams(
+            Conv3dParams(
+                fmapShape[0], fmapShape[2], cinGroups, fmapShape[3], fmapShape[4], N0, filterShape[2], filterShape[3],
+                filterShape[4], coutGroups, output[0], output[1], output[2], coutGroups, filterShape[0], paddings[0],
+                paddings[1], paddings[2], strides[0], strides[1], strides[2], dilations[0], dilations[1], dilations[2]),
+            fmapShape[1]);
+        return true;
+    }
+
+private:
+    CATLASS_HOST_DEVICE
+    static bool TryOutputSize(Index input, Index kernel, Index pad, Index stride, Index dilation, Index& output)
+    {
+        if (input == 0 || kernel == 0 || stride == 0 || dilation == 0) {
+            return false;
+        }
+        const uint64_t padded = uint64_t(input) + uint64_t(pad) * 2;
+        const uint64_t effective = uint64_t(dilation) * (kernel - 1) + 1;
+        if (effective > padded || effective > UINT32_MAX) {
+            return false;
+        }
+        const uint64_t size = (padded - effective) / stride + 1;
+        if (size > UINT32_MAX) {
+            return false;
+        }
+        output = static_cast<Index>(size);
+        return true;
+    }
+
+    Index cin_;
+};
+
+/// Conv3D output tile extents. FlatM uses a linear M interval; HW uses an H/W rectangle.
+template <uint32_t nTile_ = 1, uint32_t doTile_ = 1, uint32_t co1Tile_ = 1, uint32_t hoTile_ = 1, uint32_t woTile_ = 16>
+struct Conv3dOutputTileShape {
+    static_assert(nTile_ > 0 && doTile_ > 0 && co1Tile_ > 0 && hoTile_ > 0 && woTile_ > 0, "Invalid Conv3D tile");
+
+    static bool constexpr IS_FIXED_OUTPUT_TILE = true;
+    static uint32_t constexpr nTile = nTile_;
+    static uint32_t constexpr doTile = doTile_;
+    static uint32_t constexpr co1Tile = co1Tile_;
+    static uint32_t constexpr hoTile = hoTile_;
+    static uint32_t constexpr woTile = woTile_;
+};
+
+/// Logical Conv3D output coordinate: (N, Do, Cout1, Ho, Wo).
+struct Conv3dOutputCoord : public Coord<5, uint32_t> {
+    using Index = uint32_t;
+    using Base = Coord<5, Index>;
+
+    CATLASS_HOST_DEVICE
+    Conv3dOutputCoord()
+    {}
+
+    CATLASS_HOST_DEVICE
+    Conv3dOutputCoord(Coord<5, Index> const& coord) : Base(coord)
+    {}
+
+    CATLASS_HOST_DEVICE
+    Conv3dOutputCoord(Index n, Index d, Index c1, Index h, Index w) : Base(MakeCoord(n, d, c1, h, w))
+    {}
+
+    CATLASS_HOST_DEVICE Index const& n() const
+    {
+        return this->At(0);
+    }
+    CATLASS_HOST_DEVICE Index const& d() const
+    {
+        return this->At(1);
+    }
+    CATLASS_HOST_DEVICE Index const& c1() const
+    {
+        return this->At(2);
+    }
+    CATLASS_HOST_DEVICE Index const& h() const
+    {
+        return this->At(3);
+    }
+    CATLASS_HOST_DEVICE Index const& w() const
+    {
+        return this->At(4);
+    }
+};
+
+/// Runtime Conv3D tile extents and derived loop/storage sizes.
+/// Scheduling policy and Host search state do not belong to this parameter type.
+struct Conv3dTileParams {
+    Conv3dOutputCoord coreTile{};
+
+    uint32_t mAL1 = 0;
+    uint32_t aKPlanes = 0;
+    uint32_t bKPlanes = 0;
+    uint32_t nBL1 = 0;
+
+    uint32_t mL0 = 0;
+    uint32_t kL0 = 0;
+    uint32_t nL0 = 0;
+
+    // Host-derived loop geometry. Keep invariant divisions, modulo and tail
+    // construction out of the device hot path. Per-core M/N tails remain a
+    // Block concern because the final work region can be smaller.
+    uint32_t kL0Loops = 0;
+    uint32_t kL0Tail = 0;
+    uint32_t aSegments = 0;
+    uint32_t aKElements = 0;
+    uint32_t aSegmentL0Loops = 0;
+    uint32_t aKTailElements = 0;
+    uint32_t bSegments = 0;
+    uint32_t bKElements = 0;
+    uint32_t bSegmentL0Loops = 0;
+    uint32_t bKTailElements = 0;
+    uint32_t mAL1DivmL0 = 0;
+    uint32_t nBL1DivnL0 = 0;
+
+    uint32_t al1StageBytes = 0;
+    uint32_t bl1StageBytes = 0;
+    uint32_t biasBytes = 0;
+    uint32_t allocatedL1Bytes = 0;
+    bool biasFullLoad = false;
+};
+
 } // namespace Catlass
 
 #endif // CATLASS_CONV_COORD_HPP

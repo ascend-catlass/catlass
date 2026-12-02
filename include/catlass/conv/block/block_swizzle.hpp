@@ -125,6 +125,341 @@ struct Conv3dIdentityBlockSwizzle {
     }
 };
 
+/////////////////////////////////////////////////////////////////////////////////////////////////////////
+/// Fixed output-tile scheduler for Conv3D. Spatial tasks are split independently on Ho and Wo.
+template <
+    uint32_t SwizzleOffset = 1, uint32_t SwizzleDirection = 0, uint32_t MaxMGroup = 1, uint32_t MinCoreWaves = 2,
+    uint32_t MaxDGroup = 4>
+struct Conv3dTileBlockSwizzle {
+    static constexpr bool USE_FIXED_OUTPUT_TILE = true;
+    static constexpr uint32_t MAX_M_GROUP = MaxMGroup;
+    static constexpr uint32_t MAX_D_GROUP = MaxDGroup;
+    static_assert(MaxMGroup > 0, "Conv3D maximum M group must be positive");
+    static_assert(MaxDGroup > 0, "Conv3D maximum D group must be positive");
+    static_assert(MinCoreWaves > 0, "Conv3D minimum core waves must be positive");
+
+    Conv3dOutputCoord outShape;
+    Conv3dOutputCoord tileShape;
+    Conv3dOutputCoord loops;
+    MatrixCoord loopsMN;
+    uint32_t spatialLoops;
+    uint32_t mGroup;
+    uint32_t dGroup;
+    uint32_t dRegions;
+
+    CATLASS_DEVICE
+    Conv3dTileBlockSwizzle()
+    {}
+
+    CATLASS_DEVICE
+    Conv3dTileBlockSwizzle(
+        Conv3dOutputCoord const& outShape_, Conv3dOutputCoord const& tileShape_, bool enableMGrouping = true)
+        : outShape(outShape_), tileShape(tileShape_)
+    {
+        loops = Conv3dOutputCoord{
+            CeilDiv(outShape.n(), tileShape.n()), CeilDiv(outShape.d(), tileShape.d()),
+            CeilDiv(outShape.c1(), tileShape.c1()), CeilDiv(outShape.h(), tileShape.h()),
+            CeilDiv(outShape.w(), tileShape.w())};
+        spatialLoops = loops.h() * loops.w();
+        mGroup = 1;
+        dGroup = 1;
+        if (enableMGrouping && (MaxMGroup > 1 || MaxDGroup > 1)) {
+            uint32_t targetTasks = AscendC::GetBlockNum() * MinCoreWaves;
+            uint32_t bestReuse = 1;
+            uint32_t bestWaste = 0;
+            uint32_t maxD = Min(MaxDGroup, loops.d());
+            uint32_t maxM = Min(MaxMGroup, spatialLoops);
+            for (uint32_t candidateD = 1; candidateD <= maxD; ++candidateD) {
+                for (uint32_t candidateM = 1; candidateM <= maxM; ++candidateM) {
+                    uint32_t candidateDRegions = CeilDiv(loops.d(), candidateD);
+                    uint32_t candidateMRegions = CeilDiv(spatialLoops, candidateM);
+                    uint32_t physicalTasks = loops.n() * loops.c1() * candidateDRegions * candidateMRegions;
+                    if (physicalTasks < targetTasks) {
+                        continue;
+                    }
+                    uint32_t reuse = candidateD * candidateM;
+                    uint32_t waste =
+                        candidateDRegions * candidateD - loops.d() + candidateMRegions * candidateM - spatialLoops;
+                    if (reuse > bestReuse || (reuse == bestReuse && waste < bestWaste)) {
+                        bestReuse = reuse;
+                        bestWaste = waste;
+                        dGroup = candidateD;
+                        mGroup = candidateM;
+                    }
+                }
+            }
+        }
+        dRegions = CeilDiv(loops.d(), dGroup);
+        loopsMN = MatrixCoord{CeilDiv(spatialLoops, mGroup), loops.n() * dRegions * loops.c1()};
+    }
+
+    /// Runtime-plan constructor. Host owns the group search; the scheduler is
+    /// a reusable coordinate mapping component and performs no policy choice.
+    CATLASS_DEVICE
+    Conv3dTileBlockSwizzle(
+        Conv3dOutputCoord const& outShape_, Conv3dOutputCoord const& tileShape_, uint32_t dWork, uint32_t mWork)
+        : outShape(outShape_), tileShape(tileShape_)
+    {
+        loops = Conv3dOutputCoord{
+            CeilDiv(outShape.n(), tileShape.n()), CeilDiv(outShape.d(), tileShape.d()),
+            CeilDiv(outShape.c1(), tileShape.c1()), CeilDiv(outShape.h(), tileShape.h()),
+            CeilDiv(outShape.w(), tileShape.w())};
+        spatialLoops = loops.h() * loops.w();
+        dGroup = Min(Max(1U, dWork), loops.d());
+        mGroup = Min(Max(1U, mWork), spatialLoops);
+        dRegions = CeilDiv(loops.d(), dGroup);
+        loopsMN = MatrixCoord{CeilDiv(spatialLoops, mGroup), loops.n() * dRegions * loops.c1()};
+    }
+
+    CATLASS_DEVICE
+    uint32_t GetCoreLoops() const
+    {
+        return loopsMN.row() * loopsMN.column();
+    }
+
+    CATLASS_DEVICE
+    Conv3dOutputCoord GetBlockCoord(uint32_t taskIdx, uint32_t dGroupIdx = 0, uint32_t mGroupIdx = 0) const
+    {
+        uint32_t innerIdx = taskIdx % GetCoreLoops();
+        uint32_t spatialIdx = 0;
+        uint32_t ndcIdx = 0;
+        if constexpr (SwizzleDirection == 0) {
+            uint32_t tileBlockIdx = innerIdx / (SwizzleOffset * loopsMN.column());
+            uint32_t inTileBlockIdx = innerIdx % (SwizzleOffset * loopsMN.column());
+            uint32_t remainingRows = loopsMN.row() - tileBlockIdx * SwizzleOffset;
+            uint32_t spatialRows = SwizzleOffset < remainingRows ? SwizzleOffset : remainingRows;
+            spatialIdx = tileBlockIdx * SwizzleOffset + inTileBlockIdx % spatialRows;
+            ndcIdx = inTileBlockIdx / spatialRows;
+            if (tileBlockIdx % 2 == 1) {
+                ndcIdx = loopsMN.column() - ndcIdx - 1;
+            }
+        } else {
+            uint32_t tileBlockIdx = innerIdx / (SwizzleOffset * loopsMN.row());
+            uint32_t inTileBlockIdx = innerIdx % (SwizzleOffset * loopsMN.row());
+            uint32_t remainingColumns = loopsMN.column() - tileBlockIdx * SwizzleOffset;
+            uint32_t ndcColumns = SwizzleOffset < remainingColumns ? SwizzleOffset : remainingColumns;
+            spatialIdx = inTileBlockIdx / ndcColumns;
+            ndcIdx = tileBlockIdx * SwizzleOffset + inTileBlockIdx % ndcColumns;
+            if (tileBlockIdx % 2 == 1) {
+                spatialIdx = loopsMN.row() - spatialIdx - 1;
+            }
+        }
+
+        uint32_t nIdx = ndcIdx / (dRegions * loops.c1());
+        uint32_t dIdx = (ndcIdx / loops.c1() % dRegions) * dGroup + dGroupIdx;
+        uint32_t c1Idx = ndcIdx % loops.c1();
+        spatialIdx = spatialIdx * mGroup + mGroupIdx;
+        uint32_t hIdx = spatialIdx / loops.w();
+        uint32_t wIdx = spatialIdx % loops.w();
+        return Conv3dOutputCoord{nIdx, dIdx, c1Idx, hIdx, wIdx};
+    }
+
+    CATLASS_DEVICE
+    uint32_t GetMGroupSize(uint32_t taskIdx) const
+    {
+        auto firstBlockCoord = GetBlockCoord(taskIdx);
+        uint32_t firstSpatialIdx = firstBlockCoord.h() * loops.w() + firstBlockCoord.w();
+        uint32_t remainingM = spatialLoops - firstSpatialIdx;
+        return mGroup < remainingM ? mGroup : remainingM;
+    }
+
+    CATLASS_DEVICE
+    uint32_t GetDGroupSize(uint32_t taskIdx) const
+    {
+        auto firstBlockCoord = GetBlockCoord(taskIdx);
+        uint32_t remainingD = loops.d() - firstBlockCoord.d();
+        return dGroup < remainingD ? dGroup : remainingD;
+    }
+
+    CATLASS_DEVICE
+    uint32_t GetWorkRegionSize(uint32_t taskIdx) const
+    {
+        return GetDGroupSize(taskIdx) * GetMGroupSize(taskIdx);
+    }
+
+    CATLASS_DEVICE
+    Conv3dOutputCoord GetWorkItemCoord(uint32_t taskIdx, uint32_t workItemIdx) const
+    {
+        uint32_t currentMGroup = GetMGroupSize(taskIdx);
+        uint32_t dGroupIdx = workItemIdx / currentMGroup;
+        uint32_t mGroupIdx = workItemIdx % currentMGroup;
+        return GetBlockCoord(taskIdx, dGroupIdx, mGroupIdx);
+    }
+
+    CATLASS_DEVICE
+    Conv3dOutputCoord GetDimStartIdx(Conv3dOutputCoord const& blockCoord) const
+    {
+        return Conv3dOutputCoord{
+            blockCoord.n() * tileShape.n(), blockCoord.d() * tileShape.d(), blockCoord.c1() * tileShape.c1(),
+            blockCoord.h() * tileShape.h(), blockCoord.w() * tileShape.w()};
+    }
+
+    CATLASS_DEVICE
+    Conv3dOutputCoord GetActualBlockShape(
+        Conv3dOutputCoord const& blockCoord, Conv3dOutputCoord const& dimStartIdx) const
+    {
+        uint32_t remainingN = outShape.n() - dimStartIdx.n();
+        uint32_t remainingD = outShape.d() - dimStartIdx.d();
+        uint32_t remainingC1 = outShape.c1() - dimStartIdx.c1();
+        uint32_t remainingH = outShape.h() - dimStartIdx.h();
+        uint32_t remainingW = outShape.w() - dimStartIdx.w();
+        return Conv3dOutputCoord{
+            tileShape.n() < remainingN ? tileShape.n() : remainingN,
+            tileShape.d() < remainingD ? tileShape.d() : remainingD,
+            tileShape.c1() < remainingC1 ? tileShape.c1() : remainingC1,
+            tileShape.h() < remainingH ? tileShape.h() : remainingH,
+            tileShape.w() < remainingW ? tileShape.w() : remainingW};
+    }
+};
+
+/////////////////////////////////////////////////////////////////////////////////////////////////////////
+/// Partitions the output depth and flattened H/W into work items.
+/// The Block processes each spatial range in AL1-sized chunks.
+template <uint32_t ReservedCores = 4>
+struct Conv3dMModeBlockSwizzle {
+    static constexpr bool USE_FIXED_OUTPUT_TILE = true;
+    static constexpr uint32_t MAX_M_GROUP = 1;
+
+    Conv3dOutputCoord outShape;
+    Conv3dOutputCoord tileShape;
+    uint32_t dGroups;
+    uint32_t dTile;
+    uint32_t cGroups;
+    uint32_t mGroups;
+    uint32_t baseM;
+    uint32_t extraMGroups;
+    uint32_t spatialSize;
+
+    CATLASS_DEVICE
+    Conv3dMModeBlockSwizzle()
+    {}
+
+    CATLASS_DEVICE
+    Conv3dMModeBlockSwizzle(Conv3dOutputCoord const& outShape_, Conv3dOutputCoord const& tileShape_, bool = true)
+        : outShape(outShape_), tileShape(tileShape_)
+    {
+        spatialSize = outShape.h() * outShape.w();
+        cGroups = CeilDiv(outShape.c1(), tileShape.c1());
+
+        uint32_t blockNum = AscendC::GetBlockNum();
+        uint32_t targetCores = blockNum > ReservedCores ? blockNum - ReservedCores : blockNum;
+        uint32_t baseGroups = outShape.n() * cGroups;
+        uint32_t maxDGroups = Min(CeilDiv(outShape.d(), tileShape.d()), 8U);
+        uint32_t maxMGroups = Max(1U, CeilDiv(spatialSize, 16U));
+        uint32_t bestScore = ~0U;
+        dGroups = 1;
+        mGroups = 1;
+
+        // Jointly choose D/M partitions. For each inexpensive D candidate,
+        // inspect the M partition immediately below/above the target core
+        // count. This avoids a shape table and avoids a large device-side
+        // nested search in every AIC.
+        for (uint32_t candidateD = 1; candidateD <= maxDGroups; ++candidateD) {
+            uint32_t nonMGroups = baseGroups * candidateD;
+            uint32_t targetM = Max(1U, targetCores / Max(1U, nonMGroups));
+            for (uint32_t delta = 0; delta < 2; ++delta) {
+                uint32_t candidateM = Min(maxMGroups, targetM + delta);
+                uint32_t tasks = nonMGroups * candidateM;
+                uint32_t scheduled = CeilDiv(tasks, blockNum) * blockNum;
+                uint32_t idleSlots = scheduled - tasks;
+                uint32_t dPadding = candidateD * CeilDiv(outShape.d(), candidateD) - outShape.d();
+                uint32_t mPadding = candidateM * CeilDiv(spatialSize, candidateM) - spatialSize;
+                uint32_t score = idleSlots * 1024 + dPadding * CeilDiv(spatialSize, candidateM) + mPadding;
+                if (tasks < targetCores) {
+                    score += (targetCores - tasks) * 2048;
+                }
+                if (score < bestScore) {
+                    bestScore = score;
+                    dGroups = candidateD;
+                    mGroups = candidateM;
+                }
+            }
+        }
+        dTile = CeilDiv(outShape.d(), dGroups);
+        baseM = spatialSize / mGroups;
+        extraMGroups = spatialSize % mGroups;
+    }
+
+    /// Runtime-plan constructor. D/M partition counts are selected by Host.
+    CATLASS_DEVICE
+    Conv3dMModeBlockSwizzle(
+        Conv3dOutputCoord const& outShape_, Conv3dOutputCoord const& tileShape_, uint32_t dWork, uint32_t mWork)
+        : outShape(outShape_), tileShape(tileShape_)
+    {
+        spatialSize = outShape.h() * outShape.w();
+        cGroups = CeilDiv(outShape.c1(), tileShape.c1());
+        dGroups = Min(Max(1U, dWork), CeilDiv(outShape.d(), tileShape.d()));
+        mGroups = Min(Max(1U, mWork), Max(1U, CeilDiv(spatialSize, 16U)));
+        dTile = CeilDiv(outShape.d(), dGroups);
+        baseM = spatialSize / mGroups;
+        extraMGroups = spatialSize % mGroups;
+    }
+
+    CATLASS_DEVICE
+    uint32_t GetCoreLoops() const
+    {
+        return outShape.n() * dGroups * cGroups * mGroups;
+    }
+
+    CATLASS_DEVICE
+    Conv3dOutputCoord GetBlockCoord(uint32_t taskIdx, uint32_t = 0) const
+    {
+        uint32_t mIdx = taskIdx % mGroups;
+        uint32_t outer = taskIdx / mGroups;
+        uint32_t cIdx = outer % cGroups;
+        outer /= cGroups;
+        uint32_t dIdx = outer % dGroups;
+        uint32_t nIdx = outer / dGroups;
+        return Conv3dOutputCoord{nIdx, dIdx, cIdx, mIdx, 0};
+    }
+
+    CATLASS_DEVICE
+    uint32_t GetMGroupSize(uint32_t) const
+    {
+        return 1;
+    }
+
+    CATLASS_DEVICE
+    uint32_t GetWorkRegionSize(uint32_t) const
+    {
+        return 1;
+    }
+
+    CATLASS_DEVICE
+    Conv3dOutputCoord GetWorkItemCoord(uint32_t taskIdx, uint32_t) const
+    {
+        return GetBlockCoord(taskIdx);
+    }
+
+    CATLASS_DEVICE
+    Conv3dOutputCoord GetDimStartIdx(Conv3dOutputCoord const& blockCoord) const
+    {
+        // 将有效 M 空间均分，前 extraMGroups 组各多一个元素。
+        const uint32_t mRegion = blockCoord.h();
+        const uint32_t flatM = mRegion * baseM + (mRegion < extraMGroups ? mRegion : extraMGroups);
+        // Distribute a non-divisible Dout over non-empty, disjoint regions.
+        // Using dIdx * CeilDiv(Dout, dGroups) creates a start beyond Dout for
+        // cases such as 5/4 and makes the unsigned tail extent underflow.
+        const uint32_t dRegion = blockCoord.d();
+        const uint32_t baseD = outShape.d() / dGroups;
+        const uint32_t largerDRegions = outShape.d() % dGroups;
+        const uint32_t dStart = dRegion * baseD + Min(dRegion, largerDRegions);
+        return Conv3dOutputCoord{
+            blockCoord.n(), dStart, blockCoord.c1() * tileShape.c1(), flatM / outShape.w(), flatM % outShape.w()};
+    }
+
+    CATLASS_DEVICE
+    Conv3dOutputCoord GetActualBlockShape(
+        Conv3dOutputCoord const& blockCoord, Conv3dOutputCoord const& dimStartIdx) const
+    {
+        const uint32_t currentM = baseM + (blockCoord.h() < extraMGroups ? 1U : 0U);
+        const uint32_t dRegion = blockCoord.d();
+        const uint32_t baseD = outShape.d() / dGroups;
+        const uint32_t currentD = baseD + static_cast<uint32_t>(dRegion < outShape.d() % dGroups);
+        return Conv3dOutputCoord{1, currentD, Min(tileShape.c1(), outShape.c1() - dimStartIdx.c1()), 1, currentM};
+    }
+};
+
 /////////////////////////////////////////////////////////////////////////////////////////////////
 /// Block swizzling function for Conv2ds
 template <uint32_t SwizzleOffset = 1, uint32_t SwizzleDirection = 0>

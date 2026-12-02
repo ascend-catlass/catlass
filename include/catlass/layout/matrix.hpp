@@ -1542,6 +1542,136 @@ private:
     Stride stride_;
 };
 
+/// Logical Conv3D feature/output tensor stored physically as NCDHW.
+///
+/// CATLASS Conv3D coordinates keep channels split as C1/C0 so the same
+/// scheduler can be shared with blocked layouts.  This layout only changes
+/// the GM address mapping: C0 is folded back into the contiguous C dimension.
+struct NCDHW {
+public:
+    using Index = uint32_t;
+    using LongIndex = int64_t;
+    static constexpr int ORG_SHAPE_RANK = 6;
+    static constexpr int RANK = 5;
+    using OrgShape = Coord<ORG_SHAPE_RANK, Index>;
+    using Shape = Coord<RANK, Index>;
+    using Stride = Coord<RANK, LongIndex>;
+
+    CATLASS_HOST_DEVICE constexpr NCDHW(OrgShape orgShape = OrgShape{}, Shape shape = Shape{}, Stride stride = Stride{})
+        : orgShape_(orgShape), shape_(shape), stride_(stride)
+    {}
+
+    CATLASS_HOST_DEVICE constexpr static NCDHW MakeLayout(Index batch, Index d, Index c1, Index h, Index w, Index c0)
+    {
+        return NCDHW(
+            MakeCoord(batch, d, c1, h, w, c0), MakeCoord(batch, c1 * c0, d, h, w),
+            MakeCoord(
+                LongIndex(c1) * c0 * d * h * w, LongIndex(c0) * d * h * w, LongIndex(h) * w, LongIndex(w),
+                LongIndex(1)));
+    }
+
+    CATLASS_HOST_DEVICE constexpr static NCDHW MakeLayout(Index batch, Index channels, Index d, Index h, Index w)
+    {
+        return NCDHW(
+            MakeCoord(batch, d, CeilDiv(channels, Index(16)), h, w, Index(16)), MakeCoord(batch, channels, d, h, w),
+            MakeCoord(
+                LongIndex(channels) * d * h * w, LongIndex(16) * d * h * w, LongIndex(h) * w, LongIndex(w),
+                LongIndex(1)));
+    }
+
+    // Logical shape[1] counts channels; scheduler coordinates use C1 groups.
+    CATLASS_HOST_DEVICE constexpr LongIndex ChannelGroupStride() const
+    {
+        return stride_[1];
+    }
+
+    CATLASS_HOST_DEVICE LongIndex GetOffset(Conv3d6HdCoord const& coord) const
+    {
+        return LongIndex(coord.n()) * stride_[0] + LongIndex(coord.c1()) * ChannelGroupStride() +
+               LongIndex(coord.d()) * stride_[2] + LongIndex(coord.hw());
+    }
+
+    CATLASS_HOST_DEVICE NCDHW GetTileLayout(OrgShape const& tileOrgShape) const
+    {
+        return NCDHW(tileOrgShape, shape_, stride_);
+    }
+
+    CATLASS_HOST_DEVICE typename OrgShape::Index orgShape(int idx) const
+    {
+        return orgShape_[idx];
+    }
+    CATLASS_HOST_DEVICE typename OrgShape::Index& orgShape(int idx)
+    {
+        return orgShape_[idx];
+    }
+    CATLASS_HOST_DEVICE typename Shape::Index shape(int idx) const
+    {
+        return shape_[idx];
+    }
+    CATLASS_HOST_DEVICE typename Shape::Index& shape(int idx)
+    {
+        return shape_[idx];
+    }
+    CATLASS_HOST_DEVICE typename Stride::Index stride(int idx) const
+    {
+        return stride_[idx];
+    }
+    CATLASS_HOST_DEVICE typename Stride::Index& stride(int idx)
+    {
+        return stride_[idx];
+    }
+
+private:
+    OrgShape orgShape_;
+    Shape shape_;
+    Stride stride_;
+};
+
+/// Conv3D filter stored physically as [Cout, Cin, Kd, Kh, Kw] (NCDHW).
+struct NCDHWFilter {
+public:
+    using Index = uint32_t;
+    using LongIndex = int64_t;
+    static constexpr int ORG_SHAPE_RANK = 5;
+    using OrgShape = Coord<ORG_SHAPE_RANK, Index>;
+
+    CATLASS_HOST_DEVICE constexpr NCDHWFilter(OrgShape orgShape = OrgShape{}) : orgShape_(orgShape)
+    {}
+
+    CATLASS_HOST_DEVICE constexpr static NCDHWFilter MakeLayout(Index cout, Index cin, Index kd, Index kh, Index kw)
+    {
+        return NCDHWFilter(MakeCoord(cout, cin, kd, kh, kw));
+    }
+
+    CATLASS_HOST_DEVICE LongIndex GetOffset(Conv3dFracZ3dCoord const& coord) const
+    {
+        const Index khkw = orgShape_[3] * orgShape_[4];
+        const Index cin1 = CeilDiv(orgShape_[1], Index(16));
+        const Index plane = coord.kdc1khkw() / khkw;
+        const Index kd = plane / cin1;
+        const Index cin = (plane % cin1) * 16;
+        return LongIndex(coord.n1()) * orgShape_[1] * orgShape_[2] * khkw + LongIndex(cin) * orgShape_[2] * khkw +
+               LongIndex(kd) * khkw;
+    }
+
+    CATLASS_HOST_DEVICE NCDHWFilter GetTileLayout(OrgShape const& tileOrgShape) const
+    {
+        return NCDHWFilter(tileOrgShape);
+    }
+
+    CATLASS_HOST_DEVICE typename OrgShape::Index orgShape(int idx) const
+    {
+        return orgShape_[idx];
+    }
+    CATLASS_HOST_DEVICE typename OrgShape::Index& orgShape(int idx)
+    {
+        return orgShape_[idx];
+    }
+
+private:
+    OrgShape orgShape_;
+};
+
 struct KDC1KHKWN1N0C0 {
 public:
     static constexpr int RANK = 4;

@@ -16,11 +16,23 @@
 
 #include "catlass/catlass.hpp"
 #include "catlass/detail/tag_to_layout.hpp"
+#if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)
+#include "catlass/conv/tile/tile_copy_tla.hpp"
+#include "catlass/conv/tile/ascend950/copy_gm_to_l1.hpp"
+#include "catlass/conv/tile/ascend950/copy_l0c_to_gm.hpp"
+#include "catlass/conv/tile/ascend950/copy_l1_to_l0a.hpp"
+#else
 #include "catlass/conv/tile/copy_gm_to_l1.hpp"
 #include "catlass/conv/tile/copy_l0c_to_gm.hpp"
 #include "catlass/conv/tile/copy_l1_to_l0a.hpp"
+#endif
 #include "catlass/conv/tile/copy_l1_to_l0b.hpp"
 #include "catlass/gemm/helper.hpp"
+#include "catlass/gemm/tile/copy_gm_to_l1.hpp"
+#include "catlass/gemm/tile/copy_l0c_to_gm.hpp"
+#include "catlass/gemm/tile/copy_l1_to_bt.hpp"
+#include "catlass/gemm/tile/copy_l1_to_l0b.hpp"
+#include "catlass/gemm/tile/copy_l1_to_l0a.hpp"
 #include "tla/tensor.hpp"
 
 namespace Catlass::Conv::Tile {
@@ -51,6 +63,46 @@ struct TileCopy {
     using CopyL1ToL0A = Conv::Tile::CopyL1ToL0A<ArchTag, typename Gemm::helper::L1ATypeSelector<FmapType>::L1AType>;
     using CopyL1ToL0B = Conv::Tile::CopyL1ToL0B<ArchTag, typename Gemm::helper::L1BTypeSelector<FilterType>::L1BType>;
     using CopyL0CToGm = Conv::Tile::CopyL0CToGm<ArchTag, ElementAccumulator, OutputType>;
+};
+#endif
+
+#if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)
+/// Conv3D copy policy. Conv layout transformations stay in Conv::Tile while
+/// layout-independent matrix and bias transfers reuse the GEMM primitives.
+template <
+    class ArchTag, class FmapType, class FilterType, class OutputType, class BiasType = void,
+    Conv3dL1LoadMode L1LoadMode = Conv3dL1LoadMode::Hw, bool PreserveDepthChannel = false>
+struct Conv3dTileCopy {
+    static_assert(
+        std::is_same_v<typename FmapType::Layout, layout::NCDHW> &&
+            std::is_same_v<typename FilterType::Layout, layout::NCDHWFilter> &&
+            std::is_same_v<typename OutputType::Layout, layout::NCDHW>,
+        "Conv3dTileCopy requires NCDHW input/output and NCDHWFilter weights.");
+    static constexpr bool USE_M_MODE = L1LoadMode == Conv3dL1LoadMode::M;
+    static constexpr bool PRESERVE_DEPTH_CHANNEL = PreserveDepthChannel;
+    using ElementFmap = typename FmapType::Element;
+    using ElementFilter = typename FilterType::Element;
+    using ElementAccumulator =
+        typename Gemm::helper::ElementAccumulatorSelector<ElementFmap, ElementFilter>::ElementAccumulator;
+
+    using L1AType = Gemm::GemmType<ElementFmap, layout::NDC1HWC0, AscendC::TPosition::A1>;
+    using L1BType = Gemm::GemmType<ElementFilter, layout::nZ, AscendC::TPosition::A1>;
+    template <class TensorSrc, class TensorDst>
+    using CopyGmToL1A = Conv::Tile::TileCopyTlaExt<ArchTag, TensorSrc, TensorDst, layout::NCDHW, layout::NDC1HWC0>;
+    template <class TensorSrc, class TensorDst>
+    using CopyGmToL1B = Conv::Tile::TileCopyTlaExt<ArchTag, TensorSrc, TensorDst, layout::NCDHWFilter, layout::nZ>;
+    template <class TensorSrc, class TensorDst>
+    using CopyL1ToL0A = Conv::Tile::TileCopyTlaExt<ArchTag, TensorSrc, TensorDst, layout::NDC1HWC0, layout::zZ>;
+    using CopyL1ToL0B = Gemm::Tile::CopyL1ToL0B<ArchTag, L1BType>;
+    template <class TensorSrc, class TensorDst>
+    using CopyL0CToGm = Conv::Tile::TileCopyTlaExt<ArchTag, TensorSrc, TensorDst, layout::L0C, layout::NCDHW>;
+    using BiasTypeSelector = Gemm::helper::L1BiasTypeSelector<BiasType, ElementAccumulator>;
+    template <class TensorSrc, class TensorDst>
+    using CopyGmToL1Bias =
+        Conv::Tile::TileCopyTlaExt<ArchTag, TensorSrc, TensorDst, layout::VectorLayout, layout::VectorLayout>;
+    using CopyL1ToBT = std::conditional_t<
+        std::is_same_v<BiasType, void>, void,
+        Gemm::Tile::CopyL1ToBT<ArchTag, typename BiasTypeSelector::L1BiasType, typename BiasTypeSelector::L0BiasType>>;
 };
 #endif
 

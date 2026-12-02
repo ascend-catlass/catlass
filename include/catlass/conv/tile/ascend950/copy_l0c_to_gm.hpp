@@ -18,8 +18,50 @@
 #include "catlass/layout/layout.hpp"
 #include "catlass/conv/tile/ascend950/copy_l0c_to_dst.hpp"
 #include "tla/tensor.hpp"
+#include "catlass/conv/tile/tile_copy_tla.hpp"
 
 namespace Catlass::Conv::Tile {
+
+constexpr AscendC::FixpipeConfig CFG_NCDHW_GM = {AscendC::CO2Layout::COLUMN_MAJOR, false};
+
+/// Write L0C's spatial-by-channel matrix directly to physical NCDHW.
+/// L0C(L0C layout) to an NCDHW output view, batched across H rows.
+template <class TensorSrc, class TensorDst>
+struct TileCopyTlaExt<Arch::Ascend950, TensorSrc, TensorDst, layout::L0C, layout::NCDHW> {
+    CATLASS_DEVICE void operator()(TensorDst const& dst, TensorSrc const& src, uint8_t unitFlag = 0)
+    {
+        using ElementOut = typename TensorDst::Element;
+        using ElementAccumulator = typename TensorSrc::Element;
+        static_assert(TensorSrc::position == AscendC::TPosition::CO1 && TensorDst::position == AscendC::TPosition::GM);
+        constexpr auto quantPre =
+            CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementOut, ScaleGranularity::NO_QUANT>::VALUE;
+        // Block constructs a five-axis GM view (1, validCout, 1, tileH, tileW).
+        static_assert(tla::tuple_size<tla::remove_cvref_t<decltype(dst.originShape())>>::value == 5);
+        const uint32_t tileH = tla::get<3>(dst.originShape());
+        const uint32_t tileW = tla::get<4>(dst.originShape());
+        const uint32_t validCout = tla::get<1>(dst.originShape());
+        const uint32_t alignedM = tla::get<1, 1>(src.stride()) / 16;
+        // L0C stores this rectangular HW tile as a compact MxN matrix. Use
+        // C310's DN loop to describe all H rows in one Fixpipe instruction:
+        // loop3 advances one compact tile row in L0C and one physical output
+        // row in NCDHW GM. This preserves the global-W gap without issuing a
+        // separate Fixpipe for every H row.
+        AscendC::FixpipeParamsC310<AscendC::CO2Layout::COLUMN_MAJOR> params;
+        params.nSize = validCout;
+        params.mSize = tileW;
+        params.srcStride = alignedM;
+        params.dstStride = tla::get<1>(dst.stride());
+        params.params.dnNum = tileH;
+        params.params.srcNzMatrixStride = tileW;
+        params.params.dstDnMatrixStride = tla::get<3>(dst.stride());
+        params.params.srcNzC0Stride = 1;
+        params.quantPre = quantPre;
+        params.reluEn = false;
+        params.unitFlag = unitFlag;
+        AscendC::Fixpipe<ElementOut, ElementAccumulator, CFG_NCDHW_GM>(
+            dst.data()[dst.layout()(dst.coord())], src.data()[src.layout()(src.coord())], params);
+    }
+};
 
 template <
     class ArchTag, class TensorSrc, class TensorDst, ScaleGranularity DEQUANT_GRANULARITY = ScaleGranularity::NO_QUANT,

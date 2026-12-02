@@ -16,6 +16,47 @@
 
 namespace Catlass::Conv {
 
+/// Order in which an output tile traverses its L1/L0 M and N sub-tiles.
+/// Keeping the order in the dispatch policy makes residency a compile-time
+/// contract instead of example-side metadata.
+enum class ConvIterateOrder : uint8_t
+{
+    NFirst,
+    MFirst,
+    Auto,
+};
+
+/// Conv3D output-space dataflow selected by host tiling.  This is kept in the
+/// dispatch policy because it changes the scheduler and GM-to-L1 descriptor
+/// contract, rather than being a branch inside the hot K loop.
+enum class Conv3dDataflowMode : uint8_t
+{
+    Hw,
+    M,
+};
+
+/// Compile-time residency contract.  Auto keeps the capacity decision in the
+/// block parameters and is useful for general tile families; the explicit
+/// values let a resident dataflow remove an otherwise ambiguous loop-order
+/// decision without introducing shape-specific policies.
+enum class Conv3dResidencyPolicy : uint8_t
+{
+    Auto,
+    StreamAB,
+    ResidentA,
+    ResidentB,
+    ResidentAB,
+};
+
+/// Resolved residency of the operands used by one runtime tile.
+enum class Conv3dL1Residency : uint8_t
+{
+    StreamAB,
+    ResidentA,
+    ResidentB,
+    ResidentAB,
+};
+
 // Block Conv Policies
 
 template <class ArchTag_, bool ASYNC_ = false>
@@ -49,6 +90,22 @@ struct ConvPingpong : public ConvBase<ArchTag_, false> {
     static constexpr uint32_t L0B_STAGES = L0B_STAGES_;
     static constexpr uint32_t L0C_STAGES = L0C_STAGES_;
     static constexpr bool ENABLE_UNIT_FLAG = ENABLE_UNIT_FLAG_;
+};
+
+/// Conv3D-specific policy facade.  Stage counts and event topology remain
+/// compile-time properties, while tile extents, groups and tails are runtime
+/// scheduler parameters.  Deriving from ConvPingpong keeps the common block
+/// contract shared with the existing convolution implementation.
+template <
+    class ArchTag_, Conv3dDataflowMode DATAFLOW_MODE_, Conv3dResidencyPolicy RESIDENCY_POLICY_, uint32_t L1A_STAGES_,
+    uint32_t L1B_STAGES_, uint32_t L0A_STAGES_, uint32_t L0B_STAGES_, uint32_t L0C_STAGES_, bool ENABLE_UNIT_FLAG_,
+    ConvIterateOrder ITERATE_ORDER_ = ConvIterateOrder::Auto>
+struct Conv3dDispatchPolicy
+    : public ConvPingpong<
+          ArchTag_, L1A_STAGES_, L1B_STAGES_, L0A_STAGES_, L0B_STAGES_, L0C_STAGES_, ENABLE_UNIT_FLAG_> {
+    static constexpr ConvIterateOrder ITERATE_ORDER = ITERATE_ORDER_;
+    static constexpr Conv3dDataflowMode DATAFLOW_MODE = DATAFLOW_MODE_;
+    static constexpr Conv3dResidencyPolicy RESIDENCY_POLICY = RESIDENCY_POLICY_;
 };
 
 } // namespace Catlass::Conv
