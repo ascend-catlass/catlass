@@ -158,7 +158,7 @@ def run(args: argparse.Namespace) -> int:
     from catlass.tla.runtime import from_dlpack
 
     example_root = str(
-        next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
+        Path(__file__).resolve().parents[5] / "examples" / "python" / "tla_dsl"
     )
     if example_root not in sys.path:
         sys.path.append(example_root)

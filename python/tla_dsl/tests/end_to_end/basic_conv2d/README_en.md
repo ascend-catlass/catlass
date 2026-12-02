@@ -1,4 +1,4 @@
-# BasicConv2d Example Readme
+# BasicConv2d End-to-End Test
 
 ## Description
 
@@ -75,17 +75,17 @@ The command line parameters are described as follows:
 | --- | --- | --- |
 | `deviceId` | `0` | ID of the device on which the program runs |
 
-### Example
+### Running the Test
 
-1. Go to the project root directory and set up the runtime environment for the sample code. For details, see [Quick Start](../../../../../../../python/tla_dsl/docs/zh/quick_start.md).
+1. Go to the project root directory and set up the runtime environment as described in [Quick Start](../../../docs/en/quick_start.md).
 
-2. Run the operator sample program from the project root directory.
+2. Run the test from the project root directory.
 
     ```bash
-    python examples/python/tla_dsl/tla/kernel/conv/basic_conv2d/basic_conv2d.py --device 0
+    python python/tla_dsl/tests/end_to_end/basic_conv2d/basic_conv2d.py --device 0
     ```
 
-3. If the following result is displayed, the sample is successfully executed and the precision verification passes:
+3. The script prints the following result when the accuracy check passes.
 
     ```text
     passed=True kernel.o=...

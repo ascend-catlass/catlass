@@ -14,7 +14,8 @@
 ``pad_value``, the host golden manually constant-pads the feature map, then
 runs ``conv2d`` with ``padding=0``. The kernel passes the same fill as the
 ``Img2colParams.pad_value`` bit pattern and explicitly requests one load
-along the destination height. The convolution uses the same kernel as the basic convolution example.
+along the destination height. The convolution reuses the kernel from the
+``basic_conv2d`` end-to-end test.
 
     python tests/end_to_end/img2col_pad_value_conv.py --device 0
     python tests/end_to_end/img2col_pad_value_conv.py --device 0 --control-wrong-pad
@@ -33,15 +34,12 @@ import torch.nn.functional as F
 import torch_npu  # noqa: F401
 from catlass.tla.runtime import from_dlpack
 
-example_path = (
-    Path(__file__).resolve().parents[4]
-    / "examples/python/tla_dsl/tla/kernel/conv/basic_conv2d/basic_conv2d.py"
-)
+conv_path = Path(__file__).resolve().with_name("basic_conv2d") / "basic_conv2d.py"
 spec = importlib.util.spec_from_file_location(
-    "_catlass_img2col_basic_conv2d", example_path
+    "_catlass_img2col_basic_conv2d", conv_path
 )
 if spec is None or spec.loader is None:
-    raise ImportError(f"Cannot load the basic convolution example from {example_path}")
+    raise ImportError(f"Cannot load the basic convolution test from {conv_path}")
 conv = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(conv)
 

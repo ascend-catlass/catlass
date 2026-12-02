@@ -1,4 +1,4 @@
-# BasicConv2d Example Readme
+# BasicConv2d 端到端测试
 
 ## 功能说明
 
@@ -75,17 +75,17 @@ basic_conv2d.py [--device deviceId]
 | --- | --- | --- |
 | `deviceId` | `0` | 指定运行设备 ID |
 
-### 执行示例
+### 运行测试
 
-1. 进入项目根目录，参考[快速上手](../../../../../../../python/tla_dsl/docs/zh/quick_start.md)准备样例代码的运行环境。
+1. 进入项目根目录，按[快速开始](../../../docs/zh/quick_start.md)准备运行环境。
 
-2. 在项目根目录下执行算子样例程序。
+2. 在项目根目录下运行测试。
 
     ```bash
-    python examples/python/tla_dsl/tla/kernel/conv/basic_conv2d/basic_conv2d.py --device 0
+    python python/tla_dsl/tests/end_to_end/basic_conv2d/basic_conv2d.py --device 0
     ```
 
-3. 执行结果如下，说明样例执行成功，精度通过：
+3. 精度校验通过时，脚本输出以下结果。
 
     ```text
     passed=True kernel.o=...

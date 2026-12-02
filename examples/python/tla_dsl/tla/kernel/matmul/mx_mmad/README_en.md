@@ -32,7 +32,8 @@ Both input matrices must have the same element width, so an fp8 matrix cannot be
 Recommended range:
 
 - `m ≥ 256, n ≥ 256, k ≥ 256`
-- The k axis is a multiple of 32, so that no scale group is partially filled.
+- Use a multiple of 32 for `K` to avoid a partial logical scale group. FP4 packs two values per byte along `K`. An odd `K` uses a zero in the last byte's spare half and retains the original logical `K`.
+- Keep `M`, `N`, and `K` at or below 122880 and total GM allocation at or below 10 GiB to limit accumulated error and avoid timeouts. Estimate the storage for A, B, and the FP32 output C as `M*K + K*N + 4*M*N` bytes for FP8 and `(M + N) * ceil(K / 2) + 4*M*N` bytes for FP4. Total GM allocation also includes scale buffers and any layout padding.
 
 ## Usage Example
 
@@ -57,7 +58,7 @@ The command line parameters are described as follows:
 
 ### Example
 
-1. Go to the project root directory and set up the runtime environment for the sample code. For details, see [Quick Start](../../../../../../../python/tla_dsl/docs/zh/quick_start.md).
+1. Go to the project root directory and set up the runtime environment for the sample code. For details, see [Quick Start](../../../../../../../python/tla_dsl/docs/en/quick_start.md).
 
 2. Run the operator sample program from the project root directory.
 

@@ -1793,6 +1793,12 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             [["end_to_end/vector_layout_gm_to_l1_copy.py", *dev, "--dtype", dtype]],
         )
 
+    # --- end_to_end: img2col implicit-GEMM convolution ---
+    yield (
+        "img2col-basic-conv2d",
+        [["end_to_end/basic_conv2d/basic_conv2d.py", *dev]],
+    )
+
     # --- end_to_end: img2col destination K windows at C0 granularity ---
     # The implicit-GEMM K axis is tiled at C0 granularity, so a window may lie
     # inside one C1 slice or straddle two. Only a device run compares the result

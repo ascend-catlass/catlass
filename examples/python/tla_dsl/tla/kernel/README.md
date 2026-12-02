@@ -27,12 +27,6 @@
 | [`block_mean_attention_score/`](attention/block_mean_attention_score/README.md) | 按 16-token Query/Key 块计算平均注意力概率，支持动态有效长度与尾块。 |
 | [`flash_attention_score_batch_invariant/`](attention/flash_attention_score_batch_invariant/README.md) | 训练前向 FlashAttentionScore 样例，输出 `softmax_max` / `softmax_sum`，覆盖 BNSD/BSH/TND/BSND 与 sparse_mode 0/1/2/3，保证 batch 一致性。 |
 
-## 卷积（conv）
-
-| 样例 | 概述 |
-|------|------|
-| [`basic_conv2d/`](conv/basic_conv2d/README.md) | 以隐式 GEMM（implicit GEMM）方式实现的 2D 卷积。 |
-
 ## 分组矩阵乘（gmm）
 
 | 样例 | 概述 |
