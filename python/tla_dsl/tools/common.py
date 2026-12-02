@@ -60,11 +60,7 @@ def unparse(node: ast.AST | None, *, missing: str = "Any") -> str:
         return missing
     try:
         # Render module-private spellings the way users write them.
-        return (
-            ast.unparse(node)
-            .replace("typing.", "")
-            .replace("_runtime.pipes.", "tla.pipes.")
-        )
+        return ast.unparse(node).replace("typing.", "").replace("_runtime.pipes.", "tla.pipes.")
     except Exception:
         return missing
 
@@ -98,9 +94,7 @@ def params_from_args(args: ast.arguments) -> list[ParamInfo]:
         default = None
         if index >= default_offset:
             default = unparse(args.defaults[index - default_offset], missing="...")
-        params.append(
-            ParamInfo(arg.arg, unparse(arg.annotation), "positional", default)
-        )
+        params.append(ParamInfo(arg.arg, unparse(arg.annotation), "positional", default))
 
     if args.vararg is not None:
         params.append(
@@ -114,9 +108,7 @@ def params_from_args(args: ast.arguments) -> list[ParamInfo]:
 
     for arg, default_node in zip(args.kwonlyargs, args.kw_defaults):
         default = unparse(default_node, missing="...") if default_node else None
-        params.append(
-            ParamInfo(arg.arg, unparse(arg.annotation), "keyword_only", default)
-        )
+        params.append(ParamInfo(arg.arg, unparse(arg.annotation), "keyword_only", default))
 
     if args.kwarg is not None:
         params.append(
@@ -224,9 +216,7 @@ def require_docs(entries: dict[str, APIEntry]) -> None:
     problems: list[str] = []
     for name in sorted(entries):
         entry = entries[name]
-        loc = entry.qualified_name + (
-            f" (approx. L{entry.source_line})" if entry.source_line else ""
-        )
+        loc = entry.qualified_name + (f" (approx. L{entry.source_line})" if entry.source_line else "")
         if directory_path(entry.docstring) is None:
             problems.append(f"- `{name}` @ {loc}: missing `Directory:`")
         sections = docstring_sections(entry.docstring)
@@ -297,8 +287,7 @@ def build_doc_tree(
             {
                 candidate[len(prefix) :]
                 for candidate in path_set
-                if candidate.startswith(prefix)
-                and " / " not in candidate[len(prefix) :]
+                if candidate.startswith(prefix) and " / " not in candidate[len(prefix) :]
             },
             key=lambda t: order_key(prefix + t),
         )
@@ -376,9 +365,7 @@ def format_signature(entry: APIEntry, *, default_source_path: Path) -> str:
     return f"{sig} -> {entry.returns}" if entry.returns else sig
 
 
-def source_markdown(
-    entry: APIEntry, docs_dir: Path, *, default_source_path: Path
-) -> str:
+def source_markdown(entry: APIEntry, docs_dir: Path, *, default_source_path: Path) -> str:
     # Concept / catalog entries: link to the declaration when we have one;
     # otherwise omit Source (no "not a callable API" placeholder).
     if entry.is_concept and entry.source_line is None:
@@ -413,9 +400,7 @@ def render_entry(
     sections = docstring_sections(entry.docstring)
     for label in SECTION_LABELS:
         if not sections[label]:
-            raise MissingAPIDocError(
-                f"`{entry.name}` missing {label}:; please update {entry.qualified_name}"
-            )
+            raise MissingAPIDocError(f"`{entry.name}` missing {label}:; please update {entry.qualified_name}")
     h = "#" * heading_level
     heading = f"{h} {entry.name}" if entry.is_concept else f"{h} `{entry.name}`"
     parts = [heading, ""]
@@ -587,10 +572,7 @@ def render_reference(
     if leftovers:
         body.append(f"## {leftovers_title}\n")
         body.append(leftovers_blurb + "\n")
-        body.extend(
-            render_entry(e, 3, docs_dir, default_source_path=default_source_path)
-            for e in leftovers
-        )
+        body.extend(render_entry(e, 3, docs_dir, default_source_path=default_source_path) for e in leftovers)
 
     return "\n".join(header + body).rstrip() + "\n"
 
@@ -601,14 +583,15 @@ _MARKDOWN_LINK = re.compile(r"(\]\(\s*)([^)\s#]+)(#[^)\s]*)?(\s*\))")
 
 def _trim_section(lines: list[str]) -> list[str]:
     """Drop separator rules and surrounding blank lines from one section."""
-    while lines and not lines[0].strip():
-        lines.pop(0)
-    while lines and not lines[-1].strip():
-        lines.pop()
-    while lines and lines[-1].strip() == "---":
-        lines.pop()
-        while lines and not lines[-1].strip():
-            lines.pop()
+    start = 0
+    end = len(lines)
+    while start < end and not lines[start].strip():
+        start += 1
+    while end > start and (not lines[end - 1].strip() or lines[end - 1].strip() == "---"):
+        end -= 1
+    if start == 0 and end == len(lines):
+        return lines
+    lines[:] = lines[start:end]
     return lines
 
 
@@ -675,9 +658,7 @@ def split_reference_document(
     """
     lines = markdown.splitlines()
     h1_index = next(i for i, line in enumerate(lines) if line.startswith("# "))
-    header_end = next(
-        i for i in range(h1_index + 1, len(lines)) if lines[i].strip() == "---"
-    )
+    header_end = next(i for i in range(h1_index + 1, len(lines)) if lines[i].strip() == "---")
     comment = lines[:h1_index]
     title_line = lines[h1_index]
     intro = _trim_section(lines[h1_index + 1 : header_end])
@@ -714,14 +695,10 @@ def split_reference_document(
             if level == 3 and not child_title.startswith("`"):
                 child_starts.append(index)
         first_child = child_starts[0] if child_starts else None
-        intro_block = (
-            _trim_section(block[:first_child]) if first_child is not None else block
-        )
+        intro_block = _trim_section(block[:first_child]) if first_child is not None else block
         pages.append((number, display_title, path, intro_block))
         for cidx, child_start in enumerate(child_starts):
-            child_end = (
-                child_starts[cidx + 1] if cidx + 1 < len(child_starts) else len(block)
-            )
+            child_end = child_starts[cidx + 1] if cidx + 1 < len(child_starts) else len(block)
             child_number = child_ids[cidx]
             child_title = _HEADING.match(block[child_start]).group(2)
             pages.append(
@@ -742,13 +719,7 @@ def split_reference_document(
         table.append(f"{indent}- [{title}]({target})")
     table.extend(["", "---", ""])
     index_prefix = "../" * len(index_page.parent.parts)
-    index_body = (
-        comment
-        + [title_line, ""]
-        + _prefix_relative_links(intro, index_prefix)
-        + [""]
-        + table
-    )
+    index_body = comment + [title_line, ""] + _prefix_relative_links(intro, index_prefix) + [""] + table
     result[index_page] = "\n".join(index_body).rstrip() + "\n"
 
     for number, title, path, block in pages:
@@ -757,9 +728,7 @@ def split_reference_document(
         shift = 1 if "." not in number else 2
         depth = len(page.parent.parts)
         prefix = "../" * depth
-        shifted = _shift_headings(
-            _prefix_relative_links(_trim_section(block.copy()), prefix), shift
-        )
+        shifted = _shift_headings(_prefix_relative_links(_trim_section(block.copy()), prefix), shift)
         if not shifted:
             continue
         back = Path(os.path.relpath(index_page, page.parent)).as_posix()
@@ -772,17 +741,11 @@ def split_reference_document(
             + _trim_section(shifted[1:].copy())
         )
         if path.endswith("/index.md"):
-            children = [
-                item
-                for item in pages
-                if item[2].startswith(f"{page.parent.as_posix()}/") and item[2] != path
-            ]
+            children = [item for item in pages if item[2].startswith(f"{page.parent.as_posix()}/") and item[2] != path]
             if children:
                 page_body.extend(["", "## Subtopics", ""])
                 for _child_number, child_title, child_path, _child_block in children:
-                    child_target = Path(
-                        os.path.relpath(child_path, page.parent)
-                    ).as_posix()
+                    child_target = Path(os.path.relpath(child_path, page.parent)).as_posix()
                     page_body.append(f"- [{child_title}]({child_target})")
         result[page] = "\n".join(page_body).rstrip() + "\n"
     return result
@@ -817,9 +780,7 @@ def published_wording(markdown: str) -> str:
     for token, placeholder in placeholders.items():
         markdown = markdown.replace(token, placeholder)
 
-    markdown = markdown.replace(
-        "CATLASS Python (hereafter abbreviated as DSL)", "CATLASS Python"
-    )
+    markdown = markdown.replace("CATLASS Python (hereafter abbreviated as DSL)", "CATLASS Python")
     markdown = markdown.replace("CATLASS Python （以下简称为DSL）", "CATLASS Python")
     markdown = markdown.replace("TLA DSL", "CATLASS Python")
     markdown = markdown.replace("Tla DSL", "CATLASS Python")
