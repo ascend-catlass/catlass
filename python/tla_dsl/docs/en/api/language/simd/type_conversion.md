@@ -151,12 +151,12 @@ Parameters:
 
 - `dst_type` (`type[Numeric]`): Target type from the supported conversion table.
 - `params` (`CastParams`): Required. Defaults match `CastParams()`:
-  - `reg_slot` (`RegSlot`, default `ZERO`): see Register slot above.
-  - `sat_mode` (`SatMode`, default `UNKNOWN`): see Saturation modes
-    above. Configurable routes need an explicit `SAT`/`NOSAT` and
-    usually `CTRLValue.saturation_strategy=USE_API`.
-  - `round_mode` (`RoundMode`, default `CAST_NONE`): see Rounding
-    modes / Default rounding with `CAST_NONE` above.
+    - `reg_slot` (`RegSlot`, default `ZERO`): see Register slot above.
+    - `sat_mode` (`SatMode`, default `UNKNOWN`): see Saturation modes
+      above. Configurable routes need an explicit `SAT`/`NOSAT` and
+      usually `CTRLValue.saturation_strategy=USE_API`.
+    - `round_mode` (`RoundMode`, default `CAST_NONE`): see Rounding
+      modes / Default rounding with `CAST_NONE` above.
 - `mask` (`MaskSSA | None`): Selects the source positions to convert. The default
   `None` enables all mask positions. The conversion fills unselected destination
   positions with zero. When packing 4-bit values, the even positions of a mask
@@ -214,11 +214,7 @@ values. Use `.to()` for numeric conversion and explicit rearrangement
 for layout changes.
 
 `i64`/`u64` registers can come from UB loads, `tla.extern`, or
-bitcast. Register staging supports aligned, full-width
-`DIST_NORM` loads and aligned `DIST_NORM` stores without an
-explicit mask. Tensor copy support depends on the route; see
-the `tla.copy` route table. Bitcast does not extend these
-movement constraints or enable 64-bit arithmetic.
+bitcast.
 
 Prototype:
 

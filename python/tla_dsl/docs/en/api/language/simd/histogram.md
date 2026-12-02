@@ -35,8 +35,8 @@ Parameters:
   Accumulates onto the prior ``dst`` value. For a fresh histogram, pass
   ``tla.full(0, dtype=...)`` first.
 - `params` (`HistogramsParams`): Required. Fields:
-  - `mode` (`HistogramsBinType`): value-range slice / half-range (`BIN0` / `BIN1`; see tables below).
-  - `type` (`HistogramsType`): `FREQUENCY` or `ACCUMULATE` (see tables below).
+    - `mode` (`HistogramsBinType`): value-range slice / half-range (`BIN0` / `BIN1`; see tables below).
+    - `type` (`HistogramsType`): `FREQUENCY` or `ACCUMULATE` (see tables below).
 - `mask` (`MaskSSA`): Optional lane mask; default all-true.
 
 `HistogramsParams.mode` values:

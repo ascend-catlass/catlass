@@ -1273,12 +1273,12 @@ class VectorSSA(_RegisterSSA):
         Parameters:
             - `dst_type` (`type[Numeric]`): Target type from the supported conversion table.
             - `params` (`CastParams`): Required. Defaults match `CastParams()`:
-              - `reg_slot` (`RegSlot`, default `ZERO`): see Register slot above.
-              - `sat_mode` (`SatMode`, default `UNKNOWN`): see Saturation modes
-                above. Configurable routes need an explicit `SAT`/`NOSAT` and
-                usually `CTRLValue.saturation_strategy=USE_API`.
-              - `round_mode` (`RoundMode`, default `CAST_NONE`): see Rounding
-                modes / Default rounding with `CAST_NONE` above.
+                - `reg_slot` (`RegSlot`, default `ZERO`): see Register slot above.
+                - `sat_mode` (`SatMode`, default `UNKNOWN`): see Saturation modes
+                  above. Configurable routes need an explicit `SAT`/`NOSAT` and
+                  usually `CTRLValue.saturation_strategy=USE_API`.
+                - `round_mode` (`RoundMode`, default `CAST_NONE`): see Rounding
+                  modes / Default rounding with `CAST_NONE` above.
             - `mask` (`MaskSSA | None`): Selects the source positions to convert. The default
               `None` enables all mask positions. The conversion fills unselected destination
               positions with zero. When packing 4-bit values, the even positions of a mask
@@ -1527,11 +1527,7 @@ class VectorSSA(_RegisterSSA):
             for layout changes.
 
             `i64`/`u64` registers can come from UB loads, `tla.extern`, or
-            bitcast. Register staging supports aligned, full-width
-            `DIST_NORM` loads and aligned `DIST_NORM` stores without an
-            explicit mask. Tensor copy support depends on the route; see
-            the `tla.copy` route table. Bitcast does not extend these
-            movement constraints or enable 64-bit arithmetic.
+            bitcast.
 
             Parameters:
             - `dst_type` (`type[Numeric]`): Element type to reinterpret as. Required.
@@ -13155,8 +13151,8 @@ def histograms(
           Accumulates onto the prior ``dst`` value. For a fresh histogram, pass
           ``tla.full(0, dtype=...)`` first.
         - `params` (`HistogramsParams`): Required. Fields:
-          - `mode` (`HistogramsBinType`): value-range slice / half-range (`BIN0` / `BIN1`; see tables below).
-          - `type` (`HistogramsType`): `FREQUENCY` or `ACCUMULATE` (see tables below).
+            - `mode` (`HistogramsBinType`): value-range slice / half-range (`BIN0` / `BIN1`; see tables below).
+            - `type` (`HistogramsType`): `FREQUENCY` or `ACCUMULATE` (see tables below).
         - `mask` (`MaskSSA`): Optional lane mask; default all-true.
 
         `HistogramsParams.mode` values:
@@ -17112,9 +17108,6 @@ def create_mask(
         - Must be called inside `tla.vec.func()`; `pattern` is required.
         - Ops that take `mask=` need a `MaskSSA` from `create_mask` /
           `update_mask`, not a raw `tla.mask.*` token.
-        - `VectorSSA[tla.Bool]` is single-VL; it supports load/store and
-          `tla.where` select on the b8 carrier. Arithmetic and cast remain
-          unsupported.
 
         Example:
         ```python

@@ -36,8 +36,8 @@ tla.histograms(src: VectorSSA, dst: VectorSSA, params: HistogramsParams, mask: M
 - `dst`（`VectorSSA`）：`i16` / `ui16` 累加器（128 lane）。必填。在已有
   `dst` 值上累加；全新直方图须先传入 `tla.full(0, dtype=...)`。
 - `params`（`HistogramsParams`）：必填。字段：
-  - `mode`（`HistogramsBinType`）：取值区间 / 半区切片（`BIN0` / `BIN1`；见下表）。
-  - `type`（`HistogramsType`）：`FREQUENCY` 或 `ACCUMULATE`（见下表）。
+    - `mode`（`HistogramsBinType`）：取值区间 / 半区切片（`BIN0` / `BIN1`；见下表）。
+    - `type`（`HistogramsType`）：`FREQUENCY` 或 `ACCUMULATE`（见下表）。
 - `mask`（`MaskSSA`）：可选 lane mask；默认全真。
 
 `HistogramsParams.mode` 取值：
