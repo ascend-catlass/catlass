@@ -1,4 +1,4 @@
-# LogSoftmax Example Readme
+# LogSoftmaxBatchInvariant Example Readme
 
 ## 功能说明
 

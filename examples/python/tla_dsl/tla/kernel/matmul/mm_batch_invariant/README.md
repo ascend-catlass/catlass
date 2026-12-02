@@ -31,14 +31,14 @@
 ## 代码组织
 
 ```text
-./mm_batchinvariant
-├── mm_batchinvariant.py
+./mm_batch_invariant
+├── mm_batch_invariant.py
 └── README.md
 ```
 
 | 文件 | 概述 |
 | --- | --- |
-| [`mm_batchinvariant.py`](mm_batchinvariant.py) | 设备侧 `@tla.kernel` 与 host 侧 `run(a, b)`、命令行校验同文件。host 完成 dtype/K/秩校验与空输入返回；kernel 按 `(M tile, N tile)` 分核，L1/L0 双缓冲，核内用 `tla.mutex` 同步。 |
+| [`mm_batch_invariant.py`](mm_batch_invariant.py) | 设备侧 `@tla.kernel` 与 host 侧 `run(a, b)`、命令行校验同文件。host 完成 dtype/K/秩校验与空输入返回；kernel 按 `(M tile, N tile)` 分核，L1/L0 双缓冲，核内用 `tla.mutex` 同步。 |
 
 ## 样例参数说明
 
@@ -87,7 +87,7 @@ Python 入口为 `run(a, b)`。
 
 ```bash
 cd /path/to/catlass
-python examples/python/tla_dsl/tla/kernel/matmul/mm_batchinvariant/mm_batchinvariant.py \
+python examples/python/tla_dsl/tla/kernel/matmul/mm_batch_invariant/mm_batch_invariant.py \
   --device 0 --m 256 --n 512 --k 1024
 ```
 

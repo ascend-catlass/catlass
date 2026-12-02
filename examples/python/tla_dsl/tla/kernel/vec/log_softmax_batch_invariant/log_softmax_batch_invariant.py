@@ -23,7 +23,7 @@ from functools import lru_cache
 
 import catlass.tla as tla
 import torch
-import torch_npu
+import torch_npu  # noqa: F401
 
 # ===================== UB 预算 (字节/元素) =====================
 # 决定整行阈值与流式片大小:
@@ -60,35 +60,27 @@ NEG_INF_FLOOR = -3.4028234663852886e38
 @tla.jit
 def fmax(x_ub, r, c, acc):
     """acc = max(acc, x[c])：对第 c 个 chunk 求最大值。"""
-    return tla.max(
-        acc, tla.tile_view(x_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load()
-    )
+    return tla.max(acc, tla.tile_view(x_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load())
 
 
 @tla.jit
 def fsumexp(x_ub, r, c, acc, m_b):
     """acc += exp(x[c] - m_b)：减去行最大值后累加 exp。"""
-    return acc + tla.exp(
-        tla.tile_view(x_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load() - m_b
-    )
+    return acc + tla.exp(tla.tile_view(x_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load() - m_b)
 
 
 @tla.jit
 def fsub(x_ub, y_ub, r, c, m_b, ls):
     """y[c] = x[c] - m_b - ls：写出 log_softmax 结果。"""
     tla.tile_view(y_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).store(
-        tla.tile_view(x_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load()
-        - m_b
-        - ls
+        tla.tile_view(x_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load() - m_b - ls
     )
 
 
 @tla.jit
 def bsumg(g_ub, r, c, acc):
     """acc += g[c]：累加上游梯度。"""
-    return (
-        acc + tla.tile_view(g_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load()
-    )
+    return acc + tla.tile_view(g_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load()
 
 
 @tla.jit
@@ -96,10 +88,7 @@ def bsub(y_ub, g_ub, o_ub, r, c, dot_b):
     """o[c] = g[c] - exp(y[c]) * dot_b：写出反向梯度。"""
     tla.tile_view(o_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).store(
         tla.tile_view(g_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load()
-        - tla.exp(
-            tla.tile_view(y_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load()
-        )
-        * dot_b
+        - tla.exp(tla.tile_view(y_ub, tla.make_shape(1, LANES), tla.make_coord(r, c)).load()) * dot_b
     )
 
 
@@ -122,30 +111,21 @@ N1 = CParams(reg_slot=SLOT.ONE, sat_mode=NOSAT, round_mode=RMODE.CAST_RINT)
 @tla.jit
 def widen_row(src_ub, dst_ub, j, npk):
     """行 j: npk 个 packed 片 (每个 128 个半精度) 升宽
-    → 偶/奇位 f32 (j, 2k)/(j, 2k+1)。"""
+    → 偶/奇位 f32 (j, 2k)/(j, 2k+1)。
+    """
     for k in tla.range_constexpr(0, npk, 1):
         v = tla.tile_view(src_ub, tla.make_shape(1, 128), tla.make_coord(j, k)).load()
-        tla.tile_view(dst_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k)).store(
-            v.to(tla.Float32, W0)
-        )
-        tla.tile_view(
-            dst_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k + 1)
-        ).store(v.to(tla.Float32, W1))
+        tla.tile_view(dst_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k)).store(v.to(tla.Float32, W0))
+        tla.tile_view(dst_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k + 1)).store(v.to(tla.Float32, W1))
 
 
 @tla.jit
 def narrow_row(src_ub, dst_ub, j, npk, dt):
     """行 j: f32 (j, 2k)/(j, 2k+1) → 合并降宽半精度 (j, k)。"""
     for k in tla.range_constexpr(0, npk, 1):
-        lo = tla.tile_view(
-            src_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k)
-        ).load()
-        hi = tla.tile_view(
-            src_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k + 1)
-        ).load()
-        tla.tile_view(dst_ub, tla.make_shape(1, 128), tla.make_coord(j, k)).store(
-            lo.to(dt, N0) + hi.to(dt, N1)
-        )
+        lo = tla.tile_view(src_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k)).load()
+        hi = tla.tile_view(src_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k + 1)).load()
+        tla.tile_view(dst_ub, tla.make_shape(1, 128), tla.make_coord(j, k)).store(lo.to(dt, N0) + hi.to(dt, N1))
 
 
 @tla.jit
@@ -155,17 +135,11 @@ def depack_row(src_ub, dst_ub, j, npk):
     half_to_float 用: 保留 f32 全精度直出, 替代 narrow_row 的半精度归一。
     """
     for k in tla.range_constexpr(0, npk, 1):
-        even = tla.tile_view(
-            src_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k)
-        ).load()
-        odd = tla.tile_view(
-            src_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k + 1)
-        ).load()
+        even = tla.tile_view(src_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k)).load()
+        odd = tla.tile_view(src_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k + 1)).load()
         lo, hi = tla.interleave(even, odd)
         tla.tile_view(dst_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k)).store(lo)
-        tla.tile_view(
-            dst_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k + 1)
-        ).store(hi)
+        tla.tile_view(dst_ub, tla.make_shape(1, 64), tla.make_coord(j, 2 * k + 1)).store(hi)
 
 
 @tla.jit
@@ -198,9 +172,7 @@ def fwd_scan_ub(x_ub, y_ub, j, nc):
     else:
         for c2 in tla.range(0, nc, 1):
             s_vec = fsumexp(x_ub, j, c2, s_vec, m_b)
-    ls = tla.log(
-        tla.full(s_vec.reduce(tla.ReductionOp.ADD, mask=mask), dtype=tla.Float32)
-    )
+    ls = tla.log(tla.full(s_vec.reduce(tla.ReductionOp.ADD, mask=mask), dtype=tla.Float32))
     # ---- 第三遍: 逐位写出 y = x − m − ln(Σexp) ----
     if tla.const_expr(unroll):
         for c3 in tla.range_constexpr(0, nc, 1):
@@ -223,9 +195,7 @@ def bwd_scan_ub(y_ub, g_ub, o_ub, j, nc):
     else:
         for c1 in tla.range(0, nc, 1):
             d_vec = bsumg(g_ub, j, c1, d_vec)
-    dot_b = tla.full(
-        d_vec.reduce(tla.ReductionOp.ADD, mask=mask), dtype=tla.Float32
-    )  # 行 Σg 标量
+    dot_b = tla.full(d_vec.reduce(tla.ReductionOp.ADD, mask=mask), dtype=tla.Float32)  # 行 Σg 标量
     # ---- 第二遍: 逐位写出 dx = g − exp(y)·Σg ----
     if tla.const_expr(unroll):
         for c2 in tla.range_constexpr(0, nc, 1):
@@ -238,7 +208,8 @@ def bwd_scan_ub(y_ub, g_ub, o_ub, j, nc):
 class FwdBatch:
     """合批 kernel: 满组 g 行一批 (g=1 即整行), 余数行逐行收尾。
     g>1 用 int 摊平循环, g=1 用 Numeric 循环。
-    半精度 dt 走核内转换 (packed 升宽 → f32 扫描 → packed 降宽)。"""
+    半精度 dt 走核内转换 (packed 升宽 → f32 扫描 → packed 降宽)。
+    """
 
     def __init__(self, n_cols: int, g: int, dt, out_f32: bool = False):
         self.n_cols = n_cols
@@ -281,21 +252,13 @@ class FwdBatch:
             ncl = nc_dyn  # Numeric → 循环保留
 
         with tla.vector():
-            tla.arch.set_ctrl(
-                tla.params.CTRLValue(
-                    saturation_strategy=tla.params.OverrideStrategy.USE_API
-                )
-            )
+            tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
 
         # ---- 满组: g 行一批 (g=1 即整行) ----
         for grp in tla.range(pid, n_full, nb):
             # 坐标单位 = tile 自身高: (grp, 0) 定位第 grp 组; g=1 时 grp 即行号
-            x_gm = tla.tile_view(
-                x_mem, tla.make_shape(g, n_cols), tla.make_coord(grp, 0)
-            )
-            y_gm = tla.tile_view(
-                y_mem, tla.make_shape(g, n_cols), tla.make_coord(grp, 0)
-            )
+            x_gm = tla.tile_view(x_mem, tla.make_shape(g, n_cols), tla.make_coord(grp, 0))
+            y_gm = tla.tile_view(y_mem, tla.make_shape(g, n_cols), tla.make_coord(grp, 0))
             xh_ub = tla.make_tensor_like(in_ptr, x_gm, tla.arch.RowMajor)
             if tla.const_expr(half):
                 x_ub = tla.make_tensor_like(x32_ptr, x_gm, tla.arch.RowMajor)
@@ -311,9 +274,7 @@ class FwdBatch:
             with tla.vector():
                 tla.copy(xh_ub, x_gm)
                 tla.pipe_barrier(tla.pipes.ALL)
-                if tla.const_expr(
-                    half
-                ):  # packed 升宽: 每行 n_packed 个 128 片 → lo/hi f32
+                if tla.const_expr(half):  # packed 升宽: 每行 n_packed 个 128 片 → lo/hi f32
                     with tla.vec.func(mode="simd"):
                         for j in tla.range(0, g_dyn, 1):
                             widen_row(xh_ub, x_ub, j, n_packed)
@@ -337,12 +298,8 @@ class FwdBatch:
 
         # ---- 余数行: 每行 (1, n_cols), 分散到各核 (g=1 时 rem=0 跳过) ----
         for qr in tla.range(pid, rem_dyn, nb):
-            x_gm_r = tla.tile_view(
-                x_mem, tla.make_shape(1, n_cols), tla.make_coord(r_base + qr, 0)
-            )
-            y_gm_r = tla.tile_view(
-                y_mem, tla.make_shape(1, n_cols), tla.make_coord(r_base + qr, 0)
-            )
+            x_gm_r = tla.tile_view(x_mem, tla.make_shape(1, n_cols), tla.make_coord(r_base + qr, 0))
+            y_gm_r = tla.tile_view(y_mem, tla.make_shape(1, n_cols), tla.make_coord(r_base + qr, 0))
             xh_ub_r = tla.make_tensor_like(in_ptr, x_gm_r, tla.arch.RowMajor)
             if tla.const_expr(half):
                 x_ub_r = tla.make_tensor_like(x32_ptr, x_gm_r, tla.arch.RowMajor)
@@ -418,23 +375,13 @@ class BwdBatch:
             ncl = nc_dyn  # Numeric → 循环保留
 
         with tla.vector():
-            tla.arch.set_ctrl(
-                tla.params.CTRLValue(
-                    saturation_strategy=tla.params.OverrideStrategy.USE_API
-                )
-            )
+            tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
 
         # ---- 满组: g 行一批 (g=1 即整行) ----
         for grp in tla.range(pid, n_full, nb):
-            y_gm = tla.tile_view(
-                y_mem, tla.make_shape(g, n_cols), tla.make_coord(grp, 0)
-            )
-            g_gm = tla.tile_view(
-                g_mem, tla.make_shape(g, n_cols), tla.make_coord(grp, 0)
-            )
-            o_gm = tla.tile_view(
-                out_mem, tla.make_shape(g, n_cols), tla.make_coord(grp, 0)
-            )
+            y_gm = tla.tile_view(y_mem, tla.make_shape(g, n_cols), tla.make_coord(grp, 0))
+            g_gm = tla.tile_view(g_mem, tla.make_shape(g, n_cols), tla.make_coord(grp, 0))
+            o_gm = tla.tile_view(out_mem, tla.make_shape(g, n_cols), tla.make_coord(grp, 0))
             yh_ub = tla.make_tensor_like(yc_ptr, y_gm, tla.arch.RowMajor)
             gh_ub = tla.make_tensor_like(gc_ptr, g_gm, tla.arch.RowMajor)
             if tla.const_expr(half):
@@ -470,15 +417,9 @@ class BwdBatch:
 
         # ---- 余数行 (g=1 时 rem=0 跳过) ----
         for wr in tla.range(pid, rem_dyn, nb):
-            y_gm_r = tla.tile_view(
-                y_mem, tla.make_shape(1, n_cols), tla.make_coord(r_base + wr, 0)
-            )
-            g_gm_r = tla.tile_view(
-                g_mem, tla.make_shape(1, n_cols), tla.make_coord(r_base + wr, 0)
-            )
-            o_gm_r = tla.tile_view(
-                out_mem, tla.make_shape(1, n_cols), tla.make_coord(r_base + wr, 0)
-            )
+            y_gm_r = tla.tile_view(y_mem, tla.make_shape(1, n_cols), tla.make_coord(r_base + wr, 0))
+            g_gm_r = tla.tile_view(g_mem, tla.make_shape(1, n_cols), tla.make_coord(r_base + wr, 0))
+            o_gm_r = tla.tile_view(out_mem, tla.make_shape(1, n_cols), tla.make_coord(r_base + wr, 0))
             yh_ub_r = tla.make_tensor_like(yc_ptr, y_gm_r, tla.arch.RowMajor)
             gh_ub_r = tla.make_tensor_like(gc_ptr, g_gm_r, tla.arch.RowMajor)
             if tla.const_expr(half):
@@ -527,9 +468,7 @@ def lse_acc(buf, nc, cmt, cst):
         amv = fmax(buf, 0, j1, amv)
     m_old = cmt.load()
     # m_new = max(m_old, 片max); cst 按 e^(m_old−m_new) 重缩放后累加本片
-    m_new = tla.max(
-        m_old, tla.full(amv.reduce(tla.ReductionOp.MAX, mask=mask), dtype=tla.Float32)
-    )
+    m_new = tla.max(m_old, tla.full(amv.reduce(tla.ReductionOp.MAX, mask=mask), dtype=tla.Float32))
     asv = tla.full(0.0, dtype=tla.Float32)
     for j2 in tla.range(0, nc, 1):
         asv = fsumexp(buf, 0, j2, asv, m_new)
@@ -556,10 +495,7 @@ def dot_acc(gbuf, nc, cdt):
     b1v = tla.full(0.0, dtype=tla.Float32)
     for j in tla.range(0, nc, 1):
         b1v = bsumg(gbuf, 0, j, b1v)
-    cdt.store(
-        cdt.load()
-        + tla.full(b1v.reduce(tla.ReductionOp.ADD, mask=mask), dtype=tla.Float32)
-    )
+    cdt.store(cdt.load() + tla.full(b1v.reduce(tla.ReductionOp.ADD, mask=mask), dtype=tla.Float32))
 
 
 @tla.jit
@@ -591,7 +527,8 @@ class FwdStream(StreamBase):
     """online logsumexp, 算法见段头。
     pass A 双缓冲软件流水 — copy(片 k+1) 先于 compute(片 k) 发射到 MTE2,
     VECTOR 计算片 k 时 MTE2 在取片 k+1, 两管线硬件级重叠, 无需 flag。
-    两个整片缓冲加行级状态在 233KB UB 预算内。"""
+    两个整片缓冲加行级状态在 233KB UB 预算内。
+    """
 
     def __init__(self, n_cols: int):
         super().__init__(n_cols, FWD_F32_GROUPS)
@@ -632,39 +569,21 @@ class FwdStream(StreamBase):
                 tla.pipe_barrier(tla.pipes.ALL)
                 # 预填片 0
                 tla.copy(
-                    tla.tile_view(
-                        c0, tla.make_shape(1, FWD_F32_CHUNK), tla.make_coord(0, 0)
-                    ),
-                    tla.tile_view(
-                        x_mem, tla.make_shape(1, FWD_F32_CHUNK), tla.make_coord(r, 0)
-                    ),
+                    tla.tile_view(c0, tla.make_shape(1, FWD_F32_CHUNK), tla.make_coord(0, 0)),
+                    tla.tile_view(x_mem, tla.make_shape(1, FWD_F32_CHUNK), tla.make_coord(r, 0)),
                 )
                 tla.pipe_barrier(tla.pipes.ALL)  # 等 DMA 0 完成
                 # 流水: copy(k+1) 先发 → compute(k) → barrier
                 for k1 in tla.range_constexpr(0, total, 1):
                     buf = k1 % 2
                     ob = 1 - buf
-                    kf = k1 if tla.const_expr(k1 < full_chunks) else full_chunks
-                    el = (
-                        FWD_F32_CHUNK
-                        if tla.const_expr(k1 < full_chunks)
-                        else tail_elems
-                    )
                     ng = nf_dyn if tla.const_expr(k1 < full_chunks) else nt_dyn
                     # ① 先发 DMA 取片 k1+1 (进 MTE2 队列, 非阻塞, 写另一 buffer)
                     #    尾片按 tail_elems 截短 (与 pass-B / BwdStream 同口径),
                     #    避免末行读到张量分配范围之外。
                     if tla.const_expr(k1 + 1 < total):
-                        kf_n = (
-                            (k1 + 1)
-                            if tla.const_expr(k1 + 1 < full_chunks)
-                            else full_chunks
-                        )
-                        el_n = (
-                            FWD_F32_CHUNK
-                            if tla.const_expr(k1 + 1 < full_chunks)
-                            else tail_elems
-                        )
+                        kf_n = (k1 + 1) if tla.const_expr(k1 + 1 < full_chunks) else full_chunks
+                        el_n = FWD_F32_CHUNK if tla.const_expr(k1 + 1 < full_chunks) else tail_elems
                         if tla.const_expr(ob == 0):
                             tla.copy(
                                 tla.tile_view(
@@ -706,11 +625,7 @@ class FwdStream(StreamBase):
                 # ---- pass B: 写出 (串行, c0 读 + c1 写) ----
                 for k2 in tla.range_constexpr(0, total, 1):
                     kf2 = k2 if tla.const_expr(k2 < full_chunks) else full_chunks
-                    el2 = (
-                        FWD_F32_CHUNK
-                        if tla.const_expr(k2 < full_chunks)
-                        else tail_elems
-                    )
+                    el2 = FWD_F32_CHUNK if tla.const_expr(k2 < full_chunks) else tail_elems
                     ng2 = nf_dyn if tla.const_expr(k2 < full_chunks) else nt_dyn
                     tla.copy(
                         tla.tile_view(c0, tla.make_shape(1, el2), tla.make_coord(0, 0)),
@@ -731,9 +646,7 @@ class FwdStream(StreamBase):
                             tla.make_shape(1, FWD_F32_CHUNK),
                             tla.make_coord(r, kf2),
                         ),
-                        tla.tile_view(
-                            y_tile, tla.make_shape(1, el2), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(y_tile, tla.make_shape(1, el2), tla.make_coord(0, 0)),
                     )
                     tla.pipe_barrier(tla.pipes.ALL)
                 tla.pipe_barrier(tla.pipes.ALL)
@@ -741,7 +654,8 @@ class FwdStream(StreamBase):
 
 class FwdStreamH:
     """流式半精度 fwd: GM 直入 f16/bf16, 片内 packed 升宽 → f32 扫描 → 降宽写出。
-    h2f 时: 片内 f32 反置换直出 f32 (全精度, 无宿主 cast)。"""
+    h2f 时: 片内 f32 反置换直出 f32 (全精度, 无宿主 cast)。
+    """
 
     def __init__(self, n_cols: int, dt, out_f32: bool = False):
         self.full = n_cols // FWD_HALF_CHUNK
@@ -764,18 +678,10 @@ class FwdStreamH:
         chunk_ptr = tla.allocate(FWD_HALF_CHUNK, tla.Float32, tla.AddressSpace.ub, 256)
         out32_ptr = tla.allocate(FWD_HALF_CHUNK, tla.Float32, tla.AddressSpace.ub, 256)
         out_h_ptr = chunk_h_ptr  # 占位; 非 h2f 分支重建为独立缓冲
-        cm_ptr = tla.allocate(
-            LANES, tla.Float32, tla.AddressSpace.ub, 256
-        )  # 行max 状态
-        cs_ptr = tla.allocate(
-            LANES, tla.Float32, tla.AddressSpace.ub, 256
-        )  # 行Σexp 状态
+        cm_ptr = tla.allocate(LANES, tla.Float32, tla.AddressSpace.ub, 256)  # 行max 状态
+        cs_ptr = tla.allocate(LANES, tla.Float32, tla.AddressSpace.ub, 256)  # 行Σexp 状态
         with tla.vector():
-            tla.arch.set_ctrl(
-                tla.params.CTRLValue(
-                    saturation_strategy=tla.params.OverrideStrategy.USE_API
-                )
-            )
+            tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         for r in tla.range(pid, n_rows, nb):
             chunk_h = row_tile(chunk_h_ptr, x_mem, r, FWD_HALF_CHUNK)
             chunk = row_tile(chunk_ptr, x_mem, r, FWD_HALF_CHUNK)
@@ -800,16 +706,10 @@ class FwdStreamH:
                 for k1 in tla.range_constexpr(0, full + has_tail, 1):
                     kf = k1 if tla.const_expr(k1 < full) else full
                     el = FWD_HALF_CHUNK if tla.const_expr(k1 < full) else tail
-                    npk = (
-                        FWD_HALF_CHUNK // 128
-                        if tla.const_expr(k1 < full)
-                        else tail // 128
-                    )
+                    npk = FWD_HALF_CHUNK // 128 if tla.const_expr(k1 < full) else tail // 128
                     ng = tla.as_numeric(el // 64)
                     tla.copy(
-                        tla.tile_view(
-                            chunk_h, tla.make_shape(1, el), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(chunk_h, tla.make_shape(1, el), tla.make_coord(0, 0)),
                         tla.tile_view(
                             x_mem,
                             tla.make_shape(1, FWD_HALF_CHUNK),
@@ -830,16 +730,10 @@ class FwdStreamH:
                 for k2 in tla.range_constexpr(0, full + has_tail, 1):
                     kf = k2 if tla.const_expr(k2 < full) else full
                     el = FWD_HALF_CHUNK if tla.const_expr(k2 < full) else tail
-                    npk = (
-                        FWD_HALF_CHUNK // 128
-                        if tla.const_expr(k2 < full)
-                        else tail // 128
-                    )
+                    npk = FWD_HALF_CHUNK // 128 if tla.const_expr(k2 < full) else tail // 128
                     ng = tla.as_numeric(el // 64)
                     tla.copy(
-                        tla.tile_view(
-                            chunk_h, tla.make_shape(1, el), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(chunk_h, tla.make_shape(1, el), tla.make_coord(0, 0)),
                         tla.tile_view(
                             x_mem,
                             tla.make_shape(1, FWD_HALF_CHUNK),
@@ -864,9 +758,7 @@ class FwdStreamH:
                                 tla.make_shape(1, FWD_HALF_CHUNK),
                                 tla.make_coord(r, kf),
                             ),
-                            tla.tile_view(
-                                chunk, tla.make_shape(1, el), tla.make_coord(0, 0)
-                            ),
+                            tla.tile_view(chunk, tla.make_shape(1, el), tla.make_coord(0, 0)),
                         )
                     else:
                         with tla.vec.func(mode="simd"):
@@ -878,9 +770,7 @@ class FwdStreamH:
                                 tla.make_shape(1, FWD_HALF_CHUNK),
                                 tla.make_coord(r, kf),
                             ),
-                            tla.tile_view(
-                                out_h, tla.make_shape(1, el), tla.make_coord(0, 0)
-                            ),
+                            tla.tile_view(out_h, tla.make_shape(1, el), tla.make_coord(0, 0)),
                         )
                     tla.pipe_barrier(tla.pipes.ALL)
                 tla.pipe_barrier(tla.pipes.ALL)
@@ -902,18 +792,10 @@ class BwdStream(StreamBase):
         nb = tla.arch.block_num()
         nf_dyn = tla.as_numeric(BWD_F32_GROUPS)
         nt_dyn = tla.as_numeric(self.tail_groups)
-        yc_ptr = tla.allocate(
-            BWD_F32_CHUNK, tla.Float32, tla.AddressSpace.ub, 256
-        )  # 77.5KB
-        gc_ptr = tla.allocate(
-            BWD_F32_CHUNK, tla.Float32, tla.AddressSpace.ub, 256
-        )  # 77.5KB
-        oc_ptr = tla.allocate(
-            BWD_F32_CHUNK, tla.Float32, tla.AddressSpace.ub, 256
-        )  # 77.5KB
-        cd_ptr = tla.allocate(
-            LANES, tla.Float32, tla.AddressSpace.ub, 256
-        )  # 256B, 行Σg 状态
+        yc_ptr = tla.allocate(BWD_F32_CHUNK, tla.Float32, tla.AddressSpace.ub, 256)  # 77.5KB
+        gc_ptr = tla.allocate(BWD_F32_CHUNK, tla.Float32, tla.AddressSpace.ub, 256)  # 77.5KB
+        oc_ptr = tla.allocate(BWD_F32_CHUNK, tla.Float32, tla.AddressSpace.ub, 256)  # 77.5KB
+        cd_ptr = tla.allocate(LANES, tla.Float32, tla.AddressSpace.ub, 256)  # 256B, 行Σg 状态
         for r in tla.range(pid, n_rows, nb):
             yc = row_tile(yc_ptr, y_mem, r, BWD_F32_CHUNK)
             gc = row_tile(gc_ptr, g_mem, r, BWD_F32_CHUNK)
@@ -930,11 +812,7 @@ class BwdStream(StreamBase):
                 tla.pipe_barrier(tla.pipes.ALL)
                 for k1 in tla.range_constexpr(0, full_chunks + has_tail, 1):
                     kf = k1 if tla.const_expr(k1 < full_chunks) else full_chunks
-                    el = (
-                        BWD_F32_CHUNK
-                        if tla.const_expr(k1 < full_chunks)
-                        else tail_elems
-                    )
+                    el = BWD_F32_CHUNK if tla.const_expr(k1 < full_chunks) else tail_elems
                     ng = nf_dyn if tla.const_expr(k1 < full_chunks) else nt_dyn
                     tla.copy(
                         tla.tile_view(gc, tla.make_shape(1, el), tla.make_coord(0, 0)),
@@ -951,11 +829,7 @@ class BwdStream(StreamBase):
                 # ---- pass B: 梯度写出 ----
                 for k2 in tla.range_constexpr(0, full_chunks + has_tail, 1):
                     kf = k2 if tla.const_expr(k2 < full_chunks) else full_chunks
-                    el = (
-                        BWD_F32_CHUNK
-                        if tla.const_expr(k2 < full_chunks)
-                        else tail_elems
-                    )
+                    el = BWD_F32_CHUNK if tla.const_expr(k2 < full_chunks) else tail_elems
                     ng = nf_dyn if tla.const_expr(k2 < full_chunks) else nt_dyn
                     tla.copy(
                         tla.tile_view(yc, tla.make_shape(1, el), tla.make_coord(0, 0)),
@@ -1019,11 +893,7 @@ class BwdStreamH:
         oh_ptr = tla.allocate(BWD_HALF_CHUNK, dt, tla.AddressSpace.ub, 256)
         cd_ptr = tla.allocate(LANES, tla.Float32, tla.AddressSpace.ub, 256)  # 行Σg 状态
         with tla.vector():
-            tla.arch.set_ctrl(
-                tla.params.CTRLValue(
-                    saturation_strategy=tla.params.OverrideStrategy.USE_API
-                )
-            )
+            tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         for r in tla.range(pid, n_rows, nb):
             yh = row_tile(yh_ptr, y_mem, r, BWD_HALF_CHUNK)
             gh = row_tile(gh_ptr, g_mem, r, BWD_HALF_CHUNK)
@@ -1044,11 +914,7 @@ class BwdStreamH:
                 for k1 in tla.range_constexpr(0, full + has_tail, 1):
                     kf = k1 if tla.const_expr(k1 < full) else full
                     el = BWD_HALF_CHUNK if tla.const_expr(k1 < full) else tail
-                    npk = (
-                        BWD_HALF_CHUNK // 128
-                        if tla.const_expr(k1 < full)
-                        else tail // 128
-                    )
+                    npk = BWD_HALF_CHUNK // 128 if tla.const_expr(k1 < full) else tail // 128
                     ng = tla.as_numeric(el // 64)
                     tla.copy(
                         tla.tile_view(gh, tla.make_shape(1, el), tla.make_coord(0, 0)),
@@ -1069,11 +935,7 @@ class BwdStreamH:
                 for k2 in tla.range_constexpr(0, full + has_tail, 1):
                     kf = k2 if tla.const_expr(k2 < full) else full
                     el = BWD_HALF_CHUNK if tla.const_expr(k2 < full) else tail
-                    npk = (
-                        BWD_HALF_CHUNK // 128
-                        if tla.const_expr(k2 < full)
-                        else tail // 128
-                    )
+                    npk = BWD_HALF_CHUNK // 128 if tla.const_expr(k2 < full) else tail // 128
                     ng = tla.as_numeric(el // 64)
                     tla.copy(
                         tla.tile_view(yh, tla.make_shape(1, el), tla.make_coord(0, 0)),
@@ -1148,15 +1010,11 @@ def compiled_fwd(n_rows, n_cols, stream, dt, out_f32: bool = False, dev: int = 0
 
     def mk(d):
         # 假张量: 只描述形状/步长/类型/布局, 不占显存, 供编译用。
-        return tla.make_fake_tensor(
-            d, (n_rows, n_cols), (n_cols, 1), layout_tag=tla.arch.RowMajor
-        )
+        return tla.make_fake_tensor(d, (n_rows, n_cols), (n_cols, 1), layout_tag=tla.arch.RowMajor)
 
     if stream:  # 整行放不下 UB -> 流式 kernel
         if dt is tla.Float32:
-            return tla.compile(
-                FwdStream(n_cols).kernel, mk(dt), mk(dt), options="--npu-arch 3510"
-            )
+            return tla.compile(FwdStream(n_cols).kernel, mk(dt), mk(dt), options="--npu-arch 3510")
         # 半精度流式: 核内升宽 f32 计算再降宽; h2f 直出 f32
         return tla.compile(
             FwdStreamH(n_cols, dt, out_f32).kernel,
@@ -1198,19 +1056,13 @@ def compiled_bwd(
 
     # 假张量: 只描述形状/步长/类型/布局, 不占显存, 供编译用 (y/grad/out 各一个)。
     def mk():
-        return tla.make_fake_tensor(
-            dt, (n_rows, n_cols), (n_cols, 1), layout_tag=tla.arch.RowMajor
-        )
+        return tla.make_fake_tensor(dt, (n_rows, n_cols), (n_cols, 1), layout_tag=tla.arch.RowMajor)
 
     if stream:  # 整行放不下 UB -> 流式 kernel
         if dt is tla.Float32:
-            return tla.compile(
-                BwdStream(n_cols).kernel, mk(), mk(), mk(), options="--npu-arch 3510"
-            )
+            return tla.compile(BwdStream(n_cols).kernel, mk(), mk(), mk(), options="--npu-arch 3510")
         # 半精度流式: 核内 packed 升宽 f32 计算再降宽
-        return tla.compile(
-            BwdStreamH(n_cols, dt).kernel, mk(), mk(), mk(), options="--npu-arch 3510"
-        )
+        return tla.compile(BwdStreamH(n_cols, dt).kernel, mk(), mk(), mk(), options="--npu-arch 3510")
     # 整行放得下 -> 合批 (g=1 整行, g>1 合批)
     per_row = 12  # 半精度 bwd 复用缓冲 -> 12B/元素; f32 12B
     return tla.compile(
@@ -1299,28 +1151,18 @@ def log_softmax_dsl(x, half_to_float=False):
     x = x.view(-1, x.shape[-1])
     n_rows, n_cols = x.shape
     if n_rows == 0:
-        out_dt = (
-            torch.float32
-            if (half_to_float and x.dtype is not torch.float32)
-            else x.dtype
-        )
+        out_dt = torch.float32 if (half_to_float and x.dtype is not torch.float32) else x.dtype
         return torch.empty(orig_shape, dtype=out_dt, device=x.device)
     if x.dtype is torch.float32:
         (x,), cols, pad = _pad(n_cols, LANES, x, float("-inf"))
         pw = x.shape[1]
         out = torch.empty_like(x)
-        art = compiled_fwd(
-            n_rows, pw, pw > F32_FWD_WHOLE, tla.Float32, False, _dev_idx(x.device)
-        )
+        art = compiled_fwd(n_rows, pw, pw > F32_FWD_WHOLE, tla.Float32, False, _dev_idx(x.device))
     else:
         (x,), cols, pad = _pad(n_cols, 128, x, float("-inf"))
         pw = x.shape[1]
         out_f32 = bool(half_to_float)
-        out = (
-            torch.empty(x.shape, dtype=torch.float32, device=x.device)
-            if out_f32
-            else torch.empty_like(x)
-        )
+        out = torch.empty(x.shape, dtype=torch.float32, device=x.device) if out_f32 else torch.empty_like(x)
         art = compiled_fwd(
             n_rows,
             pw,
@@ -1394,9 +1236,7 @@ def run(x, half_to_float=False):
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="log_softmax fwd/bwd (CATLASS TLA DSL)"
-    )
+    parser = argparse.ArgumentParser(description="log_softmax fwd/bwd (CATLASS TLA DSL)")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--m", type=int, default=64)
     parser.add_argument("--n", type=int, default=1024)
@@ -1407,9 +1247,7 @@ def main() -> int:
     torch.npu.set_device(args.device)
     torch.manual_seed(args.seed)
     dev = f"npu:{args.device}"
-    dt = {"f32": torch.float32, "f16": torch.float16, "bf16": torch.bfloat16}[
-        args.dtype
-    ]
+    dt = {"f32": torch.float32, "f16": torch.float16, "bf16": torch.bfloat16}[args.dtype]
     x = torch.randn(args.m, args.n, dtype=dt, device=dev)
 
     y = run(x)
@@ -1422,15 +1260,11 @@ def main() -> int:
     bwd_err = (dx.float() - ref_b).abs().max().item()
     torch.npu.synchronize()
 
-    print(
-        f"shape={tuple(y.shape)} dtype={y.dtype} fwd_err={fwd_err:.3e} bwd_err={bwd_err:.3e}"
-    )
+    print(f"shape={tuple(y.shape)} dtype={y.dtype} fwd_err={fwd_err:.3e} bwd_err={bwd_err:.3e}")
     # f16/bf16 的输出量化误差随 |值| 放大 (eps ≈ 4.9e-4 / 3.9e-3), 平顶阈值会误判,
     # 与 reduce_mean_batch_invariant 样例同口径: rtol + atol; f32 维持 1e-5。
     tol = 1e-5 if dt is torch.float32 else 1e-2
-    ok = torch.allclose(y.float(), ref, rtol=tol, atol=tol) and torch.allclose(
-        dx.float(), ref_b, rtol=tol, atol=tol
-    )
+    ok = torch.allclose(y.float(), ref, rtol=tol, atol=tol) and torch.allclose(dx.float(), ref_b, rtol=tol, atol=tol)
     return 0 if ok else 1
 
 

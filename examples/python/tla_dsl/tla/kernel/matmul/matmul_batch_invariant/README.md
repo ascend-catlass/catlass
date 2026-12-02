@@ -32,14 +32,14 @@
 ## 代码组织
 
 ```text
-./matmul_batchinvariant
-├── matmul_batchinvariant.py
+./matmul_batch_invariant
+├── matmul_batch_invariant.py
 └── README.md
 ```
 
 | 文件 | 概述 |
 | --- | --- |
-| [`matmul_batchinvariant.py`](matmul_batchinvariant.py) | 设备侧 `@tla.kernel` 与 host 侧 `run(a, b)`、命令行校验同文件。host 完成 dtype/K/秩校验、batch 广播与空输入返回；kernel 按 `(batch, M tile, N tile)` 分核，L1/L0 双缓冲，核内用 `tla.mutex` 同步。 |
+| [`matmul_batch_invariant.py`](matmul_batch_invariant.py) | 设备侧 `@tla.kernel` 与 host 侧 `run(a, b)`、命令行校验同文件。host 完成 dtype/K/秩校验、batch 广播与空输入返回；kernel 按 `(batch, M tile, N tile)` 分核，L1/L0 双缓冲，核内用 `tla.mutex` 同步。 |
 
 ## 样例参数说明
 
@@ -89,7 +89,7 @@ Python 入口为 `run(a, b)`。命令行样例覆盖三维 batch 矩阵乘。
 
 ```bash
 cd /path/to/catlass
-python examples/python/tla_dsl/tla/kernel/matmul/matmul_batchinvariant/matmul_batchinvariant.py \
+python examples/python/tla_dsl/tla/kernel/matmul/matmul_batch_invariant/matmul_batch_invariant.py \
   --device 0 --batch 4 --m 256 --n 512 --k 1024
 ```
 

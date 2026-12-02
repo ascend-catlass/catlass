@@ -8,7 +8,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-"""Batch-consistent single-launch flash attention backward (deterministic FAG).
+"""Batch-invariant single-launch flash attention backward (deterministic FAG).
 
 Structure of this delivery:
 - Ownership: one logical owner per (batch, kv_head, kv_shard, q_shard). The
@@ -139,19 +139,11 @@ def _prefetch_kv_tile(
     )
     l1_k_ptr = l1_k_storage + kv_l1_slot * tile_size * head_dim
     l1_v_ptr = l1_v_storage + kv_l1_slot * tile_size * head_dim
-    l1_k = tla.make_tensor_like(
-        l1_k_ptr, tla.make_tensor(l1_k_ptr, tile_layout), tla.arch.zN
-    )
-    l1_v = tla.make_tensor_like(
-        l1_v_ptr, tla.make_tensor(l1_v_ptr, tile_layout), tla.arch.zN
-    )
+    l1_k = tla.make_tensor_like(l1_k_ptr, tla.make_tensor(l1_k_ptr, tile_layout), tla.arch.zN)
+    l1_v = tla.make_tensor_like(l1_v_ptr, tla.make_tensor(l1_v_ptr, tile_layout), tla.arch.zN)
     token_offset = token_start.to(tla.Int64)
-    k_offset = k_head_base + token_offset * tla.as_numeric(tiling_data.k_tok_stride).to(
-        tla.Int64
-    )
-    v_offset = v_head_base + token_offset * tla.as_numeric(tiling_data.v_tok_stride).to(
-        tla.Int64
-    )
+    k_offset = k_head_base + token_offset * tla.as_numeric(tiling_data.k_tok_stride).to(tla.Int64)
+    v_offset = v_head_base + token_offset * tla.as_numeric(tiling_data.v_tok_stride).to(tla.Int64)
     tla.copy(
         l1_k,
         tla.make_tensor(
@@ -182,9 +174,7 @@ def _prefetch_kv_tile(
 
 @tla.jit
 def _first_visible_q_tile(kv_tile_idx, causal_offset, q_tile_count, tile_size):
-    return max(
-        0, min((kv_tile_idx * tile_size - causal_offset) // tile_size, q_tile_count)
-    )
+    return max(0, min((kv_tile_idx * tile_size - causal_offset) // tile_size, q_tile_count))
 
 
 @tla.jit
@@ -195,12 +185,8 @@ def _fill_zero_ub(tile: tla.Tensor, rows):
             mask_zero = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
             zero_reg = tla.full(0.0, dtype=tla.Float32)
             for zr in tla.range(rows):
-                tla.tile_view(tile, tla.make_shape(1, 64), tla.make_coord(zr, 0)).store(
-                    zero_reg, mask=mask_zero
-                )
-                tla.tile_view(tile, tla.make_shape(1, 64), tla.make_coord(zr, 1)).store(
-                    zero_reg, mask=mask_zero
-                )
+                tla.tile_view(tile, tla.make_shape(1, 64), tla.make_coord(zr, 0)).store(zero_reg, mask=mask_zero)
+                tla.tile_view(tile, tla.make_shape(1, 64), tla.make_coord(zr, 1)).store(zero_reg, mask=mask_zero)
 
 
 @dataclass
@@ -310,18 +296,10 @@ def mm_12(
         tla.make_stride(tile_size, 1),
         origin_shape=tla.make_shape(q_token_count, kv_token_count),
     )
-    l1_q = tla.make_tensor_like(
-        l1_q_ptr, tla.make_tensor(l1_q_ptr, q_tile_layout), tla.arch.zN
-    )
-    l1_dy = tla.make_tensor_like(
-        l1_dy_ptr, tla.make_tensor(l1_dy_ptr, q_tile_layout), tla.arch.zN
-    )
-    l1_k_transpose = tla.make_tensor_like(
-        l1_k_ptr, tla.make_tensor(l1_k_ptr, kv_transpose_layout), tla.arch.nZ
-    )
-    l1_v_transpose = tla.make_tensor_like(
-        l1_v_ptr, tla.make_tensor(l1_v_ptr, kv_transpose_layout), tla.arch.nZ
-    )
+    l1_q = tla.make_tensor_like(l1_q_ptr, tla.make_tensor(l1_q_ptr, q_tile_layout), tla.arch.zN)
+    l1_dy = tla.make_tensor_like(l1_dy_ptr, tla.make_tensor(l1_dy_ptr, q_tile_layout), tla.arch.zN)
+    l1_k_transpose = tla.make_tensor_like(l1_k_ptr, tla.make_tensor(l1_k_ptr, kv_transpose_layout), tla.arch.nZ)
+    l1_v_transpose = tla.make_tensor_like(l1_v_ptr, tla.make_tensor(l1_v_ptr, kv_transpose_layout), tla.arch.nZ)
     if l1_slot == 0:
         mutex_l1_input_0.lock(pipe=tla.pipes.MTE2)
     elif l1_slot == 1:
@@ -371,17 +349,11 @@ def mm_12(
         mutex_l0_operands_0.lock(pipe=tla.pipes.MTE1)
     else:
         mutex_l0_operands_1.lock(pipe=tla.pipes.MTE1)
-    l0a_operand = tla.make_tensor_like(
-        l0a_ptr + operand_slot * tile_size * head_dim, l1_q, tla.arch.zN
-    )
-    l0b_operand = tla.make_tensor_like(
-        l0b_ptr + operand_slot * tile_size * head_dim, l1_k_transpose, tla.arch.nZ
-    )
+    l0a_operand = tla.make_tensor_like(l0a_ptr + operand_slot * tile_size * head_dim, l1_q, tla.arch.zN)
+    l0b_operand = tla.make_tensor_like(l0b_ptr + operand_slot * tile_size * head_dim, l1_k_transpose, tla.arch.nZ)
     l0c_result = tla.make_tensor_like(
         l0c_mm123_ptr + mm123_slot * tile_size * tile_size,
-        tla.make_tensor(
-            l0c_mm123_ptr + mm123_slot * tile_size * tile_size, score_tile_layout
-        ),
+        tla.make_tensor(l0c_mm123_ptr + mm123_slot * tile_size * tile_size, score_tile_layout),
         tla.arch.L0Clayout,
     )
     tla.copy(l0a_operand, l1_q)
@@ -431,17 +403,11 @@ def mm_12(
         mutex_l0_operands_0.lock(pipe=tla.pipes.MTE1)
     else:
         mutex_l0_operands_1.lock(pipe=tla.pipes.MTE1)
-    l0a_operand = tla.make_tensor_like(
-        l0a_ptr + operand_slot * tile_size * head_dim, l1_dy, tla.arch.zN
-    )
-    l0b_operand = tla.make_tensor_like(
-        l0b_ptr + operand_slot * tile_size * head_dim, l1_v_transpose, tla.arch.nZ
-    )
+    l0a_operand = tla.make_tensor_like(l0a_ptr + operand_slot * tile_size * head_dim, l1_dy, tla.arch.zN)
+    l0b_operand = tla.make_tensor_like(l0b_ptr + operand_slot * tile_size * head_dim, l1_v_transpose, tla.arch.nZ)
     l0c_result = tla.make_tensor_like(
         l0c_mm123_ptr + mm123_slot * tile_size * tile_size,
-        tla.make_tensor(
-            l0c_mm123_ptr + mm123_slot * tile_size * tile_size, score_tile_layout
-        ),
+        tla.make_tensor(l0c_mm123_ptr + mm123_slot * tile_size * tile_size, score_tile_layout),
         tla.arch.L0Clayout,
     )
     tla.copy(l0a_operand, l1_dy)
@@ -605,12 +571,8 @@ def _produce_p_and_ds_tile(
     vector_participants = 2
     l1_slots = 3
     score_slots = 2
-    vector_layout = tla.make_layout(
-        tla.make_shape(vector_rows, head_dim), tla.make_stride(head_dim, 1)
-    )
-    statistics_layout = tla.make_layout(
-        tla.make_shape(vector_rows, 8), tla.make_stride(8, 1)
-    )
+    vector_layout = tla.make_layout(tla.make_shape(vector_rows, head_dim), tla.make_stride(head_dim, 1))
+    statistics_layout = tla.make_layout(tla.make_shape(vector_rows, 8), tla.make_stride(8, 1))
     reduction_step = pipeline_step
     # Both layouts express dY strides in whole head rows.
     delta_tile_row = dy_offset // tla.Int64(head_dim)
@@ -618,12 +580,8 @@ def _produce_p_and_ds_tile(
     delta_row_stride_i64 = tla.as_numeric(delta_row_stride).to(tla.Int64)
     score_slot = reduction_step % score_slots
     stats_offset = score_slot * vector_rows * 8
-    ub_softmax_max = tla.make_tensor(
-        ub_softmax_max_ptr + stats_offset, statistics_layout
-    )
-    ub_softmax_sum = tla.make_tensor(
-        ub_softmax_sum_ptr + stats_offset, statistics_layout
-    )
+    ub_softmax_max = tla.make_tensor(ub_softmax_max_ptr + stats_offset, statistics_layout)
+    ub_softmax_sum = tla.make_tensor(ub_softmax_sum_ptr + stats_offset, statistics_layout)
     ub_main_delta = tla.make_tensor(ub_main_delta_ptr + stats_offset, statistics_layout)
     l1_slot = reduction_step % l1_slots
     l1_p_ptr = l1_p_storage + l1_slot * tile_size * tile_size
@@ -673,12 +631,8 @@ def _produce_p_and_ds_tile(
         tla.make_tensor(ub_ds_slot_ptr, vector_score_layout),
         tla.arch.zNUnAlign,
     )
-    l1_p = tla.make_tensor_like(
-        l1_p_ptr, tla.make_tensor(l1_p_ptr, score_tile_layout), tla.arch.zN
-    )
-    l1_ds = tla.make_tensor_like(
-        l1_ds_ptr, tla.make_tensor(l1_ds_ptr, score_tile_layout), tla.arch.zN
-    )
+    l1_p = tla.make_tensor_like(l1_p_ptr, tla.make_tensor(l1_p_ptr, score_tile_layout), tla.arch.zN)
+    l1_ds = tla.make_tensor_like(l1_ds_ptr, tla.make_tensor(l1_ds_ptr, score_tile_layout), tla.arch.zN)
     vector_sub_id = tla.arch.sub_block_idx()
     if vector_sub_id < vector_participants:
         vector_row_start = vector_sub_id * vector_split_rows
@@ -711,11 +665,7 @@ def _produce_p_and_ds_tile(
                     ub_main_delta,
                     tla.make_tensor(
                         gm_delta.ptr
-                        + (
-                            delta_tile_row
-                            + vector_row_start.to(tla.Int64) * delta_row_stride_i64
-                        )
-                        * tla.Int64(8),
+                        + (delta_tile_row + vector_row_start.to(tla.Int64) * delta_row_stride_i64) * tla.Int64(8),
                         tla.make_layout(
                             tla.make_shape(vector_rows, 8),
                             tla.make_stride(delta_row_stride * 8, 1),
@@ -733,14 +683,11 @@ def _produce_p_and_ds_tile(
         fully_visible = True
         if tla.const_expr(tiling_data.sparse_mode == 3):
             fully_visible = (
-                kv_token_start + kv_token_count - 1
-                <= q_token_start + tiling_data.actual_k - tiling_data.actual_q
+                kv_token_start + kv_token_count - 1 <= q_token_start + tiling_data.actual_k - tiling_data.actual_q
             )
         if q_token_count == tile_size and kv_token_count == tile_size and fully_visible:
             with tla.vec.func(mode="simd"):
-                mask_f32 = tla.create_mask(
-                    pattern=tla.mask.ALL, dtype=accumulator_dtype
-                )
+                mask_f32 = tla.create_mask(pattern=tla.mask.ALL, dtype=accumulator_dtype)
                 mask_io = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
                 cast_even = tla.params.CastParams(
                     reg_slot=tla.params.RegSlot.ZERO,
@@ -758,59 +705,31 @@ def _produce_p_and_ds_tile(
                         ub_softmax_max,
                         tla.make_shape(1, 1),
                         tla.make_coord(vector_row_idx, 0),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                     reg_softmax_sum = tla.tile_view(
                         ub_softmax_sum,
                         tla.make_shape(1, 1),
                         tla.make_coord(vector_row_idx, 0),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                     reg_delta = tla.tile_view(
                         ub_main_delta,
                         tla.make_shape(1, 1),
                         tla.make_coord(vector_row_idx, 0),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                     reg_qk_even, reg_qk_odd = tla.tile_view(
                         ub_qk_tensor,
                         tla.make_shape(1, 128),
                         tla.make_coord(vector_row_idx, 0),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                        )
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32))
                     reg_dp_even, reg_dp_odd = tla.tile_view(
                         ub_dp_tensor,
                         tla.make_shape(1, 128),
                         tla.make_coord(vector_row_idx, 0),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                        )
-                    )
-                    reg_logits_even = tla.mul(
-                        reg_qk_even, tiling_data.scale, mask=mask_f32
-                    )
-                    reg_logits_odd = tla.mul(
-                        reg_qk_odd, tiling_data.scale, mask=mask_f32
-                    )
-                    reg_logits_even = tla.sub(
-                        reg_logits_even, reg_softmax_max, mask=mask_f32
-                    )
-                    reg_logits_odd = tla.sub(
-                        reg_logits_odd, reg_softmax_max, mask=mask_f32
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32))
+                    reg_logits_even = tla.mul(reg_qk_even, tiling_data.scale, mask=mask_f32)
+                    reg_logits_odd = tla.mul(reg_qk_odd, tiling_data.scale, mask=mask_f32)
+                    reg_logits_even = tla.sub(reg_logits_even, reg_softmax_max, mask=mask_f32)
+                    reg_logits_odd = tla.sub(reg_logits_odd, reg_softmax_max, mask=mask_f32)
                     reg_p_even = tla.exp(reg_logits_even, mask=mask_f32)
                     reg_p_odd = tla.exp(reg_logits_odd, mask=mask_f32)
                     reg_p_even = tla.div(reg_p_even, reg_softmax_sum, mask=mask_f32)
@@ -836,9 +755,7 @@ def _produce_p_and_ds_tile(
                     )
         elif q_token_count == tile_size:
             with tla.vec.func(mode="simd"):
-                mask_f32 = tla.create_mask(
-                    pattern=tla.mask.ALL, dtype=accumulator_dtype
-                )
+                mask_f32 = tla.create_mask(pattern=tla.mask.ALL, dtype=accumulator_dtype)
                 mask_io = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
                 cast_even = tla.params.CastParams(
                     reg_slot=tla.params.RegSlot.ZERO,
@@ -856,59 +773,31 @@ def _produce_p_and_ds_tile(
                         ub_softmax_max,
                         tla.make_shape(1, 1),
                         tla.make_coord(vector_row_idx, 0),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                     reg_softmax_sum = tla.tile_view(
                         ub_softmax_sum,
                         tla.make_shape(1, 1),
                         tla.make_coord(vector_row_idx, 0),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                     reg_delta = tla.tile_view(
                         ub_main_delta,
                         tla.make_shape(1, 1),
                         tla.make_coord(vector_row_idx, 0),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                     reg_qk_even, reg_qk_odd = tla.tile_view(
                         ub_qk_tensor,
                         tla.make_shape(1, 128),
                         tla.make_coord(vector_row_idx, 0),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                        )
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32))
                     reg_dp_even, reg_dp_odd = tla.tile_view(
                         ub_dp_tensor,
                         tla.make_shape(1, 128),
                         tla.make_coord(vector_row_idx, 0),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                        )
-                    )
-                    reg_logits_even = tla.mul(
-                        reg_qk_even, tiling_data.scale, mask=mask_f32
-                    )
-                    reg_logits_odd = tla.mul(
-                        reg_qk_odd, tiling_data.scale, mask=mask_f32
-                    )
-                    reg_logits_even = tla.sub(
-                        reg_logits_even, reg_softmax_max, mask=mask_f32
-                    )
-                    reg_logits_odd = tla.sub(
-                        reg_logits_odd, reg_softmax_max, mask=mask_f32
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32))
+                    reg_logits_even = tla.mul(reg_qk_even, tiling_data.scale, mask=mask_f32)
+                    reg_logits_odd = tla.mul(reg_qk_odd, tiling_data.scale, mask=mask_f32)
+                    reg_logits_even = tla.sub(reg_logits_even, reg_softmax_max, mask=mask_f32)
+                    reg_logits_odd = tla.sub(reg_logits_odd, reg_softmax_max, mask=mask_f32)
                     reg_p_even = tla.exp(reg_logits_even, mask=mask_f32)
                     reg_p_odd = tla.exp(reg_logits_odd, mask=mask_f32)
                     reg_p_even = tla.div(reg_p_even, reg_softmax_sum, mask=mask_f32)
@@ -928,12 +817,8 @@ def _produce_p_and_ds_tile(
                                 + 1,
                             ),
                         )
-                    mask_even = tla.update_mask(
-                        (valid_columns + 1) // 2, dtype=accumulator_dtype
-                    )[0]
-                    mask_odd = tla.update_mask(
-                        valid_columns // 2, dtype=accumulator_dtype
-                    )[0]
+                    mask_even = tla.update_mask((valid_columns + 1) // 2, dtype=accumulator_dtype)[0]
+                    mask_odd = tla.update_mask(valid_columns // 2, dtype=accumulator_dtype)[0]
                     reg_p_even = tla.where(mask_even, reg_p_even, reg_zero)
                     reg_p_odd = tla.where(mask_odd, reg_p_odd, reg_zero)
                     reg_dp_even = tla.sub(reg_dp_even, reg_delta, mask=mask_f32)
@@ -968,9 +853,7 @@ def _produce_p_and_ds_tile(
                     row_softmax_max = gm_max[stats_row_idx, 0]
                     row_softmax_sum = gm_sum[stats_row_idx, 0]
                     row_delta = gm_delta[
-                        delta_tile_row
-                        + (vector_row_start + q_row_idx).to(tla.Int64)
-                        * delta_row_stride_i64,
+                        delta_tile_row + (vector_row_start + q_row_idx).to(tla.Int64) * delta_row_stride_i64,
                         0,
                     ]
                     for kv_col_idx in tla.range(column_lane, kv_token_count, 4):
@@ -979,30 +862,17 @@ def _produce_p_and_ds_tile(
                         allowed = True
                         if tla.const_expr(tiling_data.sparse_mode == 3):
                             allowed = (
-                                kv_token_start + kv_col_idx
-                                <= q_token_idx
-                                + tiling_data.actual_k
-                                - tiling_data.actual_q
+                                kv_token_start + kv_col_idx <= q_token_idx + tiling_data.actual_k - tiling_data.actual_q
                             )
                         if allowed:
                             probability = (
-                                tla.exp(
-                                    ub_qk_tensor[q_row_idx, kv_col_idx]
-                                    * tiling_data.scale
-                                    - row_softmax_max
-                                )
+                                tla.exp(ub_qk_tensor[q_row_idx, kv_col_idx] * tiling_data.scale - row_softmax_max)
                                 / row_softmax_sum
                             )
-                            grad_score = probability * (
-                                ub_dp_tensor[q_row_idx, kv_col_idx] - row_delta
-                            )
+                            grad_score = probability * (ub_dp_tensor[q_row_idx, kv_col_idx] - row_delta)
                         packed_row_idx = q_row_idx * 16 + kv_col_idx % 16
-                        ub_p_packed[kv_col_idx // 16, packed_row_idx] = probability.to(
-                            io_dtype
-                        )
-                        ub_ds_packed[kv_col_idx // 16, packed_row_idx] = grad_score.to(
-                            io_dtype
-                        )
+                        ub_p_packed[kv_col_idx // 16, packed_row_idx] = probability.to(io_dtype)
+                        ub_ds_packed[kv_col_idx // 16, packed_row_idx] = grad_score.to(io_dtype)
         if score_slot == 0:
             mutex_ub_p_ds_slot_0.unlock(pipe=tla.pipes.VECTOR)
         else:
@@ -1089,14 +959,12 @@ def _reduce_gradient_shards(
     grad_head_row = tile_idx // grad_tiles_per_head
     grad_token_start = tile_idx % grad_tiles_per_head * post_tile_rows
     grad_valid_rows = min(post_tile_rows, sequence_length - grad_token_start)
-    grad_workspace_row = grad_head_row.to(tla.Int64) * tla.as_numeric(
-        sequence_length
-    ).to(tla.Int64) + tla.as_numeric(grad_token_start).to(tla.Int64)
+    grad_workspace_row = grad_head_row.to(tla.Int64) * tla.as_numeric(sequence_length).to(tla.Int64) + tla.as_numeric(
+        grad_token_start
+    ).to(tla.Int64)
     grad_output_offset = (
-        (grad_head_row // num_heads).to(tla.Int64)
-        * tla.as_numeric(batch_stride).to(tla.Int64)
-        + (grad_head_row % num_heads).to(tla.Int64)
-        * tla.as_numeric(head_stride).to(tla.Int64)
+        (grad_head_row // num_heads).to(tla.Int64) * tla.as_numeric(batch_stride).to(tla.Int64)
+        + (grad_head_row % num_heads).to(tla.Int64) * tla.as_numeric(head_stride).to(tla.Int64)
         + grad_token_start.to(tla.Int64) * tla.as_numeric(token_stride).to(tla.Int64)
     )
     grad_tile_layout = tla.make_layout(
@@ -1129,17 +997,13 @@ def _reduce_gradient_shards(
         for init_row_idx in tla.range(grad_valid_rows):
             init_even, init_odd = tla.tile_view(
                 ub_stage, tla.make_shape(1, head_dim), tla.make_coord(init_row_idx, 0)
-            ).load(
-                params=tla.params.NormalLoadParams(
-                    load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                )
+            ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32))
+            tla.tile_view(ub_acc, tla.make_shape(1, half_dim), tla.make_coord(init_row_idx, 0)).store(
+                init_even, mask=mask_init
             )
-            tla.tile_view(
-                ub_acc, tla.make_shape(1, half_dim), tla.make_coord(init_row_idx, 0)
-            ).store(init_even, mask=mask_init)
-            tla.tile_view(
-                ub_acc, tla.make_shape(1, half_dim), tla.make_coord(init_row_idx, 1)
-            ).store(init_odd, mask=mask_init)
+            tla.tile_view(ub_acc, tla.make_shape(1, half_dim), tla.make_coord(init_row_idx, 1)).store(
+                init_odd, mask=mask_init
+            )
     input_ping.unlock(pipe=tla.pipes.VECTOR)
     for shard_idx in tla.range(1, partitions):
         next_shard = shard_idx + 1
@@ -1149,9 +1013,7 @@ def _reduce_gradient_shards(
                 tla.copy(
                     tla.make_tensor(ub_stage_ptr, grad_tile_layout),
                     tla.make_tensor(
-                        grad_slice_base
-                        + next_shard.to(tla.Int64)
-                        * tla.as_numeric(slice_stride).to(tla.Int64),
+                        grad_slice_base + next_shard.to(tla.Int64) * tla.as_numeric(slice_stride).to(tla.Int64),
                         grad_tile_layout,
                     ),
                 )
@@ -1159,13 +1021,9 @@ def _reduce_gradient_shards(
             else:
                 input_pong.lock(pipe=tla.pipes.MTE2)
                 tla.copy(
+                    tla.make_tensor(ub_stage_ptr + post_tile_rows * head_dim, grad_tile_layout),
                     tla.make_tensor(
-                        ub_stage_ptr + post_tile_rows * head_dim, grad_tile_layout
-                    ),
-                    tla.make_tensor(
-                        grad_slice_base
-                        + next_shard.to(tla.Int64)
-                        * tla.as_numeric(slice_stride).to(tla.Int64),
+                        grad_slice_base + next_shard.to(tla.Int64) * tla.as_numeric(slice_stride).to(tla.Int64),
                         grad_tile_layout,
                     ),
                 )
@@ -1183,25 +1041,17 @@ def _reduce_gradient_shards(
                     ub_stage,
                     tla.make_shape(1, head_dim),
                     tla.make_coord(add_row_idx, 0),
-                ).load(
-                    params=tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                    )
-                )
-                sum_even = tla.tile_view(
-                    ub_acc, tla.make_shape(1, half_dim), tla.make_coord(add_row_idx, 0)
-                ).load()
-                sum_odd = tla.tile_view(
-                    ub_acc, tla.make_shape(1, half_dim), tla.make_coord(add_row_idx, 1)
-                ).load()
+                ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32))
+                sum_even = tla.tile_view(ub_acc, tla.make_shape(1, half_dim), tla.make_coord(add_row_idx, 0)).load()
+                sum_odd = tla.tile_view(ub_acc, tla.make_shape(1, half_dim), tla.make_coord(add_row_idx, 1)).load()
                 sum_even = tla.add(sum_even, add_even, mask=mask_add)
                 sum_odd = tla.add(sum_odd, add_odd, mask=mask_add)
-                tla.tile_view(
-                    ub_acc, tla.make_shape(1, half_dim), tla.make_coord(add_row_idx, 0)
-                ).store(sum_even, mask=mask_add)
-                tla.tile_view(
-                    ub_acc, tla.make_shape(1, half_dim), tla.make_coord(add_row_idx, 1)
-                ).store(sum_odd, mask=mask_add)
+                tla.tile_view(ub_acc, tla.make_shape(1, half_dim), tla.make_coord(add_row_idx, 0)).store(
+                    sum_even, mask=mask_add
+                )
+                tla.tile_view(ub_acc, tla.make_shape(1, half_dim), tla.make_coord(add_row_idx, 1)).store(
+                    sum_odd, mask=mask_add
+                )
         if shard_idx % 2 == 0:
             input_ping.unlock(pipe=tla.pipes.VECTOR)
         else:
@@ -1221,12 +1071,8 @@ def _reduce_gradient_shards(
             round_mode=tla.params.RoundMode.CAST_RINT,
         )
         for out_row_idx in tla.range(grad_valid_rows):
-            out_even = tla.tile_view(
-                ub_acc, tla.make_shape(1, half_dim), tla.make_coord(out_row_idx, 0)
-            ).load()
-            out_odd = tla.tile_view(
-                ub_acc, tla.make_shape(1, half_dim), tla.make_coord(out_row_idx, 1)
-            ).load()
+            out_even = tla.tile_view(ub_acc, tla.make_shape(1, half_dim), tla.make_coord(out_row_idx, 0)).load()
+            out_odd = tla.tile_view(ub_acc, tla.make_shape(1, half_dim), tla.make_coord(out_row_idx, 1)).load()
             if tla.const_expr(apply_scale):
                 out_even = tla.mul(out_even, scale, mask=mask_scale)
                 out_odd = tla.mul(out_odd, scale, mask=mask_scale)
@@ -1235,9 +1081,9 @@ def _reduce_gradient_shards(
                 out_odd.to(grad_io_dtype, cast_odd, mask=mask_scale),
                 mask=mask_io,
             )
-            tla.tile_view(
-                ub_io, tla.make_shape(1, head_dim), tla.make_coord(out_row_idx, 0)
-            ).store(out_io, mask=mask_io)
+            tla.tile_view(ub_io, tla.make_shape(1, head_dim), tla.make_coord(out_row_idx, 0)).store(
+                out_io, mask=mask_io
+            )
     output_slot.unlock(pipe=tla.pipes.VECTOR)
     output_slot.lock(pipe=tla.pipes.MTE3)
     tla.copy(tla.make_tensor(output_ptr + grad_output_offset, grad_gm_layout), ub_io)
@@ -1278,9 +1124,7 @@ def publish_kv_gradients(
         origin_shape=tla.make_shape(kv_token_count, head_dim),
     )
     if tla.const_expr(tiling_data.direct_kv):
-        dk_offset = dk_head_base + token_offset * tla.as_numeric(
-            tiling_data.dk_tok_stride
-        ).to(tla.Int64)
+        dk_offset = dk_head_base + token_offset * tla.as_numeric(tiling_data.dk_tok_stride).to(tla.Int64)
         dk_layout = tla.make_layout(
             tla.make_shape(tile_size, head_dim),
             tla.make_stride(tiling_data.dk_tok_stride, 1),
@@ -1289,18 +1133,14 @@ def publish_kv_gradients(
         mutex_l0c_dk.lock(pipe=tla.pipes.FIX)
         tla.copy(
             tla.make_tensor(gm_dk.ptr + dk_offset, dk_layout),
-            tla.make_tensor_like(
-                l0c_dk_ptr, tla.make_tensor(l0c_dk_ptr, kv_layout), tla.arch.L0Clayout
-            ),
+            tla.make_tensor_like(l0c_dk_ptr, tla.make_tensor(l0c_dk_ptr, kv_layout), tla.arch.L0Clayout),
             tla.params.CopyL0C2DstParams(
                 quant_mode=tla.params.QuantMode.PER_TENSOR,
                 quant_scale=tiling_data.scale,
             ),
         )
         mutex_l0c_dk.unlock(pipe=tla.pipes.FIX)
-        dv_offset = dv_head_base + token_offset * tla.as_numeric(
-            tiling_data.dv_tok_stride
-        ).to(tla.Int64)
+        dv_offset = dv_head_base + token_offset * tla.as_numeric(tiling_data.dv_tok_stride).to(tla.Int64)
         dv_layout = tla.make_layout(
             tla.make_shape(tile_size, head_dim),
             tla.make_stride(tiling_data.dv_tok_stride, 1),
@@ -1309,9 +1149,7 @@ def publish_kv_gradients(
         mutex_l0c_dv.lock(pipe=tla.pipes.FIX)
         tla.copy(
             tla.make_tensor(gm_dv.ptr + dv_offset, dv_layout),
-            tla.make_tensor_like(
-                l0c_dv_ptr, tla.make_tensor(l0c_dv_ptr, kv_layout), tla.arch.L0Clayout
-            ),
+            tla.make_tensor_like(l0c_dv_ptr, tla.make_tensor(l0c_dv_ptr, kv_layout), tla.arch.L0Clayout),
             tla.params.CopyL0C2DstParams(),
         )
         mutex_l0c_dv.unlock(pipe=tla.pipes.FIX)
@@ -1320,18 +1158,14 @@ def publish_kv_gradients(
         mutex_l0c_dk.lock(pipe=tla.pipes.FIX)
         tla.copy(
             tla.make_tensor(gm_dk_acc.ptr + kv_acc_offset, kv_layout),
-            tla.make_tensor_like(
-                l0c_dk_ptr, tla.make_tensor(l0c_dk_ptr, kv_layout), tla.arch.L0Clayout
-            ),
+            tla.make_tensor_like(l0c_dk_ptr, tla.make_tensor(l0c_dk_ptr, kv_layout), tla.arch.L0Clayout),
             tla.params.CopyL0C2DstParams(),
         )
         mutex_l0c_dk.unlock(pipe=tla.pipes.FIX)
         mutex_l0c_dv.lock(pipe=tla.pipes.FIX)
         tla.copy(
             tla.make_tensor(gm_dv_acc.ptr + kv_acc_offset, kv_layout),
-            tla.make_tensor_like(
-                l0c_dv_ptr, tla.make_tensor(l0c_dv_ptr, kv_layout), tla.arch.L0Clayout
-            ),
+            tla.make_tensor_like(l0c_dv_ptr, tla.make_tensor(l0c_dv_ptr, kv_layout), tla.arch.L0Clayout),
             tla.params.CopyL0C2DstParams(),
         )
         mutex_l0c_dv.unlock(pipe=tla.pipes.FIX)
@@ -1469,24 +1303,12 @@ def mm345(
         tla.make_stride(tile_size, 1),
         origin_shape=tla.make_shape(kv_token_count, q_token_count),
     )
-    l1_k = tla.make_tensor_like(
-        l1_k_ptr, tla.make_tensor(l1_k_ptr, kv_tile_layout), tla.arch.zN
-    )
-    l1_ds = tla.make_tensor_like(
-        l1_ds_ptr, tla.make_tensor(l1_ds_ptr, score_tile_layout), tla.arch.zN
-    )
-    l1_p_transpose = tla.make_tensor_like(
-        l1_p_ptr, tla.make_tensor(l1_p_ptr, score_transpose_layout), tla.arch.nZ
-    )
-    l1_ds_transpose = tla.make_tensor_like(
-        l1_ds_ptr, tla.make_tensor(l1_ds_ptr, score_transpose_layout), tla.arch.nZ
-    )
-    l1_q_operand_b = tla.make_tensor_like(
-        l1_q_ptr, tla.make_tensor(l1_q_ptr, q_tile_layout), tla.arch.zN
-    )
-    l1_dy_operand_b = tla.make_tensor_like(
-        l1_dy_ptr, tla.make_tensor(l1_dy_ptr, q_tile_layout), tla.arch.zN
-    )
+    l1_k = tla.make_tensor_like(l1_k_ptr, tla.make_tensor(l1_k_ptr, kv_tile_layout), tla.arch.zN)
+    l1_ds = tla.make_tensor_like(l1_ds_ptr, tla.make_tensor(l1_ds_ptr, score_tile_layout), tla.arch.zN)
+    l1_p_transpose = tla.make_tensor_like(l1_p_ptr, tla.make_tensor(l1_p_ptr, score_transpose_layout), tla.arch.nZ)
+    l1_ds_transpose = tla.make_tensor_like(l1_ds_ptr, tla.make_tensor(l1_ds_ptr, score_transpose_layout), tla.arch.nZ)
+    l1_q_operand_b = tla.make_tensor_like(l1_q_ptr, tla.make_tensor(l1_q_ptr, q_tile_layout), tla.arch.zN)
+    l1_dy_operand_b = tla.make_tensor_like(l1_dy_ptr, tla.make_tensor(l1_dy_ptr, q_tile_layout), tla.arch.zN)
     if l1_slot == 0:
         tla.cross_core_wait_flag(flag_p_ds_l1_slot_0, tla.pipes.MTE1)
     elif l1_slot == 1:
@@ -1501,17 +1323,11 @@ def mm345(
         mutex_l0_operands_0.lock(pipe=tla.pipes.MTE1)
     else:
         mutex_l0_operands_1.lock(pipe=tla.pipes.MTE1)
-    l0a_operand = tla.make_tensor_like(
-        l0a_ptr + operand_slot * tile_size * head_dim, l1_ds, tla.arch.zN
-    )
-    l0b_operand = tla.make_tensor_like(
-        l0b_ptr + operand_slot * tile_size * head_dim, l1_k, tla.arch.nZ
-    )
+    l0a_operand = tla.make_tensor_like(l0a_ptr + operand_slot * tile_size * head_dim, l1_ds, tla.arch.zN)
+    l0b_operand = tla.make_tensor_like(l0b_ptr + operand_slot * tile_size * head_dim, l1_k, tla.arch.nZ)
     l0c_result = tla.make_tensor_like(
         l0c_mm123_ptr + mm123_slot * tile_size * tile_size,
-        tla.make_tensor(
-            l0c_mm123_ptr + mm123_slot * tile_size * tile_size, q_tile_layout
-        ),
+        tla.make_tensor(l0c_mm123_ptr + mm123_slot * tile_size * tile_size, q_tile_layout),
         tla.arch.L0Clayout,
     )
     tla.copy(l0a_operand, l1_ds)
@@ -1544,9 +1360,7 @@ def mm345(
         mutex_l0c_mm123_pong.lock(pipe=tla.pipes.FIX)
     dq_l0c_tile = tla.make_tensor_like(
         l0c_mm123_ptr + mm123_slot * tile_size * tile_size,
-        tla.make_tensor(
-            l0c_mm123_ptr + mm123_slot * tile_size * tile_size, q_tile_layout
-        ),
+        tla.make_tensor(l0c_mm123_ptr + mm123_slot * tile_size * tile_size, q_tile_layout),
         tla.arch.L0Clayout,
     )
     if first_q_contribution:
@@ -1592,9 +1406,7 @@ def mm345(
     else:
         mutex_l0_operands_1.lock(pipe=tla.pipes.CUBE)
     mutex_l0c_dk.lock(pipe=tla.pipes.CUBE)
-    tla.mmad(
-        l0c_result, l0a_operand, l0b_operand, init_c=reduction_step == first_q_step
-    )
+    tla.mmad(l0c_result, l0a_operand, l0b_operand, init_c=reduction_step == first_q_step)
     mutex_l0c_dk.unlock(pipe=tla.pipes.CUBE)
     if operand_slot == 0:
         mutex_l0_operands_0.unlock(pipe=tla.pipes.CUBE)
@@ -1643,9 +1455,7 @@ def mm345(
     else:
         mutex_l0_operands_1.lock(pipe=tla.pipes.CUBE)
     mutex_l0c_dv.lock(pipe=tla.pipes.CUBE)
-    tla.mmad(
-        l0c_result, l0a_operand, l0b_operand, init_c=reduction_step == first_q_step
-    )
+    tla.mmad(l0c_result, l0a_operand, l0b_operand, init_c=reduction_step == first_q_step)
     mutex_l0c_dv.unlock(pipe=tla.pipes.CUBE)
     if operand_slot == 0:
         mutex_l0_operands_0.unlock(pipe=tla.pipes.CUBE)
@@ -1690,9 +1500,7 @@ def _compute_delta_tiles(
     pre_tile_rows = 64
     pre_aiv_id = tla.arch.block_idx() * 2 + tla.arch.sub_block_idx()
     pre_aiv_count = tla.arch.block_num() * 2
-    total_delta_rows = (
-        tiling_data.batch * tiling_data.num_q_heads * tiling_data.actual_q
-    )
+    total_delta_rows = tiling_data.batch * tiling_data.num_q_heads * tiling_data.actual_q
     for pre_tile_idx in tla.range(
         pre_aiv_id,
         (total_delta_rows + pre_tile_rows - 1) // pre_tile_rows,
@@ -1718,18 +1526,14 @@ def _compute_delta_tiles(
             tla.copy(
                 ub_pre_dy,
                 tla.make_tensor(
-                    gm_dy.ptr
-                    + pre_row_start.to(tla.Int64)
-                    * tla.as_numeric(head_dim).to(tla.Int64),
+                    gm_dy.ptr + pre_row_start.to(tla.Int64) * tla.as_numeric(head_dim).to(tla.Int64),
                     pre_input_layout,
                 ),
             )
             tla.copy(
                 ub_pre_out,
                 tla.make_tensor(
-                    gm_out.ptr
-                    + pre_row_start.to(tla.Int64)
-                    * tla.as_numeric(head_dim).to(tla.Int64),
+                    gm_out.ptr + pre_row_start.to(tla.Int64) * tla.as_numeric(head_dim).to(tla.Int64),
                     pre_input_layout,
                 ),
             )
@@ -1781,17 +1585,14 @@ def _compute_delta_tiles(
                     tla.make_coord(pre_row_idx, 0),
                 ).store(
                     delta_sum,
-                    params=tla.params.NormalStoreParams(
-                        store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32
-                    ),
+                    params=tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32),
                 )
         mutex_delta_pre.unlock(pipe=tla.pipes.VECTOR)
         mutex_delta_pre.lock(pipe=tla.pipes.MTE3)
         with tla.vec.func(mode="simd"):
             tla.copy(
                 tla.make_tensor(
-                    gm_delta.ptr
-                    + pre_row_start.to(tla.Int64) * tla.as_numeric(8).to(tla.Int64),
+                    gm_delta.ptr + pre_row_start.to(tla.Int64) * tla.as_numeric(8).to(tla.Int64),
                     pre_delta_layout,
                 ),
                 ub_pre_delta,
@@ -1823,18 +1624,14 @@ def _zero_empty_gradient_partials(
             zero_tile = tla.make_tensor(ub_zero_ptr, zero_layout)
             pre_nblk = tla.arch.block_num()
             pre_blk = tla.arch.block_idx()
-            pre_dq_tasks = (
-                pre_kv_partition_count * tiling_data.batch * tiling_data.num_q_heads
-            )
+            pre_dq_tasks = pre_kv_partition_count * tiling_data.batch * tiling_data.num_q_heads
             for task in tla.range(pre_blk, pre_dq_tasks, pre_nblk):
                 p = task // (tiling_data.batch * tiling_data.num_q_heads)
                 rem = task - p * tiling_data.batch * tiling_data.num_q_heads
                 bi = rem // tiling_data.num_q_heads
                 hq = rem - bi * tiling_data.num_q_heads
                 p0 = p * pre_kv_tile_count // pre_kv_partition_count
-                qlo_p = _first_visible_q_tile(
-                    p0, pre_delta, pre_q_tile_count, tile_size
-                )
+                qlo_p = _first_visible_q_tile(p0, pre_delta, pre_q_tile_count, tile_size)
                 for t in tla.range(qlo_p):
                     z_off = (
                         p.to(tla.Int64)
@@ -1842,8 +1639,7 @@ def _zero_empty_gradient_partials(
                         * tla.as_numeric(tiling_data.num_q_heads).to(tla.Int64)
                         * tla.as_numeric(tiling_data.actual_q).to(tla.Int64)
                         + (
-                            bi.to(tla.Int64)
-                            * tla.as_numeric(tiling_data.num_q_heads).to(tla.Int64)
+                            bi.to(tla.Int64) * tla.as_numeric(tiling_data.num_q_heads).to(tla.Int64)
                             + tla.as_numeric(hq).to(tla.Int64)
                         )
                         * tla.as_numeric(tiling_data.actual_q).to(tla.Int64)
@@ -1877,9 +1673,7 @@ def _zero_empty_gradient_partials(
                 * tla.as_numeric(tiling_data.actual_k).to(tla.Int64)
                 * tla.as_numeric(tile_size).to(tla.Int64)
             )
-            pre_dkv_tasks = (
-                pre_q_partition_count * tiling_data.batch * tiling_data.num_kv_heads
-            )
+            pre_dkv_tasks = pre_q_partition_count * tiling_data.batch * tiling_data.num_kv_heads
             if tla.const_expr(tiling_data.direct_kv):
                 pre_dkv_tasks = 0
             for dtask in tla.range(pre_blk, pre_dkv_tasks, pre_nblk):
@@ -1890,9 +1684,7 @@ def _zero_empty_gradient_partials(
                 q_shard_start = r * pre_rows_per_kv // pre_q_partition_count
                 q_shard_end = (r + 1) * pre_rows_per_kv // pre_q_partition_count
                 for et in tla.range(pre_kv_tile_count):
-                    qlo_t = _first_visible_q_tile(
-                        et, pre_delta, pre_q_tile_count, tile_size
-                    )
+                    qlo_t = _first_visible_q_tile(et, pre_delta, pre_q_tile_count, tile_size)
                     h_begin = q_shard_start // pre_q_tile_count
                     h_end = (q_shard_end - 1) // pre_q_tile_count
                     f_end = min(q_shard_end, (h_begin + 1) * pre_q_tile_count)
@@ -1902,17 +1694,9 @@ def _zero_empty_gradient_partials(
                     )
                     last_head_tile_count = 0
                     if h_end > h_begin:
-                        last_head_tile_count = max(
-                            0, q_shard_end - (h_end * pre_q_tile_count + qlo_t)
-                        )
-                    middle_head_tile_count = max(0, h_end - h_begin - 1) * max(
-                        0, pre_q_tile_count - qlo_t
-                    )
-                    visible_q_tile_count = (
-                        first_head_tile_count
-                        + middle_head_tile_count
-                        + last_head_tile_count
-                    )
+                        last_head_tile_count = max(0, q_shard_end - (h_end * pre_q_tile_count + qlo_t))
+                    middle_head_tile_count = max(0, h_end - h_begin - 1) * max(0, pre_q_tile_count - qlo_t)
+                    visible_q_tile_count = first_head_tile_count + middle_head_tile_count + last_head_tile_count
                     r_empty = 0
                     if visible_q_tile_count == 0:
                         r_empty = 1
@@ -1923,12 +1707,9 @@ def _zero_empty_gradient_partials(
                             tla.make_stride(tile_size, 1),
                             origin_shape=tla.make_shape(t_rows, tile_size),
                         )
-                        t_off = r.to(tla.Int64) * tla.as_numeric(pre_rstride).to(
-                            tla.Int64
-                        ) + (
+                        t_off = r.to(tla.Int64) * tla.as_numeric(pre_rstride).to(tla.Int64) + (
                             (
-                                ebi.to(tla.Int64)
-                                * tla.as_numeric(tiling_data.num_kv_heads).to(tla.Int64)
+                                ebi.to(tla.Int64) * tla.as_numeric(tiling_data.num_kv_heads).to(tla.Int64)
                                 + tla.as_numeric(ehkv).to(tla.Int64)
                             )
                             * tla.as_numeric(tiling_data.actual_k).to(tla.Int64)
@@ -1980,11 +1761,7 @@ def _reduce_gradient_tiles(
 ):
     post_aiv_id = tla.arch.block_idx() * 2 + tla.arch.sub_block_idx()
     post_aiv_count = tla.arch.block_num() * 2
-    dq_post_tile_count = (
-        tiling_data.batch
-        * tiling_data.num_q_heads
-        * ((tiling_data.actual_q + 63) // 64)
-    )
+    dq_post_tile_count = tiling_data.batch * tiling_data.num_q_heads * ((tiling_data.actual_q + 63) // 64)
     for dq_post_tile_idx in tla.range(post_aiv_id, dq_post_tile_count, post_aiv_count):
         _reduce_gradient_shards(
             gm_dq_acc.ptr,
@@ -2011,20 +1788,14 @@ def _reduce_gradient_tiles(
             reduce_output,
         )
     if tiling_data.q_partition != 1:
-        dk_grad_tile_count = (
-            tiling_data.batch
-            * tiling_data.num_kv_heads
-            * ((tiling_data.actual_k + 63) // 64)
-        )
+        dk_grad_tile_count = tiling_data.batch * tiling_data.num_kv_heads * ((tiling_data.actual_k + 63) // 64)
         dk_grad_slice_stride = (
             tiling_data.batch.to(tla.Int64)
             * tla.as_numeric(tiling_data.num_kv_heads).to(tla.Int64)
             * tla.as_numeric(tiling_data.actual_k).to(tla.Int64)
             * tla.as_numeric(128).to(tla.Int64)
         )
-        for dk_grad_tile_idx in tla.range(
-            post_aiv_id, dk_grad_tile_count, post_aiv_count
-        ):
+        for dk_grad_tile_idx in tla.range(post_aiv_id, dk_grad_tile_count, post_aiv_count):
             _reduce_gradient_shards(
                 gm_dk_acc.ptr,
                 gm_dk.ptr,
@@ -2073,7 +1844,7 @@ def _reduce_gradient_tiles(
 
 
 @tla.kernel(core_ratio=tla.arch.C1V2)
-def flash_attention_score_grad_batch_consistent_kernel(
+def flash_attention_score_grad_batch_invariant_kernel(
     gm_q: tla.Tensor,
     gm_k: tla.Tensor,
     gm_v: tla.Tensor,
@@ -2100,46 +1871,22 @@ def flash_attention_score_grad_batch_consistent_kernel(
     io_dtype = gm_q.ptr.dtype
     q_tile_count = (tiling_data.actual_q + tile_size - 1) // tile_size
     kv_tile_count = (tiling_data.actual_k + tile_size - 1) // tile_size
-    l1_q_storage = tla.allocate(
-        l1_slots * tile_size * head_dim, io_dtype, tla.AddressSpace.l1, 512
-    )
-    l1_dy_storage = tla.allocate(
-        l1_slots * tile_size * head_dim, io_dtype, tla.AddressSpace.l1, 512
-    )
-    l1_k_storage = tla.allocate(
-        2 * tile_size * head_dim, io_dtype, tla.AddressSpace.l1, 512
-    )
-    l1_v_storage = tla.allocate(
-        2 * tile_size * head_dim, io_dtype, tla.AddressSpace.l1, 512
-    )
-    l1_p_storage = tla.allocate(
-        l1_slots * tile_size * tile_size, io_dtype, tla.AddressSpace.l1, 512
-    )
-    l1_ds_storage = tla.allocate(
-        l1_slots * tile_size * tile_size, io_dtype, tla.AddressSpace.l1, 512
-    )
-    l0a_ptr = tla.allocate(
-        2 * tile_size * head_dim, io_dtype, tla.AddressSpace.l0a, 512
-    )
-    l0b_ptr = tla.allocate(
-        2 * tile_size * head_dim, io_dtype, tla.AddressSpace.l0b, 512
-    )
-    l0c_mm123_ptr = tla.allocate(
-        2 * tile_size * tile_size, accumulator_dtype, tla.AddressSpace.l0c, 1024
-    )
-    l0c_dk_ptr = tla.allocate(
-        tile_size * head_dim, accumulator_dtype, tla.AddressSpace.l0c, 1024
-    )
-    l0c_dv_ptr = tla.allocate(
-        tile_size * head_dim, accumulator_dtype, tla.AddressSpace.l0c, 1024
-    )
+    l1_q_storage = tla.allocate(l1_slots * tile_size * head_dim, io_dtype, tla.AddressSpace.l1, 512)
+    l1_dy_storage = tla.allocate(l1_slots * tile_size * head_dim, io_dtype, tla.AddressSpace.l1, 512)
+    l1_k_storage = tla.allocate(2 * tile_size * head_dim, io_dtype, tla.AddressSpace.l1, 512)
+    l1_v_storage = tla.allocate(2 * tile_size * head_dim, io_dtype, tla.AddressSpace.l1, 512)
+    l1_p_storage = tla.allocate(l1_slots * tile_size * tile_size, io_dtype, tla.AddressSpace.l1, 512)
+    l1_ds_storage = tla.allocate(l1_slots * tile_size * tile_size, io_dtype, tla.AddressSpace.l1, 512)
+    l0a_ptr = tla.allocate(2 * tile_size * head_dim, io_dtype, tla.AddressSpace.l0a, 512)
+    l0b_ptr = tla.allocate(2 * tile_size * head_dim, io_dtype, tla.AddressSpace.l0b, 512)
+    l0c_mm123_ptr = tla.allocate(2 * tile_size * tile_size, accumulator_dtype, tla.AddressSpace.l0c, 1024)
+    l0c_dk_ptr = tla.allocate(tile_size * head_dim, accumulator_dtype, tla.AddressSpace.l0c, 1024)
+    l0c_dv_ptr = tla.allocate(tile_size * head_dim, accumulator_dtype, tla.AddressSpace.l0c, 1024)
     # UB reuse follows the PRE/MAIN/POST barriers. QK storage holds PRE delta
     # and zero tiles, then the POST accumulator. P storage holds PRE dY
     # and the POST output staging tile. dP storage stages POST inputs, and
     # dS storage holds the PRE attention output.
-    ub_qk_ptr = tla.allocate(
-        tile_size * tile_size, accumulator_dtype, tla.AddressSpace.ub, 512
-    )
+    ub_qk_ptr = tla.allocate(tile_size * tile_size, accumulator_dtype, tla.AddressSpace.ub, 512)
     ub_dp_storage = tla.allocate(
         score_slots * vector_rows * tile_size,
         accumulator_dtype,
@@ -2147,19 +1894,11 @@ def flash_attention_score_grad_batch_consistent_kernel(
         512,
     )
     ub_p_ptr = tla.allocate(tile_size * tile_size, io_dtype, tla.AddressSpace.ub, 512)
-    ub_ds_storage = tla.allocate(
-        score_slots * vector_rows * tile_size, io_dtype, tla.AddressSpace.ub, 512
-    )
+    ub_ds_storage = tla.allocate(score_slots * vector_rows * tile_size, io_dtype, tla.AddressSpace.ub, 512)
     ub_ds_ptr = ub_ds_storage
-    ub_softmax_max_ptr = tla.allocate(
-        score_slots * vector_rows * 8, accumulator_dtype, tla.AddressSpace.ub, 512
-    )
-    ub_softmax_sum_ptr = tla.allocate(
-        score_slots * vector_rows * 8, accumulator_dtype, tla.AddressSpace.ub, 512
-    )
-    ub_main_delta_ptr = tla.allocate(
-        score_slots * vector_rows * 8, accumulator_dtype, tla.AddressSpace.ub, 512
-    )
+    ub_softmax_max_ptr = tla.allocate(score_slots * vector_rows * 8, accumulator_dtype, tla.AddressSpace.ub, 512)
+    ub_softmax_sum_ptr = tla.allocate(score_slots * vector_rows * 8, accumulator_dtype, tla.AddressSpace.ub, 512)
+    ub_main_delta_ptr = tla.allocate(score_slots * vector_rows * 8, accumulator_dtype, tla.AddressSpace.ub, 512)
     mutex_l1_input_0 = tla.mutex("l1_input_0", id=0)
     mutex_l1_input_1 = tla.mutex("l1_input_1", id=9)
     mutex_l1_input_2 = tla.mutex("l1_input_2", id=10)
@@ -2267,11 +2006,7 @@ def flash_attention_score_grad_batch_consistent_kernel(
         mutex_l0c_dv=mutex_l0c_dv,
     )
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         _compute_delta_tiles(
             gm_dy,
             gm_out,
@@ -2305,12 +2040,7 @@ def flash_attention_score_grad_batch_consistent_kernel(
     q_tiles_per_kv_head = tiling_data.group * q_tile_count
     kv_partition_count = tiling_data.kv_partition
     q_partition_count = tiling_data.q_partition
-    owner_count = (
-        tiling_data.batch
-        * tiling_data.num_kv_heads
-        * kv_partition_count
-        * q_partition_count
-    )
+    owner_count = tiling_data.batch * tiling_data.num_kv_heads * kv_partition_count * q_partition_count
     dq_shard_stride = (
         tiling_data.batch.to(tla.Int64)
         * tla.as_numeric(tiling_data.num_q_heads).to(tla.Int64)
@@ -2363,33 +2093,21 @@ def flash_attention_score_grad_batch_consistent_kernel(
             v_head_base = batch_offset * tla.as_numeric(tiling_data.v_batch_stride).to(
                 tla.Int64
             ) + kv_head_offset * tla.as_numeric(tiling_data.v_head_stride).to(tla.Int64)
-            q_batch_base = batch_offset * tla.as_numeric(tiling_data.q_batch_stride).to(
-                tla.Int64
-            )
-            dy_batch_base = batch_offset * tla.as_numeric(
-                tiling_data.dy_batch_stride
-            ).to(tla.Int64)
-            stats_batch_head = batch_offset * tla.as_numeric(
-                tiling_data.num_q_heads
-            ).to(tla.Int64)
+            q_batch_base = batch_offset * tla.as_numeric(tiling_data.q_batch_stride).to(tla.Int64)
+            dy_batch_base = batch_offset * tla.as_numeric(tiling_data.dy_batch_stride).to(tla.Int64)
+            stats_batch_head = batch_offset * tla.as_numeric(tiling_data.num_q_heads).to(tla.Int64)
             first_q_head = kv_head_idx * tiling_data.group
-            dq_shard_offset = owner_kv_shard.to(tla.Int64) * tla.as_numeric(
-                dq_shard_stride
-            ).to(tla.Int64)
+            dq_shard_offset = owner_kv_shard.to(tla.Int64) * tla.as_numeric(dq_shard_stride).to(tla.Int64)
             dk_head_base = tla.Int64(0)
             dv_head_base = tla.Int64(0)
             dkv_acc_base = tla.Int64(0)
             if tla.const_expr(tiling_data.direct_kv):
-                dk_head_base = batch_offset * tla.as_numeric(
-                    tiling_data.dk_batch_stride
-                ).to(tla.Int64) + kv_head_offset * tla.as_numeric(
-                    tiling_data.dk_head_stride
-                ).to(tla.Int64)
-                dv_head_base = batch_offset * tla.as_numeric(
-                    tiling_data.dv_batch_stride
-                ).to(tla.Int64) + kv_head_offset * tla.as_numeric(
-                    tiling_data.dv_head_stride
-                ).to(tla.Int64)
+                dk_head_base = batch_offset * tla.as_numeric(tiling_data.dk_batch_stride).to(
+                    tla.Int64
+                ) + kv_head_offset * tla.as_numeric(tiling_data.dk_head_stride).to(tla.Int64)
+                dv_head_base = batch_offset * tla.as_numeric(tiling_data.dv_batch_stride).to(
+                    tla.Int64
+                ) + kv_head_offset * tla.as_numeric(tiling_data.dv_head_stride).to(tla.Int64)
             else:
                 dkv_acc_base = owner_q_shard.to(tla.Int64) * dk_partial_stride + (
                     owner_head_group.to(tla.Int64)
@@ -2417,9 +2135,7 @@ def flash_attention_score_grad_batch_consistent_kernel(
                 kv_l1_slot = (kv_parity + kv_local) % 2
                 qlo_tile = 0
                 if tla.const_expr(tiling_data.prune_causal):
-                    qlo_tile = _first_visible_q_tile(
-                        kv_tile_idx, causal_offset, q_tile_count, tile_size
-                    )
+                    qlo_tile = _first_visible_q_tile(kv_tile_idx, causal_offset, q_tile_count, tile_size)
                 first_valid_q = max(owner_q_start, head_begin * q_tile_count + qlo_tile)
                 if first_valid_q >= min(owner_q_end, (head_begin + 1) * q_tile_count):
                     first_valid_q = (head_begin + 1) * q_tile_count + qlo_tile
@@ -2453,33 +2169,27 @@ def flash_attention_score_grad_batch_consistent_kernel(
                         seg_start = max(owner_q_start, q_head_tile_start + qlo_tile)
                         seg_end = min(owner_q_end, q_head_tile_start + q_tile_count)
                         q_head_offset = (first_q_head + h).to(tla.Int64)
-                        q_head_base = q_batch_base + q_head_offset * tla.as_numeric(
-                            tiling_data.q_head_stride
-                        ).to(tla.Int64)
-                        dy_head_base = dy_batch_base + q_head_offset * tla.as_numeric(
-                            tiling_data.dy_head_stride
-                        ).to(tla.Int64)
-                        stats_head_row = (
-                            stats_batch_head + q_head_offset
-                        ) * tla.as_numeric(tiling_data.actual_q).to(tla.Int64)
+                        q_head_base = q_batch_base + q_head_offset * tla.as_numeric(tiling_data.q_head_stride).to(
+                            tla.Int64
+                        )
+                        dy_head_base = dy_batch_base + q_head_offset * tla.as_numeric(tiling_data.dy_head_stride).to(
+                            tla.Int64
+                        )
+                        stats_head_row = (stats_batch_head + q_head_offset) * tla.as_numeric(tiling_data.actual_q).to(
+                            tla.Int64
+                        )
                         for flat_q_tile_idx in tla.range(seg_start, seg_end):
-                            q_token_start = (
-                                flat_q_tile_idx - q_head_tile_start
-                            ) * tile_size
-                            q_token_count = min(
-                                tile_size, tiling_data.actual_q - q_token_start
-                            )
+                            q_token_start = (flat_q_tile_idx - q_head_tile_start) * tile_size
+                            q_token_count = min(tile_size, tiling_data.actual_q - q_token_start)
                             q_token_offset = q_token_start.to(tla.Int64)
-                            q_offset = q_head_base + q_token_offset * tla.as_numeric(
-                                tiling_data.q_tok_stride
-                            ).to(tla.Int64)
-                            dy_offset = dy_head_base + q_token_offset * tla.as_numeric(
-                                tiling_data.dy_tok_stride
-                            ).to(tla.Int64)
-                            stats_tile_row = stats_head_row + q_token_offset
-                            dq_acc_offset = (
-                                dq_shard_offset + stats_tile_row * tla.Int64(head_dim)
+                            q_offset = q_head_base + q_token_offset * tla.as_numeric(tiling_data.q_tok_stride).to(
+                                tla.Int64
                             )
+                            dy_offset = dy_head_base + q_token_offset * tla.as_numeric(tiling_data.dy_tok_stride).to(
+                                tla.Int64
+                            )
+                            stats_tile_row = stats_head_row + q_token_offset
+                            dq_acc_offset = dq_shard_offset + stats_tile_row * tla.Int64(head_dim)
                             score_tile = _ScoreTile(
                                 kv_l1_slot=kv_l1_slot,
                                 kv_token_start=kv_token_start,
@@ -2542,10 +2252,7 @@ def flash_attention_score_grad_batch_consistent_kernel(
                                 maximum_q = q_tile_count - 1
                                 if head_begin == head_end:
                                     maximum_q = (owner_q_end - 1) % q_tile_count
-                                if (
-                                    kv_local + 1 < owner_kv_count
-                                    and next_qlo <= maximum_q
-                                ):
+                                if kv_local + 1 < owner_kv_count and next_qlo <= maximum_q:
                                     with tla.cube():
                                         next_kv_start = kv_token_start + tile_size
                                         next_kv_count = min(
@@ -2655,21 +2362,10 @@ def _validate_inputs(query, key, value, dy, keep_prob, sparse_mode, input_layout
         raise ValueError("keep_prob must be 1.0")
     if query.dtype not in (torch.float16, torch.bfloat16):
         raise ValueError("query dtype must be fp16 or bf16")
-    if (
-        key.dtype != query.dtype
-        or value.dtype != query.dtype
-        or dy.dtype != query.dtype
-    ):
+    if key.dtype != query.dtype or value.dtype != query.dtype or dy.dtype != query.dtype:
         raise ValueError("all input tensors must share dtype")
-    if any(
-        (
-            tensor.ndim != 4 or tensor.device != query.device
-            for tensor in (key, value, dy)
-        )
-    ):
-        raise ValueError(
-            "query, key, value and dy must be rank-4 tensors on the same device"
-        )
+    if any((tensor.ndim != 4 or tensor.device != query.device for tensor in (key, value, dy))):
+        raise ValueError("query, key, value and dy must be rank-4 tensors on the same device")
     if dy.shape != query.shape or key.shape != value.shape:
         raise ValueError("dy must match query and value must match key")
     if any((size == 0 for size in (*query.shape, *key.shape))):
@@ -2703,17 +2399,11 @@ def _select_logical_partitions(num_kv_heads, group, q_seq_len, kv_seq_len, spars
     q_task_total = group * q_blocks
     kv_owners_per_sample = max(1, num_kv_heads * kv_partition)
     max_q_shards = max(1, q_task_total // 2)
-    target_q_shards = (
-        logical_parallelism + kv_owners_per_sample - 1
-    ) // kv_owners_per_sample
+    target_q_shards = (logical_parallelism + kv_owners_per_sample - 1) // kv_owners_per_sample
     base_q_partition_count = max(1, min(target_q_shards, max_q_shards))
     q_partition = base_q_partition_count
     mirror_owners = False
-    if (
-        sparse_mode == 3
-        and q_task_total > logical_parallelism
-        and q_seq_len == kv_seq_len
-    ):
+    if sparse_mode == 3 and q_task_total > logical_parallelism and q_seq_len == kv_seq_len:
         candidate_q_partition = min(2 * base_q_partition_count, max_q_shards)
         if candidate_q_partition * kv_partition % 2 == 0:
             q_partition = candidate_q_partition
@@ -2740,13 +2430,9 @@ def _run_backward(
     _validate_inputs(query, key, value, dy, keep_prob, sparse_mode, input_layout)
     # The causal predicate uses token positions. The mask argument is an API compatibility input.
     if sparse_mode == 3 and (
-        atten_mask is None
-        or atten_mask.shape != (2048, 2048)
-        or atten_mask.dtype not in (torch.bool, torch.uint8)
+        atten_mask is None or atten_mask.shape != (2048, 2048) or atten_mask.dtype not in (torch.bool, torch.uint8)
     ):
-        raise ValueError(
-            "sparse_mode=3 requires a 2048 x 2048 bool or uint8 causal mask"
-        )
+        raise ValueError("sparse_mode=3 requires a 2048 x 2048 bool or uint8 causal mask")
     if sparse_mode == 0 and atten_mask is not None:
         raise ValueError("sparse_mode=0 requires atten_mask=None")
     layout = int(input_layout)
@@ -2755,21 +2441,10 @@ def _run_backward(
     original_head_dim = query.size(-1)
     if any((tensor is None for tensor in (softmax_max, softmax_sum, attention_in))):
         raise ValueError("softmax_max, softmax_sum and attention_in are required")
-    if (
-        attention_in.shape != query.shape
-        or attention_in.dtype != query.dtype
-        or attention_in.device != query.device
-    ):
+    if attention_in.shape != query.shape or attention_in.dtype != query.dtype or attention_in.device != query.device:
         raise ValueError("attention_in must match query shape, dtype and device")
-    if any(
-        (
-            tensor.device != query.device or tensor.dtype != torch.float32
-            for tensor in (softmax_max, softmax_sum)
-        )
-    ):
-        raise ValueError(
-            "softmax_max and softmax_sum must be FP32 tensors on the query device"
-        )
+    if any((tensor.device != query.device or tensor.dtype != torch.float32 for tensor in (softmax_max, softmax_sum))):
+        raise ValueError("softmax_max and softmax_sum must be FP32 tensors on the query device")
 
     def pad_head(tensor, amount):
         if compile_only:
@@ -2810,21 +2485,14 @@ def _run_backward(
         raise ValueError("N1 must be divisible by N2")
     group = num_q_heads // num_kv_heads
     expected_stats_shape = (batch_size, num_q_heads, actual_q, 8)
-    if any(
-        (
-            tuple(tensor.shape) != expected_stats_shape
-            for tensor in (softmax_max, softmax_sum)
-        )
-    ):
+    if any((tuple(tensor.shape) != expected_stats_shape for tensor in (softmax_max, softmax_sum))):
         raise ValueError("softmax_max and softmax_sum must have shape (B, N1, Sq, 8)")
     if scale is None:
         scale = 1.0
     scale = float(scale)
     device = query.device
     dtype = query.dtype
-    device_index = (
-        device.index if device.index is not None else torch.npu.current_device()
-    )
+    device_index = device.index if device.index is not None else torch.npu.current_device()
     props = torch.npu.get_device_properties(device_index)
     cube_cores = max(1, int(props.cube_core_num))
     dq = torch.empty(dq_shape, dtype=dtype, device=device)
@@ -2844,9 +2512,7 @@ def _run_backward(
     )
     dk_accumulator = torch.empty(
         (
-            1
-            if q_partition == 1
-            else q_partition * batch_size * num_kv_heads * actual_k,
+            1 if q_partition == 1 else q_partition * batch_size * num_kv_heads * actual_k,
             128,
         ),
         dtype=torch.float32,
@@ -2889,12 +2555,8 @@ def _run_backward(
         dv_head_stride=int(v_strides[1]),
         dv_tok_stride=int(v_strides[2]),
     )
-    delta_workspace = torch.empty(
-        (batch_size * num_q_heads * actual_q, 8), dtype=torch.float32, device=device
-    )
-    launch_blocks = min(
-        batch_size * num_kv_heads * kv_partition * q_partition, cube_cores
-    )
+    delta_workspace = torch.empty((batch_size * num_q_heads * actual_q, 8), dtype=torch.float32, device=device)
+    launch_blocks = min(batch_size * num_kv_heads * kv_partition * q_partition, cube_cores)
     main_args = (
         _make_tla_tensor(query),
         _make_tla_tensor(key),
@@ -2914,9 +2576,7 @@ def _run_backward(
     main_args = main_args + (tiling_data,)
     # Scale is a runtime scalar supplied in main_args on every launch.
     tiling_key = tuple(
-        (name, getattr(tiling_data, name))
-        for name in tiling_data.__dataclass_fields__
-        if name != "scale"
+        (name, getattr(tiling_data, name)) for name in tiling_data.__dataclass_fields__ if name != "scale"
     )
     shape_key = (
         tuple((int(v) for v in query.shape))
@@ -2955,9 +2615,7 @@ def _run_backward(
         tensor_metadata,
     )
     with torch.npu.device(device_index):
-        main_artifact = _compiled_for(
-            flash_attention_score_grad_batch_consistent_kernel, signature, main_args
-        )
+        main_artifact = _compiled_for(flash_attention_score_grad_batch_invariant_kernel, signature, main_args)
         if compile_only:
             return None
         main_artifact(*main_args, block_num=launch_blocks)
@@ -3004,40 +2662,27 @@ def run(
     sink=None,
     _compile_only=False,
 ):
-    """Batch-consistent attention backward with the torch_npu argument schema."""
+    """Batch-invariant attention backward with the torch_npu argument schema."""
     if input_layout not in ("BNSD", "BSND"):
         raise ValueError("input_layout must be BNSD or BSND")
     layout = _Layout_BNSD if input_layout == "BNSD" else _Layout_BSND
     if query.ndim != 4 or head_num != query.shape[1 if layout == _Layout_BNSD else 2]:
         raise ValueError("head_num must match the query head dimension")
-    if any(
-        (tensor is not None for tensor in (pse, padding_mask, softmax_in, prefix, sink))
-    ):
-        raise NotImplementedError(
-            "pse, padding_mask, softmax_in, prefix and sink are unsupported"
-        )
+    if any((tensor is not None for tensor in (pse, padding_mask, softmax_in, prefix, sink))):
+        raise NotImplementedError("pse, padding_mask, softmax_in, prefix and sink are unsupported")
     if (pre_tockens, next_tockens, inner_precise, softmax_layout) != (
         2147483647,
         2147483647,
         0,
         "",
     ):
-        raise NotImplementedError(
-            "custom attention windows, precision and softmax layout are unsupported"
-        )
+        raise NotImplementedError("custom attention windows, precision and softmax layout are unsupported")
     axis = 2 if layout == _Layout_BNSD else 1
     for lengths, tensor in ((actual_seq_qlen, query), (actual_seq_kvlen, key)):
         if lengths is not None:
-            expected = tuple(
-                (
-                    tensor.size(axis) * (batch_index + 1)
-                    for batch_index in range(tensor.size(0))
-                )
-            )
+            expected = tuple((tensor.size(axis) * (batch_index + 1) for batch_index in range(tensor.size(0))))
             if tuple(lengths) != expected:
-                raise NotImplementedError(
-                    "only dense cumulative sequence lengths are supported"
-                )
+                raise NotImplementedError("only dense cumulative sequence lengths are supported")
     result = _run_backward(
         query,
         key,
@@ -3073,7 +2718,8 @@ def _sample_reference(
     causal_mask,
 ):
     """Independent FP32 backward reference for one sample (BNSD), using the
-    same forward statistics that were fed to the operator."""
+    same forward statistics that were fed to the operator.
+    """
     qf = query.float()
     kf = key.float()
     vf = value.float()
@@ -3132,15 +2778,11 @@ def _bad_count(candidate, reference, atol, rtol):
 
 
 def _int_equal(a, b):
-    return bool(
-        torch.equal(a.contiguous().view(torch.int16), b.contiguous().view(torch.int16))
-    )
+    return bool(torch.equal(a.contiguous().view(torch.int16), b.contiguous().view(torch.int16)))
 
 
 def _parse_args():
-    parser = _argparse.ArgumentParser(
-        description="FlashAttentionScoreGradBatchConsistent runnable sample"
-    )
+    parser = _argparse.ArgumentParser(description="FlashAttentionScoreGradBatchInvariant runnable sample")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--dtype", choices=("fp16", "bf16"), default="bf16")
     parser.add_argument("--batch", type=int, default=2)
@@ -3298,9 +2940,7 @@ def main():
         line = []
         for name, got, ref in (("dq", gdq, rdq), ("dk", gdk, rdk), ("dv", gdv, rdv)):
             bad, total, max_abs, max_rel = _bad_count(got, ref, atol, rtol)
-            line.append(
-                f"{name}=({bad} bad/{total}, max_abs={max_abs:.3e}, max_rel={max_rel:.3e})"
-            )
+            line.append(f"{name}=({bad} bad/{total}, max_abs={max_abs:.3e}, max_rel={max_rel:.3e})")
             failures += bad
         print("batch {}: {}".format(i, " ".join(line)), flush=True)
     print(f"tolerance: atol={atol} rtol={rtol} required_bad=0")
@@ -3335,9 +2975,7 @@ def main():
             ):
                 if not _int_equal(got, single):
                     mismatches += 1
-                    bits = got.contiguous().view(
-                        torch.int16
-                    ) != single.contiguous().view(torch.int16)
+                    bits = got.contiguous().view(torch.int16) != single.contiguous().view(torch.int16)
                     diff = (got.float() - single.float()).abs()
                     print(
                         f"batch_invariance sample {i} {name}: bit_diff={int(bits.sum().item())}/{bits.numel()} max_abs={float(diff.max().item()):.3e}",
@@ -3345,9 +2983,7 @@ def main():
                     )
         print(f"batch_invariance_mismatch={mismatches}")
         failures += mismatches
-    print(
-        f"layout={args.layout} sparse={args.sparse} dtype={args.dtype} shape=({b},{s1},{s2},{n1},{d})"
-    )
+    print(f"layout={args.layout} sparse={args.sparse} dtype={args.dtype} shape=({b},{s1},{s2},{n1},{d})")
     ok = failures == 0
     print("RESULT {}".format("PASS" if ok else "FAIL"), flush=True)
     return 0 if ok else 1

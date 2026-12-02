@@ -11,7 +11,7 @@ def test_batch_invariant(device: int) -> None:
     import torch_npu  # noqa: F401
 
     ls = example_runner.load_example(
-        example_runner.resolve_script("tla/kernel/vec/log_softmax/log_softmax.py")
+        example_runner.resolve_script("tla/kernel/vec/log_softmax_batch_invariant/log_softmax_batch_invariant.py")
     )
 
     torch.manual_seed(0)
@@ -30,8 +30,6 @@ def test_batch_invariant(device: int) -> None:
     assert torch.equal(dx_512, dx_full[:512])
 
     y_rows = torch.cat([ls.log_softmax_dsl(x[i : i + 1]) for i in range(513)])
-    dx_rows = torch.cat(
-        [ls.log_softmax_bwd_dsl(y_rows[i : i + 1], g[i : i + 1]) for i in range(513)]
-    )
+    dx_rows = torch.cat([ls.log_softmax_bwd_dsl(y_rows[i : i + 1], g[i : i + 1]) for i in range(513)])
     assert torch.equal(y_rows, y_full)
     assert torch.equal(dx_rows, dx_full)

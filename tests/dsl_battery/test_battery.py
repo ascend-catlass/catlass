@@ -596,7 +596,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             yield (
                 f"log-softmax-{dtype}-{m}x{n}",
                 [[
-                    "tla/kernel/vec/log_softmax/log_softmax.py",
+                    "tla/kernel/vec/log_softmax_batch_invariant/log_softmax_batch_invariant.py",
                     "--dtype", dtype, "--m", str(m), "--n", str(n), *dev,
                 ]],
             )
@@ -605,7 +605,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         yield (
             f"log-softmax-{dtype}-batched",
             [[
-                "tla/kernel/vec/log_softmax/log_softmax.py",
+                "tla/kernel/vec/log_softmax_batch_invariant/log_softmax_batch_invariant.py",
                 "--dtype", dtype, "--m", "512", "--n", "1024", *dev,
             ]],
         )
@@ -616,7 +616,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         yield (
             f"log-softmax-{dtype}-stream",
             [[
-                "tla/kernel/vec/log_softmax/log_softmax.py",
+                "tla/kernel/vec/log_softmax_batch_invariant/log_softmax_batch_invariant.py",
                 "--dtype", dtype, "--m", "8", "--n", n, *dev,
             ]],
         )
@@ -943,8 +943,8 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         [[fa_score, "--dtype", "fp16", "--sparse", "1", *dev]],
     )
     fa_grad = (
-        "tla/kernel/attention/flash_attention_score_grad_batch_consistent"
-        "/flash_attention_score_grad_batch_consistent.py"
+        "tla/kernel/attention/flash_attention_score_grad_batch_invariant"
+        "/flash_attention_score_grad_batch_invariant.py"
     )
     # The CLI checks reference accuracy and whole-batch versus per-sample bits.
     for suffix, options in (
@@ -1934,8 +1934,8 @@ def test_flash_attention_grad_bf16_midpoint(q_len: int, device: int) -> None:
     import torch
 
     script = example_runner.resolve_script(
-        "tla/kernel/attention/flash_attention_score_grad_batch_consistent"
-        "/flash_attention_score_grad_batch_consistent.py"
+        "tla/kernel/attention/flash_attention_score_grad_batch_invariant"
+        "/flash_attention_score_grad_batch_invariant.py"
     )
     backward = example_runner.load_example(script)
     npu = f"npu:{device}"

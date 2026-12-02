@@ -8,10 +8,10 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-"""Batch-invariant mm: Kernel + Host in one file.
+"""Batch-invariant matmul: Kernel + Host in one file.
 
-Matches torch.mm on rank-2 tensors. Each Cube Core owns one (M, N) tile
-and reduces the whole K.
+Matches torch.matmul on rank 1 to 6 with batch broadcast. Each Cube Core
+owns one (batch, M, N) tile and reduces the whole K.
 """
 
 from __future__ import annotations
@@ -20,20 +20,18 @@ import math
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: E402, F401
 
-from catlass.tla.runtime import from_dlpack
-from helpers import TilingParams, get_block_num
+from catlass.tla.runtime import from_dlpack  # noqa: E402
+from helpers import TilingParams, get_block_num  # noqa: E402
 
 _SUPPORTED = (torch.float16, torch.bfloat16, torch.float32)
 _COMPILE_CACHE: dict[tuple, object] = {}
@@ -226,9 +224,7 @@ def _elem_bytes(dtype: torch.dtype) -> int:
     return 4 if dtype == torch.float32 else 2
 
 
-def _multi_core_balance(
-    m: int, n: int, aic_num: int, base_m: int, base_n: int
-) -> float:
+def _multi_core_balance(m: int, n: int, aic_num: int, base_m: int, base_n: int) -> float:
     if base_m <= 0 or base_n <= 0 or aic_num <= 0:
         return 0.0
     m_cnt = _ceil_div(m, base_m)
@@ -262,9 +258,7 @@ def _multi_core_balance(
     no_div_tail = tail_num - 1 if tail_num >= 2 else 0
     if tail_num == 0:
         extra = _ceil_div(total_main, aic_num) - total_main // aic_num
-        max_load = (
-            total_main // aic_num
-        ) * base_m * base_n + extra * base_m * base_n / tail_ratio
+        max_load = (total_main // aic_num) * base_m * base_n + extra * base_m * base_n / tail_ratio
     else:
         max_load = (
             _ceil_div(total_main, aic_num) * base_m * base_n
@@ -280,9 +274,7 @@ def _redundant_move(base_m: int, base_n: int, m: int, n: int) -> int:
     return _ceil_div(m, base_m) * n + _ceil_div(n, base_n) * m - (m + n)
 
 
-def _calc_basic_block(
-    m: int, n: int, base_m: int, base_n: int, used_cores: int
-) -> tuple[int, int]:
+def _calc_basic_block(m: int, n: int, base_m: int, base_n: int, used_cores: int) -> tuple[int, int]:
     m_core = _ceil_div(m, base_m)
     n_core = _ceil_div(n, base_n)
     if m_core == 0 or n_core == 0 or used_cores <= 0:
@@ -318,9 +310,7 @@ def _calc_basic_block(
     return max(base_m, _ALIGN16), max(base_n, _ALIGN16)
 
 
-def _update_base_block(
-    base_block: int, is_m_larger: bool, dtype_size: int, k: int
-) -> int:
+def _update_base_block(base_block: int, is_m_larger: bool, dtype_size: int, k: int) -> int:
     if not is_m_larger:
         align = _ALIGN128 // dtype_size if k <= _ALIGN256 else _ALIGN64 // dtype_size
         return _ceil_align(base_block, max(align, 1))
@@ -350,9 +340,7 @@ def _handle_large_single_side(
     found = target
     for tmp_cores in range(aic_num, min_cores - 1, -1):
         for loop in range(1, _MAX_LOOP + 1):
-            block = _update_base_block(
-                _ceil_div(max_mn, tmp_cores * loop), is_m_larger, dtype_size, k
-            )
+            block = _update_base_block(_ceil_div(max_mn, tmp_cores * loop), is_m_larger, dtype_size, k)
             tile = block * min_mn * 4
             if _MIN_BASE <= block <= _MAX_BASE and tile <= _L0C_SIZE:
                 found = block
@@ -422,10 +410,7 @@ def _handle_large_both_sides(
                     best["n"] = cur_n
                     best["hit"] = True
                     return True
-                if (
-                    balance > best["balance"]
-                    and balance > _MIN_EQUALIZATION * default_balance
-                ):
+                if balance > best["balance"] and balance > _MIN_EQUALIZATION * default_balance:
                     best["balance"] = balance
                     best["m"] = cur_m
                     best["n"] = cur_n
@@ -444,16 +429,11 @@ def _handle_large_both_sides(
     return best["m"], best["n"]
 
 
-def _cal_l1_stepk(
-    m: int, n: int, k: int, base_m: int, base_n: int, base_k: int, dtype_size: int
-) -> int:
+def _cal_l1_stepk(m: int, n: int, k: int, base_m: int, base_n: int, base_k: int, dtype_size: int) -> int:
     half_l1 = _L1_SIZE // 2
     depth_a = max(half_l1 // max(base_m * base_k * dtype_size, 1), 1)
     depth_b = max(half_l1 // max(base_n * base_k * dtype_size, 1), 1)
-    if (
-        depth_a * base_m * base_k * dtype_size + depth_b * base_n * base_k * dtype_size
-        > half_l1 * 2
-    ):
+    if depth_a * base_m * base_k * dtype_size + depth_b * base_n * base_k * dtype_size > half_l1 * 2:
         if base_m <= base_n:
             depth_a = max(depth_a // 2, 1)
         else:
@@ -477,9 +457,7 @@ def _cal_l1_stepk(
     return min(step_ka, step_kb)
 
 
-def tiling_for_shape(
-    m: int, n: int, k: int, dtype: torch.dtype, aic_num: int
-) -> TilingParams:
+def tiling_for_shape(m: int, n: int, k: int, dtype: torch.dtype, aic_num: int) -> TilingParams:
     """Select L1/L0 tiles for one GEMM on DAV_3510. Batch count is not an input."""
     m = max(int(m), 1)
     n = max(int(n), 1)
@@ -497,10 +475,7 @@ def tiling_for_shape(
     m_core = _ceil_div(m, base_m)
     n_core = _ceil_div(n, base_n)
     single_blocks = (m_core * n_core) // aic_num
-    if (
-        1.0 <= single_blocks <= _MAX_SINGLE_CORE_ROUND
-        and default_balance < _LOAD_BALANCE_LIMIT
-    ):
+    if 1.0 <= single_blocks <= _MAX_SINGLE_CORE_ROUND and default_balance < _LOAD_BALANCE_LIMIT:
         data = float(m * n) / aic_num
         while data > float(_ALIGN256 * _ALIGN256):
             data /= 2.0
@@ -511,9 +486,7 @@ def tiling_for_shape(
         max_mn = _ceil_align(max(m, n), _ALIGN16)
         is_m_larger = m > n
         if lower >= min_mn:
-            base_m, base_n = _handle_large_single_side(
-                m, n, min_mn, max_mn, is_m_larger, aic_num, dtype_size, k
-            )
+            base_m, base_n = _handle_large_single_side(m, n, min_mn, max_mn, is_m_larger, aic_num, dtype_size, k)
         else:
             base_m, base_n = _handle_large_both_sides(
                 m,
@@ -543,9 +516,7 @@ def tiling_for_shape(
     l0b = base_k * base_n * dtype_size * _DB
     l0c = base_m * base_n * 4
     l1 = (base_m * l1_tk + l1_tk * base_n) * dtype_size * _DB
-    while (
-        l0a > _L0A_SIZE or l0b > _L0A_SIZE or l0c > _L0C_SIZE or l1 > _L1_SIZE
-    ) and base_k > _ALIGN16:
+    while (l0a > _L0A_SIZE or l0b > _L0A_SIZE or l0c > _L0C_SIZE or l1 > _L1_SIZE) and base_k > _ALIGN16:
         base_k = max(_floor_align(base_k // 2, _ALIGN16), _ALIGN16)
         step_k = _cal_l1_stepk(m, n, k, base_m, base_n, base_k, dtype_size)
         l1_tk = max(step_k * base_k, base_k)
@@ -567,13 +538,13 @@ def tiling_for_shape(
 
 
 @tla.kernel
-def mm_batchinvariant_kernel(
+def matmul_batch_invariant_kernel(
     gm_a: tla.Tensor,
     gm_b: tla.Tensor,
     gm_c: tla.Tensor,
     _tiling: tla.Constexpr[TilingParams],
 ) -> None:
-    """One Cube Core owns each (M, N) tile and reduces the whole K."""
+    """One Cube Core owns each (batch, M, N) tile and reduces the whole K."""
     c0 = 0
     c1 = 1
 
@@ -594,33 +565,15 @@ def mm_batchinvariant_kernel(
     mutex_l0b0 = tla.mutex(resource="l0b0", id=6)
     mutex_l0b1 = tla.mutex(resource="l0b1", id=7)
 
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, tla.Float32, tla.AddressSpace.l0c, 1024
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, tla.Float32, tla.AddressSpace.l0c, 1024)
 
     grid_m = (m_dim + _tiling.l1_tm - 1) // _tiling.l1_tm
     grid_n = (n_dim + _tiling.l1_tn - 1) // _tiling.l1_tn
@@ -631,9 +584,7 @@ def mm_batchinvariant_kernel(
         runtime_zero = tla.as_numeric(0)
         l1_buf_idx = runtime_zero
         l0_buf_idx = runtime_zero
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for loop_idx in block_range:
             batch_idx = loop_idx // mn_blocks
             mn_linear = loop_idx % mn_blocks
@@ -641,15 +592,9 @@ def mm_batchinvariant_kernel(
             block_col = mn_linear % grid_n
 
             # Batch view first, so an M tile cannot cross into the next batch.
-            gm_a_batch = tla.tile_view(
-                gm_a, tla.make_shape(m_dim, k_dim), tla.make_coord(batch_idx, c0)
-            )
-            gm_b_batch = tla.tile_view(
-                gm_b, tla.make_shape(k_dim, n_dim), tla.make_coord(batch_idx, c0)
-            )
-            gm_c_batch = tla.tile_view(
-                gm_c, tla.make_shape(m_dim, n_dim), tla.make_coord(batch_idx, c0)
-            )
+            gm_a_batch = tla.tile_view(gm_a, tla.make_shape(m_dim, k_dim), tla.make_coord(batch_idx, c0))
+            gm_b_batch = tla.tile_view(gm_b, tla.make_shape(k_dim, n_dim), tla.make_coord(batch_idx, c0))
+            gm_c_batch = tla.tile_view(gm_c, tla.make_shape(m_dim, n_dim), tla.make_coord(batch_idx, c0))
             gm_a_by_core = tla.tile_view(
                 gm_a_batch,
                 tla.make_shape(_tiling.l1_tm, k_dim),
@@ -681,12 +626,8 @@ def mm_batchinvariant_kernel(
                     tla.make_shape(_tiling.l1_tk, _tiling.l1_tn),
                     tla.make_coord(k_l1, c0),
                 )
-                l1_a = tla.make_tensor_like(
-                    l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1
-                )
-                l1_b = tla.make_tensor_like(
-                    l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1
-                )
+                l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1)
+                l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1)
                 mutex_l1a = mutex_l1a0 if (l1_buf_idx == c0) else mutex_l1a1
                 mutex_l1a.lock(pipe=tla.pipes.MTE2)
                 tla.copy(l1_a, gm_a_by_l1)
@@ -708,12 +649,8 @@ def mm_batchinvariant_kernel(
                         tla.make_shape(_tiling.l0_tk, _tiling.l0_tn),
                         tla.make_coord(k_l0, c0),
                     )
-                    l0_a = tla.make_tensor_like(
-                        l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0
-                    )
-                    l0_b = tla.make_tensor_like(
-                        l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0
-                    )
+                    l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0)
+                    l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0)
                     mutex_l0a = mutex_l0a0 if (l0_buf_idx == c0) else mutex_l0a1
                     mutex_l1a.lock(pipe=tla.pipes.MTE1)
                     mutex_l0a.lock(pipe=tla.pipes.MTE1)
@@ -730,11 +667,7 @@ def mm_batchinvariant_kernel(
                     mutex_l0a.lock(pipe=tla.pipes.CUBE)
                     mutex_l0b.lock(pipe=tla.pipes.CUBE)
                     init_c = True if k_l1 == 0 and k_l0 == 0 else False
-                    unit_flag = (
-                        0b11
-                        if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1)
-                        else 0b10
-                    )
+                    unit_flag = 0b11 if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1) else 0b10
                     tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag)
                     mutex_l0b.unlock(pipe=tla.pipes.CUBE)
                     mutex_l0a.unlock(pipe=tla.pipes.CUBE)
@@ -748,6 +681,28 @@ def mm_batchinvariant_kernel(
             )
 
 
+def _normalize(a: torch.Tensor, b: torch.Tensor):
+    a_was_1d = a.ndim == 1
+    b_was_1d = b.ndim == 1
+    if a_was_1d:
+        a = a.unsqueeze(0)
+    if b_was_1d:
+        b = b.unsqueeze(-1)
+    if a.ndim < 2 or b.ndim < 2:
+        raise ValueError("matmul expects tensors of rank 1 to 6")
+    if a.ndim > 6 or b.ndim > 6:
+        raise ValueError("matmul accepts at most 6 dimensions")
+    return a, b, a_was_1d, b_was_1d
+
+
+def _restore_rank(out: torch.Tensor, a_was_1d: bool, b_was_1d: bool) -> torch.Tensor:
+    if a_was_1d:
+        out = out.squeeze(-2)
+    if b_was_1d:
+        out = out.squeeze(-1)
+    return out
+
+
 def _cube_cores(device_index: int) -> int:
     cached = _AIC_CACHE.get(device_index)
     if cached is None:
@@ -756,9 +711,7 @@ def _cube_cores(device_index: int) -> int:
     return cached
 
 
-def _cached_tiling(
-    m_dim: int, n_dim: int, k_dim: int, dtype: torch.dtype, aic_num: int
-) -> TilingParams:
+def _cached_tiling(m_dim: int, n_dim: int, k_dim: int, dtype: torch.dtype, aic_num: int) -> TilingParams:
     key = (m_dim, n_dim, k_dim, dtype, aic_num)
     tiling = _TILING_CACHE.get(key)
     if tiling is None:
@@ -767,12 +720,36 @@ def _cached_tiling(
     return tiling
 
 
-def _to_npu_contiguous(buf: torch.Tensor) -> torch.Tensor:
-    if buf.device.type != "npu":
-        buf = buf.to("npu")
-    if not buf.is_contiguous():
-        buf = buf.contiguous()
-    return buf
+def _pack_ab(
+    a: torch.Tensor,
+    b: torch.Tensor,
+    batch,
+    m_dim: int,
+    k_dim: int,
+    n_dim: int,
+    flat: int,
+):
+    if (
+        flat == 1
+        and a.ndim == 2
+        and b.ndim == 2
+        and a.is_contiguous()
+        and b.is_contiguous()
+        and a.device.type == "npu"
+        and b.device.type == "npu"
+    ):
+        return a, b
+    a_npu = a.expand(*batch, m_dim, k_dim)
+    b_npu = b.expand(*batch, k_dim, n_dim)
+    if a_npu.device.type != "npu":
+        a_npu = a_npu.to("npu")
+    if b_npu.device.type != "npu":
+        b_npu = b_npu.to("npu")
+    if not a_npu.is_contiguous():
+        a_npu = a_npu.contiguous()
+    if not b_npu.is_contiguous():
+        b_npu = b_npu.contiguous()
+    return a_npu.reshape(flat * m_dim, k_dim), b_npu.reshape(flat * k_dim, n_dim)
 
 
 def _tla_row(buf: torch.Tensor):
@@ -792,30 +769,34 @@ def _bind_tensors(a_packed, b_packed, c_packed, cache_key: tuple):
 
 
 def run(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
-    if a.ndim != 2 or b.ndim != 2:
-        raise ValueError("mm expects two rank-2 tensors")
     source = a.device
+    a, b, a_was_1d, b_was_1d = _normalize(a, b)
     if a.dtype != b.dtype or a.dtype not in _SUPPORTED:
         raise ValueError("a and b must share float16, bfloat16, or float32")
     if a.shape[-1] != b.shape[-2]:
         raise ValueError("contracted K dimensions differ")
 
-    m_dim = int(a.shape[0])
-    k_dim = int(a.shape[1])
-    n_dim = int(b.shape[1])
-    if m_dim == 0 or n_dim == 0:
-        return a.new_empty(m_dim, n_dim).to(source)
+    m_dim = int(a.shape[-2])
+    k_dim = int(a.shape[-1])
+    n_dim = int(b.shape[-1])
+    batch = torch.broadcast_shapes(tuple(a.shape[:-2]), tuple(b.shape[:-2]))
+    flat = 1
+    for size in batch:
+        flat *= int(size)
+
+    out_shape = (*batch, m_dim, n_dim)
+    if flat == 0 or m_dim == 0 or n_dim == 0:
+        return _restore_rank(a.new_empty(out_shape), a_was_1d, b_was_1d).to(source)
     if k_dim == 0:
-        return a.new_zeros(m_dim, n_dim).to(source)
+        return _restore_rank(a.new_zeros(out_shape), a_was_1d, b_was_1d).to(source)
 
     current = torch.npu.current_device()
     npu_index = a.device.index if a.device.type == "npu" else current
     if current != npu_index:
         torch.npu.set_device(npu_index)
     aic_num = _cube_cores(npu_index)
-    a_packed = _to_npu_contiguous(a)
-    b_packed = _to_npu_contiguous(b)
-    c_packed = torch.empty(m_dim, n_dim, dtype=a.dtype, device="npu")
+    a_packed, b_packed = _pack_ab(a, b, batch, m_dim, k_dim, n_dim, flat)
+    c_packed = torch.empty(flat * m_dim, n_dim, dtype=a.dtype, device="npu")
 
     tiling = _cached_tiling(m_dim, n_dim, k_dim, a.dtype, aic_num)
     cache_key = (
@@ -823,6 +804,7 @@ def run(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
         m_dim,
         n_dim,
         k_dim,
+        flat,
         tiling.l1_tm,
         tiling.l1_tn,
         tiling.l1_tk,
@@ -835,7 +817,7 @@ def run(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
     artifact = _COMPILE_CACHE.get(cache_key)
     if artifact is None:
         artifact = tla.compile(
-            mm_batchinvariant_kernel,
+            matmul_batch_invariant_kernel,
             *tensors,
             tiling,
             options="--npu-arch 3510",
@@ -843,7 +825,8 @@ def run(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
         _COMPILE_CACHE[cache_key] = artifact
     artifact(*tensors, block_num=aic_num)
 
-    out = c_packed
+    out = c_packed.reshape(out_shape)
+    out = _restore_rank(out, a_was_1d, b_was_1d)
     if source.type != "npu":
         out = out.to(source)
     return out
@@ -857,18 +840,19 @@ def main() -> int:
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", type=int, default=0)
+    parser.add_argument("--batch", type=int, default=4)
     parser.add_argument("--m", type=int, default=256)
     parser.add_argument("--n", type=int, default=512)
     parser.add_argument("--k", type=int, default=1024)
     parser.add_argument("--dtype", choices=("f16", "bf16", "f32"), default="f16")
     args = parser.parse_args()
     torch.npu.set_device(args.device)
-    print(f"--- mnk=({args.m},{args.n},{args.k}) dtype={args.dtype} ---")
+    print(f"--- batch=({args.batch}) mnk=({args.m},{args.n},{args.k}) dtype={args.dtype} ---")
     torch.manual_seed(0)
     dtype = _DTYPES[args.dtype]
-    a_cpu = torch.rand(args.m, args.k, dtype=dtype) * 10.0 - 5.0
-    b_cpu = torch.rand(args.k, args.n, dtype=dtype) * 10.0 - 5.0
-    ref = a_cpu.float() @ b_cpu.float()
+    a_cpu = torch.rand(args.batch, args.m, args.k, dtype=dtype) * 10.0 - 5.0
+    b_cpu = torch.rand(args.batch, args.k, args.n, dtype=dtype) * 10.0 - 5.0
+    ref = torch.matmul(a_cpu.float(), b_cpu.float())
     if dtype in (torch.float16, torch.bfloat16):
         ref = ref.to(dtype).float()
     got = run(a_cpu.npu(), b_cpu.npu())

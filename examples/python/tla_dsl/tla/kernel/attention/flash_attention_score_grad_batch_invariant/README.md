@@ -1,10 +1,10 @@
-# FlashAttentionScoreGradBatchConsistent Example Readme
+# FlashAttentionScoreGradBatchInvariant Example Readme
 
 ## 功能说明
 
 - 算子功能：基于 CATLASS Python（`catlass.tla`）实现的 Ascend 950DT Flash Attention 反向算子
   （单次 launch）。给定前向张量、上游梯度与前向统计量，返回 dQ、dK、dV；输出与 batch 划分
-  方式无关（batch consistent）。
+  方式无关（batch invariant）。
 - 计算公式：设 `S = scale_value · (QKᵀ)`，`P = exp(S − softmax_max) / softmax_sum`，
   `O = P·V`，`D_i = rowsum(dO_i ⊙ O_i)`，则
 
@@ -79,7 +79,7 @@ POST 搬运和转换。流水的预取和缓冲复用不改变同一路径内的
 ## 样例参数说明
 
 ```python
-dq, dk, dv, empty, empty = flash_attention_score_grad_batch_consistent.run(
+dq, dk, dv, empty, empty = flash_attention_score_grad_batch_invariant.run(
     query, key, value, dy, head_num, input_layout,
     softmax_max=..., softmax_sum=..., attention_in=...,
     atten_mask=..., scale_value=..., keep_prob=1.0, sparse_mode=...,
@@ -145,8 +145,8 @@ import torch_npu  # noqa: F401
 import sys
 
 sys.path.append("examples/python/tla_dsl/tla/kernel/attention"
-                "/flash_attention_score_grad_batch_consistent")
-import flash_attention_score_grad_batch_consistent as fa_grad
+                "/flash_attention_score_grad_batch_invariant")
+import flash_attention_score_grad_batch_invariant as fa_grad
 
 b, sq, sk, n1, n2, d = 2, 333, 777, 8, 2, 128
 q = torch.randn(b, n1, sq, d, dtype=torch.bfloat16, device="npu:0")
@@ -167,7 +167,7 @@ print(dq.shape, dk.shape, dv.shape)
 ### 命令行参数
 
 ```text
-flash_attention_score_grad_batch_consistent.py [-h] [--device DEVICE]
+flash_attention_score_grad_batch_invariant.py [-h] [--device DEVICE]
                                                [--dtype {fp16,bf16}]
                                                [--batch BATCH]
                                                [--qseqlen QSEQLEN]
@@ -209,13 +209,13 @@ flash_attention_score_grad_batch_consistent.py [-h] [--device DEVICE]
 
 ```bash
 # 编译（与运行分开；600s 上限）
-timeout 600s python examples/python/tla_dsl/tla/kernel/attention/flash_attention_score_grad_batch_consistent/flash_attention_score_grad_batch_consistent.py --device 0 --compile-only
+timeout 600s python examples/python/tla_dsl/tla/kernel/attention/flash_attention_score_grad_batch_invariant/flash_attention_score_grad_batch_invariant.py --device 0 --compile-only
 
 # 默认：BNSD、sparse=0、bf16、B=2、Sq=333、Sk=777，并做 batch 一致性比对（60s 上限）
-timeout -k 5 60s python examples/python/tla_dsl/tla/kernel/attention/flash_attention_score_grad_batch_consistent/flash_attention_score_grad_batch_consistent.py --device 0
+timeout -k 5 60s python examples/python/tla_dsl/tla/kernel/attention/flash_attention_score_grad_batch_invariant/flash_attention_score_grad_batch_invariant.py --device 0
 
 # BSND + right-down causal
-timeout -k 5 60s python examples/python/tla_dsl/tla/kernel/attention/flash_attention_score_grad_batch_consistent/flash_attention_score_grad_batch_consistent.py --device 0 --layout BSND --sparse 3
+timeout -k 5 60s python examples/python/tla_dsl/tla/kernel/attention/flash_attention_score_grad_batch_invariant/flash_attention_score_grad_batch_invariant.py --device 0 --layout BSND --sparse 3
 ```
 
 末行输出示例：
