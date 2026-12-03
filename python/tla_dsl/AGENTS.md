@@ -1,5 +1,12 @@
 # AGENTS.md — Python Frontend (python/tla_dsl)
 
+## Terminology and References
+
+These rules apply to, but are not limited to, documentation, code comments, Issue/PR titles and descriptions, and git commit messages.
+
+- `DSL` and its derived forms are legacy terminology. Prefer `CATLASS Python` wherever the change is contained; keep the original wording only where renaming would span file names, directories, or other broad-scope changes.
+- Feature work may draw on external peer products, frameworks, or existing implementations for design reference. Do not name or otherwise identify them in project artifacts, and do not present them as the design source or comparison baseline. Describe functionality and implementation using CATLASS terminology instead. Names required by runtime dependencies, licenses, or law are exempt.
+
 ## Test Guidelines
 
 ### Execution
@@ -13,7 +20,7 @@ Rule: assertion contains `hivm.*` → lit; otherwise → pytest.
 
 **pytest** (`tests/`):
 
-```
+```text
 tests/
 ├── conftest.py / _bootstrap.py        # shared infra only
 ├── frontend/                          # frontend-layer tests
@@ -30,7 +37,7 @@ tests/
 
 **lit** (`lit/`, op-lowering topics directly under lit/, no extra grouping layer):
 
-```
+```text
 lit/
 ├── sync/                              # sync ops; cross-core/ + mutex/ subtopics
 ├── copy/
