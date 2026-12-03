@@ -16,9 +16,9 @@ The following document describes the complete workflow of end-to-end compilation
 
 ### Profiling Overview
 
-* [Profiling](https://www.hiascend.com/document/detail/zh/mindstudio/latest/msTT_msIT/msProf/docs/zh/quick_start.md) is a whole-network performance analysis tool whose command is `msprof`.
+* [Profiling](https://www.hiascend.com/en-sg/document/detail/en/mindstudio/2600/TITools/msProf/docs/en/getting_started/quick_start.md) is a whole-network performance analysis tool whose command is `msprof`.
 
-* The [Profiling](https://www.hiascend.com/document/detail/zh/mindstudio/latest/msTT_msIT/msProf/docs/zh/quick_start.md) tool provides the ability to collect and parse performance data such as AI task runtime performance data and Ascend AI processor system data.
+* The [Profiling](https://www.hiascend.com/en-sg/document/detail/en/mindstudio/2600/TITools/msProf/docs/en/getting_started/quick_start.md) tool provides the ability to collect and parse performance data such as AI task runtime performance data and Ascend AI processor system data.
 
 Among these, the general msprof collection commands are the basis of performance data collection, providing the basic information for performance data collection, including parameter descriptions, AI task files, data storage paths, and custom environment variables.
 
@@ -43,7 +43,7 @@ Onboard performance collection directly measures the operator's runtime on the N
 msprof op --application="python examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed.py"
 ```
 
-Some common parameters are listed below; for complete parameter information, see the [msopprof mode user guide](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/devaids/optool/docs/zh/user_guide/msopprof_user_guide.md):
+Some common parameters are listed below. See also the [msprof op command reference](https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/850/devaids/optool/atlasopdev_16_0082.html):
 
 | Parameter | Description | Example |
 | --- | --- | --- |
@@ -143,13 +143,13 @@ After the simulation run finishes, an example performance data directory structu
    └──visualize_data.bin   # file presented by MindStudio Insight
 ```
 
-Take the visualize_data.bin under the simulation output folder simulator and load the bin file with the [MindStudio Insight](https://www.hiascend.com/document/detail/zh/mindstudio/latest/GUI_baseddevelopmenttool/MindStudioInsight/docs/zh/user_guide/overview.md) tool to view the code hotspot map.
+Load `visualize_data.bin` from the `simulator` output directory in MindStudio Insight. See [viewing simulator output](https://www.hiascend.com/en-sg/document/detail/en/mindstudio/2620/optools/Operatordevelopmenttools/docs/en/user_guide/msopprof_simulator_user_guide.md) for instructions on viewing the code hotspot map.
 For how to deeply parse the simulation data, see [Performance Pipeline Simulation](../../../../../../docs/en/1_Practice/evaluation/performance_tools.md#profile-pipeline-simulation);
-for how to export the data and perform graphical in-depth analysis, see [MindStudio Insight](https://www.hiascend.com/document/detail/zh/mindstudio/latest/GUI_baseddevelopmenttool/MindStudioInsight/docs/zh/user_guide/overview.md).
+For graphical analysis, see [the msOpProf simulator guide](https://www.hiascend.com/en-sg/document/detail/en/mindstudio/2620/optools/Operatordevelopmenttools/docs/en/user_guide/msopprof_simulator_user_guide.md).
 
 ## Whole-Network Performance Analysis with Profiling
 
-Although CATLASS only provides single-operator call examples, the single-operator call examples can also use the [Profiling](https://www.hiascend.com/document/detail/zh/mindstudio/2600/msTT_msIT/msProf/docs/zh/quick_start.md) tool for performance analysis.
+Although CATLASS only provides single-operator call examples, the single-operator call examples can also use the [Profiling](https://www.hiascend.com/en-sg/document/detail/en/mindstudio/2600/TITools/msProf/docs/en/getting_started/quick_start.md) tool for performance analysis.
 
 ### msprof Usage Example
 
@@ -163,7 +163,7 @@ msprof --application="python examples/python/tla_dsl/tla/kernel/matmul/basic_mix
 | `--application` | Scenario-related; pass the binary executable program or execution script and its parameters as a parameter. | `msprof --application="python examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed.py"` |
 | `--output=<path>` | Optional parameter, the storage path for the collected performance data. | `msprof --output=/home/projects/output /home/projects/main` |
 
-For more parameters, see [msprof collection commands](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/devaids/Profiling/atlasprofiling_16_0010.html)
+For more parameters, see the [general msprof profiling command](https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/910/devaids/Profiling/atlasprofiling_16_0010.html).
 
 ### Performance Data Description
 
@@ -189,4 +189,4 @@ After the run finishes, an example performance data directory structure is as fo
 
 * The device_{id} directory mainly stores the raw performance data of each Device running Ascend AI applications and the raw system data of the AI processors.
 * The host directory mainly stores the raw performance data of the Ascend AI application running through the upper-layer application interface (msproftx) and the raw Host system data.
-For how to deeply parse the data, see [Performance Data Files](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/devaids/Profiling/docs/zh/user_guide/profile_data_file_references.md).
+For descriptions of the output files, see [Profile Data File References](https://www.hiascend.com/doc_center/source/en/CANNCommunityEdition/910/devaids/Profiling/atlasprofiling_16_0056.html).
