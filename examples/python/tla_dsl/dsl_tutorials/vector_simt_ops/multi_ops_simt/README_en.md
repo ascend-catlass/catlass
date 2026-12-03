@@ -101,7 +101,7 @@ The command line parameters are described as follows:
 
 ### Example
 
-1. Go to the project root directory and set up the runtime environment for the sample code. For details, see [Quick Start](../../../../../../python/tla_dsl/docs/zh/quick_start.md).
+1. Go to the project root directory and set up the runtime environment for the sample code. For details, see [Quick Start](../../../../../../python/tla_dsl/docs/en/quick_start.md).
 
 2. Run the operator sample program from the project root directory.
 
