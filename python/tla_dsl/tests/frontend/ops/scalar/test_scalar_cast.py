@@ -244,6 +244,42 @@ def test_bfloat16_cast_preserves_folded_literal_bits(source, dst, expected):
 
 
 @pytest.mark.parametrize(
+    "source, dst, expected",
+    [
+        (tla.Float32(1.0 + 2.0**-11 + 2.0**-30), tla.Float16, 0x3C00),
+        (tla.Float32(1.0 + 3.0 * 2.0**-11 - 2.0**-30), tla.Float16, 0x3C02),
+        (tla.Float32(2.0**-25 + 2.0**-52), tla.Float16, 0x0000),
+        (tla.Float32(-0.0), tla.Float16, 0x8000),
+        (tla.Float16(0.1), tla.Float32, 0x3DCCC000),
+        (tla.Float32(1.0 - 2.0**-30), tla.Int32, 1),
+        (tla.Float16(1.0 - 2.0**-13), tla.Int32, 1),
+        (tla.BFloat16(1.0 - 2.0**-10), tla.Int32, 1),
+    ],
+)
+def test_scalar_cast_folds_at_source_precision(source, dst, expected):
+    for folded in (source.to(dst), dst(source), tla.cast(source, dst)):
+        assert folded.__c_pointers__() == [expected]
+        with ir.Context(), ir.Location.unknown():
+            module = ir.Module.create()
+            with ir.InsertionPoint(module.body):
+                literal = folded.ir_value()
+                attr = ir.Attribute.parse(f"0x{expected:X} : {literal.type}")
+                assert literal.owner.attributes["value"] == attr
+
+
+@pytest.mark.parametrize(
+    "source, mode, expected",
+    [
+        (tla.Float32(0.5 - 2.0**-30), tla.params.ScalarRoundMode.NEAREST_AWAY, 1),
+        (tla.Float32(1.0 + 2.0**-30), tla.params.ScalarRoundMode.CEIL, 1),
+        (tla.Float16(1.0 - 2.0**-13), tla.params.ScalarRoundMode.TRUNC, 1),
+    ],
+)
+def test_scalar_integer_rounding_folds_at_source_precision(source, mode, expected):
+    assert source.to(tla.Int32, round_mode=mode).value == expected
+
+
+@pytest.mark.parametrize(
     "src, source_bits, dst, expected",
     [
         (tla.Float32, 0x3F807FFF, tla.BFloat16, 0x3F80),

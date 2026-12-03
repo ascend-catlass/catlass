@@ -493,6 +493,21 @@ def _fold_bf16_cast(source: Float, dtype: type[Float]) -> float:
     return struct.unpack("f", struct.pack("I", source_bits << 16))[0]
 
 
+def _round_host_float_to_dtype(value: float, dtype: type[Numeric]) -> float:
+    """Materialize an ordinary scalar float at its declared precision."""
+    if not math.isfinite(value):
+        return value
+    if dtype is Float16:
+        with np.errstate(over="ignore"):
+            return float(np.float16(value))
+    if dtype is BFloat16:
+        bits = BFloat16._host_bits(value)
+        return struct.unpack("f", struct.pack("I", bits << 16))[0]
+    if dtype is Float32:
+        return struct.unpack("f", struct.pack("f", value))[0]
+    return value
+
+
 def _round_f32_to_bf16_bits(source, loc):
     from catlass._mlir.dialects import arith
 
@@ -1088,8 +1103,13 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
             if type(value) is cls:
                 value = value.value
             elif isinstance(value.value, (bool, int, float)):
-                if _is_bf16_f32_cast(type(value), cls):
-                    value = _fold_bf16_cast(value, cls)
+                if isinstance(value, Float):
+                    source_type = type(value)
+                    if _is_bf16_f32_cast(source_type, cls):
+                        value = _fold_bf16_cast(value, cls)
+                    else:
+                        source_value = _round_host_float_to_dtype(float(value.value), source_type)
+                        value = _round_host_float_to_dtype(source_value, cls) if cls.is_float else int(source_value)
                 else:
                     value = float(value.value) if cls.is_float else int(value.value)
             else:
@@ -1313,7 +1333,8 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
                 if round_mode is ScalarRoundMode.ODD:
                     return dtype(_round_f32_to_f16_odd(float(self.value)))
                 if dtype.is_integer:
-                    return dtype(_round_host_float(float(self.value), round_mode))
+                    source_value = _round_host_float_to_dtype(float(self.value), src_ty)
+                    return dtype(_round_host_float(source_value, round_mode))
             return dtype(self, loc=loc)
         src = self.ir_value(loc=loc)
         dst_ty = _scalar_mlir_type(dtype)
