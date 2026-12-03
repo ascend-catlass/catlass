@@ -14897,7 +14897,7 @@ def arch_atomic_exch(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None =
 
 
 @dsl_user_op
-def arch_get_ctrl(*, start_bit=0, end_bit=63, loc=None):
+def arch_get_ctrl(*, start_bit=0, end_bit=63, loc=None) -> UInt64:
     """Directory: System Variable Access / Architecture Helpers
     Description:
         Read the local Ascend 950 CTRL register as UInt64. The default returns
@@ -14910,7 +14910,7 @@ def arch_get_ctrl(*, start_bit=0, end_bit=63, loc=None):
         - `UInt64`: Full snapshot or right-justified field.
     Constraints:
         On Ascend 950 (arch 3510), call inside `tla.cube()` or `tla.vector()` and outside `tla.vec.func()`.
-        Bit endpoints are inclusive compile-time integers.
+        Bit endpoints are inclusive compile-time integers. Select `(0, 63)` or one complete field listed in `tla.arch.set_ctrl`.
     Example:
         ```python
         with tla.vector():
@@ -14923,7 +14923,7 @@ def arch_get_ctrl(*, start_bit=0, end_bit=63, loc=None):
 
 
 @dsl_user_op
-def arch_set_ctrl(value, *, start_bit=None, end_bit=None, loc=None):
+def arch_set_ctrl(value, *, start_bit=None, end_bit=None, loc=None) -> None:
     """Directory: System Variable Access / Architecture Helpers
     Description:
         Update one documented field or apply a multi-field `tla.params.CTRLValue`
@@ -14947,11 +14947,20 @@ def arch_set_ctrl(value, *, start_bit=None, end_bit=None, loc=None):
         Raw writes require both endpoints and a fitting integer. Use a semantic patch
         without endpoints. Writes selecting bit 48 clean and invalidate the atomic cache domain
         and issue an all-pipe barrier before updating CTRL.
-        The supported fields are atomic format [8:6], atomic operation [10:9],
-        FP8 input interpretation [45], floating saturation [48], UB dcache [49],
-        FP8 NaN saturation [50], integer saturation [53],
-        conversion mode [59], and saturation strategy [60]. Raw atomic format and operation values must be compile-time
-        integers. One-bit fields accept runtime values of 0 or 1. For floating and FP8 NaN saturation, semantic True encodes zero.
+        Raw atomic format and operation values must be compile-time integers. One-bit fields accept runtime values of 0 or 1.
+        For floating and FP8 NaN saturation, semantic `True` encodes zero.
+
+        | `CTRLValue` field | Bits | Parameter type and enum members |
+        | --- | --- | --- |
+        | `atomic_format` | 8:6 | `tla.params.AtomicFormat` (`DISABLED`, `F32`, `F16`, `S16`, `S32`, `S8`, `BF16`) |
+        | `atomic_operation` | 10:9 | `tla.params.AtomicOperation` (`ADD`, `MAX`, `MIN`) |
+        | `fp8_as_hifloat8` | 45 | `bool` / `tla.Bool` |
+        | `float_saturation` | 48 | `bool` / `tla.Bool` |
+        | `ub_dcache` | 49 | `bool` / `tla.Bool` |
+        | `fp8_nan_saturation` | 50 | `bool` / `tla.Bool` |
+        | `integer_saturation` | 53 | `bool` / `tla.Bool` |
+        | `conversion_mode` | 59 | `tla.params.ConversionMode` (`SATURATE`, `TRUNCATE`) |
+        | `saturation_strategy` | 60 | `tla.params.OverrideStrategy` (`USE_API`, `USE_GLOBAL`) |
     Example:
         ```python
         with tla.vector():

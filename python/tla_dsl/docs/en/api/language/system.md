@@ -619,7 +619,7 @@ the full snapshot. A selected documented field is right-justified.
 Prototype:
 
 ```python
-tla.arch.get_ctrl(*, start_bit: Any = 0, end_bit: Any = 63)
+tla.arch.get_ctrl(*, start_bit: Any = 0, end_bit: Any = 63) -> UInt64
 ```
 
 Parameters:
@@ -633,7 +633,7 @@ Returns:
 Constraints:
 
 On Ascend 950 (arch 3510), call inside `tla.cube()` or `tla.vector()` and outside `tla.vec.func()`.
-Bit endpoints are inclusive compile-time integers.
+Bit endpoints are inclusive compile-time integers. Select `(0, 63)` or one complete field listed in `tla.arch.set_ctrl`.
 
 Example:
 
@@ -656,7 +656,7 @@ patch in a single read-modify-write. Omitted fields retain their current values.
 Prototype:
 
 ```python
-tla.arch.set_ctrl(value: Any, *, start_bit: Any = None, end_bit: Any = None)
+tla.arch.set_ctrl(value: Any, *, start_bit: Any = None, end_bit: Any = None) -> None
 ```
 
 Parameters:
@@ -681,11 +681,20 @@ MMAD parameters also control compute order [51] and HF32 settings [46:47], which
 Raw writes require both endpoints and a fitting integer. Use a semantic patch
 without endpoints. Writes selecting bit 48 clean and invalidate the atomic cache domain
 and issue an all-pipe barrier before updating CTRL.
-The supported fields are atomic format [8:6], atomic operation [10:9],
-FP8 input interpretation [45], floating saturation [48], UB dcache [49],
-FP8 NaN saturation [50], integer saturation [53],
-conversion mode [59], and saturation strategy [60]. Raw atomic format and operation values must be compile-time
-integers. One-bit fields accept runtime values of 0 or 1. For floating and FP8 NaN saturation, semantic True encodes zero.
+Raw atomic format and operation values must be compile-time integers. One-bit fields accept runtime values of 0 or 1.
+For floating and FP8 NaN saturation, semantic `True` encodes zero.
+
+| `CTRLValue` field | Bits | Parameter type and enum members |
+| --- | --- | --- |
+| `atomic_format` | 8:6 | `tla.params.AtomicFormat` (`DISABLED`, `F32`, `F16`, `S16`, `S32`, `S8`, `BF16`) |
+| `atomic_operation` | 10:9 | `tla.params.AtomicOperation` (`ADD`, `MAX`, `MIN`) |
+| `fp8_as_hifloat8` | 45 | `bool` / `tla.Bool` |
+| `float_saturation` | 48 | `bool` / `tla.Bool` |
+| `ub_dcache` | 49 | `bool` / `tla.Bool` |
+| `fp8_nan_saturation` | 50 | `bool` / `tla.Bool` |
+| `integer_saturation` | 53 | `bool` / `tla.Bool` |
+| `conversion_mode` | 59 | `tla.params.ConversionMode` (`SATURATE`, `TRUNCATE`) |
+| `saturation_strategy` | 60 | `tla.params.OverrideStrategy` (`USE_API`, `USE_GLOBAL`) |
 
 Example:
 

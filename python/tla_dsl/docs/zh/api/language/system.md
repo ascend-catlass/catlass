@@ -170,19 +170,6 @@ sid = tla.arch.sub_block_idx()
 
 ---
 
-### 指令 Cache 预取
-
-`tla.arch.icache_prefetch(prefetch_units)` 在 Ascend 950 上从调用点的
-程序计数器地址预取指令。长度参数为编译期 Python 整数，单位为 2 KiB。
-请求的预取长度必须严格小于当前核的指令缓存容量。AIV 的指令缓存容量为
-16 KiB，因此标量 `tla.vector()` 区域支持 0～7 个单位。AIC 的指令缓存容量为
-32 KiB，因此标量 `tla.cube()` 区域支持 0～15 个单位。
-两个接口均须在 Kernel 内使用，并且不支持 SIMD 或 SIMT Vector 函数区域。
-
-`tla.arch.get_icache_prefetch_status()` 读取当前核的预取状态。
-返回 `tla.Int64`，可在运行期分支中与 `tla.params.ICachePrefetchStatus.COMPLETE`（0）或
-`INCOMPLETE`（1）比较。其他状态码与这两个成员均不相等。查询不会等待预取完成。
-
 ### `tla.arch.warp_reduce_sync`
 
 **源码：** [`catlass.core_api.arch_warp_reduce_sync`](../../../../catlass/core_api.py)
@@ -568,7 +555,7 @@ with tla.vector():
 函数原型：
 
 ```python
-tla.arch.get_ctrl(*, start_bit: Any = 0, end_bit: Any = 63)
+tla.arch.get_ctrl(*, start_bit: Any = 0, end_bit: Any = 63) -> UInt64
 ```
 
 参数说明：
@@ -581,7 +568,7 @@ tla.arch.get_ctrl(*, start_bit: Any = 0, end_bit: Any = 63)
 
 约束说明：
 
-仅支持 Ascend 950（arch 3510）。须在 `tla.cube()` 或 `tla.vector()` 内、`tla.vec.func()` 外调用。两端均包含在内，且必须为编译期整数。
+仅支持 Ascend 950（arch 3510）。须在 `tla.cube()` 或 `tla.vector()` 内、`tla.vec.func()` 外调用。两端均包含在内，且必须为编译期整数。传入 `(0, 63)` 读取完整快照，或选择 `tla.arch.set_ctrl` 表中一个完整字段。
 
 调用示例：
 
@@ -603,7 +590,7 @@ with tla.vector():
 函数原型：
 
 ```python
-tla.arch.set_ctrl(value: Any, *, start_bit: Any = None, end_bit: Any = None)
+tla.arch.set_ctrl(value: Any, *, start_bit: Any = None, end_bit: Any = None) -> None
 ```
 
 参数说明：
@@ -624,9 +611,19 @@ E4M3 矩阵输入可使编译器选择 E4M3 输入解释 [45]。
 MMAD 参数还控制计算顺序 [51] 和 HF32 设置 [46:47]，这些位不属于此接口的可写字段。
 
 原始值须在字段范围内并指定两端；使用 `CTRLValue` 时省略两端。写入位 48 前，编译器清理并无效化原子缓存域，然后执行全流水线屏障。
-支持原子格式 [8:6]、原子操作 [10:9]、FP8 输入解释 [45]、浮点饱和 [48]、UB 数据缓存 [49]、
-FP8 NaN 饱和 [50]、整数饱和 [53]、转换模式 [59] 和饱和策略 [60]。
-原子格式和原子操作的原始值必须是编译期整数。单比特字段接受运行时值 0 或 1。浮点饱和与 FP8 NaN 饱和的语义值 True 编码为 0。
+原子格式和原子操作的原始值必须是编译期整数。单比特字段接受运行时值 0 或 1。浮点饱和与 FP8 NaN 饱和的语义值 `True` 编码为 0。
+
+| `CTRLValue` 字段 | 位 | 参数类型及枚举成员 |
+| --- | --- | --- |
+| `atomic_format` | 8:6 | `tla.params.AtomicFormat` (`DISABLED`、`F32`、`F16`、`S16`、`S32`、`S8`、`BF16`) |
+| `atomic_operation` | 10:9 | `tla.params.AtomicOperation` (`ADD`、`MAX`、`MIN`) |
+| `fp8_as_hifloat8` | 45 | `bool` / `tla.Bool` |
+| `float_saturation` | 48 | `bool` / `tla.Bool` |
+| `ub_dcache` | 49 | `bool` / `tla.Bool` |
+| `fp8_nan_saturation` | 50 | `bool` / `tla.Bool` |
+| `integer_saturation` | 53 | `bool` / `tla.Bool` |
+| `conversion_mode` | 59 | `tla.params.ConversionMode` (`SATURATE`、`TRUNCATE`) |
+| `saturation_strategy` | 60 | `tla.params.OverrideStrategy` (`USE_API`、`USE_GLOBAL`) |
 
 调用示例：
 
@@ -1646,6 +1643,86 @@ tla.arch.sff1(value: Any) -> Int64
 ```python
 with tla.vector():
     pos = tla.arch.sff1(value)
+```
+
+---
+
+## 指令 Cache 预取
+
+在 Ascend 950 上请求指令 Cache 预取并查询状态。
+
+### `tla.arch.icache_prefetch`
+
+**源码：** [`catlass.core_api.arch_icache_prefetch`](../../../../catlass/core_api.py)
+
+功能说明：
+
+从调用点的程序计数器地址预取指令。
+
+函数原型：
+
+```python
+tla.arch.icache_prefetch(prefetch_units: int) -> None
+```
+
+参数说明：
+
+- `prefetch_units`：编译期 Python 整数，单位为 2 KiB。必填。
+
+约束说明：
+
+- 须在 kernel 的标量 `tla.vector()` 或 `tla.cube()` 区域内调用。
+- 请求的预取长度须严格小于发起请求的核的指令 Cache 容量。
+  AIV 的容量为 16 KiB，`tla.vector()` 接受 0～7 个单位。AIC 的容量为
+  32 KiB，`tla.cube()` 接受 0～15 个单位。
+
+调用示例：
+
+```python
+with tla.vector():
+    tla.arch.icache_prefetch(2)
+```
+
+---
+
+### `tla.arch.get_icache_prefetch_status`
+
+**源码：** [`catlass.core_api.arch_get_icache_prefetch_status`](../../../../catlass/core_api.py)
+
+功能说明：
+
+读取发起指令预取请求的当前核的状态。
+
+函数原型：
+
+```python
+tla.arch.get_icache_prefetch_status() -> Int64
+```
+
+参数说明：
+
+- 无。
+
+返回值：
+
+- 可在运行期与 `tla.params.ICachePrefetchStatus.COMPLETE`（0）或
+  `INCOMPLETE`（1）比较的 `Int64`。其他状态码与这两个成员均不相等。
+
+约束说明：
+
+- 须在 kernel 的标量 `tla.vector()` 或 `tla.cube()` 区域内调用。
+- 查询立即返回。
+
+调用示例：
+
+```python
+from catlass.tla.params import ICachePrefetchStatus
+
+with tla.vector():
+    tla.arch.icache_prefetch(2)
+    status = tla.arch.get_icache_prefetch_status()
+    if status == ICachePrefetchStatus.COMPLETE:
+        ...
 ```
 
 ---
