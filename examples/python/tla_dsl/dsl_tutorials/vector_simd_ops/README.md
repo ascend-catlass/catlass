@@ -135,8 +135,15 @@ def vector_op(mem_in: tla.Tensor, mem_out: tla.Tensor) -> None:
 | [**`squeeze_op.py`**](squeeze_op.py) | `tla.squeeze` 示例，按掩码（M4）压缩有效 lane 并紧凑写回。 |
 | [**`register_control_flow.py`**](register_control_flow.py) | 控制流示例，演示 for-loop 控制流及 `VectorSSA` 与 `MaskSSA` 跨循环边界存活。 |
 | [**`load_and_store_scalar_after_reduction.py`**](load_and_store_scalar_after_reduction.py) | UB 标量访问示例，对归约结果做标量 `load` / `store` 操作。 |
+| [**`bitcast_op.py`**](bitcast_op.py) | 重解释寄存器位模式并验证不同元素宽度的向量载入与写回。 |
+| [**`fp8_full_lanes.py`**](fp8_full_lanes.py) | 验证两种 FP8 格式扩展为 Float16，覆盖全部字节编码、两个寄存器槽位和掩码。 |
+| [**`load_dist_ops.py`**](load_dist_ops.py) | 验证向量载入的分布模式，包括广播、上采样与解包。 |
+| [**`load_stride_op.py`**](load_stride_op.py) | 验证按步长读取 UB 元素并形成向量寄存器。 |
+| [**`mask_interleave_op.py`**](mask_interleave_op.py) | 验证 MaskSSA 的交织与解交织。 |
+| [**`store_first_element_op.py`**](store_first_element_op.py) | 验证写回向量首个元素的 b8、b16 和 b32 模式。 |
+| [**`ub_to_ub_copy.py`**](ub_to_ub_copy.py) | 验证 UB 到 UB 的直拷和转置拷贝，覆盖不同 tile 尺寸、步长与起点。 |
 
- - 各样例支持的数据类型及其他约束见 [子测试项说明](#子测试项说明) 中各子节的 "约束说明"。
+- 各样例支持的数据类型及其他约束见 [子测试项说明](#子测试项说明) 中各子节的 "约束说明"。
 
 ## 使用示例
 
@@ -160,7 +167,7 @@ def vector_op(mem_in: tla.Tensor, mem_out: tla.Tensor) -> None:
 | 参数 | 默认值 | 说明 |
 |------|--------|------|
 | `op` | -（位置参数，必填或与 `--batch-run` 二选一） | 待执行的算子名，取值见「各子测试项说明」。 |
-| `--sweep` | `None` | 全量扫描模式，对 `--dtypes` / `--shapes` / `--sizes` 的组合逐一执行，默认不启用。 |
+| `--sweep` | `False` | 全量扫描模式，对 `--dtypes` / `--shapes` / `--sizes` 的组合逐一执行，默认不启用。 |
 | `--batch-run` | - | 批量模式，将多个算子打包作多核并发执行。 |
 | `--device` | `2` | 上板执行使用的 NPU 设备号。 |
 | `--block-num` | 各脚本默认值 | 所启用的 AI Core 核数。 |
@@ -168,11 +175,11 @@ def vector_op(mem_in: tla.Tensor, mem_out: tla.Tensor) -> None:
 | `--shape` | 各脚本默认向量长度 | 一维扁平向量的元素个数（例如 `--shape 400`）。 |
 | `--shapes` / `--sizes` | - | 供 `--sweep` 使用的一维形状列表。 |
 | `--dtypes` | 全部支持类型 | 供 `--sweep` 使用的数据类型列表。 |
-| `--all-dtypes` | `None` | 对全部支持的数据类型逐一执行，默认不启用。 |
+| `--all-dtypes` | `False` | 对全部支持的数据类型逐一执行，默认不启用。 |
 | `--batch-size` | `4` | 批量模式下每个 kernel 打包的算子数（1~4）。 |
 | `--sentinel` | 各算子输出的初始默认值 | 初始化输出的值。 |
 | `--atol` | 各算子默认绝对误差 | 浮点精度校验的绝对误差阈值。 |
-| `--fail-fast` | `None` | 扫描/批量模式遇到失败即停止，默认不启用。 |
+| `--fail-fast` | `False` | 扫描/批量模式遇到失败即停止，默认不启用。 |
 
 > `gather_op.py`、`load_mask_dist.py`、`reduction_ops.py`、`load_and_store_scalar_after_reduction.py` 为独立脚本，使用各自的命令行参数（如 `--run`、位置参数 `add/max/min`/`ds`、`--device` 等）。
 
@@ -227,6 +234,18 @@ first mismatch=None
 其中 `compile_ok`/`launch_ok` 表示编译与上板启动是否成功；`outputs equal expected <op>?` 为 `True` 或 `False`，表明 NPU 计算结果与 golden 参考值的精度校验是否通过；`kernel.o path` 为编译产物路径。
 
  - 浮点类型（`f32`/`f16`/`bf16`）与整型（`i8`/`i16`/`i32`）在精度校验上采用不同的策略：浮点类型使用容差法进行精度判断（绝对误差可由 `--atol` 给定），整型则进行逐元素比对。
+
+在仓库根目录运行下列命令，覆盖类型位重解释、FP8 转换、掩码交织及搬运样例。
+
+```bash
+python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/bitcast_op.py bitcast --dtype f32 --device 0
+python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/fp8_full_lanes.py --device 0
+python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/load_dist_ops.py brc_b16 --dtype i16 --device 0
+python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/load_stride_op.py stride --device 0
+python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/mask_interleave_op.py mask_interleave --shape 512 --device 0
+python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/store_first_element_op.py store_first_element --device 0
+python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/ub_to_ub_copy.py --device 0
+```
 
 ## 子测试项说明
 
