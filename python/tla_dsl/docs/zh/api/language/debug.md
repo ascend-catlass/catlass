@@ -114,7 +114,7 @@ with tla.vector():
 
 **源码：** [`catlass.core_api.prof_start`](../../../../catlass/core_api.py)
 
-在当前位置启动尽力而为的设备性能采集。在 A5 上，通过 `msprof op` 的
+在当前位置启动尽力而为的设备性能采集。在 Ascend 950 上，通过 `msprof op` 的
 `KernelScale` 指标采集。降低为原生序列：`PIPE_ALL` 屏障、设置 CTRL 位 0、
 `PIPE_ALL` 屏障。
 
@@ -165,7 +165,7 @@ tla.prof_scope() -> _ProfScope
 ```
 
 无参数。每个 kernel 特化仅使用一个区间。构建 IR 时拒绝可直接检测的嵌套或重复
-配对，但不证明执行次数和同步。在 A5 上验证的 Vector 位置是在标量调用方中包围
+配对，但不证明执行次数和同步。在 Ascend 950 上验证的 Vector 位置是在标量调用方中包围
 完整的 `tla.vec.func` 调用；不支持的位置可能编译失败。不承诺支持 SIMT、多个
 区间或嵌套区间。
 

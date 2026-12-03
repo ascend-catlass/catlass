@@ -1835,8 +1835,8 @@ Parameters:
 
 Returns:
 
-    - A staged Int64 comparable to `tla.params.ICachePrefetchStatus.COMPLETE`
-      (0) or `INCOMPLETE` (1). An unknown code matches neither member.
+- A staged Int64 comparable to `tla.params.ICachePrefetchStatus.COMPLETE`
+  (0) or `INCOMPLETE` (1). An unknown code matches neither member.
 
 Constraints:
 
@@ -2134,7 +2134,7 @@ tla.arch.get_system_cycle() -> Int64
 
 Parameters:
 
-loc: Optional MLIR source location.
+- None.
 
 Constraints:
 

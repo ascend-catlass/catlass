@@ -15,7 +15,9 @@ nav_order: 50
 
 下文用 `$repo_root` 表示 CATLASS 仓库根目录。
 
-## `CATLASS_DSL_CACHE`
+## 编译与运行
+
+### `CATLASS_DSL_CACHE`
 
 控制是否启用编译缓存。启用后，相同配置下可复用已有编译结果。
 
@@ -25,7 +27,7 @@ nav_order: 50
   - `1`：启用编译缓存。
   - `0`：禁用编译缓存，每次重新编译。
 
-## `CATLASS_DSL_CACHE_DIR`
+### `CATLASS_DSL_CACHE_DIR`
 
 指定编译缓存目录。禁用编译缓存时，该目录不用于长期保存编译产物。
 
@@ -33,7 +35,7 @@ nav_order: 50
 - 当`XDG_CACHE_HOME` 非空时，默认值为`$XDG_CACHE_HOME/catlass`
 - 当`XDG_CACHE_HOME` 为空时，默认值为`$HOME/.cache/catlass`
 
-## `CATLASS_DSL_FORCE_RECOMPILE`
+### `CATLASS_DSL_FORCE_RECOMPILE`
 
 控制是否忽略已有编译缓存，强制重新编译。
 
@@ -43,7 +45,7 @@ nav_order: 50
   - `0`：正常使用编译缓存。
   - `1`：强制重新编译。
 
-## `CATLASS_DSL_PRINT_IR`
+### `CATLASS_DSL_PRINT_IR`
 
 控制是否打印编译过程中的中间表示（IR），用于诊断编译问题。
 
@@ -53,7 +55,7 @@ nav_order: 50
   - `0`：不打印 IR。
   - `1`：打印 IR。
 
-## `CATLASS_DSL_KEEP`
+### `CATLASS_DSL_KEEP`
 
 指定编译成功后需要额外导出至 `CATLASS_DSL_DUMP_DIR` 的编译产物。
 
@@ -68,7 +70,7 @@ nav_order: 50
 
 支持同时指定多项，以英文逗号分隔，例如 `tla-ir,kernel`。
 
-## `CATLASS_DSL_DUMP_DIR`
+### `CATLASS_DSL_DUMP_DIR`
 
 指定 `CATLASS_DSL_KEEP` 所选编译产物的导出目录。
 
@@ -77,7 +79,7 @@ nav_order: 50
 
 仅在 `CATLASS_DSL_KEEP` 选中了编译产物时解析此目录。若目录不存在，则自动创建。
 
-## `CATLASS_DSL_NPU_DEVICE`
+### `CATLASS_DSL_NPU_DEVICE`
 
 指定运行时使用的 NPU 设备号。
 
@@ -87,7 +89,7 @@ nav_order: 50
 
 若已加载可用的 `torch` 和 `torch_npu`，则优先使用 torch 当前设备，该变量不生效。
 
-## `CATLASS_NPU_ARCH`
+### `CATLASS_NPU_ARCH`
 
 指定 CATLASS Python 使用的 NPU 架构。
 
@@ -96,7 +98,9 @@ nav_order: 50
 
 说明：`_NPU_ARCH_TO_TARGET` 仅支持架构标识 `3510`。
 
-## `CATLASS_DSL_VERBOSE_ERRORS`
+## 诊断
+
+### `CATLASS_DSL_VERBOSE_ERRORS`
 
 控制是否输出详细的前端错误诊断信息。
 
@@ -106,7 +110,9 @@ nav_order: 50
   - `0`：关闭详细错误诊断。
   - `1`：开启详细错误诊断。
 
-## `CATLASS_DSL_PREBUILT_ASCENDNPU_IR`
+## 构建环境
+
+### `CATLASS_DSL_PREBUILT_ASCENDNPU_IR`
 
 指定已构建的 AscendNPU-IR 源码根目录。`build.sh` 将该目录和其下的 `build/install` 分别用作源码目录和安装目录的备选路径。
 
@@ -117,14 +123,14 @@ nav_order: 50
 
 脚本跳过未传入或校验失败的路径。任一目录找不到有效路径时，构建报错退出。
 
-## `CATLASS_INCLUDE_DIR`
+### `CATLASS_INCLUDE_DIR`
 
 指定构建时使用的 CATLASS 头文件目录。`setup.py` 将指定路径传递给 CMake。
 
 - 可选
 - 默认值：`$repo_root/include/`
 
-## `CATLASS_DSL_ASCENDNPU_IR_ROOT`
+### `CATLASS_DSL_ASCENDNPU_IR_ROOT`
 
 指定构建 CATLASS Python 时使用的 AscendNPU-IR 源码根目录。
 
@@ -135,9 +141,9 @@ nav_order: 50
 
 `build.sh` 逐项检查候选目录，选取首个包含 `third-party/llvm-project/mlir` 子目录的目录。若所有候选均不满足条件，脚本报错退出。
 
-## `CATLASS_DSL_ASCENDNPU_IR_INSTALL_DIR`
+### `CATLASS_DSL_ASCENDNPU_IR_INSTALL_DIR`
 
-指定构建 CATLASS Python 时使用的 AscendNPU-IR 安装目录。
+指定构建 CATLASS Python 时使用的 AscendNPU-IR 编译安装后的产物目录。
 
 - 可选
 - 默认值按下列顺序自动选取：
@@ -148,7 +154,9 @@ nav_order: 50
 - `lib/cmake/mlir/MLIRConfig.cmake`
 - `lib/cmake/llvm/LLVMConfig.cmake`
 
-## `ASCEND_HOME_PATH`
+## 其他常用环境变量
+
+### `ASCEND_HOME_PATH`
 
 指定 CANN toolkit 安装路径。
 
@@ -156,4 +164,4 @@ nav_order: 50
 - 可选（仅用于定位 `hivmc-a5` 时）
 - 定位 hivmc-a5 时，默认值按下列顺序自动选取：
   - 当前进程的 `PATH` 中各目录下的 `hivmc-a5`，按目录顺序采用第一个可执行文件。
-  - `$ASCEND_HOME_PATH/bin/hivmc-a5`（`PATH` 中找不到且 `ASCEND_HOME_PATH` 非空时）。
+  - `$ASCEND_HOME_PATH/bin/hivmc-a5`。

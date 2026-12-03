@@ -19,6 +19,8 @@ python -m pytest -q tests
 python -m pytest -q tests/test_frontend_lowering.py
 ```
 
+### 并行执行
+
 按测试文件分发到多个 worker 并行执行：
 
 ```bash

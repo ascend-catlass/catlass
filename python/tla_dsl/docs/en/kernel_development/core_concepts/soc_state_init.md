@@ -1,5 +1,5 @@
 ---
-nav_order: 45
+nav_order: 55
 ---
 
 # Kernel-Entry SoC State Initialization

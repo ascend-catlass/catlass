@@ -29,7 +29,7 @@ python -m pytest -q tests -n 8 --dist loadfile --clean
 ```
 
 - `-n 8` sets the worker count; adjust it to the machine's core count, or use `-n auto` to use all CPU cores.
-- `--dist loadfile` (optional)distributes work per test file: cases in the same file still run sequentially in one worker, so file-level shared state does not interfere across workers.
+- `--dist loadfile` (optional) distributes work per test file: cases in the same file still run sequentially in one worker, so file-level shared state does not interfere across workers.
 - All workers share `tests/.cache`, and the BC compilation cache is serialized by a file lock; a cold-cache first run compiles each file in turn.
 - `--clean` is performed once by the xdist controller before the tests start, and the workers reuse the rebuilt cache.
 

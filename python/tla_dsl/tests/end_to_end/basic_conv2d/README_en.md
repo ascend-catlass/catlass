@@ -63,6 +63,8 @@ The hardware can only pad with a constant, so padding modes such as reflect or c
 
 The precision check uses the `k` form of `helpers.compare`, which scales the relative tolerance by the reduction length `K`, consistently with the other GEMM-like examples.
 
+## Usage Example
+
 ### Command Line Parameters
 
 ```bash

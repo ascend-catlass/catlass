@@ -15,7 +15,9 @@ Values for Boolean environment variables are case-insensitive.
 
 `$repo_root` denotes the CATLASS repository root.
 
-## `CATLASS_DSL_CACHE`
+## Compiling and Running
+
+### `CATLASS_DSL_CACHE`
 
 Controls whether the compilation cache is enabled. When enabled, compilation results can be reused under the same configuration.
 
@@ -25,7 +27,7 @@ Controls whether the compilation cache is enabled. When enabled, compilation res
   - `1`: Enable the compilation cache.
   - `0`: Disable the compilation cache and recompile each time.
 
-## `CATLASS_DSL_CACHE_DIR`
+### `CATLASS_DSL_CACHE_DIR`
 
 Specifies the compilation cache directory. When caching is disabled, this directory is not used to retain compilation artifacts.
 
@@ -33,7 +35,7 @@ Specifies the compilation cache directory. When caching is disabled, this direct
 - If`XDG_CACHE_HOME` is nonempty, default directory is `$XDG_CACHE_HOME/catlass`
 - If`XDG_CACHE_HOME` is empty, default directory is `$HOME/.cache/catlass`
 
-## `CATLASS_DSL_FORCE_RECOMPILE`
+### `CATLASS_DSL_FORCE_RECOMPILE`
 
 Controls whether to ignore the existing compilation cache and force recompilation.
 
@@ -43,7 +45,7 @@ Controls whether to ignore the existing compilation cache and force recompilatio
   - `0`: Use the compilation cache as usual.
   - `1`: Force recompilation.
 
-## `CATLASS_DSL_PRINT_IR`
+### `CATLASS_DSL_PRINT_IR`
 
 Controls whether to print the intermediate representation (IR) during compilation to diagnose compilation issues.
 
@@ -53,7 +55,7 @@ Controls whether to print the intermediate representation (IR) during compilatio
   - `0`: Disable IR printing.
   - `1`: Enable IR printing.
 
-## `CATLASS_DSL_KEEP`
+### `CATLASS_DSL_KEEP`
 
 Selects the compilation artifacts to also export to `CATLASS_DSL_DUMP_DIR` after a successful compilation.
 
@@ -68,7 +70,7 @@ Selects the compilation artifacts to also export to `CATLASS_DSL_DUMP_DIR` after
 
 Separate multiple values with commas, as in `tla-ir,kernel`.
 
-## `CATLASS_DSL_DUMP_DIR`
+### `CATLASS_DSL_DUMP_DIR`
 
 Specifies the export directory for artifacts selected by `CATLASS_DSL_KEEP`.
 
@@ -77,7 +79,7 @@ Specifies the export directory for artifacts selected by `CATLASS_DSL_KEEP`.
 
 CATLASS resolves this directory only when `CATLASS_DSL_KEEP` selects artifacts and creates it if it does not exist.
 
-## `CATLASS_DSL_NPU_DEVICE`
+### `CATLASS_DSL_NPU_DEVICE`
 
 Specifies the NPU device number to use at runtime.
 
@@ -87,7 +89,7 @@ Specifies the NPU device number to use at runtime.
 
 When `torch` and `torch_npu` are loaded and the current PyTorch NPU device is available, CATLASS uses that device and ignores this variable.
 
-## `CATLASS_NPU_ARCH`
+### `CATLASS_NPU_ARCH`
 
 Specifies the NPU architecture for CATLASS Python.
 
@@ -96,7 +98,9 @@ Specifies the NPU architecture for CATLASS Python.
 
 `_NPU_ARCH_TO_TARGET` supports only the architecture identifier `3510`.
 
-## `CATLASS_DSL_VERBOSE_ERRORS`
+## Diagnostics
+
+### `CATLASS_DSL_VERBOSE_ERRORS`
 
 Controls whether to output detailed frontend error diagnostics.
 
@@ -106,7 +110,9 @@ Controls whether to output detailed frontend error diagnostics.
   - `0`: Disable detailed error diagnostics.
   - `1`: Enable detailed error diagnostics.
 
-## `CATLASS_DSL_PREBUILT_ASCENDNPU_IR`
+## Build Environment
+
+### `CATLASS_DSL_PREBUILT_ASCENDNPU_IR`
 
 Specifies the source root of a built AscendNPU-IR tree. `build.sh` uses this directory and its `build/install` subdirectory as fallback candidates for the source and installation directories, respectively.
 
@@ -117,14 +123,14 @@ Specifies the source root of a built AscendNPU-IR tree. `build.sh` uses this dir
 
 The script skips missing values and paths that fail validation. The build exits with an error if either directory cannot be resolved.
 
-## `CATLASS_INCLUDE_DIR`
+### `CATLASS_INCLUDE_DIR`
 
 Specifies the CATLASS header directory to use for the build. `setup.py` passes the specified path to CMake.
 
 - Optional
 - Default: `$repo_root/include/`
 
-## `CATLASS_DSL_ASCENDNPU_IR_ROOT`
+### `CATLASS_DSL_ASCENDNPU_IR_ROOT`
 
 Specifies the AscendNPU-IR source root used to build CATLASS Python.
 
@@ -135,9 +141,9 @@ Specifies the AscendNPU-IR source root used to build CATLASS Python.
 
 `build.sh` checks the candidates in order and selects the first directory containing the `third-party/llvm-project/mlir` subdirectory. If no candidate meets this condition, the script exits with an error.
 
-## `CATLASS_DSL_ASCENDNPU_IR_INSTALL_DIR`
+### `CATLASS_DSL_ASCENDNPU_IR_INSTALL_DIR`
 
-Specifies the AscendNPU-IR installation directory used to build CATLASS Python.
+Specifies the directory containing the built and installed AscendNPU-IR artifacts used to build CATLASS Python.
 
 - Optional
 - The default directory is selected in the following order:
@@ -149,7 +155,9 @@ Specifies the AscendNPU-IR installation directory used to build CATLASS Python.
 - `lib/cmake/mlir/MLIRConfig.cmake`
 - `lib/cmake/llvm/LLVMConfig.cmake`
 
-## `ASCEND_HOME_PATH`
+## Other Common Environment Variables
+
+### `ASCEND_HOME_PATH`
 
 Specifies the CANN toolkit installation path.
 
@@ -157,4 +165,4 @@ Specifies the CANN toolkit installation path.
 - Optional when used only to locate `hivmc-a5`
 - CATLASS locates `hivmc-a5` in the following order:
   - Search the directories in the current process's `PATH` in order and use the first executable named `hivmc-a5`.
-  - Check `$ASCEND_HOME_PATH/bin/hivmc-a5` if the search on `PATH` finds no executable and `ASCEND_HOME_PATH` is nonempty.
+  - Use `$ASCEND_HOME_PATH/bin/hivmc-a5`.

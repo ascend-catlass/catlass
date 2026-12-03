@@ -14253,8 +14253,8 @@ def arch_get_icache_prefetch_status(*, loc=None) -> Int64:
 
     Returns:
 
-        - A staged Int64 comparable to `tla.params.ICachePrefetchStatus.COMPLETE`
-          (0) or `INCOMPLETE` (1). An unknown code matches neither member.
+    - A staged Int64 comparable to `tla.params.ICachePrefetchStatus.COMPLETE`
+      (0) or `INCOMPLETE` (1). An unknown code matches neither member.
     Constraints:
         - Call from a scalar `tla.vector()` or `tla.cube()` region inside a kernel.
         - The observation returns immediately.
@@ -15836,7 +15836,7 @@ def arch_get_system_cycle(*, loc: mlir_ir.Location | None = None) -> Int64:
         This volatile Scalar-pipeline read inserts no synchronization.
 
     Parameters:
-        loc: Optional MLIR source location.
+        - None.
 
     Constraints:
         Legal inside Cube or Vector scope, outside vec.func. Compare reads
@@ -17359,7 +17359,7 @@ def _resolve_arch_layout_tag(value: Any | None, *, for_op: str) -> str:
 def prof_start(*, loc: mlir_ir.Location | None = None) -> None:
     """Directory: Debug APIs
     Description:
-        Start best-effort device profiling at this position. On A5, collect
+        Start best-effort device profiling at this position. On Ascend 950, collect
         with msprof op's KernelScale metric. Emits the native ALL barrier,
         CTRL bit 0 set, ALL barrier sequence.
 
@@ -17444,7 +17444,7 @@ def prof_scope(*, loc: mlir_ir.Location | None = None) -> _ProfScope:
         Constraints:
         - Use one region per kernel specialization. Obvious nested or duplicate
           pairs are rejected; execution count and synchronization are not proved.
-        - Validated A5 Vector placement surrounds a complete `tla.vec.func`
+        - Validated Ascend 950 Vector placement surrounds a complete `tla.vec.func`
           call in its scalar caller. Unsupported placement may fail compilation.
         - SIMT, multiple intervals and nested intervals are not promised.
 

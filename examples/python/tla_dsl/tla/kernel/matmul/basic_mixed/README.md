@@ -191,7 +191,7 @@ tla.copy(l1_a, gm_a)
 mutex_l1a.unlock(pipe=tla.pipes.MTE2)
 ```
 
-## basic_mixed_fixpipe_nz2dn
+### basic_mixed_fixpipe_nz2dn
 
 **文件**：`basic_mixed_fixpipe_nz2dn.py`
 
@@ -206,7 +206,7 @@ ub_c = tla.make_tensor_like(ub_c_ptr, l0_c, tla.arch.ColumnMajor)
 tla.copy(ub_c, l0_c, params=CopyL0C2DstParams(l0c2ub_mode=L0C2UBMode.NO_SPLIT_VEC_0))
 ```
 
-## basic_mixed_fixpipe_per_tensor
+### basic_mixed_fixpipe_per_tensor
 
 **文件**：`basic_mixed_fixpipe_per_tensor.py`
 
@@ -235,7 +235,7 @@ if block_linear % 2 == 0:
 
 执行后输出形如 `--- mnk=(128,128,64) layout=row/row/row dtype=f32/f32 acc=f32 dst=f16 relu=False quant_scale=<scale> ---`，随后为 `passed=True`。
 
-## basic_mixed_fixpipe_per_channel
+### basic_mixed_fixpipe_per_channel
 
 **文件**：`basic_mixed_fixpipe_per_channel.py`
 
@@ -273,7 +273,7 @@ tla.copy(
 
 scale 由 host 侧随机生成，没有对应命令行参数；输出行因此不含 `quant_scale` 字段。
 
-## basic_mixed_ub2l1
+### basic_mixed_ub2l1
 
 **文件**：`basic_mixed_ub2l1.py`
 
@@ -289,7 +289,7 @@ tla.copy(l1_a, ub_a)                                   # UB -> L1
 tla.cross_core_set_flag(ub2l1_done, tla.pipes.MTE3)
 ```
 
-## basic_mixed_store_zN
+### basic_mixed_store_zN
 
 **文件**：`basic_mixed_store_zN.py`
 
@@ -306,7 +306,7 @@ with tla.vec.func(mode="simd"):
     a_zN_chunk.store(a_chunk.load(), params=BlockStoreParams(block_stride=block_stride))
 ```
 
-## basic_mixed_store_zNUnAlign
+### basic_mixed_store_zNUnAlign
 
 **文件**：`basic_mixed_store_zNUnAlign.py`
 

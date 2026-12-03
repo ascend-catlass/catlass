@@ -4,7 +4,7 @@ nav_order: 25
 
 # 同步使用指南
 
-CATLASS DSL 默认**不会**自动插入流水（pipe）之间的同步：`tla.copy`、`tla.mmad`、
+CATLASS Python 默认**不会**自动插入流水（pipe）之间的同步：`tla.copy`、`tla.mmad`、
 `tla.vec.func` 内部的计算都会被翻译成对应流水上的指令，但这些流水在硬件上异步执行。
 只有显式写了 `tla.flag` / `set_flag` / `wait_flag`（或跨核 `cross_flag`、`mutex`），
 才能保证生产者先完成、消费者后开始。
@@ -383,7 +383,7 @@ mutex 形式的同步，适合规则的搬运-计算流水。限制：
 - 同一条指令按条件选中多个 buffer 时，各分支的 allocation 加锁顺序必须一致；
 - UB 的 `tla.scalar_load`/`scalar_store` 必须放进 `tla.vec.func`；
 - `tla.vec.func`：`mode="simt"` 下前端拒绝在区域内建 tensor/view；`mode="simd"` 下 `make_tensor` / `get_tile` / `tile_view` 不被前端拒绝，但推荐把持久基址放在区域外、区内用 `tla.tile_view` 取窗（见 [作用域](../../api/language/scopes.md)）；
-- `tla.print_tensor` / `tla.debug_print` 不参与自动同步。
+- `tla.print` 不参与自动同步。
 
 设计细节与静态分析约束见
 [AutoSync 设计文档](../../dsl_development/feature_development/auto_sync_design.md)。

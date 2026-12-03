@@ -116,7 +116,7 @@ with tla.vector():
 
 Description:
 
-Start best-effort device profiling at this position. On A5, collect
+Start best-effort device profiling at this position. On Ascend 950, collect
 with msprof op's KernelScale metric. Emits the native ALL barrier,
 CTRL bit 0 set, ALL barrier sequence.
 
@@ -206,7 +206,7 @@ Constraints:
 
 - Use one region per kernel specialization. Obvious nested or duplicate
   pairs are rejected; execution count and synchronization are not proved.
-- Validated A5 Vector placement surrounds a complete `tla.vec.func`
+- Validated Ascend 950 Vector placement surrounds a complete `tla.vec.func`
   call in its scalar caller. Unsupported placement may fail compilation.
 - SIMT, multiple intervals and nested intervals are not promised.
 

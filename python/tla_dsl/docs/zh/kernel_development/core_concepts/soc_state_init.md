@@ -1,5 +1,5 @@
 ---
-nav_order: 45
+nav_order: 55
 ---
 
 # Kernel 入口 SoC 状态初始化
@@ -69,7 +69,7 @@ AIV **不**修改：padding（仅 AIC）。
 
 在显式访问 CTRL 的函数中，两个输入均为 E4M3 的 `tla.mmad` 选择 E4M3 输入格式（CTRL[45]）。
 
-随路原子写回请优先用 `tla.copy` 的 `params.atomic_mode=ADD|MAX|MIN`（编译器在本次搬运前后自动开关，无需本接口）。默认 `atomic_mode=NONE` 的 GM 拷贝沿用当前原子状态；若曾用 `tla.arch.set_ctrl` 打开原子，要恢复覆盖写须将 `atomic_format` 设为 `AtomicFormat.DISABLED`。
+随路原子写回请优先用 `tla.copy` 的 `params.atomic_mode=ADD|MAX|MIN`（编译器在本次搬运前后自动开关，无需调用 `tla.arch.set_ctrl`）。默认 `atomic_mode=NONE` 的 GM 拷贝沿用当前原子状态；若曾用 `tla.arch.set_ctrl` 打开原子，要恢复覆盖写须将 `atomic_format` 设为 `AtomicFormat.DISABLED`。
 
 ---
 

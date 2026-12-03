@@ -4,7 +4,7 @@ nav_order: 25
 
 # Synchronization Guide
 
-By default, CATLASS DSL does **not** insert synchronization between hardware pipes.
+By default, CATLASS Python does **not** insert synchronization between hardware pipes.
 `tla.copy`, `tla.mmad`, and the compute inside `tla.vec.func` are lowered to instructions
 on different pipes, and those pipes run asynchronously. Only an explicit `tla.flag` /
 `set_flag` / `wait_flag` (or a cross-core `cross_flag` / `mutex`) guarantees that the
@@ -292,7 +292,7 @@ These two entries synchronize all cores:
 | API | Synchronization scope | Valid location |
 | --- | --- | --- |
 | `tla.sync_all_aiv(trigger_pipe, wait_pipe)` | Every AIV core taking part in this kernel | Inside `tla.vector()`; pipes limited to `MTE2` / `MTE3` / `pipes.ALL` |
-| `tla.sync_all()` | Synchronization all AIC and all AIV cores of a MIX kernel, in both directions | One call in `tla.cube()` and one in `tla.vector()` |
+| `tla.sync_all()` | Synchronizes all AIC and all AIV cores of a MIX kernel, in both directions | One call in `tla.cube()` and one in `tla.vector()` |
 
 `tla.sync_all_aiv()` makes every AIV publish an arrival signal and waits until all the
 other AIVs have arrived; both pure-AIV kernels and the vector side of a MIX kernel use
@@ -425,7 +425,7 @@ Limits:
   allocations in the same order;
 - UB `tla.scalar_load`/`scalar_store` must be placed inside `tla.vec.func`;
 - `tla.vec.func`: with `mode="simt"` the frontend rejects building tensors/views inside the region; with `mode="simd"` `make_tensor` / `get_tile` / `tile_view` are not frontend-rejected, but prefer durable bases outside and windows via `tla.tile_view` inside (see [Scopes](../../api/language/scopes.md));
-- `tla.print_tensor` / `tla.debug_print` are not automatically synchronized.
+- `tla.print` are not automatically synchronized.
 
 Design details and static-analysis constraints are in the
 [AutoSync design document](../../dsl_development/feature_development/auto_sync_design.md).
