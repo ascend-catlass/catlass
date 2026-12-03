@@ -4,181 +4,156 @@ nav_order: 50
 
 # 环境变量
 
-本文说明运行与编译 CATLASS Python 时可设置的环境变量。除特别注明外，变量名均以 `CATLASS_DSL_` 为前缀。
+本文说明运行与编译 CATLASS Python 时可设置的环境变量。
 
-## 布尔开关的取值约定
+## 布尔类型环境变量
 
-部分变量为开关。下列取值（不区分大小写）均视为开启：
+布尔类型环境变量的取值不区分大小写：
 
-`1`、`true`、`yes`、`on`
+- 开启：`1`、`true`、`yes`、`on`。
+- 关闭：`0`、`false`、`no`、`off`。
 
-下列取值均视为关闭：
+下文用 `$repo_root` 表示 CATLASS 仓库根目录。
 
-`0`、`false`、`no`、`off`
+## `CATLASS_DSL_CACHE`
 
-下文表格中的“默认值”指未设置该变量时采用的取值。
+控制是否启用编译缓存。启用后，相同配置下可复用已有编译结果。
 
----
+- 可选
+- 默认值：`1`
+- 取值：
+  - `1`：启用编译缓存。
+  - `0`：禁用编译缓存，每次重新编译。
 
-## 编译与运行
+## `CATLASS_DSL_CACHE_DIR`
 
-### `CATLASS_DSL_CACHE`
+指定编译缓存目录。禁用编译缓存时，该目录不用于长期保存编译产物。
 
-控制是否启用编译缓存。开启后，在相同配置下可复用既有编译结果。
+- 可选
+- 当`XDG_CACHE_HOME` 非空时，默认值为`$XDG_CACHE_HOME/catlass`
+- 当`XDG_CACHE_HOME` 为空时，默认值为`$HOME/.cache/catlass`
 
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：`1` | 启用缓存 |
-| `0` | 禁用缓存，每次重新编译 |
+## `CATLASS_DSL_FORCE_RECOMPILE`
 
----
+控制是否忽略已有编译缓存，强制重新编译。
 
-### `CATLASS_DSL_CACHE_DIR`
+- 可选
+- 默认值：`0`
+- 取值：
+  - `0`：正常使用编译缓存。
+  - `1`：强制重新编译。
 
-指定编译缓存目录。
+## `CATLASS_DSL_PRINT_IR`
 
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：`$HOME/.cache/catlass` | 若已设置 `XDG_CACHE_HOME`，则为 `$XDG_CACHE_HOME/catlass` |
-| 目录路径 | 将缓存写入该目录 |
+控制是否打印编译过程中的中间表示（IR），用于诊断编译问题。
 
-禁用缓存时，该目录不会被长期使用。
+- 可选
+- 默认值：`0`
+- 取值：
+  - `0`：不打印 IR。
+  - `1`：打印 IR。
 
----
+## `CATLASS_DSL_KEEP`
 
-### `CATLASS_DSL_FORCE_RECOMPILE`
+指定编译成功后需要额外导出至 `CATLASS_DSL_DUMP_DIR` 的编译产物。
 
-控制是否强制重新编译（忽略既有缓存）。
+- 可选
+- 默认值：空，即不额外导出编译产物
+- 取值：
+  - `tla-ir`：前端 TLA IR（`<kernel>.tlair.mlir`）。
+  - `tla-passes`：TLA 流水线中各 Pass 的 IR（`<kernel>.tla-passes.mlir`）。该选项自动开启 `CATLASS_DSL_PRINT_IR`。
+  - `hivmc-input`：输入 hivmc-a5 的 MLIR（`<kernel>.mlir`）。
+  - `kernel`：设备侧编译产物（`.o`）。
+  - `all`：导出上述全部产物。
 
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：`0` | 不强制；可命中缓存 |
-| `1` | 强制重新编译 |
+支持同时指定多项，以英文逗号分隔，例如 `tla-ir,kernel`。
 
----
+## `CATLASS_DSL_DUMP_DIR`
 
-### `CATLASS_DSL_PRINT_IR`
+指定 `CATLASS_DSL_KEEP` 所选编译产物的导出目录。
 
-控制是否在编译过程中打印中间表示（IR），用于诊断编译问题。
+- 可选
+- 默认值为当前工作目录。
 
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：`0` | 不打印 |
-| `1` | 打印编译过程中的中间 IR |
+仅在 `CATLASS_DSL_KEEP` 选中了编译产物时解析此目录。若目录不存在，则自动创建。
 
----
+## `CATLASS_DSL_NPU_DEVICE`
 
-### `CATLASS_DSL_KEEP`
+指定运行时使用的 NPU 设备号。
 
-编译成功后，将指定产物**额外复制**到导出目录（见 `CATLASS_DSL_DUMP_DIR`）。
-可指定多项，以英文逗号分隔，不区分大小写；无法识别的名称将被忽略。
+- 可选
+- 默认值：`0`
+- 取值：非负整数，如 `0`、`1`。
 
-每个取值对应一个产物，以产出该产物的流水线阶段命名。
+若已加载可用的 `torch` 和 `torch_npu`，则优先使用 torch 当前设备，该变量不生效。
 
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：空 | 不额外复制；产物仍保留在缓存目录中 |
-| `tla-ir` | 前端 TLA IR（`<kernel>.tlair.mlir`） |
-| `tla-passes` | TLA pass 流水线逐 pass 的 IR dump（`<kernel>.tla-passes.mlir`）；该取值自动开启 `CATLASS_DSL_PRINT_IR` |
-| `hivmc-input` | 送入 hivmc-a5 的 MLIR（`<kernel>.mlir`） |
-| `kernel` | 设备侧编译产物（`.o`） |
-| `all` | 导出上述全部产物 |
+## `CATLASS_NPU_ARCH`
 
-示例：`tla-ir,kernel` 或 `all`。
+指定 CATLASS Python 使用的 NPU 架构。
 
-每个取值只启用其自身产物所需的工作，因此请求某个产物不会顺带产出其他产物。
+- 可选
+- 默认值：`3510`
 
----
+说明：`_NPU_ARCH_TO_TARGET` 仅支持架构标识 `3510`。
 
-### `CATLASS_DSL_DUMP_DIR`
+## `CATLASS_DSL_VERBOSE_ERRORS`
 
-`KEEP` 导出文件的目标目录。
+控制是否输出详细的前端错误诊断信息。
 
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：空 | 启用 `KEEP` 时导出到当前工作目录 |
-| 目录路径 | 导出到该目录；若不存在则自动创建 |
+- 可选
+- 默认值：`0`
+- 取值：
+  - `0`：关闭详细错误诊断。
+  - `1`：开启详细错误诊断。
 
-说明：仅设置本变量而未启用 `KEEP` 时，不会导出任何产物；产物导出完全由 `KEEP` 的取值决定。
+## `CATLASS_DSL_PREBUILT_ASCENDNPU_IR`
 
----
+指定已构建的 AscendNPU-IR 源码根目录。`build.sh` 将该目录和其下的 `build/install` 分别用作源码目录和安装目录的备选路径。
 
-### `CATLASS_DSL_NPU_DEVICE`
+- 可选
+- 默认值按下列顺序自动选取：
+  - 源码目录：先检查 `CATLASS_DSL_ASCENDNPU_IR_ROOT` 的传入值，再检查 `$repo_root/python/tla_dsl/3rdparty/AscendNPU-IR`。
+  - 安装目录：先检查 `CATLASS_DSL_ASCENDNPU_IR_INSTALL_DIR` 的传入值，再检查 `$repo_root/python/tla_dsl/3rdparty/AscendNPU-IR/build/install`。
 
-在未使用 `torch_npu` 当前设备时，指定执行所用的 NPU 设备号。
+脚本跳过未传入或校验失败的路径。任一目录找不到有效路径时，构建报错退出。
 
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：`0` | 使用设备号 `0` |
-| 非负整数（如 `0`、`1`） | 使用指定设备号 |
+## `CATLASS_INCLUDE_DIR`
 
-若环境中已加载可用的 `torch` / `torch_npu`，则优先采用 torch 当前设备，本变量不生效。
+指定构建时使用的 CATLASS 头文件目录。`setup.py` 将指定路径传递给 CMake。
 
----
+- 可选
+- 默认值：`$repo_root/include/`
 
-## 构建环境
+## `CATLASS_DSL_ASCENDNPU_IR_ROOT`
 
-### `CATLASS_DSL_PREBUILT_ASCENDNPU_IR`
+指定构建 CATLASS Python 时使用的 AscendNPU-IR 源码根目录。
 
-本机已构建的 AscendNPU-IR 目录，供构建 Python 与运行测试使用。
+- 可选
+- 默认值按下列顺序自动选取：
+  - `$repo_root/python/tla_dsl/3rdparty/AscendNPU-IR`。
+  - `$CATLASS_DSL_PREBUILT_ASCENDNPU_IR`。
 
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：空 | 构建使用仓库内 `python/tla_dsl/3rdparty/AscendNPU-IR` |
-| 目录路径 | 指向已构建的 AscendNPU-IR 目录，例如 `/opt/AscendNPU-IR` |
+`build.sh` 逐项检查候选目录，选取首个包含 `third-party/llvm-project/mlir` 子目录的目录。若所有候选均不满足条件，脚本报错退出。
 
----
+## `CATLASS_DSL_ASCENDNPU_IR_INSTALL_DIR`
 
-### `MLIR_TBLGEN_INCLUDE_DIR`
+指定构建 CATLASS Python 时使用的 AscendNPU-IR 安装目录。
 
-供 TableGen 生成与编译工具链使用的 MLIR 头文件目录。
+- 可选
+- 默认值按下列顺序自动选取：
+  - `$repo_root/python/tla_dsl/3rdparty/AscendNPU-IR/build/install`。
+  - `$CATLASS_DSL_PREBUILT_ASCENDNPU_IR/build/install`。
 
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：空 | 由构建脚本根据已解析的 AscendNPU-IR 安装目录自动设置 |
-| 目录路径 | 手动指定该目录 |
+`build.sh` 逐项检查候选目录，选取首个同时包含以下两个文件的目录。若所有候选均不满足条件，脚本报错退出。
+- `lib/cmake/mlir/MLIRConfig.cmake`
+- `lib/cmake/llvm/LLVMConfig.cmake`
 
-一般无需修改。
+## `ASCEND_HOME_PATH`
 
----
+指定 CANN toolkit 安装路径。
 
-### `CATLASS_DSL_CATLASS_INCLUDE_DIR`
-
-查找 Catlass 头文件时使用的目录（构建相关）。
-
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：空 | 由 CMake 依据 `CATLASS_INCLUDE_DIR` 或仓库布局自动推导 |
-| 目录路径 | 手动指定头文件所在目录 |
-
-一般无需修改。
-
----
-
-## 其它常用环境变量
-
-### `ASCEND_HOME_PATH`
-
-昇腾 CANN 工具包安装路径（通常由 `set_env.sh` 设置）。
-
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：空 | 依赖系统 `PATH` 查找编译器等工具 |
-| 目录路径 | 在该安装树下查找编译工具 |
-
----
-
-### `XDG_CACHE_HOME`
-
-在未指定 `CATLASS_DSL_CACHE_DIR` 时，影响默认缓存目录。
-
-| 取值 | 含义 |
-| --- | --- |
-| 默认值：空 | 缓存目录为 `$HOME/.cache/catlass` |
-| 目录路径 | 默认缓存为该路径下的 `catlass` 子目录 |
-
----
-
-### `PYTHONPATH` / `LD_LIBRARY_PATH`
-
-分别为 Python 模块搜索路径与动态库搜索路径。按系统惯例以 `:` 分隔多个目录。应包含的具体路径见环境准备文档。
+- 必选（构建 CATLASS Python 或编译 BC 时）
+- 可选（仅用于定位 `hivmc-a5` 时）
+- 定位 hivmc-a5 时，默认值按下列顺序自动选取：
+  - 当前进程的 `PATH` 中各目录下的 `hivmc-a5`，按目录顺序采用第一个可执行文件。
+  - `$ASCEND_HOME_PATH/bin/hivmc-a5`（`PATH` 中找不到且 `ASCEND_HOME_PATH` 非空时）。

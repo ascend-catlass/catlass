@@ -39,11 +39,13 @@ CATLASS Python supports only Ascend 950PR&950DT series products.
 
 Basic environment check:
 
+Run these checks from the CATLASS repository root.
+
 ```bash
 python --version
 clang --version
 clang++ --version
-lld --version
+ld.lld --version
 cmake --version
 ninja --version
 test -n "${ASCEND_HOME_PATH}"
@@ -52,7 +54,7 @@ test -f "python/tla_dsl/3rdparty/AscendNPU-IR/build/install/lib/cmake/mlir/MLIRC
 python -c "import numpy"
 ```
 
-If all of the commands above produce no output and exit with code `0`, the environment is ready; otherwise, error messages are printed.
+Version checks print version information. The environment is ready when each check exits with code `0`.
 
 Running end-to-end examples additionally requires:
 

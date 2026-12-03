@@ -30,7 +30,13 @@ CATLASS Python 的兼容范围以仓库记录的 AscendNPU-IR 固定版本（rev
 
 ## 构建
 
-先确认 Clang、Clang++、lld、CMake 和 Ninja 可用，例如 `command -v clang clang++ lld cmake ninja` 无输出即全部在 `PATH` 中，或用 `clang --version`、`clang++ --version`、`cmake --version`、`ninja --version` 查看版本。以下命令在 AscendNPU-IR 源码根目录执行：
+在 AscendNPU-IR 源码根目录执行以下命令。先逐个检查工具，找到时 `command -v` 会输出名称或路径，缺失项会显示 `MISSING`。
+
+```bash
+for tool in clang clang++ ld.lld cmake ninja; do
+    command -v "$tool" || printf 'MISSING: %s\n' "$tool"
+done
+```
 
 ```bash
 export CATLASS_DSL_ASCENDNPU_IR_ROOT="/path/to/catlass/python/tla_dsl/3rdparty/AscendNPU-IR"

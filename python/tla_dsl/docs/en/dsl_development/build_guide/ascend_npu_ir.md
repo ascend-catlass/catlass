@@ -30,7 +30,13 @@ The compatibility scope of CATLASS Python is determined by the fixed AscendNPU-I
 
 ## Build
 
-First confirm that Clang, Clang++, lld, CMake, and Ninja are available, for example that `command -v clang clang++ lld cmake ninja` produces no output (meaning they are all in `PATH`), or use `clang --version`, `clang++ --version`, `cmake --version`, and `ninja --version` to check the versions. The following commands are executed in the AscendNPU-IR source root directory:
+Run the following commands from the AscendNPU-IR source root. Check each tool individually. `command -v` prints the name or path when found, and missing tools are marked `MISSING`.
+
+```bash
+for tool in clang clang++ ld.lld cmake ninja; do
+    command -v "$tool" || printf 'MISSING: %s\n' "$tool"
+done
+```
 
 ```bash
 export CATLASS_DSL_ASCENDNPU_IR_ROOT="/path/to/catlass/python/tla_dsl/3rdparty/AscendNPU-IR"

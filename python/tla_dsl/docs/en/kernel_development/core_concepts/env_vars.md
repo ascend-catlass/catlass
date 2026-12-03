@@ -4,181 +4,157 @@ nav_order: 50
 
 # Environment Variables
 
-This document describes the environment variables that can be set when running and compiling CATLASS Python. Unless otherwise noted, all variable names use the `CATLASS_DSL_` prefix.
+This document describes the environment variables that can be set when running and compiling CATLASS Python.
 
-## Value Conventions for Boolean Switches
+## Boolean Environment Variables
 
-Some variables are switches. The following values (case-insensitive) are all treated as on:
+Values for Boolean environment variables are case-insensitive.
 
-`1`, `true`, `yes`, `on`
+- Enabled: `1`, `true`, `yes`, `on`.
+- Disabled: `0`, `false`, `no`, `off`.
 
-The following values are all treated as off:
+`$repo_root` denotes the CATLASS repository root.
 
-`0`, `false`, `no`, `off`
+## `CATLASS_DSL_CACHE`
 
-The "default" in the tables below refers to the value used when the variable is not set.
+Controls whether the compilation cache is enabled. When enabled, compilation results can be reused under the same configuration.
 
----
+- Optional
+- Default: `1`
+- Values:
+  - `1`: Enable the compilation cache.
+  - `0`: Disable the compilation cache and recompile each time.
 
-## Compiling and Running
+## `CATLASS_DSL_CACHE_DIR`
 
-### `CATLASS_DSL_CACHE`
+Specifies the compilation cache directory. When caching is disabled, this directory is not used to retain compilation artifacts.
 
-Controls whether the compilation cache is enabled. When enabled, existing compilation results can be reused under the same configuration.
+- Optional
+- If`XDG_CACHE_HOME` is nonempty, default directory is `$XDG_CACHE_HOME/catlass`
+- If`XDG_CACHE_HOME` is empty, default directory is `$HOME/.cache/catlass`
 
-| Value | Meaning |
-| --- | --- |
-| Default: `1` | Cache enabled |
-| `0` | Cache disabled, recompile every time |
+## `CATLASS_DSL_FORCE_RECOMPILE`
 
----
+Controls whether to ignore the existing compilation cache and force recompilation.
 
-### `CATLASS_DSL_CACHE_DIR`
+- Optional
+- Default: `0`
+- Values:
+  - `0`: Use the compilation cache as usual.
+  - `1`: Force recompilation.
 
-Specifies the compilation cache directory.
+## `CATLASS_DSL_PRINT_IR`
 
-| Value | Meaning |
-| --- | --- |
-| Default: `$HOME/.cache/catlass` | If `XDG_CACHE_HOME` is set, this is `$XDG_CACHE_HOME/catlass` |
-| Directory path | Write the cache into this directory |
+Controls whether to print the intermediate representation (IR) during compilation to diagnose compilation issues.
 
-When caching is disabled, this directory is not used persistently.
+- Optional
+- Default: `0`
+- Values:
+  - `0`: Disable IR printing.
+  - `1`: Enable IR printing.
 
----
+## `CATLASS_DSL_KEEP`
 
-### `CATLASS_DSL_FORCE_RECOMPILE`
+Selects the compilation artifacts to also export to `CATLASS_DSL_DUMP_DIR` after a successful compilation.
 
-Controls whether to force recompilation (ignoring the existing cache).
+- Optional
+- Default: empty (no extra compilation artifacts are exported).
+- Values:
+  - `tla-ir`: Frontend TLA IR (`<kernel>.tlair.mlir`).
+  - `tla-passes`: IR for each pass in the TLA pipeline (`<kernel>.tla-passes.mlir`). This option automatically enables `CATLASS_DSL_PRINT_IR`.
+  - `hivmc-input`: MLIR passed to `hivmc-a5` (`<kernel>.mlir`).
+  - `kernel`: Device-side compilation artifact (`.o`).
+  - `all`: Export all of the above artifacts.
 
-| Value | Meaning |
-| --- | --- |
-| Default: `0` | Not forced; the cache may be hit |
-| `1` | Force recompilation |
+Separate multiple values with commas, as in `tla-ir,kernel`.
 
----
+## `CATLASS_DSL_DUMP_DIR`
 
-### `CATLASS_DSL_PRINT_IR`
+Specifies the export directory for artifacts selected by `CATLASS_DSL_KEEP`.
 
-Controls whether to print the intermediate representation (IR) during compilation, used to diagnose compilation problems.
+- Optional
+- Default: the current working directory.
 
-| Value | Meaning |
-| --- | --- |
-| Default: `0` | Do not print |
-| `1` | Print the intermediate IR from the compilation process |
+CATLASS resolves this directory only when `CATLASS_DSL_KEEP` selects artifacts and creates it if it does not exist.
 
----
+## `CATLASS_DSL_NPU_DEVICE`
 
-### `CATLASS_DSL_KEEP`
+Specifies the NPU device number to use at runtime.
 
-After a successful compile, **additionally copies** the selected artifacts into the export directory (see `CATLASS_DSL_DUMP_DIR`).
-Several values may be given, separated by commas, case-insensitively; unrecognized names are ignored.
+- Optional
+- Default: `0`
+- Values: A non-negative integer such as `0` or `1`.
 
-Each value selects exactly one artifact and is named after the pipeline stage that produces it.
+When `torch` and `torch_npu` are loaded and the current PyTorch NPU device is available, CATLASS uses that device and ignores this variable.
 
-| Value | Meaning |
-| --- | --- |
-| Default: empty | Nothing is copied; the artifacts still remain in the cache directory |
-| `tla-ir` | Frontend TLA IR (`<kernel>.tlair.mlir`) |
-| `tla-passes` | Per-pass IR dump of the TLA pass pipeline (`<kernel>.tla-passes.mlir`); this value enables `CATLASS_DSL_PRINT_IR` on its own |
-| `hivmc-input` | The MLIR handed to hivmc-a5 (`<kernel>.mlir`) |
-| `kernel` | The device-side compile product (`.o`) |
-| `all` | Export every artifact above |
+## `CATLASS_NPU_ARCH`
 
-For example: `tla-ir,kernel` or `all`.
+Specifies the NPU architecture for CATLASS Python.
 
-Each value enables only the work its own artifact requires, so requesting one artifact never produces another as a side effect.
+- Optional
+- Default: `3510`
 
----
+`_NPU_ARCH_TO_TARGET` supports only the architecture identifier `3510`.
 
-### `CATLASS_DSL_DUMP_DIR`
+## `CATLASS_DSL_VERBOSE_ERRORS`
 
-The destination directory for files exported by `KEEP`.
+Controls whether to output detailed frontend error diagnostics.
 
-| Value | Meaning |
-| --- | --- |
-| Default: empty | Export into the current working directory when `KEEP` is enabled |
-| Directory path | Export into this directory, creating it if it does not exist |
+- Optional
+- Default: `0`
+- Values:
+  - `0`: Disable detailed error diagnostics.
+  - `1`: Enable detailed error diagnostics.
 
-Note: setting this variable alone, without enabling `KEEP`, exports nothing; what is exported is decided entirely by the value of `KEEP`.
+## `CATLASS_DSL_PREBUILT_ASCENDNPU_IR`
 
----
+Specifies the source root of a built AscendNPU-IR tree. `build.sh` uses this directory and its `build/install` subdirectory as fallback candidates for the source and installation directories, respectively.
 
-### `CATLASS_DSL_NPU_DEVICE`
+- Optional
+- The default source and installation directories are resolved separately in the following order:
+  - Source directory: first the value supplied in `CATLASS_DSL_ASCENDNPU_IR_ROOT`, then `$repo_root/python/tla_dsl/3rdparty/AscendNPU-IR`.
+  - Installation directory: first the value supplied in `CATLASS_DSL_ASCENDNPU_IR_INSTALL_DIR`, then `$repo_root/python/tla_dsl/3rdparty/AscendNPU-IR/build/install`.
 
-Specifies the NPU device number to use for execution when the current `torch_npu` device is not used.
+The script skips missing values and paths that fail validation. The build exits with an error if either directory cannot be resolved.
 
-| Value | Meaning |
-| --- | --- |
-| Default: `0` | Use device number `0` |
-| Non-negative integer (such as `0`, `1`) | Use the specified device number |
+## `CATLASS_INCLUDE_DIR`
 
-If a usable `torch` / `torch_npu` is loaded in the environment, the current torch device takes precedence and this variable has no effect.
+Specifies the CATLASS header directory to use for the build. `setup.py` passes the specified path to CMake.
 
----
+- Optional
+- Default: `$repo_root/include/`
 
-## Build Environment
+## `CATLASS_DSL_ASCENDNPU_IR_ROOT`
 
-### `CATLASS_DSL_PREBUILT_ASCENDNPU_IR`
+Specifies the AscendNPU-IR source root used to build CATLASS Python.
 
-The locally built AscendNPU-IR directory, used for building CATLASS Python and running tests.
+- Optional
+- The default directory is selected in the following order:
+  - `$repo_root/python/tla_dsl/3rdparty/AscendNPU-IR`.
+  - `$CATLASS_DSL_PREBUILT_ASCENDNPU_IR`.
 
-| Value | Meaning |
-| --- | --- |
-| Default: empty | The build uses the in-repository `python/tla_dsl/3rdparty/AscendNPU-IR` |
-| Directory path | Point to a built AscendNPU-IR directory, for example `/opt/AscendNPU-IR` |
+`build.sh` checks the candidates in order and selects the first directory containing the `third-party/llvm-project/mlir` subdirectory. If no candidate meets this condition, the script exits with an error.
 
----
+## `CATLASS_DSL_ASCENDNPU_IR_INSTALL_DIR`
 
-### `MLIR_TBLGEN_INCLUDE_DIR`
+Specifies the AscendNPU-IR installation directory used to build CATLASS Python.
 
-The MLIR header directory used by TableGen generation and the compiler toolchain.
+- Optional
+- The default directory is selected in the following order:
+  - `$repo_root/python/tla_dsl/3rdparty/AscendNPU-IR/build/install`.
+  - `$CATLASS_DSL_PREBUILT_ASCENDNPU_IR/build/install`.
 
-| Value | Meaning |
-| --- | --- |
-| Default: empty | Set automatically by the build script from the resolved AscendNPU-IR install directory |
-| Directory path | Specify the directory manually |
+`build.sh` checks the candidates in order and selects the first directory containing both files listed below. If no candidate meets this condition, the script exits with an error.
 
-Normally no modification is needed.
+- `lib/cmake/mlir/MLIRConfig.cmake`
+- `lib/cmake/llvm/LLVMConfig.cmake`
 
----
+## `ASCEND_HOME_PATH`
 
-### `CATLASS_DSL_CATLASS_INCLUDE_DIR`
+Specifies the CANN toolkit installation path.
 
-The directory used when looking for Catlass headers (build-related).
-
-| Value | Meaning |
-| --- | --- |
-| Default: empty | Derived automatically by CMake from `CATLASS_INCLUDE_DIR` or the repository layout |
-| Directory path | Specify the header directory manually |
-
-Normally no modification is needed.
-
----
-
-## Other Common Environment Variables
-
-### `ASCEND_HOME_PATH`
-
-The installation path of the Ascend CANN toolkit (usually set by `set_env.sh`).
-
-| Value | Meaning |
-| --- | --- |
-| Default: empty | Rely on the system `PATH` to find tools such as the compiler |
-| Directory path | Look for build tools under this installation tree |
-
----
-
-### `XDG_CACHE_HOME`
-
-Affects the default cache directory when `CATLASS_DSL_CACHE_DIR` is not specified.
-
-| Value | Meaning |
-| --- | --- |
-| Default: empty | The cache directory is `$HOME/.cache/catlass` |
-| Directory path | The default cache is the `catlass` subdirectory under this path |
-
----
-
-### `PYTHONPATH` / `LD_LIBRARY_PATH`
-
-The Python module search path and the dynamic library search path, respectively. By system convention, multiple directories are separated by `:`. The specific paths to include are described in the environment preparation document.
+- Required when building CATLASS Python or compiling BC
+- Optional when used only to locate `hivmc-a5`
+- CATLASS locates `hivmc-a5` in the following order:
+  - Search the directories in the current process's `PATH` in order and use the first executable named `hivmc-a5`.
+  - Check `$ASCEND_HOME_PATH/bin/hivmc-a5` if the search on `PATH` finds no executable and `ASCEND_HOME_PATH` is nonempty.

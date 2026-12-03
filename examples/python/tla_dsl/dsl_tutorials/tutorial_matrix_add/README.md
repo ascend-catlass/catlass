@@ -163,8 +163,9 @@ tla.wait_flag(ub_stored)
 
 计算8192*8192个fp32累加，算子时间16328us
 
-![](https://my.feishu.cn/space/api/box/stream/download/asynccode/?code=NmI1OGVhNjE5MjhmZDJkNGY0YTExOTU3MDBhZGZiMDlfWWtIRDBha3VwYkkxS0RUREtLZWVROEhXSWZzWENaTzVfVG9rZW46VTVqSmIyNnRDb0hQMVZ4UVRJZmNjdkFBbmxmXzE3OTE3NjgwOTk6MTc5MTc3MTY5OV9WNA&add_watermark=true&scene_type=CCM)
-![](https://my.feishu.cn/space/api/box/stream/download/asynccode/?code=NTEyYTI1MDQ0OTA4YWEwMGNlMWQzZDBiZDY3YmE1N2FfZk9DYlA0eEJtTndQOGQwWVNyWlVzbkZxanpLd0tsbG9fVG9rZW46Q0RqRGJESGN3b3d0NHl4TWVmMWNrVWd2bkdlXzE3OTE3NjgxMDY6MTc5MTc3MTcwNl9WNA&add_watermark=true&scene_type=CCM)
+![v0 Scalar 路径性能采集结果（图 1）](../../../../../docs/assets/images/tutorial_matrix_add/v0-01.png)
+![v0 Scalar 路径性能采集结果（图 2）](../../../../../docs/assets/images/tutorial_matrix_add/v0-02.png)
+
 下一步保留分核和GM分块方式，把逐元素加法替换为SIMD寄存器计算
 
 ## 第三步：v1——使用SIMD与资源同步
@@ -212,17 +213,15 @@ SIMD vector累加实现，搬入register累加
 
 从测试数据可以看到，执行时间和scalar时间明显下降
 
-![](https://my.feishu.cn/space/api/box/stream/download/asynccode/?code=M2EwOTI0NmRhYzA3ODY5MjM3YTkxYWJiZTE2NGE3NjNfWnZHcW91TmpMS3dzcDFScGtvWXRyeWozUFBhcHBNSGtfVG9rZW46WFlVaWJ0NzMyb3NsVEl4eDFKc2M3YzBLblRnXzE3OTE3NjgxMzc6MTc5MTc3MTczN19WNA&add_watermark=true&scene_type=CCM)
-![](https://my.feishu.cn/space/api/box/stream/download/asynccode/?code=NWUyNTY4YTg1ZDhjODQ5ODBmYWQ0NDk1ZmM5ZWYxNjVfWVJ4WWZGbXNLUXdkT3YzTWo3UnNsZFVCZmN0S0pzaTRfVG9rZW46Q0ZyT2JCZnZWb1dYNU54WUdBQmNkMHZsbm1RXzE3OTE3NjgxNDY6MTc5MTc3MTc0Nl9WNA&add_watermark=true&scene_type=CCM)
+![v1 SIMD 路径性能采集结果（图 1）](../../../../../docs/assets/images/tutorial_matrix_add/v1-01.png)
+![v1 SIMD 路径性能采集结果（图 2）](../../../../../docs/assets/images/tutorial_matrix_add/v1-02.png)
 这里可以看到mte2时间占比是50%左右，aiv计算40%左右，仍然有比较多的时间花费在数据搬运，而且两者没有并行起来
 
 ```Bash
 # 仿真
 msopprof simulator --soc-version=Ascend950PR_9579 --application="python host.py --version=v1" --kernel-name=matrix_add_v1
 ```
-![](https://my.feishu.cn/space/api/box/stream/download/asynccode/?code=MWFlNmIzNDg5NjU2NmZjZTFlMTFkN2Q4YTk5YWM0MmRfNDJrWkRtcXBmck5iM2ViZ0ZwRHIwNnU3Vmt6VkhFYVNfVG9rZW46Skw4T2JpWG1xb200em94RkpkUGMyZ0dNblJmXzE3OTE3NjgxNjg6MTc5MTc3MTc2OF9WNA&add_watermark=true&scene_type=CCM)
-
-
+![v1 SIMD 路径仿真结果（图 3）](../../../../../docs/assets/images/tutorial_matrix_add/v1-03.png)
 
 ## 第四步：v2——引入双缓冲
 
@@ -267,12 +266,11 @@ for group_idx in tla.range(ceil_div(gm_tile_count, config.buffer_num)):
 
 实测可以看到，加入DB后性能明显提升
 
-![](https://my.feishu.cn/space/api/box/stream/download/asynccode/?code=MDI2YzBkMTUxZmFkMTdjYjBkMGM0OWZhYWRjOWNhOThfYThEaldXcjFnWFUwUnBNWnBUYzR1TFBTWHJLcnQwSjlfVG9rZW46R2tBdWI4OFNCb3Qyd3N4Yko1SmNma1Uwbjd6XzE3OTE3NjgyMTc6MTc5MTc3MTgxN19WNA&add_watermark=true&scene_type=CCM)
+![v2 双缓冲路径性能采集结果（图 1）](../../../../../docs/assets/images/tutorial_matrix_add/v2-01.png)
 
-![](https://my.feishu.cn/space/api/box/stream/download/asynccode/?code=Mzk4ZWMwY2RiMmY1MDVjMzMyYzlkM2QwNmM4MDRmYjdfVmVLY044SDl5Z0FOa3YxSDdkbU9kbEZKYXEyS3hqNFhfVG9rZW46RFMwcmJTQVQ5b3RqNlp4UnU2a2NmRk84bk9tXzE3OTE3NjgyMTc6MTc5MTc3MTgxN19WNA&add_watermark=true&scene_type=CCM)
+![v2 双缓冲路径性能采集结果（图 2）](../../../../../docs/assets/images/tutorial_matrix_add/v2-02.png)
 
-
-![](https://my.feishu.cn/space/api/box/stream/download/asynccode/?code=MWI3NjEyOTU4MjU1YTVkYWI0NzY0MWE3NjQzNTY5MTJfZDdxYVpVeGVQQ01aZ1Yycm9mdlJiZHdLc21oSXBNRnlfVG9rZW46SDJ0eWJiN1FMb2xwQjZ4WFRaQmNOc3N5bjNMXzE3OTE3NjgyNTQ6MTc5MTc3MTg1NF9WNA&add_watermark=true&scene_type=CCM)
+![v2 双缓冲路径性能采集结果（图 3）](../../../../../docs/assets/images/tutorial_matrix_add/v2-03.png)
 
 ## 第五步：v3——调整UB布局并验证Bank冲突
 

@@ -39,11 +39,13 @@ CATLASS Python 仅支持 Ascend 950PR&950DT系列产品。
 
 基础环境检查：
 
+在 CATLASS 仓库根目录执行以下检查。
+
 ```bash
 python --version
 clang --version
 clang++ --version
-lld --version
+ld.lld --version
 cmake --version
 ninja --version
 test -n "${ASCEND_HOME_PATH}"
@@ -52,7 +54,7 @@ test -f "python/tla_dsl/3rdparty/AscendNPU-IR/build/install/lib/cmake/mlir/MLIRC
 python -c "import numpy"
 ```
 
-以上命令均无任何输出、退出码为 `0`，即表示环境就绪；否则将输出错误信息。
+版本查询会输出版本信息。各检查命令退出码均为 `0` 时，表示环境就绪。
 
 运行端到端示例还需要：
 

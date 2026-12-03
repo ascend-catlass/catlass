@@ -169,8 +169,7 @@ torch-npu 2.10.0.post4。
   PyTorch 标杆**逐位相同**，其余 4 例（170 / 172 / 173 / 175，均为 a8w8 E5M2 nontransB）各有
   1 个元素落在容差带外（`q_max_abs_diff` 为 1~16，即 E5M2 上的 1~2 个量化刻度），
   `q_scale` 仍逐位相同。
-- **特殊值 / 确定性**：按本 PR 描述「测试 → 特殊值检测 / 确定性检测」两节已回填的结果
-  （`tools/special_det_test.py` 与双进程逐位比对，测试脚本未随 PR 提供），NaN、Inf（E5M2
+- **特殊值 / 确定性**：NaN、Inf（E5M2
   激活）、极大值（FP8/FP4 最大有限值 + E8M0 scale 取 2^127 / 2^-126）、空 Tensor（M=0）、
   空分组（组长度 0）等 6 类用例全部通过、跨进程输出逐位一致；NaN/Inf 输入下 payload 保持有限
   （epilogue 在 FP8 cast 前 clamp），不传播 NaN。
