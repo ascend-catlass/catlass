@@ -10,16 +10,12 @@ CATLASS Python uses Python as the kernel description language, but due to NPU ar
 
 ### `@tla.kernel` and `@tla.jit` decorators
 
-Not all Python code is translated by CATLASS Python into NPU instructions. Only functions decorated with `@tla.kernel` or `@tla.jit` are processed by the frontend and converted into the corresponding NPU instructions.
-
 - `@tla.kernel`: the NPU kernel entry point; direct invocation is currently unsupported. It must first be compiled explicitly with `compiled = tla.compile(kernel, *sample_args)`, then launched with `compiled(*runtime_args, block_num=...)`.
-- `@tla.jit`: a helper function that can be called during kernel lowering; calling or launching an `@tla.kernel` from it is currently unsupported.
-
-Python functions decorated with either follow a unified lowering/compilation path, so the syntax constraints below apply equally to both.
+- `@tla.jit` marks a helper that can use device operations and runtime control flow. JIT helpers cannot call an `@tla.kernel` function directly. Kernel launches are issued from the Host through the compiled function.
 
 ### Dynamic and static values, branches, and loops
 
-The compile and run steps divide values, branches, and loops in CATLASS Python into dynamic and static. Whether a value, branch, or loop is dynamic or static depends on whether its value or condition depends on a number determined only at runtime.
+Static values are known at compile time. Dynamic values are determined at runtime. When a branch or loop executes also depends on how it is written.
 
 | Category | Determination | Examples |
 | --- | --- | --- |
@@ -28,30 +24,29 @@ The compile and run steps divide values, branches, and loops in CATLASS Python i
 
 This distinguishes two kinds of control flow:
 
-- **Dynamic branch/loop**: when the condition of `if/while` or the bounds of `for` depend on a runtime variable, it compiles to NPU branch/loop instructions and executes on the NPU, potentially taking a different path on each run; it is subject to dynamic-region constraints (no early exit, consistent carried-state structure, etc.).
-- **Compile-time branch/expansion**: when the condition or bounds are known at compile time (`if True:`, `if tla.const_expr(...)`, `for i in range(n)` with constant bounds), the compile time directly selects one side or **expands** the loop body, generating no NPU branch/loop instructions, is not subject to dynamic-region constraints, and can participate in compile-time constant expansion.
+- **Dynamic branch/loop**: an `if` or `while` that depends on a runtime value runs on the NPU. Dynamic regions have restrictions on early exits and carried state.
+- **Compile-time branch/expansion**: compile-time conditions such as `if True:` or `if tla.const_expr(...)` select a branch while the kernel is built. `tla.range_constexpr(...)` expands a counted loop with compile-time bounds. Neither form emits a corresponding NPU branch or loop.
 
-Determining whether a loop is dynamic or static: when the bounds are known at compile time, use `range`/`range_constexpr` (compile-time expansion); when the bounds depend on a runtime variable, use `tla.range` (dynamic loop).
+In a kernel body or a `@tla.jit` helper called by a kernel, `for i in range(...)` and `for i in tla.range(...)` are equivalent counted loops. Both execute on the NPU even with constant bounds. In ordinary Host Python code, `range(...)` follows Python semantics.
 
 ### Compile-time evaluation
 
-Ordinary Python functions that appear in a kernel (module-level functions, built-in functions not on the whitelist) are not compiled into NPU instructions. They are executed directly as ordinary Python during the translation stage: when the arguments are all compile-time constants, the result is substituted into the subsequent code (for example, `for i in range(4)` is expanded directly into 4 statements at translation time); when an argument is a runtime variable, the call produces no computation on the NPU and cannot be used for device operations.
+Ordinary Python helpers called from a kernel run on the Host during compilation. They can compute compile-time constants and call supported TLA APIs. Decorate helpers that use runtime control flow with `@tla.jit`.
 
 When you need to explicitly declare that "this argument is a compile-time constant", use the annotation `tla.Constexpr[T]` (such as `reverse: tla.Constexpr[bool]`); `tla.const_expr(...)` marks a condition as compile-time evaluable.
 
-**Example: compile-time constant expansion of a host function and the built-in `range`**
+**Example: compile-time constant expansion of a host function and `tla.range_constexpr`**
 
 === "Original code"
 
     ```python
-    @tla.jit
     def host_square(x: int) -> int:
         return x * x
 
     @tla.kernel
     def const_expand_kernel() -> None:
         n = host_square(3)      # the argument is a literal, evaluated to 9 at compile time
-        for i in range(n):      # built-in range, expanded at compile time
+        for i in tla.range_constexpr(n):  # expanded at compile time
             tla.make_coord(i, 0)
     ```
 
@@ -73,7 +68,7 @@ When you need to explicitly declare that "this argument is a compile-time consta
 
 ### Compile-time expansion
 
-When a small, intentional compile-time expansion is needed, use `tla.range_constexpr(...)`. The bounds must be compile-time Python integers (they may also come from compile-time Numeric values such as `tla.as_numeric(...)`); Python executes the loop while building the kernel and expands the loop body. When the iteration count reaches 64 or more, CATLASS emits one `DSLOptimizationWarning` before expansion but **still continues expanding**. Use `tla.range(...)` for a runtime loop.
+When a small, intentional compile-time expansion is needed, use `tla.range_constexpr(...)`. The bounds must be compile-time Python integers (they may also come from compile-time Numeric values such as `tla.as_numeric(...)`); Python executes the loop while building the kernel and expands the loop body. When the iteration count reaches 64 or more, CATLASS emits one `DSLOptimizationWarning` before expansion but **still continues expanding**. Use built-in `range(...)` or `tla.range(...)` for a device-side counted loop.
 
 ```python
 @tla.kernel
@@ -90,11 +85,10 @@ A compile-time `while` uses `while tla.const_expr(condition):`, with the same wa
 
 | Form | Semantics | Applicable scenario |
 | --- | --- | --- |
-| `for i in tla.range(...)` | dynamic loop, compiled to NPU loop instructions | bounds are runtime variables determined at run time |
-| `for i in range(...)` | compile-time expansion (host iteration) | bounds are compile-time constants |
-| `for i in tla.range_constexpr(...)` | compile-time expansion (explicitly declared) | same as above |
+| `for i in range(...)` or `for i in tla.range(...)` | Device-side counted loop | Compile-time or runtime integer bounds |
+| `for i in tla.range_constexpr(...)` | Compile-time expansion | Compile-time integer bounds |
 
-Constraints: the loop target must be a simple local variable name; the induction variable cannot be used after the loop; `tla.range` supports the three parameters `start`/`stop`/`step` and negative steps.
+The loop target must be a simple local variable name. The variable is scoped to the loop. Both device-side forms accept `end`, `start, end`, or `start, end, step` as positional arguments and support negative steps.
 
 ### Dynamic if and while
 
@@ -108,11 +102,13 @@ Constraints: the loop target must be a simple local variable name; the induction
 | Tensor subscript write `out[i] = v` | Supported (except slices) | Supported (except slices) |
 | Attribute assignment `obj.attr = v` | Not supported | Not supported |
 | `del` | Not supported | Not supported |
-| Calling a local function/closure defined in the kernel | Not supported | Not supported |
+| Calling a previously defined bare helper or closure | Supported with [helper call constraints](#dynamic-helper-constraints) | Supported with [helper call constraints](#dynamic-helper-constraints) |
 
 State changes are realized uniformly by rebinding local names, not by depending on object attribute or container element changes; tensor subscript writes `out[i] = v` are the exception (supported, except slice assignment `out[a:b] = v`).
 
-Note: attribute assignment, `del`, and the like inside a dynamic for body are not frontend-validated; the absence of a diagnostic does not mean they are supported.
+<a id="dynamic-helper-constraints"></a>
+
+Dynamic `if`, `while`, and `for` validate assignment targets and reject attribute assignment and `del`. A bare helper called from a dynamic region cannot declare `global` or `nonlocal`. Use `@tla.jit` when the helper itself contains runtime control flow.
 
 ### Early exit and else
 
@@ -134,7 +130,7 @@ The NPU has a cube core and a vector core, abstracted as two regions that can be
 
 - **Cube region**: entered with `with tla.cube(...)`, hosting operations on the cube core.
 - **Vector region**: entered with `with tla.vector(...)`, hosting operations on the vector core.
-  - **Vector SIMD VF sub-region**: entered with `tla.vec.func(mode="simd")`, hosting [Reg Vector computation](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/API/ascendcopapi/docs/api/SIMD-API/%E5%9F%BA%E7%A1%80API/Reg%E7%9F%A2%E9%87%8F%E8%AE%A1%E7%AE%97/%E6%A6%82%E8%BF%B0.md) sub-functions.
+  - **Vector SIMD VF sub-region**: entered with `tla.vec.func(mode="simd")`, hosting [Reg Vector computation](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/910/API/ascendcopapi/docs/en/api/SIMD-API/basic_api/reg_vector_compute/overview.md) sub-functions.
 
 Constraints:
 
@@ -153,22 +149,22 @@ Constraints:
 | Comparison `== != < <= > >=` | Supported |
 | `is`/`is not`/`in`/`not in` | Partially supported (only applies to host values) |
 | `and or not` (short-circuit), conditional expression `x if c else y` | Supported |
-| `**` (power) | Partially supported (float types only) |
-| Subscript read `meta[i]` | Partially supported: runtime variables such as tensors/tuples support dynamic subscripts; **Python list does not support dynamic subscripts** (when the subscript is a number on the NPU), and only compile-time constant subscripts are supported (the same applies to list expressions created by `range`/`tla.range`/`tla.range_constexpr`) |
+| `**` (power) | Python constants follow Python semantics. Device-side power requires floating-point scalars of the same dtype. Runtime integer power is unsupported. |
+| Subscript read `meta[i]` | Tensor and tuple values support runtime indices. Python lists require compile-time indices. |
 
 ### Built-in keyword support
 
-All 36 built-in Python keywords are listed below, classified by function. The general conventions for the two support columns (definitions of static/dynamic are in 1.2):
+All 36 built-in Python keywords are listed below, classified by function. The two support columns use the definitions in [Dynamic and static values, branches, and loops](#dynamic-and-static-values-branches-and-loops).
 
 - **Static support** = evaluated at compile time with Python (host) semantics, generating no NPU instructions;
-- **Dynamic support** = acts on runtime variables and is lowered to NPU instructions;
-- "Partially supported" means there are exceptions, "Not supported" means the usage reports an error or has no NPU semantics; see the notes column for details; "—" means the keyword has no corresponding static/dynamic usage.
+- **Dynamic support** = acts on runtime variables on the NPU;
+- "Partially supported" means there are exceptions. "Not supported" means the usage reports an error or has no NPU semantics. The Notes column describes the restrictions. "—" means the keyword has no corresponding static or dynamic usage.
 
 #### Literals
 
 | Keyword | Static support | Dynamic support | Notes |
 | --- | --- | --- | --- |
-| `True`/`False` | Supported | — | Python boolean literals, lowered to boolean constants. As an `if` condition it is a compile-time branch (see 2.5) and generates no NPU branch instruction |
+| `True`/`False` | Supported | — | Python boolean constants. As an `if` condition it is a [compile-time branch](#compile-time-branches) and generates no NPU branch instruction |
 | `None` | Partially supported | Not supported | There is no corresponding NPU type, so it cannot participate in computation as a scalar. It only has placeholder semantics at compile time: tensor `data_ptr=None` is treated as unbound (normalized to `0`), a marker for a dynamic dimension in an index, and skipping type inference when used as a kernel argument |
 
 #### Logical operations
@@ -183,34 +179,34 @@ All 36 built-in Python keywords are listed below, classified by function. The ge
 | Keyword | Static support | Dynamic support | Notes |
 | --- | --- | --- | --- |
 | `is`/`is not` | Supported | Not supported | Only applies to host values, evaluated as Python identity comparison (`left is right`); runtime variables have no concept of "identity" and generate no NPU instruction |
-| `in`/`not in` | Supported | Not supported | Only applies to host values, evaluated as Python membership testing; membership checks on runtime variables must use other approaches. Note that the iteration semantics of `for x in ...` are described in the "Loops" category |
+| `in`/`not in` | Supported | Not supported | Only applies to host values, evaluated as Python membership testing; membership checks on runtime variables must use other approaches. See [Loops](#loops) for the iteration semantics of `for x in ...` |
 
 #### Branching
 
 | Keyword | Static support | Dynamic support | Notes |
 | --- | --- | --- | --- |
-| `if`/`elif`/`else` | Supported | Supported | When the condition is known at compile time (literals, `tla.Constexpr[T]` parameters, `tla.const_expr(...)`), the compile time directly selects one side and generates no NPU branch (both branch bodies are still checked); when the condition depends on a runtime variable, it compiles to an NPU branch. Constraints on assignments inside a dynamic branch are described in 2.2 |
+| `if`/`elif`/`else` | Supported | Supported | When the condition is known at compile time (literals, `tla.Constexpr[T]` parameters, `tla.const_expr(...)`), the compile time directly selects one side and generates no NPU branch (both branch bodies are still checked); when the condition depends on a runtime variable, it compiles to an NPU branch. For assignment constraints, see [Dynamic if and while](#dynamic-if-and-while) |
 | `match`/`case` (soft keywords) | Not supported | Not supported | Pattern matching is out of scope (it reports an error inside a dynamic region) |
 
 #### Loops
 
 | Keyword | Static support | Dynamic support | Notes |
 | --- | --- | --- | --- |
-| `for` | Supported | Supported | When the bounds are compile-time constants, use `range`/`tla.range_constexpr` to expand the loop body at compile time; when the bounds depend on a runtime variable, use `tla.range` to compile to an NPU loop. The loop target must be a simple local variable name, and the induction variable cannot be used after the loop |
+| `for` | Supported | Supported | `tla.range_constexpr` expands at compile time. Built-in `range` and `tla.range` emit NPU loops. The loop target must be a simple local name, and its scope ends with the loop |
 | `while` | Supported | Supported | When the condition is known at compile time, it executes as a host loop (generating no NPU instruction); when the condition depends on a runtime variable, it compiles to an NPU loop. A dynamic while is likewise subject to carried-state and no-early-exit constraints |
-| `break`/`continue` | Supported | Not supported | Only valid inside a compile-time-expanded host loop (acting on the expansion process); dynamic loops have no jump-out instruction and report an error, so rewrite early exit as a conditional skip or a flag variable (see 2.3) |
-| `else` (the else of `for`/`while`) | Supported | Not supported | For the `else` of `if`, see the "Branching" category; the `else` of `for`/`while` is available only for static loops (with host semantics), and a dynamic loop reports a for-else/while-else error |
+| `break`/`continue` | Supported | Not supported | Only valid inside a compile-time-expanded host loop (acting on the expansion process); dynamic loops have no jump-out instruction and report an error, so rewrite early exit as a conditional skip or a flag variable (see [Early exit and else](#early-exit-and-else)) |
+| `else` (the else of `for`/`while`) | Supported | Not supported | The `else` of `if` is covered in [Branching](#branching). The `else` of `for`/`while` is available only for static loops (with host semantics), and a dynamic loop reports a for-else/while-else error |
 
 #### Functions and scope
 
 | Keyword | Static support | Dynamic support | Notes |
 | --- | --- | --- | --- |
-| `def` | Supported | Not supported | Supports `@tla.kernel`/`@tla.jit` root functions and module-level functions; a local function defined inside a kernel cannot be called from a dynamic region (it reports an error), so extract common logic to the module top level |
+| `def` | Supported | Calls to previously defined functions | Call a previously defined bare helper or `@tla.jit` helper. A helper with its own runtime control flow requires `@tla.jit` |
 | `lambda` | Supported | Not supported | Only evaluated as ordinary Python, generating no NPU instruction; not allowed inside a dynamic condition |
 | `return` | Supported | Not supported | A normal return from a kernel body is available; early return inside a dynamic region is not allowed (no call stack, no jump-out instruction) and must be rewritten as a conditional skip |
 | `yield`/`yield from` | Not supported | Not supported | Generator semantics are out of scope |
 | `async`/`await` | Not supported | Not supported | Asynchronous semantics are out of scope |
-| `global`/`nonlocal` | Not supported | Not supported | Written by hand they have no NPU semantics; rebinding an outer variable inside a `with` region is generated automatically by the frontend as `nonlocal` and does not need to be written by hand (see 2.6) |
+| `global`/`nonlocal` | Not supported | Not supported | Written by hand they have no NPU semantics; rebinding an outer variable inside a `with` region is generated automatically by the frontend as `nonlocal` and does not need to be written by hand (see [with regions](#with-regions)) |
 
 #### Regions and context
 
@@ -224,7 +220,7 @@ All 36 built-in Python keywords are listed below, classified by function. The ge
 | Keyword | Static support | Dynamic support | Notes |
 | --- | --- | --- | --- |
 | `import`/`from` | Supported | Not supported | Module-level `import` is available and is loaded at compile time (in the host process), not executed on the NPU side; `from x import y` works the same way |
-| `class` | Partially supported | Not supported | Nested class definitions inside a kernel are not supported; a module-level dataclass can serve as a carried-state container for a dynamic region (see 2.4) |
+| `class` | Partially supported | Not supported | Nested class definitions inside a kernel are not supported; a module-level dataclass can serve as a carried-state container for a dynamic region (see [Variable scope and carried state](#variable-scope-and-carried-state)) |
 
 #### Exceptions and assertions
 
@@ -243,38 +239,36 @@ All 36 built-in Python keywords are listed below, classified by function. The ge
 
 ### Built-in function support
 
-Support for built-in functions can be seen as a whitelist: only the built-in functions listed in the table below enter kernel compilation; the rest do not enter compilation and are evaluated at lowering time according to the host function rules above. For the complete list and semantics, see the [official Python built-in functions documentation](https://docs.python.org/zh-cn/3.13/library/functions.html#import__).
+| Built-in function | Behavior in kernel code |
+| --- | --- |
+| `any(values)` / `all(values)` | Pass one iterable of Python `bool` or `tla.Bool` scalars as a positional argument. Numbers used as truth values and keyword arguments are unsupported. |
+| `bool(x)` | Pass a Python `bool` or `tla.Bool` scalar as a positional argument. Integer and floating-point operands are unsupported. `bool()` evaluates to `False` at compile time. |
+| `min()` / `max()` | For runtime scalar comparisons, pass one or more scalar positional arguments, or a nonempty list or tuple of compile-time known length. Operands must have the same dtype after converting Python constants. `key` and `default` are available for compile-time Python evaluation only. |
+| `abs(x)` | Evaluates Python numbers at compile time and supports signed integer and floating-point device scalars. An unsigned scalar is returned unchanged. Vector operands are unsupported. |
+| `pow(x, y)` | Unsupported in compiled functions, even with constant arguments. Use `x ** y` with floating-point scalars of the same dtype for device-side power. |
+| `range()` | Supports `for i in range(...)` as a device-side counted loop with one to three positional arguments, including when the bounds are constant. Use `tla.range_constexpr(...)` for compile-time expansion. |
 
-| Built-in function entering compilation | Support | How it enters compilation | Reference |
-| --- | --- | --- | --- |
-| `any()`/`all()`/`bool()` | Partially supported (requires a single argument and no keywords) | redirected to an NPU implementation | `ast_preprocessor.py:35-41`, `tla_ast_decorators.py:533-550` |
-| `min()`/`max()` | Partially supported (keywords are not allowed) | lowered to a runtime scalar select | `ast_preprocessor.py:153-159`, `tla_ast_decorators.py:864-945` |
-| `abs(x)` | Supported | generates an NPU operation through `__abs__` | `typing.py:804-821` |
-| `pow(x, y)` | Partially supported (float only, same as `**`) | generates an NPU operation through `__pow__` | `typing.py:861` |
-| `range()` | Partially supported (bounds must be compile-time constants) | participates in compile-time loop expansion | `ast_preprocessor.py:305-474` |
+When the left operand of `and` or `or` is a runtime value, the right operand
+cannot directly call `any`, `all`, or `bool`. Use a previously computed Boolean scalar.
 
-Use Python `min` / `max` for **runtime scalar** bounds in the kernel body
-(see the example below); do not use `tla.min` / `tla.max`. Operands must
-share one `Numeric` type after conversion: if one side is a typed constant
-such as `tla.Int64(64)`, the other must also be `Int64` (e.g. when `count`
-is already `tla.Int64`, write `min(count, tla.Int64(64))`).
-`tla.min` / `tla.max` are SIMD / SIMT APIs inside `tla.vec.func`, not a
-general scalar `min`/`max` (see
-[Basic Arithmetic](../../api/language/simd/arithmetic.md)).
+For example, when `count` is `tla.Int64`, use `min(count, tla.Int64(64))`.
+For SIMD or SIMT operations inside `tla.vec.func`, see
+[`tla.min`](../../api/language/simd/arithmetic.md#tlamin) and
+[`tla.max`](../../api/language/simd/arithmetic.md#tlamax).
 
 ### Runtime scalar `min` / `max`
 
 ```python
 @tla.kernel
 def group_bound_kernel(full_groups: int, my_start: int, groups_per_block: int) -> None:
-    # Python built-in min/max → runtime scalar select
+    # Take the smaller runtime bound.
     end = min(full_groups, my_start + groups_per_block)
     # Further compute omitted.
 ```
 
 ## Examples
 
-The examples are taken from `tla/kernel` and `dsl_tutorials` and trimmed; for complete runnable versions, see the corresponding files.
+The examples are adapted from `tla/kernel` and `dsl_tutorials`. For complete runnable versions, see [References](#references).
 
 ### Dynamic if: a variable changed inside a branch must be initialized first
 
@@ -433,22 +427,27 @@ def print_tiling(tiling: TilingData):
 @tla.kernel
 def struct_arg_kernel(tiling: TilingData, out: tla.Tensor) -> None:
     out[0] = tiling.tiling_int16
-    ptr = tla.allocate(tiling.TILE_M, ...)
+    ptr = tla.allocate(tiling.TILE_M, tla.Int32, tla.AddressSpace.ub, 256)
     print_tiling(tiling)    # can be passed to other functions inside the kernel, just like a plain variable
-    info = Info(tile_m=tiling.tiling_int, ...)  # instantiated on the kernel side
+    info = Info(tile_m=tiling.tiling_int, tile_n=tiling.tiling_int)  # instantiated on the kernel side
 
 
-tiling = TilingData(TILE_M=128, ...)
+tiling = TilingData(
+    TILE_M=128, tiling_gm_out=out,
+    tiling_int16=tla.Int16(128), tiling_float=tla.Float32(1.0), tiling_int=128,
+)
 artifact = tla.compile(struct_arg_kernel, tiling, out)
 artifact(tiling, out)
 ```
+
+Dataclass instances can carry device-time state when their fields are supported runtime values. Rebind the entire instance and keep its type and field structure consistent across branches and iterations.
 
 **Instance usage scope**:
 
 - Create an instance on the host side and pass it as a kernel argument; the field types support scalars and tensors
 - Create an instance on the kernel side
 
-**Options a dataclass allows customizing**: only `frozen/kw_only`; the other parameters cannot be changed from their defaults. With `frozen=True` field values cannot be modified after instantiation; with `kw_only=True` the keys must be specified explicitly at instantiation, for example `tiling=Tiling(TILE_M=128, tiling_int16=128, ...)`, not `tiling=TilingData(128, 128, ...)`
+**Options a dataclass allows customizing**: only `frozen/kw_only`; the other parameters cannot be changed from their defaults. With `frozen=True` field values cannot be modified after instantiation; with `kw_only=True` the keys must be specified explicitly at instantiation, for example `tiling=TilingData(TILE_M=128, tiling_int16=tla.Int16(128), **other_fields)`, not `tiling=TilingData(128, 128, ...)`
 
 **`tla.Constexpr[...]` fields**:
 
@@ -472,8 +471,8 @@ artifact(tiling, out)
 | `requires a simple local name target` | for target such as `pair[0]` | use a single local variable name |
 | `induction variables cannot be used after the loop` | using the induction variable after the loop | store the needed value in a variable initialized beforehand inside the loop |
 | `must be initialized before the if/loop` | variable defined only inside a branch or loop, used outside the region | initialize it before the region |
-| `only supports assignments to local names or tuples/lists` | writing `out[i] =`, `obj.attr =`, etc. inside an if/while body | move the store out of the if/while body, or rebind a local name |
-| `calling active local callable` | calling a local function inside a dynamic region | inline it, or move it to the module top level |
+| `only supports assignments to local names, tuples/lists of local names` | Attribute assignment such as `obj.attr = v` in a dynamic region | Rebind a local name or use a supported tensor or pointer subscript store |
+| `cannot declare global or nonlocal bindings` | Calling a bare helper that declares `global` or `nonlocal` from a dynamic region | Pass inputs explicitly and return the updated values |
 | `structure`/`expected i32` | variable structure or type differs across branches or iterations | keep the structure and type identical on every path |
 | `'**' is only supported for float types` | integer power | use multiplication |
 

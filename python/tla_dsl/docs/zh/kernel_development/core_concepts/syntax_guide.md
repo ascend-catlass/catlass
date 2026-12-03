@@ -10,19 +10,14 @@ CATLASS Python 采用 Python 作为 kernel 描述语言，但受 NPU 架构、�
 
 ### `@tla.kernel` 与 `@tla.jit` 装饰器
 
-并非所有Python代码都会被CATLASS Python翻译成NPU指令，只有被 `@tla.kernel` 或 `@tla.jit` 装饰的函数才会被前端处理，转换为对应的NPU指令。
-
 - `@tla.kernel`：NPU kernel 入口，当前不支持直接调用。须先通过
   `compiled = tla.compile(kernel, *sample_args)` 显式编译，再通过
   `compiled(*runtime_args, block_num=...)` 启动。
-- `@tla.jit`：kernel lowering 期间可调用的辅助函数，当前不支持调用或启动
-  `@tla.kernel`。
-
-两者装饰的Python函数遵循统一的降级——编译路径，以下的语法约束对两者同样适用。
+- `@tla.jit` 用于定义可包含设备操作和运行时控制流的辅助函数。JIT 辅助函数不能直接调用 `@tla.kernel` 函数。kernel 由 Host 调用编译后的函数启动。
 
 ### 值、分支与循环的动态与静态
 
-编译、运行两个步骤将Python中的值、分支与循环区分为动态与静态。判断一个值、分支或循环是动态还是静态，看它的值或条件是否依赖运行时才确定的数值。
+静态值在编译期确定，动态值在运行时确定。分支和循环何时执行还取决于具体写法。
 
 | 类别 | 判定 | 例子 |
 | --- | --- | --- |
@@ -31,30 +26,29 @@ CATLASS Python 采用 Python 作为 kernel 描述语言，但受 NPU 架构、�
 
 由此区分两类控制流：
 
-- **动态分支/循环**：`if/while` 的条件、`for` 的边界依赖运行时变量时，编译为NPU分支/循环指令，在NPU上执行，每次运行可能走不同路径；受动态区域约束（不能提前退出、携带状态结构一致等）。
-- **编译期分支/展开**：条件或边界编译期已知（`if True:`、`if tla.const_expr(...)`、边界为常数的 `for i in range(n)`），编译期直接选择一侧或**展开**循环体，不产生NPU分支/循环指令，不受动态区域约束，可参与编译期常量展开。
+- **动态分支/循环**：依赖运行时值的 `if` 和 `while` 在 NPU 上执行。动态区域受提前退出、携带状态结构等约束。
+- **编译期分支/展开**：编译期条件（例如 `if True:`、`if tla.const_expr(...)`）在构建 kernel 时选择分支。使用 `tla.range_constexpr(...)` 按编译期边界展开循环体。两种形式均不产生对应的 NPU 分支或循环指令。
 
-循环的动静判断：边界编译期已知用 `range`/`range_constexpr`（编译期展开）；边界依赖运行时变量用 `tla.range`（动态循环）。
+在 kernel 及其调用的 `@tla.jit` 辅助函数中，`for i in range(...)` 和 `for i in tla.range(...)` 的计数循环语义相同。即使边界是常量，两者也在 NPU 上执行。在普通 Host Python 代码中，`range(...)` 沿用 Python 语义。
 
 ### 编译期求值
 
-kernel 中出现的普通 Python 函数（模块级函数、不在白名单里的内置函数）不会被编译成 NPU 指令。它们在翻译阶段按普通 Python 直接执行——参数都是编译期常数时，结果会代入后续代码（如 `for i in range(4)` 在翻译时直接展开成 4 条语句）；参数是运行时变量时，该调用不会产生 NPU 上的计算，不可用于设备操作。
+kernel 调用的普通 Python 辅助函数在编译期于 Host 执行，可以计算编译期常量，也可以调用受支持的 TLA API。辅助函数包含运行时控制流时，使用 `@tla.jit` 装饰。
 
 需要显式声明"这个参数是编译期常数"时，用注解 `tla.Constexpr[T]`（如 `reverse: tla.Constexpr[bool]`）；`tla.const_expr(...)` 将条件标记为编译期可求值。
 
-**示例：host 函数与内建 `range` 的编译期常量展开**
+**示例：host 函数与 `tla.range_constexpr` 的编译期常量展开**
 
 === "原始代码"
 
     ```python
-    @tla.jit
     def host_square(x: int) -> int:
         return x * x
 
     @tla.kernel
     def const_expand_kernel() -> None:
         n = host_square(3)      # 参数为字面量，编译期求值为 9
-        for i in range(n):      # 内建 range，编译期展开
+        for i in tla.range_constexpr(n):  # 编译期展开
             tla.make_coord(i, 0)
     ```
 
@@ -76,7 +70,7 @@ kernel 中出现的普通 Python 函数（模块级函数、不在白名单里�
 
 ### 编译期展开
 
-需要小规模、有意的编译期展开时，使用 `tla.range_constexpr(...)`。边界须为编译期 Python 整数（也可来自 `tla.as_numeric(...)` 等编译期 Numeric 值）；Python 在构建 kernel 时执行循环并展开循环体。迭代次数达到 64 次及以上时，CATLASS 会在展开前发出一条 `DSLOptimizationWarning`，但**仍会继续展开**。运行期循环使用 `tla.range(...)`。
+需要小规模、有意的编译期展开时，使用 `tla.range_constexpr(...)`。边界须为编译期 Python 整数（也可来自 `tla.as_numeric(...)` 等编译期 Numeric 值）；Python 在构建 kernel 时执行循环并展开循环体。迭代次数达到 64 次及以上时，CATLASS 会在展开前发出一条 `DSLOptimizationWarning`，但**仍会继续展开**。运行期计数循环使用内建 `range(...)` 或 `tla.range(...)`。
 
 ```python
 @tla.kernel
@@ -93,11 +87,10 @@ def static_stages(count: tla.Constexpr[int]) -> None:
 
 | 写法 | 语义 | 适用场景 |
 | --- | --- | --- |
-| `for i in tla.range(...)` | 动态循环，编译为NPU循环指令 | 边界为运行期确定的运行时变量 |
-| `for i in range(...)` | 编译期展开（host 迭代） | 边界为编译期常数 |
-| `for i in tla.range_constexpr(...)` | 编译期展开（显式声明） | 同上 |
+| `for i in range(...)` 或 `for i in tla.range(...)` | 设备侧计数循环 | 边界可为编译期整数或运行时整数 |
+| `for i in tla.range_constexpr(...)` | 编译期展开 | 边界为编译期整数 |
 
-约束：循环目标须为简单局部变量名；循环变量在循环结束后不可使用；`tla.range` 支持 `start`/`stop`/`step` 三参数与负步长。
+循环目标须为简单局部变量名，作用域限于循环内。两种设备侧写法均接受 `end`、`start, end` 或 `start, end, step` 这三种位置参数形式，并支持负步长。
 
 ### 动态 if 与 while
 
@@ -111,11 +104,13 @@ def static_stages(count: tla.Constexpr[int]) -> None:
 | 张量下标写入 `out[i] = v` | 支持（切片除外） | 支持（切片除外） |
 | 属性赋值 `obj.attr = v` | 不支持 | 不支持 |
 | `del` | 不支持 | 不支持 |
-| 调用 kernel 内定义的局部函数/闭包 | 不支持 | 不支持 |
+| 调用已定义的裸辅助函数或闭包 | 支持，见[辅助函数调用约束](#dynamic-helper-constraints) | 支持，见[辅助函数调用约束](#dynamic-helper-constraints) |
 
 状态变更统一通过局部名重新绑定实现，不依赖对象属性或容器元素变更；张量下标写入 `out[i] = v` 是例外（支持，切片赋值 `out[a:b] = v` 除外）。
 
-注：动态 for 体内对属性赋值、`del` 等不做前端校验，缺少诊断不代表支持。
+<a id="dynamic-helper-constraints"></a>
+
+动态 `if`、`while` 和 `for` 均校验赋值目标，并拒绝属性赋值与 `del`。在动态区域调用的裸辅助函数不能声明 `global` 或 `nonlocal`；辅助函数自身包含运行时控制流时，使用 `@tla.jit`。
 
 ### 提前退出与 else
 
@@ -156,22 +151,22 @@ NPU 中存在cube核与vector核，在Python中被抽象为两个可使用`with`
 | 比较 `== != < <= > >=` | 支持 |
 | `is`/`is not`/`in`/`not in` | 部分支持（仅适用于 host 值） |
 | `and or not`（短路）、条件表达式 `x if c else y` | 支持 |
-| `**`（幂） | 部分支持（仅浮点类型） |
-| 下标读取 `meta[i]` | 部分支持：张量/元组等运行时变量支持动态下标；**Python list 不支持动态下标**（下标为NPU上的数值时），仅支持编译期常数下标（由 `range`/`tla.range`/`tla.range_constexpr` 创建的列表表达式同理） |
+| `**`（幂） | Python 常量按 Python 语义求值。设备侧幂运算要求同 dtype 的浮点标量，运行时整数幂运算不支持。 |
+| 下标读取 `meta[i]` | 张量和元组支持运行时下标。Python 列表要求下标在编译期确定。 |
 
 ### 内置关键字支持
 
-Python 的 36 个内置关键字全部列出如下，按功能分类。两个支持列的通用约定（动静定义见 1.2）：
+下文按功能列出 Python 的 36 个内置关键字。两个支持列沿用[值、分支与循环的动态与静态](#值分支与循环的动态与静态)中的定义。
 
 - **静态支持**＝按 Python（host）语义在编译期求值，不生成NPU指令；
-- **动态支持**＝作用于运行时变量，降级为NPU指令；
-- "部分支持"表示存在例外，"不支持"表示该用法会报错或没有NPU语义，具体见说明列；"—"表示该关键字没有对应的动静用法。
+- **动态支持**＝在 NPU 上对运行时变量执行；
+- “部分支持”表示存在例外。“不支持”表示该用法会报错或没有 NPU 语义。具体限制列在“说明”列。“—”表示该关键字没有对应的静态或动态用法。
 
 #### 字面量
 
 | 关键字 | 静态支持 | 动态支持 | 说明 |
 | --- | --- | --- | --- |
-| `True`/`False` | 支持 | — | Python 布尔字面量，降级为布尔常量。作为 `if` 条件时属于编译期分支（见 2.5），不生成NPU分支指令 |
+| `True`/`False` | 支持 | — | Python 布尔常量。作为 `if` 条件时属于[编译期分支](#编译期分支)，不生成 NPU 分支指令 |
 | `None` | 部分支持 | 不支持 | 没有对应的NPU类型，不能作为标量参与计算。仅在编译期有占位语义：张量 `data_ptr=None` 视为未绑定（归一为 `0`）、索引中的动态维度标记、作为内核实参时跳过类型推断 |
 
 #### 逻辑运算
@@ -186,34 +181,34 @@ Python 的 36 个内置关键字全部列出如下，按功能分类。两个支
 | 关键字 | 静态支持 | 动态支持 | 说明 |
 | --- | --- | --- | --- |
 | `is`/`is not` | 支持 | 不支持 | 仅适用于 host 值，按 Python 身份比较（`left is right`）求值；运行时变量上没有"身份"概念，不生成NPU指令 |
-| `in`/`not in` | 支持 | 不支持 | 仅适用于 host 值，按 Python 成员测试求值；运行时变量上的成员判断需改用其他方式。注意 `for x in ...` 的迭代语义见"循环"分类 |
+| `in`/`not in` | 支持 | 不支持 | 仅适用于 host 值，按 Python 成员测试求值；运行时变量上的成员判断需改用其他方式。`for x in ...` 的迭代语义见[循环](#循环) |
 
 #### 分支
 
 | 关键字 | 静态支持 | 动态支持 | 说明 |
 | --- | --- | --- | --- |
-| `if`/`elif`/`else` | 支持 | 支持 | 条件编译期已知（字面量、`tla.Constexpr[T]` 参数、`tla.const_expr(...)`）时编译期直接选择一侧，不生成NPU分支（两侧分支体仍会被检查）；条件依赖运行时变量时编译为NPU分支。动态分支内赋值的约束见 2.2 |
+| `if`/`elif`/`else` | 支持 | 支持 | 条件编译期已知（字面量、`tla.Constexpr[T]` 参数、`tla.const_expr(...)`）时编译期直接选择一侧，不生成NPU分支（两侧分支体仍会被检查）；条件依赖运行时变量时编译为NPU分支。动态分支内赋值的约束见[动态 if 与 while](#动态-if-与-while) |
 | `match`/`case`（软关键字） | 不支持 | 不支持 | 模式匹配不在支持范围内（动态区域内会报错） |
 
 #### 循环
 
 | 关键字 | 静态支持 | 动态支持 | 说明 |
 | --- | --- | --- | --- |
-| `for` | 支持 | 支持 | 边界为编译期常数时用 `range`/`tla.range_constexpr` 在编译期展开循环体；边界依赖运行时变量时用 `tla.range` 编译为NPU循环。循环目标须为简单局部变量名，循环变量在循环结束后不可使用 |
+| `for` | 支持 | 支持 | `tla.range_constexpr` 在编译期展开。内建 `range` 与 `tla.range` 生成 NPU 循环。循环目标须为简单局部变量名，循环变量只在循环内有效 |
 | `while` | 支持 | 支持 | 条件编译期已知时按 host 循环执行（不生成NPU指令）；条件依赖运行时变量时编译为NPU循环。动态 while 同样受携带状态、不能提前退出等约束 |
-| `break`/`continue` | 支持 | 不支持 | 只在编译期展开的 host 循环内有效（作用于展开过程）；动态循环没有跳出指令，会报错，提前退出请改用条件跳过或标志变量（见 2.3） |
-| `else`（`for`/`while` 的 else） | 支持 | 不支持 | `if` 的 `else` 见"分支"分类；`for`/`while` 的 `else` 仅静态循环可用（按 host 语义），动态循环报 for-else/while-else 错误 |
+| `break`/`continue` | 支持 | 不支持 | 只在编译期展开的 host 循环内有效（作用于展开过程）；动态循环没有跳出指令，会报错，提前退出请改用条件跳过或标志变量（见[提前退出与 else](#提前退出与-else)） |
+| `else`（`for`/`while` 的 else） | 支持 | 不支持 | `if` 的 `else` 见[分支](#分支)。`for`/`while` 的 `else` 仅静态循环可用（按 host 语义），动态循环报 for-else/while-else 错误 |
 
 #### 函数与作用域
 
 | 关键字 | 静态支持 | 动态支持 | 说明 |
 | --- | --- | --- | --- |
-| `def` | 支持 | 不支持 | 支持 `@tla.kernel`/`@tla.jit` 根函数与模块级函数；kernel 内定义的局部函数不能从动态区域调用（会报错），请将公共逻辑提取到模块顶层 |
+| `def` | 支持 | 调用已定义函数 | 可调用已经定义的裸辅助函数或带 `@tla.jit` 的辅助函数。含运行时控制流的辅助函数使用 `@tla.jit` 装饰 |
 | `lambda` | 支持 | 不支持 | 仅按普通 Python 求值，不生成NPU指令；动态条件内不允许使用 |
 | `return` | 支持 | 不支持 | kernel 函数体的正常返回可用；动态区域内不允许提前返回（无调用栈、无跳出指令），需用条件跳过改写 |
 | `yield`/`yield from` | 不支持 | 不支持 | 生成器语义不在支持范围内 |
 | `async`/`await` | 不支持 | 不支持 | 异步语义不在支持范围内 |
-| `global`/`nonlocal` | 不支持 | 不支持 | 手写没有NPU语义；`with` 区域对外层变量的重绑定由前端自动生成 `nonlocal`，无需手写（见 2.6） |
+| `global`/`nonlocal` | 不支持 | 不支持 | 手写没有NPU语义；`with` 区域对外层变量的重绑定由前端自动生成 `nonlocal`，无需手写（见[with 区域](#with-区域)） |
 
 #### 区域与上下文
 
@@ -227,7 +222,7 @@ Python 的 36 个内置关键字全部列出如下，按功能分类。两个支
 | 关键字 | 静态支持 | 动态支持 | 说明 |
 | --- | --- | --- | --- |
 | `import`/`from` | 支持 | 不支持 | 模块级 `import` 可用，编译期（宿主进程内）加载，不在NPU侧执行；`from x import y` 同理 |
-| `class` | 部分支持 | 不支持 | kernel 内嵌套类定义不支持；模块级 dataclass 可作为动态区域的携带状态容器（见 2.4） |
+| `class` | 部分支持 | 不支持 | kernel 内嵌套类定义不支持；模块级 dataclass 可作为动态区域的携带状态容器（见[变量作用域与携带状态](#变量作用域与携带状态)） |
 
 #### 异常与断言
 
@@ -246,32 +241,34 @@ Python 的 36 个内置关键字全部列出如下，按功能分类。两个支
 
 ### 内置函数支持
 
-对内置函数的支持可以看成一种白名单：只有下表列出的内置函数会进入 kernel 编译，其余不进入编译、按上面的 host 函数规则在降级时求值。完整清单与语义见 [Python 内置函数官方文档](https://docs.python.org/zh-cn/3.13/library/functions.html#import__)。
+| 内置函数 | 在 kernel 代码中的用法 |
+| --- | --- |
+| `any(values)` / `all(values)` | 传一个可迭代对象作为位置参数，其中的元素须为 Python `bool` 或 `tla.Bool` 标量。不支持把数值当布尔值，也不支持关键字参数。 |
+| `bool(x)` | 传一个 Python `bool` 或 `tla.Bool` 标量作为位置参数。不支持整数或浮点数作为参数。无参的 `bool()` 在编译期求值得到 `False`。 |
+| `min()` / `max()` | 比较运行时标量时，传一个或多个标量位置参数，或传长度在编译期已知的非空列表或元组。Python 常量转换后各值的 dtype 须相同。`key` 和 `default` 仅用于编译期 Python 求值。 |
+| `abs(x)` | 支持在编译期对 Python 数值求绝对值，也支持设备侧有符号整数和浮点标量。无符号整数标量返回原值。不支持向量参数。 |
+| `pow(x, y)` | 在参与编译的函数中不支持，即使参数是常量。设备侧幂运算对同 dtype 的浮点标量使用 `x ** y`。 |
+| `range()` | `for i in range(...)` 支持一到三个位置参数，边界即使为常量也在设备侧执行循环。编译期展开使用 `tla.range_constexpr(...)`。 |
 
-| 进入编译的内置函数 | 支持情况 | 进入编译的方式 | 参考 |
-| --- | --- | --- | --- |
-| `any()`/`all()`/`bool()` | 部分支持（要求单参数且无关键字） | 重定向到NPU实现 | `ast_preprocessor.py:35-41`、`tla_ast_decorators.py:533-550` |
-| `min()`/`max()` | 部分支持（要求无关键字） | 编译为运行期标量选择 | `ast_preprocessor.py:153-159`、`tla_ast_decorators.py:864-945` |
-| `abs(x)` | 支持 | 经 `__abs__` 生成NPU运算 | `typing.py:804-821` |
-| `pow(x, y)` | 部分支持（仅浮点，同 `**`） | 经 `__pow__` 生成NPU运算 | `typing.py:861` |
-| `range()` | 部分支持（边界须为编译期常数） | 参与编译期循环展开 | `ast_preprocessor.py:305-474` |
+当 `and` 或 `or` 的左操作数为运行时值时，右操作数不能直接调用 `any`、`all` 或 `bool`。
+右操作数可使用已求得的布尔标量。
 
-kernel 体内的**运行期标量**上下界请用 Python `min` / `max`（见下例），不要用 `tla.min` / `tla.max`。操作数转为 `Numeric` 后须同类型；若一侧写成带类型常量（如 `tla.Int64(64)`），另一侧也须是同类型的 `Int64`（例如 `count` 为 `tla.Int64` 时：`min(count, tla.Int64(64))`）。
-`tla.min` / `tla.max` 是 `tla.vec.func` 内的 SIMD / SIMT 接口，不能当通用标量 `min`/`max` 用（见 [基础算术](../../api/language/simd/arithmetic.md)）。
+例如，`count` 为 `tla.Int64` 时，可写 `min(count, tla.Int64(64))`。
+`tla.vec.func` 内的 SIMD 或 SIMT 运算可使用 [`tla.min`](../../api/language/simd/arithmetic.md#tlamin) 和 [`tla.max`](../../api/language/simd/arithmetic.md#tlamax)。
 
 ### 运行期标量 `min` / `max`
 
 ```python
 @tla.kernel
 def group_bound_kernel(full_groups: int, my_start: int, groups_per_block: int) -> None:
-    # Python 内置 min/max → 运行期标量选择
+    # 取两个运行时上界中较小的一个。
     end = min(full_groups, my_start + groups_per_block)
     # 后续计算省略。
 ```
 
 ## 实例
 
-示例取自 `tla/kernel` 与 `dsl_tutorials` 并精简，完整可运行版本见对应文件。
+示例改编自 `tla/kernel` 与 `dsl_tutorials`。完整可运行版本见[参考资料](#参考资料)。
 
 ### 动态 if：分支内改变量须先初始化
 
@@ -430,22 +427,27 @@ def print_tiling(tiling: TilingData):
 @tla.kernel
 def struct_arg_kernel(tiling: TilingData, out: tla.Tensor) -> None:
     out[0] = tiling.tiling_int16
-    ptr = tla.allocate(tiling.TILE_M, ...)
+    ptr = tla.allocate(tiling.TILE_M, tla.Int32, tla.AddressSpace.ub, 256)
     print_tiling(tiling)    # 在kernel内作为其他函数的参数使用，跟普通变量一致
-    info = Info(tile_m=tiling.tiling_int, ...)  # 在kernel侧实例化
+    info = Info(tile_m=tiling.tiling_int, tile_n=tiling.tiling_int)  # 在kernel侧实例化
 
 
-tiling = TilingData(TILE_M=128, ...)
+tiling = TilingData(
+    TILE_M=128, tiling_gm_out=out,
+    tiling_int16=tla.Int16(128), tiling_float=tla.Float32(1.0), tiling_int=128,
+)
 artifact = tla.compile(struct_arg_kernel, tiling, out)
 artifact(tiling, out)
 ```
+
+当字段为受支持的运行时值时，dataclass 实例可承载设备侧状态。重新绑定整个实例，并在各分支及迭代中保持类型和字段结构一致。
 
 **实例使用范围**:
 
 - 在host侧创建实例，作为kernel入参，字段类型支持标量和tensor
 - 在kernel侧创建实例
 
-**dataclass 允许自定义的选项**：仅 `frozen/kw_only`，其他参数不支持修改为非默认值。`frozen=True`实例化后不支持修改字段值，`kw_only=True`时实例化时必须显式指定key，例如`tiling=Tiling(TILE_M=128, tiling_int16=128, ...)`，不支持`tiling=TilingData(128, 128, ...)`
+**dataclass 允许自定义的选项**：仅 `frozen/kw_only`，其他参数不支持修改为非默认值。`frozen=True`实例化后不支持修改字段值，`kw_only=True`时实例化时必须显式指定key，例如`tiling=TilingData(TILE_M=128, tiling_int16=tla.Int16(128), **other_fields)`，不支持`tiling=TilingData(128, 128, ...)`
 
 **`tla.Constexpr[...]` 字段**：
 
@@ -469,8 +471,8 @@ artifact(tiling, out)
 | `requires a simple local name target` | for 目标为 `pair[0]` 等 | 使用单个局部变量名 |
 | `induction variables cannot be used after the loop` | 循环结束后使用循环变量 | 循环内将所需值存入预先初始化的变量 |
 | `must be initialized before the if/loop` | 变量仅在分支或循环内定义，区域外使用 | 在区域前初始化 |
-| `only supports assignments to local names or tuples/lists` | if/while 体内写 `out[i] =`、`obj.attr =` 等 | 存储移出 if/while 体，或用局部名重绑 |
-| `calling active local callable` | 动态区域内调用局部函数 | 内联，或移到模块顶层 |
+| `only supports assignments to local names, tuples/lists of local names` | 动态区域内给属性赋值，例如 `obj.attr = v` | 重绑局部名，或使用受支持的张量、指针下标写入 |
+| `cannot declare global or nonlocal bindings` | 动态区域内调用声明了 `global` 或 `nonlocal` 的裸辅助函数 | 显式传递参数和返回需要更新的值 |
 | `structure`/`expected i32` | 各分支或迭代间变量结构或类型不一致 | 各路径保持结构与类型一致 |
 | `'**' is only supported for float types` | 整型幂运算 | 使用乘法 |
 
