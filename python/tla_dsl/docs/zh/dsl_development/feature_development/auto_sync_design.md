@@ -43,11 +43,11 @@ def kernel_func(...):
 | 适用入口 | `auto_sync` 仅支持 `@tla.kernel`，不能用于 `@tla.jit` 或其他函数。当前仅支持版本值 `"v0"`。 |
 | 同步范围 | 只自动处理单个 AIC 或 AIV 内部不同硬件流水之间的核内同步。AIC/AIV 核间同步仍需显式使用 `cross_flag` 和 `cross_core_*`；`tla.vec.func` 内部需要的线程级同步不会自动生成。 |
 | 手写同步 | 启用后不能在同一个 kernel 中使用核内 `tla.flag`、`tla.set_flag`、`tla.wait_flag`、`tla.mutex` 或 `tla.mutex_guard`，否则编译失败。 |
-| 指令覆盖 | `v0` 只分析 `tla.copy`、`tla.mmad` 和 `tla.vec.func` 内受支持的 UB 访问。当前 AutoSync 不支持将 UB `scalar_load` / `scalar_store` 直接写在 `tla.vector` 下；启用 `v0` 时须将其放在 `tla.vec.func` 内。不启用 AutoSync 时，这类写法仍是合法的。`tla.print_tensor`、`tla.debug_print` 不会获得自动同步。 |
+| 指令覆盖 | `v0` 分析 `tla.copy`（含带 `scale` 的搬运）、`tla.experimental.img2col`、`tla.Tensor.fill`、`tla.mmad`、`tla.mmad_mx` 以及 `tla.vec.func` 内受支持的 UB 访问。当前 AutoSync 不支持将 UB `scalar_load` / `scalar_store` 直接写在 `tla.vector` 下；启用 `v0` 时须将其放在 `tla.vec.func` 内。不启用 AutoSync 时，这类写法仍是合法的。`tla.print_tensor`、`tla.debug_print` 不会获得自动同步。 |
 | 片上内存来源 | 被自动同步保护的片上 tensor 必须能够回溯到由 `tla.allocate` 生成的静态 allocation root。允许基于该 root 构造 recast、offset、tensor 和 tile view；不支持通过 `tla.make_ptr` 从片上裸地址构造、因而无法回溯到 allocation root 的 tensor。 |
 | 外部调用 | `v0` 不能与 `tla.call_extern` 组合使用，因为编译器无法分析外部函数内部的异步访存和完成语义。 |
 | 动态 buffer | 支持通过运行时条件选择多个由 `tla.allocate` 创建的 buffer。当前 `v0` 不支持把片上 pointer 作为循环状态，并在迭代过程中将它切换到另一块 allocation；同一条指令使用多个条件选择的 buffer 时，各分支还必须保持一致的 allocation 顺序。 |
-| `unit_flag` | `tla.mmad` 只接受可静态证明为 0 或始终位于 `{2, 3}` 的 `unit_flag`；L0C copy 的 `CopyL0C2DstParams.unit_flag` 只支持 0 或 3。运行时在 0 与 2/3 之间切换不受支持。 |
+| `unit_flag` | `tla.mmad` 和 `tla.mmad_mx` 只接受可静态证明为 0 或始终位于 `{2, 3}` 的 `unit_flag`；L0C copy 的 `CopyL0C2DstParams.unit_flag` 只支持 0 或 3。运行时在 0 与 2/3 之间切换不受支持。 |
 
 如果 kernel 无法满足上述约束，应保持 `auto_sync=None`，并由开发者显式描述所需的核内及核间同步。
 
@@ -55,9 +55,10 @@ def kernel_func(...):
 
 ### `v0` 负责什么
 
-- `tla.copy` 涉及的片上源、目的 tensor；
-- `tla.mmad` 的 L0A、L0B 和按 `unit_flag` 规则决定是否纳入的 L0C；
-- 一个 `tla.vec.func` 内 `tla.load`、`tla.store`、`tla.gather`、`tla.scatter`、`tla.scalar_load`、`tla.scalar_store` 访问的 UB tensor；
+- `tla.copy` 和 `tla.experimental.img2col` 的片上源和目的 tensor，包括 `tla.copy(..., scale=...)` 读取的 scale tensor。
+- `tla.Tensor.fill` 的 L1 目的 tensor。
+- `tla.mmad` 和 `tla.mmad_mx` 的 L0A、L0B 及传入的 bias。是否纳入 L0C 由 unit flag 决定。
+- 一个 `tla.vec.func` 内的载入、写回（含 `UPDATE` 变体）、gather、scatter 和标量载入、写回所访问的 UB tensor。
 - 同一 `tla.alloc_ptr` 派生出的 recast、offset、tensor 和 tile view 别名；
 - 可静态追踪的运行时条件 buffer 选择。
 
@@ -81,7 +82,8 @@ AutoSync 的控制信息从 Python 装饰器一路传到 MLIR pass：
 ```text
 @tla.kernel(auto_sync="v0")
           │
-          │ catlass/dsl.py 校验并保存 options
+          │ catlass/catlass_dsl/catlass.py 校验 auto_sync
+          │ catlass/base_dsl/core.py 保存 kernel 选项
           ▼
 execution_lowering.py 构造 tla.func
           │ 添加 {tla.auto_sync = "v0"}
@@ -110,8 +112,9 @@ TlaLowerMutexToStdPass
 
 对应实现入口：
 
-- Python 接口：[catlass/dsl.py](../../../../catlass/dsl.py)
-- 属性生成：[catlass/execution_lowering.py](../../../../catlass/execution_lowering.py)
+- Python 装饰器及选项校验见 [catlass/catlass_dsl/catlass.py](../../../../catlass/catlass_dsl/catlass.py)。
+- kernel 选项保存在 [catlass/base_dsl/core.py](../../../../catlass/base_dsl/core.py)。
+- 编译时检查选项并生成属性见 [catlass/execution_lowering.py](../../../../catlass/execution_lowering.py)。
 - pass 管线：[PassRegistry.cpp](../../../../csrc/mlir/lib/Passes/PassRegistry.cpp)
 - AutoSync 主体：[TlaInsertAutoMutexPass.cpp](../../../../csrc/mlir/lib/Passes/TlaInsertAutoMutexPass.cpp)
 - mutex lowering：[TlaLowerMutexToStdPass.cpp](../../../../csrc/mlir/lib/Passes/TlaLowerMutexToStdPass.cpp)
@@ -164,8 +167,11 @@ InstructionPlan = {
 | `tla.copy`，源为 L1 | `mte1` | 片上 src、dst |
 | `tla.copy`，源为 UB | `mte3` | 片上 src、dst |
 | `tla.copy`，源为 L0C | `fix` | 片上 src、dst，以及作为 tensor 传入的 quant scale；`unit_flag=3` 时 L0C 由 unit flag 协议负责，不重复加锁 |
-| `tla.mmad` | `cube` | L0A、L0B；未启用 unit flag 时还包括 L0C accumulator |
-| `tla.vec.func` | `vector` | region 内 load/store/gather/scatter/scalar load/store 访问的 UB root，去重后统一加锁 |
+| `tla.copy(..., scale=...)`（IR 中的 `tla.copy_mx`） | `mte1` | L1 源、L0A/L0B 目的及 L1 scale |
+| `tla.experimental.img2col` | `mte1` | L1 源和 L0A/L0B 目的 |
+| `tla.Tensor.fill` | `mte2` | L1 目的 |
+| `tla.mmad` / `tla.mmad_mx` | `cube` | L0A、L0B 及传入的 bias。未启用 unit flag 时还包括 L0C 累加器 |
+| `tla.vec.func` | `vector` | region 内 载入、写回（含对齐与非对齐 UPDATE）、gather、scatter 和标量载入、写回所访问的 UB root，去重后统一加锁 |
 
 GM operand 会在资源规范化阶段被过滤。单条指令多次访问同一个 root 时只加一次锁。
 
@@ -202,7 +208,7 @@ mutex 声明统一放在函数入口。锁按稳定 ID 顺序获取，按相反�
 同一侧的资源先按 address space 排序，再按静态 base 排序。address space 顺序固定为：
 
 ```text
-L1 < L0A < L0B < L0C < UB
+L1 < L0A < L0B < L0C < UB < biasbuf
 ```
 
 确定性排序有两个作用：
@@ -251,7 +257,8 @@ MMAD/FIX 的 `unit_flag` 已经承担一部分 L0C 流水握手。AutoSync 必�
 ### MMAD
 
 - `unit_flag=0`：L0C accumulator 与 L0A、L0B 一起纳入 mutex；
-- `unit_flag=2` 或 `3`：L0C 由 unit flag 协议保护，AutoSync 只锁 L0A、L0B；
+- `unit_flag=2` 或 `3` 时，L0C 由 unit flag 协议保护，AutoSync 仍锁定 L0A、L0B。
+- 指令传入 bias 时，AutoSync 将 bias 与 L0A、L0B 一起锁定为 `cube` 流水的资源。unit flag 仅控制 L0C。
 - 允许通过 cast、`arith.select` 或 `scf.if` 得到 unit flag，但必须能静态证明其始终为 0，或始终位于 `{2, 3}`；
 - 运行时可能在 0 与 2/3 之间切换时无法确定是否需要 L0C mutex，因此报错。
 
@@ -286,6 +293,7 @@ AutoSync 的测试分成三层：
 1. Python 前端测试验证参数校验、默认关闭和 `tla.auto_sync` 属性传递，见 [test_local_autosync.py](../../../../tests/frontend/ops/sync/test_local_autosync.py)。
 2. MLIR lit 测试直接检查 pass 输出和失败诊断：
    - [auto-mutex-instruction-pipes.mlir](../../../../tests/lit/sync/mutex/auto-mutex-instruction-pipes.mlir)：指令资源、pipe、锁序和 unit flag；
+   - [auto-mutex-bias.mlir](../../../../tests/lit/sync/mutex/auto-mutex-bias.mlir)：`tla.mmad` 和 `tla.mmad_mx` 的 bias 资源及其与 unit flag 的边界。
    - [auto-mutex-alias-root.mlir](../../../../tests/lit/sync/mutex/auto-mutex-alias-root.mlir)：别名 root；
    - [auto-mutex-dynamic-select.mlir](../../../../tests/lit/sync/mutex/auto-mutex-dynamic-select.mlir)：动态选择；
    - [auto-mutex-id-spaces.test](../../../../tests/lit/sync/mutex/auto-mutex-id-spaces.test)：独立 ID 空间和 32-ID 上限；
