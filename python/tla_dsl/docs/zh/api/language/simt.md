@@ -55,6 +55,9 @@ with tla.vector():
 - `tla.print`：逐线程标量、格式化字符串及 GM／UB 前缀，见 [调试与打印](debug.md)。
 - `tla.arch.warp_reduce_sync`：对 Warp 内的活跃线程执行 add/max/min 归约——见
   [系统变量访问](system.md#系统变量访问)。
+- Warp 数据交换 `tla.arch.shuffle_sync` / `shuffle_sync_up` /
+  `shuffle_sync_down` / `shuffle_sync_bfly`：在 Warp 内按 Lane ID 交换寄存器数据——见
+  [系统变量访问](system.md#系统变量访问)。
 - Warp 查询 `tla.arch.warpsize` / `lane_idx` / `lanemask_eq` / `lanemask_lt` /
   `lanemask_le` / `lanemask_gt` / `lanemask_ge` / `activemask` / `vote_ballot_sync` / `vote_all_sync` / `vote_any_sync`——见 [系统变量访问](system.md#系统变量访问)。
 - `tla.arch.thread_idx` / `thread_block_dim` / `sync_threads`，以及 launch 级
