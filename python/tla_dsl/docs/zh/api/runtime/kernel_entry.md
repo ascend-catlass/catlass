@@ -122,21 +122,21 @@ tla.kernel(fn: Callable[..., Any] | None = None, *, auto_sync: str | None = None
   （`PIPE_S`）；mode-4 flag 仅可用 `aiv_id=0`。在 wait 上写 `VECTOR`/`FIX`
   不会被静默纠正，可能导致握手失败。
 - 使用 `auto_sync="v0"` 时：
-  - 只生成单个 AIC 或 AIV 内部不同硬件流水之间的核内同步。AIC/AIV
-    核间同步和 `tla.vec.func` 内部需要的线程级同步仍由开发者显式处理。
-  - 不能与核内 `tla.flag` / `tla.set_flag` / `tla.wait_flag`、`tla.mutex` /
-    `tla.mutex_guard` 或 `tla.call_extern` 混用。
-  - 被自动同步保护的片上 tensor 必须来自 `tla.allocate`。不支持保护通过
-    `tla.make_ptr` 从片上裸地址构造的 tensor。
-  - 当前 AutoSync 不支持将 UB `tla.scalar_load` / `tla.scalar_store` 直接写在
-    `tla.vector` 下；启用 AutoSync 时须将其放在 `tla.vec.func` 内。不启用
-    AutoSync 时，这类写法仍然合法。
-  - 支持通过运行时条件选择由 `tla.allocate` 创建的 buffer，但不支持在循环
-    迭代间把携带的 pointer 切换到另一块 allocation，也不支持多个条件 buffer
-    在不同分支中使用不一致的 allocation 顺序。
-  - `tla.mmad` 的 `unit_flag` 必须能静态证明为始终等于 0 或始终位于
-    `{2, 3}`；L0C copy 的 `unit_flag` 只支持 0 或 3。
-  - `tla.print_tensor` 和 `tla.debug_print` 不会获得自动同步。
+    - 只生成单个 AIC 或 AIV 内部不同硬件流水之间的核内同步。AIC/AIV
+      核间同步和 `tla.vec.func` 内部需要的线程级同步仍由开发者显式处理。
+    - 不能与核内 `tla.flag` / `tla.set_flag` / `tla.wait_flag`、`tla.mutex` /
+      `tla.mutex_guard` 或 `tla.call_extern` 混用。
+    - 被自动同步保护的片上 tensor 必须来自 `tla.allocate`。不支持保护通过
+      `tla.make_ptr` 从片上裸地址构造的 tensor。
+    - 当前 AutoSync 不支持将 UB `tla.scalar_load` / `tla.scalar_store` 直接写在
+      `tla.vector` 下；启用 AutoSync 时须将其放在 `tla.vec.func` 内。不启用
+      AutoSync 时，这类写法仍然合法。
+    - 支持通过运行时条件选择由 `tla.allocate` 创建的 buffer，但不支持在循环
+      迭代间把携带的 pointer 切换到另一块 allocation，也不支持多个条件 buffer
+      在不同分支中使用不一致的 allocation 顺序。
+    - `tla.mmad` 的 `unit_flag` 必须能静态证明为始终等于 0 或始终位于
+      `{2, 3}`；L0C copy 的 `unit_flag` 只支持 0 或 3。
+    - `tla.print_tensor` 和 `tla.debug_print` 不会获得自动同步。
 - 详细设计和限制说明见 [AutoSync 设计](../../dsl_development/feature_development/auto_sync_design.md)。
 - 启动前必须调用 `tla.compile(kernel, *sample_args)`；直接调用装饰后的
   kernel 会抛出 `TypeError`。

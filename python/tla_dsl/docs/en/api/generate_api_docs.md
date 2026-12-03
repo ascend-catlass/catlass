@@ -6,7 +6,7 @@ nav_order: 20
 
 CATLASS Python API documentation is generated as Markdown and then built into a static site by the MkDocs configuration at the repository root. Host generation uses AST analysis only. Kernel generation combines AST analysis with runtime docstring hooks that append supported copy routes and matrix data types.
 
-- Language reference: `core_api.py`, `tla/tensor.py` → `docs/en/api/language/`
+- Language reference: `core_api.py`, `tla/tensor.py`, `base_dsl/typing.py`, and `tla/experimental/__init__.py` → `docs/en/api/language/`
 - Program lifecycle reference: Host source files → `docs/en/api/runtime/`
 
 Each reference is written as a landing page plus one page per top-level topic. SIMD subsections are separate pages under `language/simd/`. Host and kernel are execution-context labels inside API entries, not top-level document sections.

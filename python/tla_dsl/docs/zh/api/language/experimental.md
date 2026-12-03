@@ -38,17 +38,17 @@ tla.experimental.img2col(dst: Tensor, src: Tensor, params: Img2colParams) -> Non
 - `src`（`Tensor`）：L1 特征图 tile，标签 `zNUnAlign`，NC1HWC0 嵌套为
   `((h*w, 1), (C0, c1))`。必填。
 - `params`（`Img2colParams`）：卷积几何。必填。
-  - `fmap_hw`（`tuple`）：特征图 `(H, W)`。必填。
-  - `filter_hw`（`tuple[int, int]`）：卷积核 `(kH, kW)`；须为编译期整数。必填。
-  - `stride_hw`（`tuple`）：步长 `(sH, sW)`。默认 `(1, 1)`。
-  - `dilation_hw`（`tuple`）：膨胀 `(dH, dW)`。默认 `(1, 1)`。
-  - `pad`（`tuple`）：填充 `(left, right, top, bottom)`。默认 `(0, 0, 0, 0)`。
-  - `pad_value`（`int`）：填充值的位模式。默认 `0`。
-  - `repeat_load_stride`（`int`）：相邻两次搬运的源起点间距。沿 M 时以 16 个元素为单位，
-    沿 K 时以一个源 C0 为单位。默认 `0`。
-  - `repeat_load_time`（`int`）：搬运次数。默认 `1`。`0` 表示不执行搬运。
-  - `repeat_load_axis`：`tla.experimental.height` 沿展开矩阵的 M 轴重复搬运，
-    `tla.experimental.width` 沿展开矩阵的 K 轴重复搬运。默认 `tla.experimental.height`。
+    - `fmap_hw`（`tuple`）：特征图 `(H, W)`。必填。
+    - `filter_hw`（`tuple[int, int]`）：卷积核 `(kH, kW)`；须为编译期整数。必填。
+    - `stride_hw`（`tuple`）：步长 `(sH, sW)`。默认 `(1, 1)`。
+    - `dilation_hw`（`tuple`）：膨胀 `(dH, dW)`。默认 `(1, 1)`。
+    - `pad`（`tuple`）：填充 `(left, right, top, bottom)`。默认 `(0, 0, 0, 0)`。
+    - `pad_value`（`int`）：填充值的位模式。默认 `0`。
+    - `repeat_load_stride`（`int`）：相邻两次搬运的源起点间距。沿 M 时以 16 个元素为单位，
+      沿 K 时以一个源 C0 为单位。默认 `0`。
+    - `repeat_load_time`（`int`）：搬运次数。默认 `1`。`0` 表示不执行搬运。
+    - `repeat_load_axis`：`tla.experimental.height` 沿展开矩阵的 M 轴重复搬运，
+      `tla.experimental.width` 沿展开矩阵的 K 轴重复搬运。默认 `tla.experimental.height`。
 
 约束说明：
 

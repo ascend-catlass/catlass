@@ -117,22 +117,22 @@ Parameters:
 - `src` (`Tensor`): L1 feature-map tile, tagged `zNUnAlign`, which is the
   NC1HWC0 nesting `((h*w, 1), (C0, c1))`. Required.
 - `params` (`Img2colParams`): Convolution geometry. Required.
-  - `fmap_hw` (`tuple`): Feature-map `(H, W)` extents. Required.
-  - `filter_hw` (`tuple[int, int]`): Filter `(kH, kW)`; compile-time
-    integers. Required.
-  - `stride_hw` (`tuple`): Stride `(sH, sW)`. Default `(1, 1)`.
-  - `dilation_hw` (`tuple`): Dilation `(dH, dW)`. Default `(1, 1)`.
-  - `pad` (`tuple`): Padding `(left, right, top, bottom)`. Default
-    `(0, 0, 0, 0)`.
-  - `pad_value` (`int`): Bit pattern of the padding fill value. Default `0`.
-  - `repeat_load_stride` (`int`): Distance between successive source
-    starts, in units of 16 elements along M or one source C0 along K.
-    Default `0`.
-  - `repeat_load_time` (`int`): Number of loads. Default `1`.
-    `0` performs no load.
-  - `repeat_load_axis`: `tla.experimental.height` along M or
-    `tla.experimental.width` along K of the expanded matrix.
-    Default `tla.experimental.height`.
+    - `fmap_hw` (`tuple`): Feature-map `(H, W)` extents. Required.
+    - `filter_hw` (`tuple[int, int]`): Filter `(kH, kW)`; compile-time
+      integers. Required.
+    - `stride_hw` (`tuple`): Stride `(sH, sW)`. Default `(1, 1)`.
+    - `dilation_hw` (`tuple`): Dilation `(dH, dW)`. Default `(1, 1)`.
+    - `pad` (`tuple`): Padding `(left, right, top, bottom)`. Default
+      `(0, 0, 0, 0)`.
+    - `pad_value` (`int`): Bit pattern of the padding fill value. Default `0`.
+    - `repeat_load_stride` (`int`): Distance between successive source
+      starts, in units of 16 elements along M or one source C0 along K.
+      Default `0`.
+    - `repeat_load_time` (`int`): Number of loads. Default `1`.
+      `0` performs no load.
+    - `repeat_load_axis`: `tla.experimental.height` along M or
+      `tla.experimental.width` along K of the expanded matrix.
+      Default `tla.experimental.height`.
 
 Constraints:
 

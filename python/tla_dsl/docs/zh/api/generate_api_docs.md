@@ -8,7 +8,7 @@ CATLASS Python API 文档由脚本生成 Markdown，再由仓库根目录的 MkD
 静态站点。Host 文档仅使用 AST 静态解析；Kernel 文档结合 AST 静态解析与运行时
 docstring hook，后者补充 `copy` 搬运通路和矩阵计算数据类型。
 
-- 语言参考：`core_api.py`、`tla/tensor.py` → `docs/en/api/language/`
+- 语言参考：`core_api.py`、`tla/tensor.py`、`base_dsl/typing.py`、`tla/experimental/__init__.py` → `docs/en/api/language/`
 - 程序生命周期参考：Host 源文件 → `docs/en/api/runtime/`
 
 每份参考由一个入口页和若干主题页组成；SIMD 各子节拆为 `language/simd/` 下的独立页面。

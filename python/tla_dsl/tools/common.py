@@ -715,7 +715,7 @@ def split_reference_document(
     table = ["## Reference Pages", ""]
     for number, title, path, _block in pages:
         target = Path(os.path.relpath(Path(path), index_page.parent)).as_posix()
-        indent = "  " if "." in number else ""
+        indent = "    " * number.count(".")
         table.append(f"{indent}- [{title}]({target})")
     table.extend(["", "---", ""])
     index_prefix = "../" * len(index_page.parent.parts)
