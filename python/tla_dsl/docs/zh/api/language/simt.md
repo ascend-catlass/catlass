@@ -35,8 +35,9 @@ with tla.vector():
 区域由 `tla.vec.func` 声明（见 [作用域和控制流](scopes.md)），负责几何规则、
 每 block 至多 2048 线程，以及捕获规则：标量运行期值，以及通过 `t.ptr` /
 `t.ptr_with_coord` 读取的 tensor 指针。片上 scratch 用
-`tla.allocate` 在区域外分配（见 [资源管理](resources.md)）；区域结束后在
-`tla.vector()` 内做 pipe barrier，如上例。
+`tla.allocate` 分配（见 [资源管理](resources.md)）：若在区域内通过
+`tensor[i]` 访问，须在区域外完成分配并建好视图；直接使用裸指针时也可在区域内
+分配。分配后在 `tla.vector()` 内做 pipe barrier，如上例。
 
 **SIMT 区域内可写内容**
 

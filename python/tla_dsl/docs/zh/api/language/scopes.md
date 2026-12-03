@@ -180,8 +180,8 @@ tla.vec.func(*, mode: str = 'simd', thread_block_dim: int | tuple[int, int, int]
 - `thread_block_dim` 在 `mode="simt"` 时必填，在 `mode="simd"` 时禁止。
 - `thread_block_dim` 各分量须为正，乘积不超过 2048。
 - SIMT 区域可从 kernel 体捕获标量运行期值，以及通过 `t.ptr` / `t.ptr_with_coord` 读取的 tensor 指针；`index` 类型的捕获会被拒绝。
-- SIMT：片上 scratch 用 `tla.allocate` 在区域外分配；用 `tla.arch.thread_idx` / `thread_block_dim` 索引，用 `tla.arch.sync_threads` 同步。
-- `mode="simt"`：前端拒绝在区域内创建 tensor/view（`allocate` / `make_tensor` / `make_tensor_like` / `get_tile` / `tile_view` 须在区域外）。`mode="simd"`：前端**不**拒绝区域内的 `make_tensor` / `get_tile` / `tile_view`，可以编译通过；推荐把持久访存基址放在 `tla.vec.func` **外**建好（通常 `tla.allocate` 再 `tla.make_tensor`，或区域外 `get_tile`），以便 lowering 使用稳定基址，区域内再用 `tla.tile_view`（或继续构造）取工作窗口。
+- SIMT：片上 scratch 用 `tla.allocate` 分配；通过 `tensor[i]` 访问时须在区域外完成分配并建好视图，直接使用裸指针时也可在区域内分配；用 `tla.arch.thread_idx` / `thread_block_dim` 索引，用 `tla.arch.sync_threads` 同步。
+- `mode="simt"`：前端拒绝在区域内创建 tensor/view（`make_tensor` / `make_tensor_like` / `get_tile` / `tile_view` 须在区域外；`allocate` 的结果作为裸指针使用时允许在区域内调用）。`mode="simd"`：前端**不**拒绝区域内的 `make_tensor` / `get_tile` / `tile_view`，可以编译通过；推荐把持久访存基址放在 `tla.vec.func` **外**建好（通常 `tla.allocate` 再 `tla.make_tensor`，或区域外 `get_tile`），以便 lowering 使用稳定基址，区域内再用 `tla.tile_view`（或继续构造）取工作窗口。
 
 调用示例：
 

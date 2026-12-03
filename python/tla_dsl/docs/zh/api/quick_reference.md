@@ -117,7 +117,7 @@ nav_order: 5
 
 | API | 用途 | 上下文或关键约束 |
 | --- | --- | --- |
-| [`tla.allocate`](language/resources.md#tlaallocate) | 分配片上 scratch 并返回带类型 pointer。 | Kernel；仅支持静态 shape 与片上地址空间。SIMT scratch 在区域外分配。 |
+| [`tla.allocate`](language/resources.md#tlaallocate) | 分配片上 scratch 并返回带类型 pointer。 | Kernel；仅支持静态 shape 与片上地址空间。SIMT 若通过 `tensor[i]` 访问 scratch，须在区域外完成分配并建好视图。 |
 | [`tla.arch.block_idx`](language/system.md#tlaarchblock_idx)、[`tla.arch.block_num`](language/system.md#tlaarchblock_num) | 读取启动 block 索引或 block 数。 | Kernel；描述 AI Core block，不是 SIMT 线程。 |
 | [`tla.arch.sub_block_num`](language/system.md#tlaarchsub_block_num) | 读取每个逻辑 AI Core 上当前核类型的配置核数。 | Kernel 标量代码，返回 `tla.Int64`。 |
 | [`tla.arch.thread_idx`](language/system.md#tlaarchthread_idx)、[`tla.arch.thread_block_dim`](language/system.md#tlaarchthread_block_dim) | 读取 SIMT 线程坐标或线程 block 尺寸。 | Kernel / Vector / SIMT。 |

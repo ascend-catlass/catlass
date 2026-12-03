@@ -28,7 +28,7 @@ The subsections below follow the same order as **SIMD Vector Compute**: what the
 
 ## Region Scope
 
-The region is declared by `tla.vec.func` (see **Scopes and Control Flow**), which owns the geometry rules, the 2048 threads-per-block limit and the capture rule: scalar runtime values, plus tensor pointers read through `t.ptr` / `t.ptr_with_coord`. On-chip scratch is allocated outside the region with `tla.allocate` (see **Resource Management**), and a pipe barrier goes after it, inside `tla.vector()`, as the example above does.
+The region is declared by `tla.vec.func` (see **Scopes and Control Flow**), which owns the geometry rules, the 2048 threads-per-block limit and the capture rule: scalar runtime values, plus tensor pointers read through `t.ptr` / `t.ptr_with_coord`. On-chip scratch is allocated with `tla.allocate` (see **Resource Management**): when the region accesses it through `tensor[i]`, allocate it and build the view outside the region; a raw pointer may also be allocated inside. A pipe barrier goes after the allocation, inside `tla.vector()`, as the example above does.
 
 **What a SIMT region may contain**
 

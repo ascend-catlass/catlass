@@ -9529,12 +9529,16 @@ def _vec_func(
         - A SIMT region may capture scalar runtime values from the kernel
           body, plus tensor pointers read through `t.ptr` /
           `t.ptr_with_coord`; captures of `index`-typed values are rejected.
-        - SIMT: allocate on-chip scratch with `tla.allocate` outside the region;
-          index work with `tla.arch.thread_idx` / `thread_block_dim`, sync with
+        - SIMT: allocate on-chip scratch with `tla.allocate`; when the region
+          accesses it through `tensor[i]`, allocate it outside the region and
+          build the view there (see **Resource Management**). A raw pointer may
+          also be allocated inside the region. Index work with
+          `tla.arch.thread_idx` / `thread_block_dim`, sync with
           `tla.arch.sync_threads`.
         - With `mode="simt"`, building tensors/views inside the region is
-          rejected by the frontend (`allocate` / `make_tensor` /
-          `make_tensor_like` / `get_tile` / `tile_view` must stay outside).
+          rejected by the frontend (`make_tensor` / `make_tensor_like` /
+          `get_tile` / `tile_view` must stay outside; `allocate` is allowed
+          when its result is used as a raw pointer).
           With `mode="simd"`, the frontend does **not** reject
           `make_tensor` / `get_tile` / `tile_view` inside the region; they
           compile. Prefer creating durable load/store bases **outside**
@@ -16036,10 +16040,16 @@ def allocate(
           `ub` is checked against its whole 256 KiB here; the tighter ceiling
           (248 KiB, or less for a SIMT kernel) is applied during lowering, which
           is where the core type and the compiler-reserve switches are known.
-        - Scratch for a `tla.vec.func(mode="simt")` region must be allocated
-          *outside* that region and viewed with `tla.make_tensor`: a SIMT region
-          establishes no UB base of its own, and outlining passes the buffer to
-          the per-thread function.
+        - Scratch for a `tla.vec.func(mode="simt")` region is allocated
+          statically for the whole kernel and shared by its threads. When the
+          region accesses the scratch through `tensor[i]`, allocate it
+          *outside* the region and build the view with `tla.make_tensor` outside
+          as well: the frontend rejects tensor and view construction inside a
+          SIMT region, and outlining passes the captured view's start address
+          (including the view offset) as a raw pointer to the per-thread
+          function. When the region uses the returned pointer directly,
+          `tla.allocate` may be called inside the region; the per-thread
+          function then references the kernel-level `@tla_ub_scratch`.
 
         Example:
         ```python

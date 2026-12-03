@@ -62,10 +62,16 @@ Constraints:
   `ub` is checked against its whole 256 KiB here; the tighter ceiling
   (248 KiB, or less for a SIMT kernel) is applied during lowering, which
   is where the core type and the compiler-reserve switches are known.
-- Scratch for a `tla.vec.func(mode="simt")` region must be allocated
-  *outside* that region and viewed with `tla.make_tensor`: a SIMT region
-  establishes no UB base of its own, and outlining passes the buffer to
-  the per-thread function.
+- Scratch for a `tla.vec.func(mode="simt")` region is allocated
+  statically for the whole kernel and shared by its threads. When the
+  region accesses the scratch through `tensor[i]`, allocate it
+  *outside* the region and build the view with `tla.make_tensor` outside
+  as well: the frontend rejects tensor and view construction inside a
+  SIMT region, and outlining passes the captured view's start address
+  (including the view offset) as a raw pointer to the per-thread
+  function. When the region uses the returned pointer directly,
+  `tla.allocate` may be called inside the region; the per-thread
+  function then references the kernel-level `@tla_ub_scratch`.
 
 Example:
 

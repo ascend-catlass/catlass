@@ -110,7 +110,7 @@ start from the [Synchronization Guide](../kernel_development/core_concepts/sync.
 
 | API | Purpose | Context or key constraint |
 | --- | --- | --- |
-| [`tla.allocate`](language/resources.md#tlaallocate) | Allocate on-chip scratch and return a typed pointer. | Kernel; static shape and on-chip address space only. Allocate SIMT scratch outside the SIMT region. |
+| [`tla.allocate`](language/resources.md#tlaallocate) | Allocate on-chip scratch and return a typed pointer. | Kernel; static shape and on-chip address space only. For SIMT scratch accessed through `tensor[i]`, allocate it and build the view outside the SIMT region. |
 | [`tla.arch.block_idx`](language/system.md#tlaarchblock_idx), [`tla.arch.block_num`](language/system.md#tlaarchblock_num) | Read the launch block index or block count. | Kernel; these describe AI Core blocks, not SIMT threads. |
 | [`tla.arch.sub_block_num`](language/system.md#tlaarchsub_block_num) | Read the configured core count per logical AI Core for the executing core type. | Kernel scalar code. Returns `tla.Int64`. |
 | [`tla.arch.thread_idx`](language/system.md#tlaarchthread_idx), [`tla.arch.thread_block_dim`](language/system.md#tlaarchthread_block_dim) | Read SIMT thread coordinates or thread-block extents. | Kernel / Vector / SIMT only. |
