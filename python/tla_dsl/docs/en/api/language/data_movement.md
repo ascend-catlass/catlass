@@ -37,60 +37,57 @@ Parameters:
   `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`, or
   `CopyPadParams`. Default `None` (exact-byte copy / no pad /
   default fixpipe). Field details for each class follow.
-  - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options. Supported
-    dtype/quant/relu/split combinations are listed in the Cube
-    fixpipe table below. Fields:
-    - `unit_flag` (`int`, default `0`): compile-time flag in
-      `{0, 0b11}` only. Distinct from `tla.mmad` /
-      `tla.mmad_mx` `unit_flag`, which also allows `0b10`.
-    - `relu_enable` (`bool`, default `False`): optional ReLU after
-      quant on routes that allow it (see the fixpipe table).
-    - `quant_mode` (`QuantMode`, default `NO_QUANT`): see table below.
-    - `quant_scale` (`float | tla.Float32 | None`, default `None`):
-      required when `quant_mode` is `PER_TENSOR`. Accepts a Python
-      `float` or a runtime `tla.Float32` scalar.
-    - `quant_offset` (`int | tla.Int32 | None`, default `None`):
-      only meaningful with `PER_TENSOR`. Accepts a Python `int` or
-      a runtime `tla.Int32` scalar. Both must fit the signed 9-bit
-      Offset field `[-256, 255]` (the frontend checks static `int`;
-      runtime values are the caller's responsibility — out-of-range
-      values are truncated to 9 bits in the Fixpipe encoding). When
-      set, destination element type must be `i8` or `u8`.
-    - `quant_tensor` (`Tensor | None`, default `None`): required
-      when `quant_mode` is `PER_CHANNEL` (dequant parameters tile).
-    - `l0c2ub_mode` (`L0C2UBMode`, default `NO_SPLIT_VEC_0`):
-      L0C→UB split selection; maps to the fixpipe table
-      `split_mode` column (see table below).
-    - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy L0C→GM
-      atomic writeback after conversion / quant / ReLU (no
-      `tla.arch.set_ctrl` needed). See Constraints / `AtomicMode`
-      table; same enum as `CopyUbToGmParams.atomic_mode`.
-  - `CopyGmToUbParams`: GM → UB load options. Fields:
-    - `compact` (`bool`, default `False`): when `True` on Ascend
-      950, pack destination UB rows to the valid width (see
-      Constraints). Requires matching RowMajor extents/types.
-  - `CopyUbToGmParams`: UB → GM writeback options. Fields:
-    - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy atomic
-      writeback (no `tla.arch.set_ctrl` needed); see `AtomicMode`
-      table below.
-    - `compact` (`bool`, default `False`): when `True` on Ascend
-      950, store packed UB rows (see Constraints). Mutually
-      exclusive with a non-`NONE` `atomic_mode`.
-  - `CopyPadParams`: enables DataCopyPad (`isPad=true`) on GM→UB or
-    GM→L1 VectorLayout→VectorLayout (cube). Supported routes/dtypes
-    are listed in the CopyPad table below. Optional fields
-    (may be set together; each defaults to `0`):
-    - `left_padding`: elements padded on the left of the innermost
-      axis (compile-time int or runtime integer/index SSA). Must
-      not be bool/tla.Bool/i1.
-    - `right_padding`: elements padded on the right of the innermost
-      axis (same type rules as `left_padding`).
-    - `padding_value`: fill for padded elements. Default `0` means
-      zero-fill. Must match the source element dtype (see
-      Constraints); for `hif8`/`fp8`/`fp4x2`/`i4x2` use an 8-bit
-      integer bit pattern (bare `int` or matching Numeric with int
-      host), not a float.
-- `scale` (`Tensor | None`): L1 OCP `e8m0` shared-exponent tile for
+    - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options. Supported
+      dtype/quant/relu/split combinations are listed in the Cube
+      fixpipe table below. Fields:
+        - `unit_flag` (`int`, default `0`): compile-time flag in
+          `{0, 0b11}` only. Distinct from `tla.mmad` /
+          `tla.mmad_mx` `unit_flag`, which also allows `0b10`.
+        - `relu_enable` (`bool`, default `False`): optional ReLU after
+          quant on routes that allow it (see the fixpipe table).
+        - `quant_mode` (`QuantMode`, default `NO_QUANT`): see table below.
+        - `quant_scale` (`float | tla.Float32 | None`, default `None`):
+          required when `quant_mode` is `PER_TENSOR`. Accepts a Python
+          `float` or a runtime `tla.Float32` scalar.
+        - `quant_offset` (`int | tla.Int32 | None`, default `None`):
+          only meaningful with `PER_TENSOR`. Accepts a Python `int` or
+          a runtime `tla.Int32` scalar. Both must fit the signed 9-bit
+          Offset field `[-256, 255]` (the frontend checks static `int`;
+          runtime values are the caller's responsibility — out-of-range
+          values are truncated to 9 bits in the Fixpipe encoding). When
+          set, destination element type must be `i8` or `u8`.
+        - `quant_tensor` (`Tensor | None`, default `None`): required
+          when `quant_mode` is `PER_CHANNEL` (dequant parameters tile).
+        - `l0c2ub_mode` (`L0C2UBMode`, default `NO_SPLIT_VEC_0`):
+          L0C→UB split selection; maps to the fixpipe table
+          `split_mode` column (see table below).
+        - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy L0C→GM
+          atomic writeback after conversion / quant / ReLU (no
+          `tla.arch.set_ctrl` needed). See Constraints / `AtomicMode`
+          table; same enum as `CopyUbToGmParams.atomic_mode`.
+    - `CopyGmToUbParams`: GM → UB load options. Fields:
+        - `compact` (`bool`, default `False`): when `True` on Ascend
+          950, pack destination UB rows to the valid width (see
+          Constraints). Requires matching RowMajor extents/types.
+    - `CopyUbToGmParams`: UB → GM writeback options. Fields:
+        - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy atomic
+          writeback (no `tla.arch.set_ctrl` needed); see `AtomicMode`
+          table below.
+        - `compact` (`bool`, default `False`): when `True` on Ascend
+          950, store packed UB rows (see Constraints). Mutually
+          exclusive with a non-`NONE` `atomic_mode`.
+    - `CopyPadParams`: enables DataCopyPad (`isPad=true`) on GM→UB or
+      GM→L1 VectorLayout→VectorLayout (cube). Supported routes/dtypes
+      are listed in the CopyPad table below. Optional fields
+      (may be set together; each defaults to `0`):
+        - `left_padding`: elements padded on the left of the innermost
+          axis (compile-time int or runtime integer/index SSA). Must
+          not be bool/tla.Bool/i1.
+        - `right_padding`: elements padded on the right of the innermost
+          axis (same type rules as `left_padding`).
+        - `padding_value`: fill for padded elements. Default `0` means
+          zero-fill.
+- `scale` (`Tensor | None`): L1 OCP `f8e8m0` shared-exponent tile for
   L1→L0A/L0B MX load. Stored as `i8`/`u8`; destination tag is
   `tla.arch.zZMxScale` (L0A) or `tla.arch.nNMxScale` (L0B).
   Default `None`.
@@ -150,21 +147,20 @@ Constraints:
 - When `params` is `CopyPadParams`: see the CopyPad coverage table
   below. Side counts must not be bool/tla.Bool/i1; a static side
   count must satisfy pad bytes ≤ 32B; with static extents, dst
-  innermost ≥ src + left + right. GM→UB opens hif8/fp8/fp4x2/i4x2
-  (scalar `f4e2m1`/`f4e1m2` Pad stay closed); GM→L1 adds hif8 only
-  (fp8/fp4 Pad stay closed on GM→L1).
-- `CopyPadParams.padding_value` must match the source element dtype
-  (i1: bool/tla.Bool; integer: bare int or same-dtype Numeric;
-  float f16/bf16/f32/f64: bare float or matching float Numeric;
-  hif8/fp8/fp4x2/i4x2: 8-bit integer bit pattern via bare int or
-  matching Numeric with int host — no float encode; bare int 0 is
-  the dataclass default zero-fill). Runtime non-i1 is an i64 bit
-  pattern; runtime i1 SSA is unsupported. For 8B (`i64`/`u64`/
-  `f64`), only a static zero fill is guaranteed; runtime is not
-  value-checked and the BC always zero-fills.
+  innermost ≥ src + left + right.
+- For static `padding_value`, use `bool` or `tla.Bool` for `i1`, a bare
+  `int` or a matching Numeric for integer types, and a bare `float` or
+  a matching Numeric for `f16`, `bf16`, `f32`, and `f64`. For `hif8`,
+  `f8e4m3fn`, `f8e5m2`, `f4e2m1x2`, `f4e1m2x2`, and `i4x2`, pass an integer
+  as `padding_value`. Its low 8 bits form the fill byte.
+- Runtime `padding_value` takes an integer or `index` value carrying
+  the fill value's bit pattern in the source dtype. The fill value
+  for `i1` must be static.
+- `i64`, `u64`, and `f64` support only zero-fill. A static fill value
+  must be `0`. The backend always fills with zero when given a runtime value.
 - On Ascend 950, two logical rank-3 views `(B, M, N)` select batched
-  GM-to-L1 layout conversion. FP8 supports RowMajor→zN and
-  ColumnMajor→nZ; E8M0 supports the four GM MX-scale routes below.
+  GM-to-L1 layout conversion. `f8e4m3fn` and `f8e5m2` support RowMajor→zN
+  and ColumnMajor→nZ. `f8e8m0` supports the four GM MX-scale routes below.
   Batch count is `origin_shape[0]`; source and destination matrix
   strides are each layout's leading stride, in elements. Inner strides
   retain their 2-D meaning. Both logical extents must match, including
@@ -173,7 +169,7 @@ Constraints:
   of falling back to a 2-D copy.
 - Batched copies require `params=None` and `scale=None`, a batch count
   in 0..65535, and positive destination batch strides aligned to 32
-  bytes and at most 65535 32-byte blocks. E8M0 source matrix strides
+  bytes and at most 65535 32-byte blocks. `f8e8m0` source matrix strides
   must preserve exponent pairs. Runtime geometry must satisfy the same
   constraints. The caller supplies enough backing storage and disjoint
   destination matrices; interleaved NZ layouts are permitted.
@@ -347,13 +343,8 @@ Supported vector copy routes
 
 Supported CopyPad routes, `tla.copy(dst, src, params=CopyPadParams(...))`.
 Enables AscendC DataCopyPad (`isPad=true`) on GM→UB (vector) or
-GM→L1 VectorLayout→VectorLayout (cube). GM→UB opens hif8/fp8/fp4x2/i4x2
-(scalar `f4e2m1`/`f4e1m2` Pad stay closed); GM→L1 adds hif8 only
-(fp8/fp4 Pad stay closed on GM→L1).
-Side counts must not be bool/tla.Bool/i1; a static side count must
-satisfy pad bytes ≤ 32B; with static extents, dst innermost ≥
-src + left + right. See Constraints for `padding_value` dtype rules
-(including 8-bit integer bit patterns for hif8/fp8/fp4x2/i4x2).
+GM→L1 VectorLayout→VectorLayout (cube). The table lists supported dtypes by route.
+See Constraints for the pad counts and `padding_value` requirements.
 
 |`src_addr`|`src_layout`|`dst_addr`|`dst_layout`|`dtypes`|
 |----------|------------|----------|------------|--------|
@@ -385,7 +376,7 @@ l1_unalign = tla.make_tensor_like(l1_ptr, gm_tile, layoutTag=tla.arch.zNUnAlign)
 with tla.cube():
     tla.copy(dst=l1_unalign, src=gm_tile)
 
-# Batched FP8: both tensor layouts carry the batch geometry.
+# Batched f8e4m3fn or f8e5m2: both tensor layouts carry the batch geometry.
 # src_step and dst_step are independent element strides.
 src3 = tla.make_tensor(src_ptr, tla.make_layout(
     tla.make_shape(batch_count, valid_rows, 128),
@@ -455,70 +446,70 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 Parameters:
 
 - `params` (`LoadParams | None`): Load mode. Optional, default `None`.
-  - `None` / `NormalLoadParams` / `UnalignLoadParams` /
-    `BlockLoadParams` → `VectorSSA` (or a pair for
-    `DIST_DINTLV_B8` / `DIST_DINTLV_B16` / `DIST_DINTLV_B32`).
-  - `MaskLoadParams` → `MaskSSA`.
-  - `NormalLoadParams`:
-    - `load_dist` (`str`): `tla.params.LoadDist` token. Default
-      `DIST_NORM`.
+    - `None` / `NormalLoadParams` / `UnalignLoadParams` /
+      `BlockLoadParams` → `VectorSSA` (or a pair for
+      `DIST_DINTLV_B8` / `DIST_DINTLV_B16` / `DIST_DINTLV_B32`).
+    - `MaskLoadParams` → `MaskSSA`.
+    - `NormalLoadParams`:
+        - `load_dist` (`str`): `tla.params.LoadDist` token. Default
+          `DIST_NORM`.
 
-      | Value | Meaning |
-      |---|---|
-      | `DIST_NORM` | Default contiguous load |
-      | `DIST_BRC_B8` | Broadcast one b8 element to all 256 lanes |
-      | `DIST_BRC_B32` | Broadcast one b32 element to all lanes |
-      | `DIST_DINTLV_B8` | Deinterleave 512 bytes into two vectors of the source type (256 lanes for b8 types, 128 for `UInt16`) |
-      | `DIST_DINTLV_B16` | Deinterleave 512 bytes into two 128-lane b16 or two 64-lane `UInt32` vectors |
-      | `DIST_DINTLV_B32` | Deinterleave 32-bit words into two vectors. Supports f32/i32/u32 and i64/u64/f64. |
-      | `DIST_US_B8` / `DIST_US_B16` | 2x up-sample |
-      | `DIST_DS_B8` / `DIST_DS_B16` | Load 512 bytes and retain every other b8/b16 element into one full vector |
-      | `DIST_BRC_B16` | Broadcast one b16 element |
-      | `DIST_UNPACK_B8` | Load 128 b8 elements; insert one zero byte after each into a 256-lane vector |
-      | `DIST_UNPACK_B16` | Zero-extend b16 to double width |
-      | `DIST_UNPACK_B32` | Load 32 b32 elements; insert one zero b32 element after each into a 64-lane vector |
-      | `DIST_UNPACK4_B8` | Load exactly 64 bytes into register byte slots 0,4,...,252; zero the other register bytes |
-      | `DIST_E2B_B16` / `DIST_E2B_B32` | Element-to-DataBlock broadcast |
-      | `DIST_BLK` | One 32-byte DataBlock broadcast to all 8 |
+          | Value | Meaning |
+          |---|---|
+          | `DIST_NORM` | Default contiguous load |
+          | `DIST_BRC_B8` | Broadcast one b8 element to all 256 lanes |
+          | `DIST_BRC_B32` | Broadcast one b32 element to all lanes |
+          | `DIST_DINTLV_B8` | Deinterleave 512 bytes into two vectors of the source type (256 lanes for b8 types, 128 for `u16`) |
+          | `DIST_DINTLV_B16` | Deinterleave 512 bytes into two 128-lane vectors for `i16`, `u16`, `f16`, or `bf16`, or two 64-lane vectors for `u32`. |
+          | `DIST_DINTLV_B32` | Deinterleave 32-bit words into two vectors. Supports `f32`, `i32`, `u32`, `i64`, `u64`, and `f64`. |
+          | `DIST_US_B8` / `DIST_US_B16` | 2x up-sample |
+          | `DIST_DS_B8` / `DIST_DS_B16` | Load 512 bytes and retain every other b8/b16 element into one full vector |
+          | `DIST_BRC_B16` | Broadcast one b16 element |
+          | `DIST_UNPACK_B8` | Load 128 b8 elements; insert one zero byte after each into a 256-lane vector |
+          | `DIST_UNPACK_B16` | Zero-extend b16 to double width |
+          | `DIST_UNPACK_B32` | Load 32 b32 elements; insert one zero b32 element after each into a 64-lane vector |
+          | `DIST_UNPACK4_B8` | Load exactly 64 bytes into register byte slots 0,4,...,252; zero the other register bytes |
+          | `DIST_E2B_B16` / `DIST_E2B_B32` | Element-to-DataBlock broadcast |
+          | `DIST_BLK` | One 32-byte DataBlock broadcast to all 8 |
 
-    - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
-      `POST_MODE_UPDATE`.
-    - `post_update_stride` (`Any`): Element stride when
-      `post_mode=POST_MODE_UPDATE`; `0` advances by `tile_extent`
-      (`origin_shape`). Default `0`.
-  - `UnalignLoadParams`:
-    - `load_dist` (`str`) defaults to `DIST_NORM` for a single-register
-      load. `DIST_DINTLV_B8`, `DIST_DINTLV_B16` and
-      `DIST_DINTLV_B32` select a dual load and require `POST_MODE_UPDATE`.
-    - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
-      `POST_MODE_UPDATE`.
-    - `post_update_stride` (`Any`) defaults to `0`. With
-      `POST_MODE_UPDATE`, `0` advances by `origin_shape`.
-      The effective stride must be in `(0, VL]` elements for a
-      single-register load or `(0, 2 * VL]` elements for a dual load.
-      `VL` is the element count of one 256-byte register.
-  - `BlockLoadParams`:
-    - `block_stride` (`int`): Heads apart in 32B DataBlocks; `0`
-      repeats the first block into all 8 slots. Default `0`.
-    - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
-      `POST_MODE_UPDATE`.
-    - `repeat_stride` (`Any`): Compile-time pre-offset in 32B
-      blocks; with `POST_MODE_UPDATE`, the post-update stride.
-      Default `0`.
-  - `MaskLoadParams`:
-    - `load_dist` (`str`): `tla.params.MaskLoadDist` token.
-      Default `DIST_NORM`.
+        - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
+          `POST_MODE_UPDATE`.
+        - `post_update_stride` (`Any`): Element stride when
+          `post_mode=POST_MODE_UPDATE`; `0` advances by `tile_extent`
+          (`origin_shape`). Default `0`.
+    - `UnalignLoadParams`:
+        - `load_dist` (`str`) defaults to `DIST_NORM` for a single-register
+          load. `DIST_DINTLV_B8`, `DIST_DINTLV_B16` and
+          `DIST_DINTLV_B32` select a dual load and require `POST_MODE_UPDATE`.
+        - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
+          `POST_MODE_UPDATE`.
+        - `post_update_stride` (`Any`) defaults to `0`. With
+          `POST_MODE_UPDATE`, `0` advances by `origin_shape`.
+          The effective stride must be in `(0, VL]` elements for a
+          single-register load or `(0, 2 * VL]` elements for a dual load.
+          `VL` is the element count of one 256-byte register.
+    - `BlockLoadParams`:
+        - `block_stride` (`int`): Heads apart in 32B DataBlocks; `0`
+          repeats the first block into all 8 slots. Default `0`.
+        - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
+          `POST_MODE_UPDATE`.
+        - `repeat_stride` (`Any`): Compile-time pre-offset in 32B
+          blocks; with `POST_MODE_UPDATE`, the post-update stride.
+          Default `0`.
+    - `MaskLoadParams`:
+        - `load_dist` (`str`): `tla.params.MaskLoadDist` token.
+          Default `DIST_NORM`.
 
-      | Value | Meaning |
-      |---|---|
-      | `DIST_NORM` | Bit-packed mask load |
-      | `DIST_US` | Bit upsample |
-      | `DIST_DS` | Bit downsample |
+          | Value | Meaning |
+          |---|---|
+          | `DIST_NORM` | Bit-packed mask load |
+          | `DIST_US` | Bit upsample |
+          | `DIST_DS` | Bit downsample |
 
-    - `post_mode` (`str`): `POST_MODE_NORMAL` or `POST_MODE_UPDATE`.
-    - `post_update_stride` (`Any`): Nonnegative byte stride for
-      MaskReg UPDATE. With the default `0`, the operation loads
-      the mask and returns a tile at the same address.
+        - `post_mode` (`str`): `POST_MODE_NORMAL` or `POST_MODE_UPDATE`.
+        - `post_update_stride` (`Any`): Nonnegative byte stride for
+          MaskReg UPDATE. With the default `0`, the operation loads
+          the mask and returns a tile at the same address.
 - `mask` (`MaskSSA | None`): Optional mask for `BlockLoadParams`
   in both post modes. The load reads an entire 32-byte DataBlock
   when any element in that block is enabled. It zeroes the result
@@ -548,38 +539,41 @@ Constraints:
   (see the ``DIST_US`` / ``DIST_DS`` mask constraint below).
 - Mask load ``DIST_NORM`` requires a b8/b16/b32/b64 scalar UB element type.
 - Width-suffixed distributions generally use the corresponding element
-  storage width. Aligned loads also support `UInt32` with
-  `DIST_BRC_B8/B16` or `DIST_DINTLV_B16`, `UInt8` with
-  `DIST_UNPACK_B16`, `UInt16` with `DIST_DINTLV_B8`, and b64 with
+  storage width. Aligned loads also support `u32` with
+  `DIST_BRC_B8/B16` or `DIST_DINTLV_B16`, `u8` with
+  `DIST_UNPACK_B16`, `u16` with `DIST_DINTLV_B8`, and b64 with
   `DIST_DINTLV_B32`. The distribution operates on the indicated bit
   width, and coordinates and vector types follow the source dtype.
   `DIST_BLK` supports b8/b16/b32. For single-vector b64 loads, use
   `DIST_NORM` or a full 32-lane `UnalignLoadParams` load.
-- `DIST_DINTLV_B8` supports i8/u8/f8E4M3FN/f8E5M2/HiFloat8/E8M0 and packed
-  Float4E2M1x2/Float4E1M2x2/Int4x2. Each register
-  holds 256 one-byte elements; one load reads `2 * 256 = 512` bytes
+- For one-byte source elements, `DIST_DINTLV_B8` supports
+  `i1` (Bool stored in one byte), `i8`, `u8`, `f8E4M3FN`,
+  `f8E5M2`, `hif8`, `f8e8m0`, `f4e2m1x2`, `f4e1m2x2`, and
+  `i4x2`. Each register holds 256 one-byte elements.
+  One load reads `2 * 256 = 512` bytes
   and returns two full vectors of the source type, even positions
   first and odd positions second. For input `[a0, a1, a2, a3, ...]`,
   the results are `[a0, a2, ...]` and `[a1, a3, ...]`. The source
   address must be 32-byte aligned and all 512 bytes must be valid,
-  independently of the tile shape. For FP4x2, each element is one byte
-  holding two FP4 values. The load deinterleaves these packed bytes
-  without changing their two nibbles; each result holds 256 packed
-  elements (512 FP4 values). E8M0 is transported as raw bytes, including
-  the 0xFF NaN encoding, and can be written back with a normal aligned
-  store; arithmetic and register casts are unsupported. Logical
-  (unpacked) FP4 is not supported. Bool is supported as b8
-  move-only transport (same as i8).
-- With `UInt16`, `DIST_DINTLV_B8` reads 256
+  independently of the tile shape. For the FP4 types, each element
+  packs two FP4 values into one byte. The load deinterleaves these
+  packed bytes without changing the order of the two values within
+  each byte. Each result holds 256 packed elements (512 FP4 values).
+  The load preserves each `f8e8m0` byte, including the `0xFF` NaN
+  encoding.
+- With `u16`, `DIST_DINTLV_B8` reads 256
   elements (512 bytes) from a 32-byte-aligned address. It packs the low bytes into
-  the first 128-lane `UInt16` vector and the high bytes into the second.
-  Tile coordinates are in `UInt16` elements.
+  the first 128-lane `u16` vector and the high bytes into the second.
+  Tile coordinates are in `u16` elements.
 - `DIST_DINTLV_B16` requires a 32-byte-aligned source address.
 - `DIST_UNPACK4_B8` requires a 1-byte element type and a
   32-byte-aligned source address.
-- `DIST_BRC_B8` / `DIST_DS_B8` / `DIST_UNPACK_B8` support
-  Bool/i8/u8/f8E4M3FN/f8E5M2/hif8/f8e8m0/fp4x2; `DIST_DS_B16` supports
-  f16/bf16/i16/u16; `DIST_UNPACK_B32` supports f32/i32/u32.
+- For one-byte source elements, `DIST_BRC_B8`, `DIST_DS_B8`, and
+  `DIST_UNPACK_B8` support
+  `i1` (Bool stored in one byte), `i8`, `u8`, `f8E4M3FN`,
+  `f8E5M2`, `hif8`, `f8e8m0`, `f4e2m1x2`, `f4e1m2x2`, and `i4x2`.
+  `DIST_DS_B16` supports `f16`, `bf16`, `i16`, and `u16`.
+  `DIST_UNPACK_B32` supports `f32`, `i32`, and `u32`.
   These modes preserve the source element type and produce full
   256-byte vector registers.
   `DIST_BRC_B8` requires 1-byte source alignment; the other four
@@ -650,7 +644,7 @@ with tla.vec.func(mode="simd"):
     # fp8_ub: 64 Float8E4M3FN elements at a 32-byte-aligned address.
     fp8_reg = fp8_ub.load(tla.params.NormalLoadParams(
         load_dist=tla.params.LoadDist.DIST_UNPACK4_B8))
-    fp32_reg = fp8_reg.to(tla.Float32)
+    fp32_reg = fp8_reg.to(tla.Float32, tla.params.CastParams())
 ```
 
 ---
@@ -677,72 +671,74 @@ Parameters:
   `(even, odd)` (same types / full VL). Required.
 - `params` (`StoreParams | None`): Store mode. Optional, default
   `None`.
-  - `None` / `NormalStoreParams` / `UnalignStoreParams` /
-    `BlockStoreParams` → vector store.
-  - `MaskStoreParams` → aligned mask store.
-  - `UnalignMaskStoreParams` → unaligned packed mask store.
-  - `NormalStoreParams`:
-    - `store_dist` (`str`): `tla.params.StoreDist` token. Default
-      `DIST_NORM`.
+    - `None` / `NormalStoreParams` / `UnalignStoreParams` /
+      `BlockStoreParams` → vector store.
+    - `MaskStoreParams` → aligned mask store.
+    - `UnalignMaskStoreParams` → unaligned packed mask store.
+    - `NormalStoreParams`:
+        - `store_dist` (`str`): `tla.params.StoreDist` token. Default
+          `DIST_NORM`.
 
-      | Value | Meaning |
-      |---|---|
-      | `DIST_NORM` | Contiguous store with width selected from the element type |
-      | `DIST_NORM_B8` | Explicit 8-bit hardware store width |
-      | `DIST_NORM_B16` | Explicit 16-bit hardware store width |
-      | `DIST_NORM_B32` | Explicit 32-bit hardware store width |
-      | `DIST_PACK_B16` | AscendC same-type PK_B16 (b16→b16, or b8→b8 after prior cast) |
-      | `DIST_PACK_B32` | AscendC same-type PK_B32 (b32→b32, or b16→b16 after prior cast) |
-      | `DIST_PACK_B64` | Pack the low 32 bits of i64, u64 or f64 lanes |
-      | `DIST_PACK4_B32` | Store register byte slots 0,4,...,252 to UB byte slots 0,1,...,63, subject to the mask |
-      | `DIST_INTLV_B8` | Interleave bytes from two vectors |
-      | `DIST_INTLV_B16` | Interleave 16-bit words from two vectors |
-      | `DIST_INTLV_B32` | Interleave 32-bit words from two vectors, including i64/u64/f64 vectors |
-      | `DIST_FIRST_ELEMENT_B8` | Write only lane 0 (1-byte) |
-      | `DIST_FIRST_ELEMENT_B16` | Write only lane 0 (2-byte) |
-      | `DIST_FIRST_ELEMENT_B32` | Write only lane 0 (4-byte) |
+          | Value | Meaning |
+          |---|---|
+          | `DIST_NORM` | Contiguous store with width selected from the element type |
+          | `DIST_NORM_B8` | Explicit 8-bit hardware store width |
+          | `DIST_NORM_B16` | Explicit 16-bit hardware store width |
+          | `DIST_NORM_B32` | Explicit 32-bit hardware store width |
+          | `DIST_PACK_B16` | AscendC same-type PK_B16 (b16→b16, or b8→b8 after prior cast) |
+          | `DIST_PACK_B32` | AscendC same-type PK_B32 (b32→b32, or b16→b16 after prior cast) |
+          | `DIST_PACK_B64` | Pack the low 32 bits of i64, u64 or f64 lanes |
+          | `DIST_PACK4_B32` | Store register byte slots 0,4,...,252 to UB byte slots 0,1,...,63, subject to the mask |
+          | `DIST_INTLV_B8` | Interleave bytes from two vectors |
+          | `DIST_INTLV_B16` | Interleave 16-bit words from two vectors |
+          | `DIST_INTLV_B32` | Interleave 32-bit words from two vectors, including i64/u64/f64 vectors |
+          | `DIST_FIRST_ELEMENT_B8` | Write only lane 0 (1-byte) |
+          | `DIST_FIRST_ELEMENT_B16` | Write only lane 0 (2-byte) |
+          | `DIST_FIRST_ELEMENT_B32` | Write only lane 0 (4-byte) |
 
-    - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
-      `POST_MODE_UPDATE`.
-    - `post_update_stride` (`Any`): Element stride when
-      `post_mode=POST_MODE_UPDATE`; `0` advances by `tile_extent`
-      (`origin_shape`). Default `0`.
-  - `UnalignStoreParams`:
-    - `store_dist` (`str`) defaults to `DIST_NORM` for a single-register
-      store. `DIST_INTLV_B8`, `DIST_INTLV_B16` and
-      `DIST_INTLV_B32` select a dual store and require `POST_MODE_UPDATE`.
-    - `post_mode` (`str`): `POST_MODE_NORMAL` (default),
-      `POST_MODE_UPDATE`, or `POST_MODE_UPDATE_NBYTES`.
-    - `post_update_stride` (`Any`) defaults to `0`. With
-      `POST_MODE_UPDATE`, `0` advances by `origin_shape`.
-      The effective stride must be in `(0, VL]` elements for a
-      single-register store or `(0, 2 * VL]` elements for a dual store.
-      `VL` is the element count of one 256-byte register.
-      With `POST_MODE_UPDATE_NBYTES`, use `0`.
-  - `BlockStoreParams`:
-    - `block_stride` (`int`): Heads apart in 32B DataBlocks.
-      Default `0`.
-    - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
-      `POST_MODE_UPDATE`.
-    - `repeat_stride` (`Any`): Used with `POST_MODE_UPDATE` as the
-      post-update stride in 32B blocks. Default `0`.
-  - `MaskStoreParams`:
-    - `store_dist` (`str`): `DIST_NORM` writes the mask register.
-      `DIST_PACK` retains bits at even positions and writes 16 bytes.
-    - `post_mode` (`str`): `POST_MODE_NORMAL` or `POST_MODE_UPDATE`.
-    - `post_update_stride` (`Any`): Nonnegative byte stride for
-      MaskReg UPDATE. With the default `0`, the operation stores
-      the mask and returns a tile at the same address.
-  - `dst.store(mask, tla.params.UnalignMaskStoreParams())` packs
-    `mask` into one bit per lane and writes it to `dst`, a rank-1
-    contiguous UB window at `coord=0`. A b16 store writes 16 bytes
-    and requires a 16-byte-aligned starting address. A b32 store
-    writes 8 bytes and requires an 8-byte-aligned starting address.
-    The returned tile begins at the starting address of `dst` plus
-    the number of bytes written and can be used for the next store.
-    It retains the pointer type of `dst`, including its alignment
-    declaration. The caller must ensure that the actual address
-    meets the alignment required by each operation using the tile.
+        - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
+          `POST_MODE_UPDATE`.
+        - `post_update_stride` (`Any`): Element stride when
+          `post_mode=POST_MODE_UPDATE`; `0` advances by `tile_extent`
+          (`origin_shape`). Default `0`.
+    - `UnalignStoreParams`:
+        - `store_dist` (`str`) defaults to `DIST_NORM` for a single-register
+          store. `DIST_INTLV_B8`, `DIST_INTLV_B16` and
+          `DIST_INTLV_B32` select a dual store and require `POST_MODE_UPDATE`.
+        - `post_mode` (`str`): `POST_MODE_NORMAL` (default),
+          `POST_MODE_UPDATE`, or `POST_MODE_UPDATE_NBYTES`.
+        - `post_update_stride` (`Any`) defaults to `0`. With
+          `POST_MODE_UPDATE`, `0` advances by `origin_shape`.
+          The effective stride must be in `(0, VL]` elements for a
+          single-register store or `(0, 2 * VL]` elements for a dual store.
+          `VL` is the element count of one 256-byte register.
+          With `POST_MODE_UPDATE_NBYTES`, use `0`.
+    - `BlockStoreParams`:
+        - `block_stride` (`int`): Heads apart in 32B DataBlocks.
+          Default `0`.
+        - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
+          `POST_MODE_UPDATE`.
+        - `repeat_stride` (`Any`): Used with `POST_MODE_UPDATE` as the
+          post-update stride in 32B blocks. Default `0`.
+    - `MaskStoreParams`:
+        - `store_dist` (`str`): Defaults to
+          `tla.params.MaskStoreDist.DIST_NORM`, which writes the mask register.
+          `tla.params.MaskStoreDist.DIST_PACK` retains the bits at even
+          positions and writes 16 bytes.
+        - `post_mode` (`str`): `POST_MODE_NORMAL` or `POST_MODE_UPDATE`.
+        - `post_update_stride` (`Any`): Nonnegative byte stride for
+          MaskReg UPDATE. With the default `0`, the operation stores
+          the mask and returns a tile at the same address.
+    - `dst.store(mask, tla.params.UnalignMaskStoreParams())` packs
+      `mask` into one bit per lane and writes it to `dst`, a rank-1
+      contiguous UB window at `coord=0`. A b16 store writes 16 bytes
+      and requires a 16-byte-aligned starting address. A b32 store
+      writes 8 bytes and requires an 8-byte-aligned starting address.
+      The returned tile begins at the starting address of `dst` plus
+      the number of bytes written and can be used for the next store.
+      It retains the pointer type of `dst`, including its alignment
+      declaration. The caller must ensure that the actual address
+      meets the alignment required by each operation using the tile.
 - `mask` (`MaskSSA | None`): Optional mask for vector stores;
   rejected by `UnalignStoreParams`, `MaskStoreParams`,
   `UnalignMaskStoreParams`, and `StoreDist.DIST_FIRST_ELEMENT_B8`
@@ -781,8 +777,9 @@ Constraints:
   destination element types in both post modes. To store raw bytes
   from a wider register, bitcast it to a matching byte type such
   as `UInt8`. It writes at most 64 bytes to a 32-byte-aligned
-  address. For FP32→FP8, use `RegSlot.ZERO` to place the
-  converted values in byte slots 0,4,...,252 before storing.
+  address. When casting `f32` to `f8E4M3FN`, `f8E5M2`, or `hif8`, use
+  `RegSlot.ZERO` to place the converted values in byte slots
+  0,4,...,252 before storing.
 - `DIST_PACK_B16` / `DIST_PACK_B32` / `DIST_PACK_B64` require
   matching source and destination element types. B16 accepts
   1- or 2-byte elements, B32 accepts 2- or 4-byte elements, and
@@ -791,7 +788,7 @@ Constraints:
 - `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32` require a
   two-vector `value` tuple of identical full-VL registers matching
   the destination element type. In NORMAL mode, `DIST_INTLV_B8`
-  also accepts `UInt16`, and `DIST_INTLV_B16` also accepts `UInt32`.
+  also accepts `u16`, and `DIST_INTLV_B16` also accepts `u32`.
   `mask` is rejected.
 - `DIST_FIRST_ELEMENT_B8` / `DIST_FIRST_ELEMENT_B16` /
   `DIST_FIRST_ELEMENT_B32` require the stored value and the dest
@@ -809,7 +806,7 @@ with tla.vec.func(mode="simd"):
         store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B16))
 ```
 
-In the packed FP8 example, `fp32_ub` holds 64 `Float32` elements.
+In the following example, `fp32_ub` holds 64 `Float32` elements.
 `fp8_ub` holds 64 `Float8E4M3FN` elements at a 32-byte-aligned
 address. `USE_API` lets the cast apply `SatMode.SAT`.
 

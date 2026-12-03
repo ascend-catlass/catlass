@@ -7062,13 +7062,8 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
         "\n",
         "Supported CopyPad routes, `tla.copy(dst, src, params=CopyPadParams(...))`.",
         "Enables AscendC DataCopyPad (`isPad=true`) on GM→UB (vector) or",
-        "GM→L1 VectorLayout→VectorLayout (cube). GM→UB opens hif8/fp8/fp4x2/i4x2",
-        "(scalar `f4e2m1`/`f4e1m2` Pad stay closed); GM→L1 adds hif8 only",
-        "(fp8/fp4 Pad stay closed on GM→L1).",
-        "Side counts must not be bool/tla.Bool/i1; a static side count must",
-        "satisfy pad bytes ≤ 32B; with static extents, dst innermost ≥",
-        "src + left + right. See Constraints for `padding_value` dtype rules",
-        "(including 8-bit integer bit patterns for hif8/fp8/fp4x2/i4x2).\n",
+        "GM→L1 VectorLayout→VectorLayout (cube). The table lists supported dtypes by route.",
+        "See Constraints for the pad counts and `padding_value` requirements.\n",
         "|`src_addr`|`src_layout`|`dst_addr`|`dst_layout`|`dtypes`|",
         "|----------|------------|----------|------------|--------|",
     ]
@@ -7708,60 +7703,57 @@ def copy(
           `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`, or
           `CopyPadParams`. Default `None` (exact-byte copy / no pad /
           default fixpipe). Field details for each class follow.
-          - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options. Supported
-            dtype/quant/relu/split combinations are listed in the Cube
-            fixpipe table below. Fields:
-            - `unit_flag` (`int`, default `0`): compile-time flag in
-              `{0, 0b11}` only. Distinct from `tla.mmad` /
-              `tla.mmad_mx` `unit_flag`, which also allows `0b10`.
-            - `relu_enable` (`bool`, default `False`): optional ReLU after
-              quant on routes that allow it (see the fixpipe table).
-            - `quant_mode` (`QuantMode`, default `NO_QUANT`): see table below.
-            - `quant_scale` (`float | tla.Float32 | None`, default `None`):
-              required when `quant_mode` is `PER_TENSOR`. Accepts a Python
-              `float` or a runtime `tla.Float32` scalar.
-            - `quant_offset` (`int | tla.Int32 | None`, default `None`):
-              only meaningful with `PER_TENSOR`. Accepts a Python `int` or
-              a runtime `tla.Int32` scalar. Both must fit the signed 9-bit
-              Offset field `[-256, 255]` (the frontend checks static `int`;
-              runtime values are the caller's responsibility — out-of-range
-              values are truncated to 9 bits in the Fixpipe encoding). When
-              set, destination element type must be `i8` or `u8`.
-            - `quant_tensor` (`Tensor | None`, default `None`): required
-              when `quant_mode` is `PER_CHANNEL` (dequant parameters tile).
-            - `l0c2ub_mode` (`L0C2UBMode`, default `NO_SPLIT_VEC_0`):
-              L0C→UB split selection; maps to the fixpipe table
-              `split_mode` column (see table below).
-            - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy L0C→GM
-              atomic writeback after conversion / quant / ReLU (no
-              `tla.arch.set_ctrl` needed). See Constraints / `AtomicMode`
-              table; same enum as `CopyUbToGmParams.atomic_mode`.
-          - `CopyGmToUbParams`: GM → UB load options. Fields:
-            - `compact` (`bool`, default `False`): when `True` on Ascend
-              950, pack destination UB rows to the valid width (see
-              Constraints). Requires matching RowMajor extents/types.
-          - `CopyUbToGmParams`: UB → GM writeback options. Fields:
-            - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy atomic
-              writeback (no `tla.arch.set_ctrl` needed); see `AtomicMode`
-              table below.
-            - `compact` (`bool`, default `False`): when `True` on Ascend
-              950, store packed UB rows (see Constraints). Mutually
-              exclusive with a non-`NONE` `atomic_mode`.
-          - `CopyPadParams`: enables DataCopyPad (`isPad=true`) on GM→UB or
-            GM→L1 VectorLayout→VectorLayout (cube). Supported routes/dtypes
-            are listed in the CopyPad table below. Optional fields
-            (may be set together; each defaults to `0`):
-            - `left_padding`: elements padded on the left of the innermost
-              axis (compile-time int or runtime integer/index SSA). Must
-              not be bool/tla.Bool/i1.
-            - `right_padding`: elements padded on the right of the innermost
-              axis (same type rules as `left_padding`).
-            - `padding_value`: fill for padded elements. Default `0` means
-              zero-fill. Must match the source element dtype (see
-              Constraints); for `hif8`/`fp8`/`fp4x2`/`i4x2` use an 8-bit
-              integer bit pattern (bare `int` or matching Numeric with int
-              host), not a float.
-        - `scale` (`Tensor | None`): L1 OCP `e8m0` shared-exponent tile for
+            - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options. Supported
+              dtype/quant/relu/split combinations are listed in the Cube
+              fixpipe table below. Fields:
+                - `unit_flag` (`int`, default `0`): compile-time flag in
+                  `{0, 0b11}` only. Distinct from `tla.mmad` /
+                  `tla.mmad_mx` `unit_flag`, which also allows `0b10`.
+                - `relu_enable` (`bool`, default `False`): optional ReLU after
+                  quant on routes that allow it (see the fixpipe table).
+                - `quant_mode` (`QuantMode`, default `NO_QUANT`): see table below.
+                - `quant_scale` (`float | tla.Float32 | None`, default `None`):
+                  required when `quant_mode` is `PER_TENSOR`. Accepts a Python
+                  `float` or a runtime `tla.Float32` scalar.
+                - `quant_offset` (`int | tla.Int32 | None`, default `None`):
+                  only meaningful with `PER_TENSOR`. Accepts a Python `int` or
+                  a runtime `tla.Int32` scalar. Both must fit the signed 9-bit
+                  Offset field `[-256, 255]` (the frontend checks static `int`;
+                  runtime values are the caller's responsibility — out-of-range
+                  values are truncated to 9 bits in the Fixpipe encoding). When
+                  set, destination element type must be `i8` or `u8`.
+                - `quant_tensor` (`Tensor | None`, default `None`): required
+                  when `quant_mode` is `PER_CHANNEL` (dequant parameters tile).
+                - `l0c2ub_mode` (`L0C2UBMode`, default `NO_SPLIT_VEC_0`):
+                  L0C→UB split selection; maps to the fixpipe table
+                  `split_mode` column (see table below).
+                - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy L0C→GM
+                  atomic writeback after conversion / quant / ReLU (no
+                  `tla.arch.set_ctrl` needed). See Constraints / `AtomicMode`
+                  table; same enum as `CopyUbToGmParams.atomic_mode`.
+            - `CopyGmToUbParams`: GM → UB load options. Fields:
+                - `compact` (`bool`, default `False`): when `True` on Ascend
+                  950, pack destination UB rows to the valid width (see
+                  Constraints). Requires matching RowMajor extents/types.
+            - `CopyUbToGmParams`: UB → GM writeback options. Fields:
+                - `atomic_mode` (`AtomicMode`, default `NONE`): per-copy atomic
+                  writeback (no `tla.arch.set_ctrl` needed); see `AtomicMode`
+                  table below.
+                - `compact` (`bool`, default `False`): when `True` on Ascend
+                  950, store packed UB rows (see Constraints). Mutually
+                  exclusive with a non-`NONE` `atomic_mode`.
+            - `CopyPadParams`: enables DataCopyPad (`isPad=true`) on GM→UB or
+              GM→L1 VectorLayout→VectorLayout (cube). Supported routes/dtypes
+              are listed in the CopyPad table below. Optional fields
+              (may be set together; each defaults to `0`):
+                - `left_padding`: elements padded on the left of the innermost
+                  axis (compile-time int or runtime integer/index SSA). Must
+                  not be bool/tla.Bool/i1.
+                - `right_padding`: elements padded on the right of the innermost
+                  axis (same type rules as `left_padding`).
+                - `padding_value`: fill for padded elements. Default `0` means
+                  zero-fill.
+        - `scale` (`Tensor | None`): L1 OCP `f8e8m0` shared-exponent tile for
           L1→L0A/L0B MX load. Stored as `i8`/`u8`; destination tag is
           `tla.arch.zZMxScale` (L0A) or `tla.arch.nNMxScale` (L0B).
           Default `None`.
@@ -7820,21 +7812,20 @@ def copy(
         - When `params` is `CopyPadParams`: see the CopyPad coverage table
           below. Side counts must not be bool/tla.Bool/i1; a static side
           count must satisfy pad bytes ≤ 32B; with static extents, dst
-          innermost ≥ src + left + right. GM→UB opens hif8/fp8/fp4x2/i4x2
-          (scalar `f4e2m1`/`f4e1m2` Pad stay closed); GM→L1 adds hif8 only
-          (fp8/fp4 Pad stay closed on GM→L1).
-        - `CopyPadParams.padding_value` must match the source element dtype
-          (i1: bool/tla.Bool; integer: bare int or same-dtype Numeric;
-          float f16/bf16/f32/f64: bare float or matching float Numeric;
-          hif8/fp8/fp4x2/i4x2: 8-bit integer bit pattern via bare int or
-          matching Numeric with int host — no float encode; bare int 0 is
-          the dataclass default zero-fill). Runtime non-i1 is an i64 bit
-          pattern; runtime i1 SSA is unsupported. For 8B (`i64`/`u64`/
-          `f64`), only a static zero fill is guaranteed; runtime is not
-          value-checked and the BC always zero-fills.
+          innermost ≥ src + left + right.
+        - For static `padding_value`, use `bool` or `tla.Bool` for `i1`, a bare
+          `int` or a matching Numeric for integer types, and a bare `float` or
+          a matching Numeric for `f16`, `bf16`, `f32`, and `f64`. For `hif8`,
+          `f8e4m3fn`, `f8e5m2`, `f4e2m1x2`, `f4e1m2x2`, and `i4x2`, pass an integer
+          as `padding_value`. Its low 8 bits form the fill byte.
+        - Runtime `padding_value` takes an integer or `index` value carrying
+          the fill value's bit pattern in the source dtype. The fill value
+          for `i1` must be static.
+        - `i64`, `u64`, and `f64` support only zero-fill. A static fill value
+          must be `0`. The backend always fills with zero when given a runtime value.
         - On Ascend 950, two logical rank-3 views `(B, M, N)` select batched
-          GM-to-L1 layout conversion. FP8 supports RowMajor→zN and
-          ColumnMajor→nZ; E8M0 supports the four GM MX-scale routes below.
+          GM-to-L1 layout conversion. `f8e4m3fn` and `f8e5m2` support RowMajor→zN
+          and ColumnMajor→nZ. `f8e8m0` supports the four GM MX-scale routes below.
           Batch count is `origin_shape[0]`; source and destination matrix
           strides are each layout's leading stride, in elements. Inner strides
           retain their 2-D meaning. Both logical extents must match, including
@@ -7843,7 +7834,7 @@ def copy(
           of falling back to a 2-D copy.
         - Batched copies require `params=None` and `scale=None`, a batch count
           in 0..65535, and positive destination batch strides aligned to 32
-          bytes and at most 65535 32-byte blocks. E8M0 source matrix strides
+          bytes and at most 65535 32-byte blocks. `f8e8m0` source matrix strides
           must preserve exponent pairs. Runtime geometry must satisfy the same
           constraints. The caller supplies enough backing storage and disjoint
           destination matrices; interleaved NZ layouts are permitted.
@@ -7941,7 +7932,7 @@ def copy(
         with tla.cube():
             tla.copy(dst=l1_unalign, src=gm_tile)
 
-        # Batched FP8: both tensor layouts carry the batch geometry.
+        # Batched f8e4m3fn or f8e5m2: both tensor layouts carry the batch geometry.
         # src_step and dst_step are independent element strides.
         src3 = tla.make_tensor(src_ptr, tla.make_layout(
             tla.make_shape(batch_count, valid_rows, 128),
