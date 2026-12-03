@@ -7,7 +7,7 @@
 
   | Kernel | Element types | Contents |
   | --- | --- | --- |
-  | `multi_ops_float_simt` | `f32` / `f16` / `bf16` | The arithmetic half, plus a math half |
+  | `multi_ops_float_simt` | `f32` / `f16` / `bf16` | The arithmetic half, the same as in the integer kernel, plus a math half |
   | `multi_ops_int_simt` | `i32` / `i16` / `i8` | The arithmetic half only, with `//` for the divide |
 
 - Formula of the arithmetic half, the same in both kernels:
@@ -37,26 +37,28 @@ Float kernel `multi_ops_float_simt`:
 
 | Parameter | Attribute | Shape | dtype | Description |
 | --- | --- | --- | --- | --- |
-| `gm_a` | Input | `(1024,)` | `f32/f16/bf16` | First operand of the arithmetic half, and the base of `tla.simt_pow` |
-| `gm_b` | Input | `(1024,)` | `f32/f16/bf16` | Second operand of the arithmetic half, and the right-hand side of the comparison |
-| `gm_c` | Input | `(1024,)` | `f32/f16/bf16` | Subtrahend |
-| `gm_d` | Input | `(1024,)` | `f32/f16/bf16` | Multiplier |
-| `gm_e` | Input | `(1024,)` | `f32/f16/bf16` | Divisor; fixed to a power of two and never zero in this example |
-| `gm_g` | Input | `(1024,)` | `f32/f16/bf16` | Input of `exp`, kept small so that it does not overflow |
-| `gm_h` | Input | `(1024,)` | `f32/f16/bf16` | Input of `log`, kept strictly positive |
-| `gm_arith` | Output | `(1024,)` | `f32/f16/bf16` | Result of the arithmetic half |
-| `gm_math` | Output | `(1024,)` | `f32/f16/bf16` | Result of the math half |
+| `gm_a` | Input | `(n,)` | `f32/f16/bf16` | First operand of the arithmetic half, the base of `tla.simt_pow`, and the left-hand side of the comparison |
+| `gm_b` | Input | `(n,)` | `f32/f16/bf16` | Second operand of the arithmetic half, and the right-hand side of the comparison |
+| `gm_c` | Input | `(n,)` | `f32/f16/bf16` | Subtrahend |
+| `gm_d` | Input | `(n,)` | `f32/f16/bf16` | Multiplier |
+| `gm_e` | Input | `(n,)` | `f32/f16/bf16` | Divisor; fixed to a power of two and never zero in this example |
+| `gm_g` | Input | `(n,)` | `f32/f16/bf16` | Input of `exp`, kept small so that it does not overflow |
+| `gm_h` | Input | `(n,)` | `f32/f16/bf16` | Input of `log`, kept strictly positive |
+| `gm_arith` | Output | `(n,)` | `f32/f16/bf16` | Result of the arithmetic half |
+| `gm_math` | Output | `(n,)` | `f32/f16/bf16` | Result of the math half |
 
 Integer kernel `multi_ops_int_simt`:
 
 | Parameter | Attribute | Shape | dtype | Description |
 | --- | --- | --- | --- | --- |
-| `gm_a` | Input | `(1024,)` | `i32/i16/i8` | First operand of the arithmetic half, and the left-hand side of the comparison |
-| `gm_b` | Input | `(1024,)` | `i32/i16/i8` | Second operand of the arithmetic half, and the right-hand side of the comparison |
-| `gm_c` | Input | `(1024,)` | `i32/i16/i8` | Subtrahend |
-| `gm_d` | Input | `(1024,)` | `i32/i16/i8` | Multiplier |
-| `gm_e` | Input | `(1024,)` | `i32/i16/i8` | Divisor; fixed to 2 and never zero in this example |
-| `gm_arith` | Output | `(1024,)` | `i32/i16/i8` | Result of the arithmetic half |
+| `gm_a` | Input | `(n,)` | `i32/i16/i8` | First operand of the arithmetic half, and the left-hand side of the comparison |
+| `gm_b` | Input | `(n,)` | `i32/i16/i8` | Second operand of the arithmetic half, and the right-hand side of the comparison |
+| `gm_c` | Input | `(n,)` | `i32/i16/i8` | Subtrahend |
+| `gm_d` | Input | `(n,)` | `i32/i16/i8` | Multiplier |
+| `gm_e` | Input | `(n,)` | `i32/i16/i8` | Divisor; fixed to 2 and never zero in this example |
+| `gm_arith` | Output | `(n,)` | `i32/i16/i8` | Result of the arithmetic half |
+
+`n` is the element-count constant `N_ELE` inside the example (default 1024). The example runs on a single block (`block_num=1`) with 128 threads; neither needs to be configured by the user.
 
 All inputs are built on the Host side, with deliberately small ranges so that every intermediate value fits in `i8` as well.
 
@@ -81,7 +83,7 @@ Two lowering behaviours are worth noting:
 - `//` lowers to `arith.divsi`, which truncates toward zero, whereas Python's `//` floors, so the reference implementation uses `rounding_mode="trunc"`.
 - bf16 has no transcendental unit, so `tla-vector-region-simt` evaluates those operations in f32 and rounds the result back to bf16.
 
-The example only uses the math operations that survive the current pipeline: `sin`/`cos`, `floor`/`ceil`/`round`, and `log2`/`exp2` have no instruction on this target and are therefore not covered.
+## Usage Example
 
 ### Command Line Parameters
 

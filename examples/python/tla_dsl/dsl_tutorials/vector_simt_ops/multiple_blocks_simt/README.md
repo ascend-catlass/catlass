@@ -18,7 +18,7 @@
   | block间 | `tla.arch.block_idx()` / `tla.arch.block_num()` | SIMT区域**外**获取block编号和数量，block_num值由host侧launch kernel时以启动参数的形式传入 |
   | block内 | `tla.arch.thread_idx()` / `tla.arch.thread_block_dim()` | SIMT区域**内**获取线程索引和线程块几何(三维) |
 
-  本样例中，线程块为三维的`(64, 4, 2)`，即每个block内512个线程。kernel内先把block内三维线程索引展平为`tid`，再按SIMT区域内全局线程索引`gid = block_idx * tdim + tid`、SIMT区域内线程总数作为步长`stride = block_num * tdim`跨步遍历，将整个数组分发给所有线程。
+  本样例中，线程块为三维的`(64, 4, 2)`，即每个block内512个线程，从而同时覆盖 y、z 两个维度。kernel内先把block内三维线程索引展平为`tid`，再按SIMT区域内全局线程索引`gid = block_idx * tdim + tid`、SIMT区域内线程总数作为步长`stride = block_num * tdim`跨步遍历，使整个 launch 的所有线程恰好覆盖整个数组一次，而不是每个 block 重复计算整个数组。
 
 - 支持产品型号：Ascend 950PR&950DT系列产品
 

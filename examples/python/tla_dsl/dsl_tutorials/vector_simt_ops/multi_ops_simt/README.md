@@ -83,7 +83,6 @@
 - `//` 下降为 `arith.divsi`，向零截断，而 Python 的 `//` 向下取整，因此参考实现使用 `rounding_mode="trunc"`。
 - bf16 没有超越函数单元，`tla-vector-region-simt` 会在 f32 上求值再舍入回 bf16。
 
-
 ## 使用示例
 
 ### 命令行参数
