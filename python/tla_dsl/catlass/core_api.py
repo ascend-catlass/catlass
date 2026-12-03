@@ -5765,8 +5765,7 @@ def get_tile(
           that crop; `stride` is unchanged.
         - `coord` offsets must stay within the source's `origin_shape` -- the
           crop only trims the extent, it does not clamp the offsets.
-        - Supported layout tags follow `tla.make_tensor` (RowMajor, ColumnMajor,
-          zN, nZ, L0Clayout, zNUnAlign).
+        - The result keeps the source layout tag.
 
         Example:
         ```python
@@ -5910,9 +5909,11 @@ def make_tensor(
           `make_coord(0, 0)`, rank-1 -> `make_coord(0)`). Element type and address
           space come from `ptr`; layout tag, shape, stride, and origin
           come from the layout (origin defaults to `shape`).
-        - Lowering supports RowMajor, ColumnMajor, zN, nZ, L0Clayout, and
-          zNUnAlign. For `zN` / `nZ` / `L0Clayout` / `zNUnAlign`, physical
-          `shape` / `stride` are nested 2x2, while logical coord / `origin_shape`
+        - Kernel lowering supports `RowMajor`, `ColumnMajor`, `VectorLayout`, `zN`, `nZ`,
+          `L0Clayout`, `zNUnAlign`, on-chip MX scale tags `zZMxScale` and `nNMxScale`,
+          and GM MX scale tags `RowMajorMxScaleA`, `ColMajorMxScaleA`, `RowMajorMxScaleB`,
+          and `ColMajorMxScaleB`. For 2D views with `zN` / `nZ` / `L0Clayout` / `zNUnAlign`,
+          physical `shape` / `stride` are nested 2x2, while logical coord / `origin_shape`
           stay 2D `(M, N)`. If `make_layout` omitted `origin_shape`, the logical
           size is inferred from the physical shape (for example `(m0*m1, n0*n1)`).
         - Kernel-local batched views prepend a scalar batch mode to the physical
@@ -16708,7 +16709,7 @@ def make_ptr(
 
         Parameters:
         - `dtype` (`type[Numeric] | None`): Pointee element type; `None` means
-          `Int8`. Optional, default `None`.
+          `Int8`. Required.
         - `value` (`int | Numeric | address SSA`): Address value. Required.
           Host path requires ``int``.
         - `mem_space` (`AddressSpace`): Address space of the pointer. Optional, default `AddressSpace.gm`.

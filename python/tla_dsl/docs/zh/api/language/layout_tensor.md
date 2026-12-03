@@ -338,10 +338,10 @@ tla.get_tile(tensor: Tensor, coord: TlaCoord, shape: TlaShape) -> TlaTensor
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 结果的 `coord` 为 `coord + source.coord`。结果的 `origin_shape` 为按源有效范围裁剪后的请求 `shape`，物理 `shape` 由裁剪结果重新生成，`stride` 保持不变。
 - `coord` 偏移必须落在源的 `origin_shape` 内——裁剪只缩短 extent，
   不会钳制偏移。
-- 支持的 layout tag 与 `tla.make_tensor` 一致（RowMajor、ColumnMajor、
-  zN、nZ、L0Clayout、zNUnAlign）。
+- 结果保留源张量的 layout tag。
 
 调用示例：
 
@@ -385,8 +385,10 @@ tla.make_tensor(ptr: Pointer, layout: TlaLayout, coord: CoordLike | None = None)
   布局约束，并使用平坦的逻辑 `origin_shape=(M, N)`。支持满足布局约束的局部视图。
   需验证完整 remap 和 DLPack 缓冲区时，使用 `from_dlpack`。Host 路径忽略 `loc`。
 - `coord` 缺省为零坐标，秩与 layout 一致（秩 2 → `make_coord(0, 0)`，秩 1 → `make_coord(0)`）。元素类型与地址空间来自 `ptr`；layout tag、shape、stride、origin 来自 layout（未给 `origin_shape` 时 origin 默认为 `shape`）。
-- Lowering 支持 RowMajor、ColumnMajor、zN、nZ、L0Clayout、zNUnAlign。
-  对 `zN` / `nZ` / `L0Clayout` / `zNUnAlign`，物理 `shape` / `stride`
+- Kernel 路径支持 `RowMajor`、`ColumnMajor`、`VectorLayout`、`zN`、`nZ`、`L0Clayout`、
+  `zNUnAlign`、片上 MX scale 标签 `zZMxScale` 和 `nNMxScale`，以及 GM MX scale 标签
+  `RowMajorMxScaleA`、`ColMajorMxScaleA`、`RowMajorMxScaleB` 和 `ColMajorMxScaleB`。
+  对于使用 `zN` / `nZ` / `L0Clayout` / `zNUnAlign` 的二维视图，物理 `shape` / `stride`
   为嵌套 2×2，逻辑 coord / `origin_shape` 仍是二维 `(M, N)`。若 `make_layout`
   省略 `origin_shape`，则从物理 shape 推断逻辑尺寸（例如 `(m0*m1, n0*n1)`）。
 - Kernel 内部的批矩阵视图在物理 shape 和 stride 前增加标量批次维，
@@ -468,7 +470,7 @@ tla.make_ptr(dtype: type[Numeric] | None, value: int | mlir_ir.Value | Numeric, 
 
 参数说明：
 
-- `dtype`（`type[Numeric] | None`）：指针指向的元素类型；`None` 表示 `Int8`。可选，默认 `None`。
+- `dtype`（`type[Numeric] | None`）：指针指向的元素类型；`None` 表示 `Int8`。必填。
 - `value`（`int | mlir_ir.Value | Numeric`）：地址值。必填。Host 路径要求 ``int``。
 - `mem_space`（`AddressSpace`）：指针所在地址空间。可选，默认 `AddressSpace.gm`。
 - `assumed_align`（`int | None`）：假定对齐字节数。可选，默认 `None`。

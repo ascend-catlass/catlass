@@ -41,9 +41,9 @@ nav_order: 5
 | [`tla.make_coord`](language/layout_tensor.md#tlamake_coord) | 构造 coord 树。 | Kernel / Host 同类型；坐标语义由消费接口决定。 |
 | [`tla.make_stride`](language/layout_tensor.md#tlamake_stride) | 构造 stride 树。 | Kernel / Host 同类型；嵌套与数值须匹配 shape 与 layout tag。 |
 | [`tla.make_layout`](language/layout_tensor.md#tlamake_layout) | 组合 shape、stride、逻辑 origin 与 layout tag。 | Kernel / Host 同类型；Host 用 `make_shape` / `make_stride`。 |
-| [`tla.make_layout_with_tag`](language/layout_tensor.md#tlamake_layout_with_tag) | 按元素类型与 layout tag 重映射二维逻辑尺寸。 | Kernel；仅限片上 layout，供 `make_tensor` 使用。 |
+| [`tla.make_layout_with_tag`](language/layout_tensor.md#tlamake_layout_with_tag) | 按元素类型与 layout tag 重映射二维矩阵或三维批量矩阵的扁平逻辑形状。 | Kernel。配合 `make_tensor` 使用，支持片上存储或存放预打包 `zN`、`nZ` 数据的 GM 缓冲区。 |
 | [`tla.tile_view`](language/layout_tensor.md#tlatile_view) | 不拷贝源缓冲创建 tile 视图。 | Kernel；坐标使用 tile 粒度。 |
-| [`tla.get_tile`](language/layout_tensor.md#tlaget_tile) | 从源缓冲切出扁平二维子 tile。 | Kernel；坐标为元素偏移。裁剪只收窄尺寸，不限制越界起点。 |
+| [`tla.get_tile`](language/layout_tensor.md#tlaget_tile) | 取出与源张量共享缓冲区的二维或三维子 tile。 | Kernel。传入扁平的元素偏移和形状。裁剪只缩短尺寸，越界偏移保持原值。 |
 | [`tla.make_tensor`](language/layout_tensor.md#tlamake_tensor) | 组合 pointer、layout 与可选 coord。 | Kernel；pointer dtype 与地址空间须匹配，可运行 kernel 须有底层存储。 |
 | [`tla.make_tensor_like`](language/layout_tensor.md#tlamake_tensor_like) | 在另一 pointer 上复用参考 tile 元数据，可改 layout tag。 | Kernel；目标 pointer 指向片上。 |
 | [`tla.make_ptr`](language/layout_tensor.md#tlamake_ptr) | 从地址构造带类型的 pointer。 | Kernel / Host 同类型；Host 接受 Python int 地址。 |

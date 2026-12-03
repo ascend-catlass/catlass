@@ -152,7 +152,8 @@ Tensor.mark_compact_shape_dynamic(
 t = from_dlpack(v.contiguous(), layout_tag=tla.arch.RowMajor)
 
 t.mark_compact_shape_dynamic(mode=1)  # 动最内维(列) → shape<4,?>  stride<?,1>
-t.mark_compact_shape_dynamic(mode=0)  # 动外层维(行) → shape<?,8>  stride<8,1>
+t2 = from_dlpack(v.contiguous(), layout_tag=tla.arch.RowMajor)
+t2.mark_compact_shape_dynamic(mode=0)  # 动外层维(行) → shape<?,8>  stride<8,1>
 
 tv = from_dlpack(x.contiguous(), layout_tag=tla.arch.RowMajor)
 tv = tv.mark_compact_shape_dynamic(0)  # 一维：只动长度

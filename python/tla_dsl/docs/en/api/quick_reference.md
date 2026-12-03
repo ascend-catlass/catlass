@@ -38,9 +38,9 @@ Context labels: **Host** means a Python script outside `@tla.kernel`; **kernel**
 | [`tla.make_coord`](language/layout_tensor.md#tlamake_coord) | Build a coordinate tree. | Kernel / Host same type; consumer APIs decide tile vs element meaning. |
 | [`tla.make_stride`](language/layout_tensor.md#tlamake_stride) | Build a stride tree. | Kernel / Host same type; nesting and values must match shape and layout tag. |
 | [`tla.make_layout`](language/layout_tensor.md#tlamake_layout) | Compose shape, stride, logical origin, and layout tag. | Kernel / Host same type; Host via `make_shape` / `make_stride`. |
-| [`tla.make_layout_with_tag`](language/layout_tensor.md#tlamake_layout_with_tag) | Remap a flat 2D logical extent using an element type and layout tag. | Kernel; on-chip layouts only, for use with `make_tensor`. |
+| [`tla.make_layout_with_tag`](language/layout_tensor.md#tlamake_layout_with_tag) | Remap a flat logical shape for a 2D matrix or a 3D batch of matrices using an element type and layout tag. | Kernel. Use with `make_tensor` for on-chip storage or a GM buffer containing prepacked `zN` or `nZ` data. |
 | [`tla.tile_view`](language/layout_tensor.md#tlatile_view) | Create a tile view without copying the source buffer. | Kernel; coordinates use tile granularity. |
-| [`tla.get_tile`](language/layout_tensor.md#tlaget_tile) | Extract a flat 2D sub-tile that shares the source buffer. | Kernel; coordinates are element offsets. Cropping trims the extent but does not clamp out-of-range offsets. |
+| [`tla.get_tile`](language/layout_tensor.md#tlaget_tile) | Extract a 2D or 3D sub-tile that shares the source buffer. | Kernel. Pass flat element offsets and a flat shape. Cropping trims the extent but does not clamp out-of-range offsets. |
 | [`tla.make_tensor`](language/layout_tensor.md#tlamake_tensor) | Combine a pointer, layout, and optional coordinate into a tensor. | Kernel; pointer dtype and address space must match. Runnable kernels require backing storage. |
 | [`tla.make_tensor_like`](language/layout_tensor.md#tlamake_tensor_like) | Reuse reference-tile metadata on another pointer, optionally changing the layout tag. | Kernel; destination pointers must be on-chip. |
 | [`tla.make_ptr`](language/layout_tensor.md#tlamake_ptr) | Construct a typed pointer from an address. | Kernel / Host same type; Host accepts a Python int address. |
