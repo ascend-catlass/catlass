@@ -48,6 +48,94 @@ must handle different shapes, properly mark the dynamic dimensions on the Host t
 
 ---
 
+## Organizing a Kernel in a Class Instance
+
+Store compile-time configuration such as tile size, stage count, or vector length
+on an instance alongside the kernel and its compile entry. Define the kernel as
+an instance method. Its first argument, `self`, is omitted from the launch ABI,
+and reads of `self.attr` fold to constants at compile time.
+
+```python
+from functools import cache
+
+import catlass.tla as tla
+from catlass.tla.runtime import make_fake_tensor
+
+VL_ELE = 64               # SIMD vector length for f32
+
+
+class VectorAddWithStaticLength:
+    """gm_c = gm_a + gm_b，The length n_ele is fixed at compile time."""
+
+    def __init__(self, n_ele: int, vl_ele: int = VL_ELE) -> None:
+        self.n_ele = n_ele
+        self.vl_ele = vl_ele
+
+    @tla.jit
+    def __call__(self, gm_a, gm_b, gm_c):
+        self.kernel(gm_a, gm_b, gm_c)
+
+    @tla.kernel
+    def kernel(self, gm_a, gm_b, gm_c):
+        ub_a = tla.make_tensor_like(
+            tla.allocate(self.n_ele, tla.Float32, tla.AddressSpace.ub, 256),
+            gm_a, tla.arch.RowMajor,
+        )
+        ...                                    # The rest of the kernel is omitted.
+
+        with tla.vec.func(mode="simd"):
+            for i in tla.range(self.n_ele // self.vl_ele):
+                ...                            # The upper bound is a compile-time constant.
+
+    @staticmethod
+    @cache
+    def compile(n_ele: int, vl_ele: int = VL_ELE):
+        fake = make_fake_tensor(tla.Float32, (n_ele,), (1,))
+        return tla.compile(
+            VectorAddWithStaticLength(n_ele, vl_ele), fake, fake, fake,
+            options="--npu-arch 3510",
+        )
+
+
+compiled = VectorAddWithStaticLength.compile(n_ele=384)
+compiled(gm_a, gm_b, gm_c, block_num=1)
+```
+
+### Writing the Compile Entry
+
+| Form | How the entry is resolved | When to use it |
+| --- | --- | --- |
+| `tla.compile(instance, gm_a, gm_b, gm_c)` | Uses the class's own `@tla.jit __call__` and compiles the kernel method it forwards to in one statement. The method may have any name. | Default form |
+| `tla.compile(instance.kernel, gm_a, gm_b, gm_c)` | Selects the kernel method directly. Access through the instance binds that instance as the receiver. | Choose one kernel when the class defines multiple kernels. |
+
+Both forms produce the same compiled artifact. The instance is inserted as
+the first compile-time sample and bound to the kernel's `self` parameter. It
+occupies no launch ABI slot. `n_ele` and `vl_ele` are compile-time inputs.
+Instances with different configuration values produce different compiled
+artifacts. Pass `gm_a`, `gm_b`, and `gm_c` as tensors at launch.
+
+See [vector_add_with_static_length.py](../../../../../../examples/python/tla_dsl/dsl_tutorials/kernel_in_class/vector_add_with_static_length.py) for the full runnable sample.
+
+Constraints:
+
+- A kernel's first parameter named `self` carries compile-time configuration
+  and occupies no launch ABI slot. Position and name identify the receiver
+  even when the function is defined outside a class. A parameter named `cls`
+  requires a classmethod host.
+- An `@tla.jit __call__` entry must consist of a single forward to
+  `self.<kernel>(...)` and pass its own arguments in order.
+
+Invalid entry diagnostics:
+
+| Condition | Diagnostic |
+| --- | --- |
+| The class defines no `@tla.jit __call__`. | `declares no @tla.jit __call__`, with a valid form. |
+| `__call__` is more than a single forward. | Identifies the statement count, keyword arguments, arguments other than its own parameter names, or incorrect argument order. |
+| The target is not an `@tla.kernel` method of the class. | `not one of that class's @tla.kernel methods` |
+| The forwarded argument count differs from the kernel's runtime argument count. | `forwards N parameters to 'kernel', which takes M (self excluded)` |
+
+---
+
 ## Objects the User Needs to Know
 
 The following objects are encountered during compilation and launch:
@@ -176,3 +264,4 @@ executor.
 - Different streams: reuse the same `compiled` and switch the stream context before launching.
 - Type samples only: compile with `make_fake_tensor` and switch to real bound tensors at launch.
 - Reuse across shapes: properly mark the dynamic layout; do not rely on the cache ignoring static shape differences.
+- Encapsulate configuration in instance attributes and pass the instance as the first argument to `tla.compile`.

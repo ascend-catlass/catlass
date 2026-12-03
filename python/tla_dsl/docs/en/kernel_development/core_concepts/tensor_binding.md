@@ -39,7 +39,7 @@ compiled(tx, ty, block_num=1)
 torch.npu.synchronize()
 ```
 
-How the compiled artifact is cached, how the first launch differs from repeated launches, and how to reuse the same compiled artifact on multiple devices are described in [Compile and Launch](compile_and_launch.md).
+How the compiled artifact is cached, how the first launch differs from repeated launches, and how to select and switch streams are described in [Compile and Launch](compile_and_launch.md).
 
 Here `x` is an NPU tensor that implements `__dlpack__`. The returned `tla.Tensor` shares its device memory without copying and retains the source object.
 

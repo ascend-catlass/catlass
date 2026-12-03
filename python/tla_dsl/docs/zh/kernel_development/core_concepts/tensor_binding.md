@@ -39,8 +39,7 @@ compiled(tx, ty, block_num=1)
 torch.npu.synchronize()
 ```
 
-编译产物如何缓存、首次与重复启动有何区别，以及如何在多个设备上复用同一份编译
-产物，见 [编译与启动](compile_and_launch.md)。
+编译产物如何缓存、首次与重复启动有何区别，以及如何选择和切换 stream，见 [编译与启动](compile_and_launch.md)。
 
 示例中的 `x` 是实现 `__dlpack__` 的 NPU 张量。返回的 `tla.Tensor` 与 `x` 零拷贝共享设备内存，并持有对 `x` 的引用。
 

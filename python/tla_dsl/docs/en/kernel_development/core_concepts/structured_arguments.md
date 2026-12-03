@@ -114,7 +114,7 @@ After changing the static configuration, call `tla.compile` again.
 
 ### Which arguments are omitted at launch
 
-Only **top-level parameters declared as `Constexpr`** are removed from the compiled object's launch signature:
+The compiled object's launch signature omits **top-level parameters declared as `Constexpr`** and the bound receiver `self` of a method kernel. For example:
 
 ```python
 @tla.kernel

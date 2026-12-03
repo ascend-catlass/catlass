@@ -114,7 +114,7 @@ compiled(config, tout, block_num=1)
 
 ### 哪些参数在启动时省略
 
-只有**顶层形参声明为 `Constexpr`**，才从 compiled object 的启动签名中移除：
+编译对象的启动签名会省略**声明为 `Constexpr` 的顶层形参**，以及方法型 Kernel 已绑定的接收者 `self`。示例：
 
 ```python
 @tla.kernel

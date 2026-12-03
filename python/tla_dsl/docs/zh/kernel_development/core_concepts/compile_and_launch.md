@@ -84,8 +84,8 @@ class VectorAddWithStaticLength:
             for i in tla.range(self.n_ele // self.vl_ele):
                 ...                            # 循环上界为编译期常量
 
-    @cache
     @staticmethod
+    @cache
     def compile(n_ele: int, vl_ele: int = VL_ELE):
         fake = make_fake_tensor(tla.Float32, (n_ele,), (1,))
         return tla.compile(

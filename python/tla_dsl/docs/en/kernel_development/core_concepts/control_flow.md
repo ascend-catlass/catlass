@@ -4,13 +4,11 @@ nav_order: 20
 
 # Control Flow
 
-TLA kernel bodies are executed by Python while the frontend builds device IR. This makes ordinary, inspectable Python staging code useful for deriving static configuration before an operation is lowered.
+A TLA kernel can use Python code to compute static configuration at compile time.
 
-## Python staging
+## Compile-time Python code
 
-Kernels and `@tla.jit` functions may call bare Python functions, lambdas, nested functions, closures, class constructors, properties, and bound methods while their values remain Python compile-time values. A bare helper executes as ordinary Python in the caller's active frontend context, so its TLA operations emit IR directly. It does not need `@tla.jit` merely to call TLA APIs.
-
-A bare helper is never transformed independently. Its own TLA runtime control flow is therefore unsupported: keep such control flow in the decorated caller. Decorated-helper composition is reserved for the next control-flow follow-up.
+Kernels and `@tla.jit` helpers can use Python functions, lambdas, nested functions, closures, class constructors, properties, and bound methods known at compile time. Ordinary Python helpers run on the Host during compilation and can call supported TLA APIs.
 
 ```python
 class TileConfig:
@@ -31,7 +29,7 @@ def kernel(limit: int) -> None:
 
 ## Runtime control flow and promotion
 
-Conditions and loop bounds backed by Python values create runtime control flow. Values written in such a region become runtime state. Promote a Python scalar explicitly with `tla.as_numeric(...)` before assigning to it in a runtime `if`, `tla.range` loop, `while`, or outlined Python `with` region:
+An `if` or `while` condition that depends on a device-time value creates runtime control flow. Compile-time Python conditions are evaluated as Python. A counted loop using `range(...)` or `tla.range(...)` runs on the device even with constant bounds. To assign to an existing Python scalar binding inside a runtime region, explicitly promote the assigned value with `tla.as_numeric(...)`.
 
 ```python
 @tla.kernel
@@ -54,8 +52,8 @@ Reading a compile-time binding after it has been updated inside runtime control 
 
 ## Object boundary
 
-Dataclass values may be constructed, carried, and rebound in runtime control flow when their fields are otherwise supported runtime values. Other user-defined objects are staging-only: they cannot be kernel ABI arguments, passed to `tla.as_numeric(...)`, or mutated in runtime control flow. Use tensor stores for device-visible mutation and promote only supported scalar values or fixed collections assembled with the supported comprehensions.
+Dataclass values may be constructed, carried, and rebound in runtime control flow when their fields are supported runtime values. Other user-defined objects are for compile-time use. They cannot be passed as runtime kernel arguments or to `tla.as_numeric(...)`, or be mutated in runtime control flow. Use tensor stores for device-visible mutation and promote only supported scalar values or fixed collections assembled with the supported comprehensions.
 
 ## `@tla.jit`
 
-`@tla.jit` is a Python helper used while a kernel is being lowered. It may be called from `@tla.kernel`, but calling or launching an `@tla.kernel` from it is currently unsupported. Direct `@tla.kernel` invocation is also currently unsupported. Compile explicitly with `tla.compile(kernel, *sample_args)`, then invoke the returned compiled function.
+Decorate a helper with `@tla.jit` when its branches or loops depend on runtime values. Kernels and other JIT helpers can call it. A JIT helper cannot directly call an `@tla.kernel` function. To compile and launch a kernel from the Host, see [Compile and Launch](compile_and_launch.md).

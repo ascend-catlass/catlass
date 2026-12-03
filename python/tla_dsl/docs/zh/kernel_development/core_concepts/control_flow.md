@@ -4,13 +4,11 @@ nav_order: 20
 
 # 控制流
 
-TLA kernel 函数体由 Python 在前端构建设备 IR 时执行。这使得普通、可检查的 Python staging 代码可用于在操作降级之前推导静态配置。
+TLA kernel 可以用 Python 代码在编译期计算静态配置。
 
-## Python staging
+## 编译期 Python 代码
 
-Kernel 与 `@tla.jit` 函数可以调用裸 Python 函数、lambda、嵌套函数、闭包、类构造器、property 与绑定方法，只要它们的值保持为 Python 编译期值。裸辅助函数在调用方活跃的前端上下文中按普通 Python 执行，因此它的 TLA 操作会直接产生 IR，无需仅为了调用 TLA API 而加 `@tla.jit`。
-
-裸辅助函数永远不会被独立变换，因此它自身的 TLA 运行时控制流不受支持：请把此类控制流保留在带装饰器的调用方中。装饰辅助函数的组合留给后续控制流更新。
+kernel 和 `@tla.jit` 辅助函数可以使用编译期已知的 Python 函数、lambda、嵌套函数、闭包、类构造器、属性和绑定方法。普通 Python 辅助函数在编译期于 Host 执行，可以调用受支持的 TLA API。
 
 ```python
 class TileConfig:
@@ -31,7 +29,7 @@ def kernel(limit: int) -> None:
 
 ## 运行时控制流与提升
 
-由 Python 值支撑的条件与循环边界会形成运行时控制流。在此类区域内写入的值会成为运行时状态。在运行时 `if`、`tla.range` 循环、`while` 或展开的 Python `with` 区域中赋值之前，请使用 `tla.as_numeric(...)` 显式提升 Python 标量：
+`if` 或 `while` 的条件依赖设备侧运行时值时，会形成运行时控制流。编译期 Python 条件按 Python 语义求值。`range(...)` 和 `tla.range(...)` 计数循环在设备侧执行，即使边界为常量。在运行时区域内给已有的 Python 标量绑定赋值时，使用 `tla.as_numeric(...)` 显式提升右侧值。
 
 ```python
 @tla.kernel
@@ -54,11 +52,8 @@ state = [tla.as_numeric(value) for value in (0, 1)]
 
 ## 对象边界
 
-当 dataclass 字段本身是受支持的运行时值时，dataclass 值可以在运行时控制流中构造、携带与重新绑定。其他用户定义对象仅用于 staging：它们不能作为 kernel ABI 参数、不能传给 `tla.as_numeric(...)`、也不能在运行时控制流中被修改。设备可见的修改请使用 tensor 存储，且只提升受支持的标量值或用受支持的推导式组装的固定集合。
+当 dataclass 字段是受支持的运行时值时，可以在运行时控制流中构造、携带和重新绑定 dataclass 值。其他用户定义对象仅在编译期使用，不能作为 kernel 的运行时参数、传给 `tla.as_numeric(...)` 或在运行时控制流中修改。设备可见的修改请使用 tensor 存储，且只提升受支持的标量值或用受支持的推导式组装的固定集合。
 
 ## `@tla.jit`
 
-`@tla.jit` 是 kernel lowering 期间使用的 Python 辅助函数，可以从
-`@tla.kernel` 中调用，但当前不支持调用或启动 `@tla.kernel`。当前不支持直接调用
-`@tla.kernel`；须先通过 `tla.compile(kernel, *sample_args)` 显式编译，
-再调用返回的编译函数。
+辅助函数中的分支或循环依赖运行时值时，使用 `@tla.jit` 装饰该函数。kernel 和其他 JIT 辅助函数都可以调用它。JIT 辅助函数不能直接调用 `@tla.kernel` 函数。从 Host 编译和启动 kernel 的用法见[编译与启动](compile_and_launch.md)。
