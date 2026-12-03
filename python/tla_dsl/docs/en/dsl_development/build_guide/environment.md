@@ -29,7 +29,7 @@ CATLASS Python supports only Ascend 950PR&950DT series products.
 | Ninja | `>=1.12` |
 | clang/lld | `>=10` (`19.1.7` recommended) |
 | AscendNPU-IR | `stable@693abf31f3d88d13d30d9578fcf6513b90c0ee33` |
-| numpy | `>=2` |
+| numpy | `>=1.24,<3` |
 | pybind11 | `2.13.6` |
 
 - To run host-only test cases, you also need to install `pytest`.
