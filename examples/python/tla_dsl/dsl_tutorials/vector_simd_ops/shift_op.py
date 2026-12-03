@@ -53,15 +53,11 @@ def shift_op(
     shift_gm = tla.tile_view(mem_shift, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
     output_gm = tla.tile_view(mem_output, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
 
-    if tla.const_expr(
-        _IS_64_BIT and _IS_VECTOR_SHIFT and VECTOR_ELE >= 2 * _VV64_TILE_ELE
-    ):
+    if tla.const_expr(_IS_64_BIT and _IS_VECTOR_SHIFT and VECTOR_ELE >= 2 * _VV64_TILE_ELE):
         source_ub = _make_vv64_ub_tensor(_KERNEL_DTYPE)
         shift_ub = _make_vv64_ub_tensor(_AMOUNT_DTYPE)
         output_ub = _make_vv64_ub_tensor(_KERNEL_DTYPE)
-        _shift_vv64_pipeline(
-            source_gm, shift_gm, output_gm, source_ub, shift_ub, output_ub
-        )
+        _shift_vv64_pipeline(source_gm, shift_gm, output_gm, source_ub, shift_ub, output_ub)
         return
 
     source_ub, source_ub_copy = _make_ub_tensor(source_gm, _KERNEL_DTYPE)
@@ -158,12 +154,8 @@ def _shift_vv64_pipeline(
                 remaining = VECTOR_ELE - tile * _VV64_TILE_ELE
                 for i in tla.range(registers_per_tile):
                     chunk = slot * registers_per_tile + i
-                    if tla.const_expr(
-                        tile == tile_count - 1 and VECTOR_ELE % _VV64_TILE_ELE != 0
-                    ):
-                        tail, remaining = tla.update_mask(
-                            remaining, dtype=_KERNEL_DTYPE
-                        )
+                    if tla.const_expr(tile == tile_count - 1 and VECTOR_ELE % _VV64_TILE_ELE != 0):
+                        tail, remaining = tla.update_mask(remaining, dtype=_KERNEL_DTYPE)
                         active = tla.bitwise_and(mask, tail)
                     else:
                         active = mask
@@ -188,9 +180,7 @@ def _dma_tile(tensor: Any, tile: int) -> Any:
     return tla.tile_view(tensor, tla.make_shape(_VV64_TILE_ELE), tla.make_coord(tile))
 
 
-def _load_vv_tile(
-    source_ub: Any, shift_ub: Any, source_gm: Any, shift_gm: Any, tile: int
-) -> None:
+def _load_vv_tile(source_ub: Any, shift_ub: Any, source_gm: Any, shift_gm: Any, tile: int) -> None:
     tla.copy(_dma_tile(source_ub, tile % 2), _dma_tile(source_gm, tile))
     tla.copy(_dma_tile(shift_ub, tile % 2), _dma_tile(shift_gm, tile))
 
@@ -208,9 +198,7 @@ def _make_ub_tensor(like_tensor: Any, dtype: Any) -> tuple[Any, Any]:
     copy_view = tla.make_tensor_like(ptr, like_tensor, tla.arch.RowMajor)
     if _IS_64_BIT and length != VECTOR_ELE:
         # Compute on full registers while copying only the logical GM extent.
-        layout = tla.make_layout(
-            shape=tla.make_shape(length), stride=tla.make_stride(1)
-        )
+        layout = tla.make_layout(shape=tla.make_shape(length), stride=tla.make_stride(1))
         return tla.make_tensor(ptr, layout), copy_view
     return copy_view, copy_view
 
@@ -247,9 +235,7 @@ def _set_kernel_config(
     global _AMOUNT_DTYPE, _IS_VECTOR_SHIFT, _IS_64_BIT
     if op_name not in _operator_specs():
         choices = ", ".join(sorted(_operator_specs()))
-        raise SystemExit(
-            f"unknown shift operator {op_name!r}; expected one of: {choices}"
-        )
+        raise SystemExit(f"unknown shift operator {op_name!r}; expected one of: {choices}")
     config = vector_kernel_config(dtype_name, shape, ALL_DTYPES)
     VECTOR_ELE = config.vector_elements
     VL_ELE = config.lanes
@@ -273,14 +259,10 @@ def _make_inputs(args: Any, dtype_name: str, torch: Any) -> tuple[Any, Any]:
         values = [0, 1, high - 1, high, high + 1, 2 * high - 1]
     else:
         values = [0, 1, high - 1, -high, -1]
-    source = torch.tensor(
-        [values[i % len(values)] for i in range(VECTOR_ELE)], dtype=dtype
-    )
+    source = torch.tensor([values[i % len(values)] for i in range(VECTOR_ELE)], dtype=dtype)
     if bits == 64 and _IS_VECTOR_SHIFT:
         counts = (0, 1, 31, 32, 63, 64, 65, 128, 32767, SHIFT_BITS)
-        shift = torch.tensor(
-            [counts[i % len(counts)] for i in range(VECTOR_ELE)], dtype=count_dtype
-        )
+        shift = torch.tensor([counts[i % len(counts)] for i in range(VECTOR_ELE)], dtype=count_dtype)
     else:
         shift = torch.full((VECTOR_ELE,), SHIFT_BITS, dtype=count_dtype)
     return source.npu(), shift.npu()
@@ -294,9 +276,7 @@ def reference_shift(op_name: str, source: Any, amounts: Any, scalar: int) -> Any
     bits = data.element_size() * 8
     mask = (1 << bits) - 1
     signed = data.dtype in {torch.int8, torch.int16, torch.int32, torch.int64}
-    counts = (
-        [scalar] * data.numel() if op_name.endswith("s") else amounts.cpu().tolist()
-    )
+    counts = [scalar] * data.numel() if op_name.endswith("s") else amounts.cpu().tolist()
     values = []
     for x, count in zip(data.tolist(), counts, strict=True):
         if op_name.startswith("shift_left"):

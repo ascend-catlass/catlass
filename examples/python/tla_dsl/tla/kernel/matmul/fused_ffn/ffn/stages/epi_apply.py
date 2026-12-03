@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import catlass.tla as tla
 
-from ffn.config import ACT_GELU, ACT_RAW, ACT_SILU, ACT_SWIGLU, ACT_SWIGLU_DUAL
+from ffn.config import ACT_GELU, ACT_RAW, ACT_SILU, ACT_SWIGLU
 from ffn.stages.epi_gelu_erf import gelu_apply_vl_1d, gelu_apply_vl_2d
 from ffn.stages.epi_silu import silu_apply_vl_1d, silu_apply_vl_2d
 from ffn.stages.epi_swiglu_dual import (
@@ -92,17 +92,11 @@ def epi_apply_vl_2d(
     dtype_gm_c,
 ) -> None:
     if tla.const_expr(ACT == ACT_SILU):
-        silu_apply_vl_2d(
-            ub_c_tile, ub_result, tile_rows, tile_cols, SIMD_LANES, dtype_gm_c
-        )
+        silu_apply_vl_2d(ub_c_tile, ub_result, tile_rows, tile_cols, SIMD_LANES, dtype_gm_c)
     elif tla.const_expr(ACT == ACT_GELU):
-        gelu_apply_vl_2d(
-            ub_c_tile, ub_result, tile_rows, tile_cols, SIMD_LANES, dtype_gm_c
-        )
+        gelu_apply_vl_2d(ub_c_tile, ub_result, tile_rows, tile_cols, SIMD_LANES, dtype_gm_c)
     elif tla.const_expr(ACT == ACT_SWIGLU):
-        swiglu_apply_vl_2d(
-            ub_c_tile, ub_result, tile_rows, tile_cols, SIMD_LANES, dtype_gm_c
-        )
+        swiglu_apply_vl_2d(ub_c_tile, ub_result, tile_rows, tile_cols, SIMD_LANES, dtype_gm_c)
     elif tla.const_expr(ACT == ACT_RAW):
         raw_store_vl_2d(ub_c_tile, ub_result, tile_rows, tile_cols, SIMD_LANES)
 

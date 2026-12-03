@@ -129,10 +129,7 @@ def _set_kernel_config(
     if op_name not in _operator_specs():
         raise SystemExit("unknown load_store_mask operator")
     if dtype_name not in ALL_DTYPES:
-        raise SystemExit(
-            f"unsupported dtype={dtype_name!r}; expected one of: "
-            f"{', '.join(ALL_DTYPES)}"
-        )
+        raise SystemExit(f"unsupported dtype={dtype_name!r}; expected one of: {', '.join(ALL_DTYPES)}")
     return _apply_dtype(dtype_name)
 
 

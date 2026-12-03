@@ -59,9 +59,7 @@ def row_reduce_kernel(
     # A mutex owns both the input tile and packed output of one UB slot.
     tile_mtx = [None] * BUFS
     for bi in tla.range_constexpr(BUFS):
-        x_ptr[bi] = tla.allocate(
-            TILE_ROWS * N_PAD, tla.Float32, tla.AddressSpace.ub, 256
-        )
+        x_ptr[bi] = tla.allocate(TILE_ROWS * N_PAD, tla.Float32, tla.AddressSpace.ub, 256)
         # A full vector stages the TILE_ROWS results in consecutive lanes.
         s_ptr[bi] = tla.allocate(VL_ELE, tla.Float32, tla.AddressSpace.ub, 256)
         tile_mtx[bi] = tla.mutex(resource="rr_tile", id=bi)
@@ -128,9 +126,7 @@ def row_reduce_kernel(
                             tail_mask, _ = tla.update_mask(TAIL, dtype=tla.Float32)
                         else:
                             tail_mask = mask
-                        lane = tla.arange(base=0, order="increase", dtype=tla.Int32).to(
-                            tla.Float32, _CAST_NONE, mask
-                        )
+                        lane = tla.arange(base=0, order="increase", dtype=tla.Int32).to(tla.Float32, _CAST_NONE, mask)
 
                         # Reduce full chunks lane-wise before the horizontal reduction.
                         # The tail is reduced separately so padded lanes and masked
@@ -193,9 +189,7 @@ def row_reduce_kernel(
                                             dtype=tla.Float32,
                                         ),
                                         tla.full(
-                                            tm0.reduce(
-                                                tla.ReductionOp.MAX, mask=tail_mask
-                                            ),
+                                            tm0.reduce(tla.ReductionOp.MAX, mask=tail_mask),
                                             dtype=tla.Float32,
                                         ),
                                         mask=mask,
@@ -206,9 +200,7 @@ def row_reduce_kernel(
                                             dtype=tla.Float32,
                                         ),
                                         tla.full(
-                                            tm1.reduce(
-                                                tla.ReductionOp.MAX, mask=tail_mask
-                                            ),
+                                            tm1.reduce(tla.ReductionOp.MAX, mask=tail_mask),
                                             dtype=tla.Float32,
                                         ),
                                         mask=mask,
@@ -219,9 +211,7 @@ def row_reduce_kernel(
                                             dtype=tla.Float32,
                                         ),
                                         tla.full(
-                                            tm2.reduce(
-                                                tla.ReductionOp.MAX, mask=tail_mask
-                                            ),
+                                            tm2.reduce(tla.ReductionOp.MAX, mask=tail_mask),
                                             dtype=tla.Float32,
                                         ),
                                         mask=mask,
@@ -232,9 +222,7 @@ def row_reduce_kernel(
                                             dtype=tla.Float32,
                                         ),
                                         tla.full(
-                                            tm3.reduce(
-                                                tla.ReductionOp.MAX, mask=tail_mask
-                                            ),
+                                            tm3.reduce(tla.ReductionOp.MAX, mask=tail_mask),
                                             dtype=tla.Float32,
                                         ),
                                         mask=mask,
@@ -366,9 +354,7 @@ def row_reduce_kernel(
                                         tla.log(
                                             tla.add(
                                                 tla.full(
-                                                    a0.reduce(
-                                                        tla.ReductionOp.ADD, mask=mask
-                                                    ),
+                                                    a0.reduce(tla.ReductionOp.ADD, mask=mask),
                                                     dtype=tla.Float32,
                                                 ),
                                                 tla.full(
@@ -389,9 +375,7 @@ def row_reduce_kernel(
                                         tla.log(
                                             tla.add(
                                                 tla.full(
-                                                    a1.reduce(
-                                                        tla.ReductionOp.ADD, mask=mask
-                                                    ),
+                                                    a1.reduce(tla.ReductionOp.ADD, mask=mask),
                                                     dtype=tla.Float32,
                                                 ),
                                                 tla.full(
@@ -412,9 +396,7 @@ def row_reduce_kernel(
                                         tla.log(
                                             tla.add(
                                                 tla.full(
-                                                    a2.reduce(
-                                                        tla.ReductionOp.ADD, mask=mask
-                                                    ),
+                                                    a2.reduce(tla.ReductionOp.ADD, mask=mask),
                                                     dtype=tla.Float32,
                                                 ),
                                                 tla.full(
@@ -435,9 +417,7 @@ def row_reduce_kernel(
                                         tla.log(
                                             tla.add(
                                                 tla.full(
-                                                    a3.reduce(
-                                                        tla.ReductionOp.ADD, mask=mask
-                                                    ),
+                                                    a3.reduce(tla.ReductionOp.ADD, mask=mask),
                                                     dtype=tla.Float32,
                                                 ),
                                                 tla.full(
@@ -458,9 +438,7 @@ def row_reduce_kernel(
                                         b0,
                                         tla.log(
                                             tla.full(
-                                                a0.reduce(
-                                                    tla.ReductionOp.ADD, mask=mask
-                                                ),
+                                                a0.reduce(tla.ReductionOp.ADD, mask=mask),
                                                 dtype=tla.Float32,
                                             ),
                                             mask=mask,
@@ -471,9 +449,7 @@ def row_reduce_kernel(
                                         b1,
                                         tla.log(
                                             tla.full(
-                                                a1.reduce(
-                                                    tla.ReductionOp.ADD, mask=mask
-                                                ),
+                                                a1.reduce(tla.ReductionOp.ADD, mask=mask),
                                                 dtype=tla.Float32,
                                             ),
                                             mask=mask,
@@ -484,9 +460,7 @@ def row_reduce_kernel(
                                         b2,
                                         tla.log(
                                             tla.full(
-                                                a2.reduce(
-                                                    tla.ReductionOp.ADD, mask=mask
-                                                ),
+                                                a2.reduce(tla.ReductionOp.ADD, mask=mask),
                                                 dtype=tla.Float32,
                                             ),
                                             mask=mask,
@@ -497,9 +471,7 @@ def row_reduce_kernel(
                                         b3,
                                         tla.log(
                                             tla.full(
-                                                a3.reduce(
-                                                    tla.ReductionOp.ADD, mask=mask
-                                                ),
+                                                a3.reduce(tla.ReductionOp.ADD, mask=mask),
                                                 dtype=tla.Float32,
                                             ),
                                             mask=mask,
@@ -555,11 +527,7 @@ def row_reduce_kernel(
                                             _chunk(ub_tile[bi], 3, c3).load(),
                                             mask=mask,
                                         )
-                                red = (
-                                    tla.ReductionOp.MAX
-                                    if OP == OP_MAX
-                                    else tla.ReductionOp.ADD
-                                )
+                                red = tla.ReductionOp.MAX if OP == OP_MAX else tla.ReductionOp.ADD
                                 if tla.const_expr(TAIL != 0):
                                     if tla.const_expr(OP == OP_MAX):
                                         ts0 = tla.max(
@@ -603,18 +571,10 @@ def row_reduce_kernel(
                                             _chunk(ub_tile[bi], 3, n_chunks).load(),
                                             mask=tail_mask,
                                         )
-                                    h0 = tla.full(
-                                        s0.reduce(red, mask=mask), dtype=tla.Float32
-                                    )
-                                    h1 = tla.full(
-                                        s1.reduce(red, mask=mask), dtype=tla.Float32
-                                    )
-                                    h2 = tla.full(
-                                        s2.reduce(red, mask=mask), dtype=tla.Float32
-                                    )
-                                    h3 = tla.full(
-                                        s3.reduce(red, mask=mask), dtype=tla.Float32
-                                    )
+                                    h0 = tla.full(s0.reduce(red, mask=mask), dtype=tla.Float32)
+                                    h1 = tla.full(s1.reduce(red, mask=mask), dtype=tla.Float32)
+                                    h2 = tla.full(s2.reduce(red, mask=mask), dtype=tla.Float32)
+                                    h3 = tla.full(s3.reduce(red, mask=mask), dtype=tla.Float32)
                                     q0 = tla.full(
                                         ts0.reduce(red, mask=tail_mask),
                                         dtype=tla.Float32,
@@ -642,18 +602,10 @@ def row_reduce_kernel(
                                         l2 = tla.add(h2, q2, mask=mask)
                                         l3 = tla.add(h3, q3, mask=mask)
                                 else:
-                                    l0 = tla.full(
-                                        s0.reduce(red, mask=mask), dtype=tla.Float32
-                                    )
-                                    l1 = tla.full(
-                                        s1.reduce(red, mask=mask), dtype=tla.Float32
-                                    )
-                                    l2 = tla.full(
-                                        s2.reduce(red, mask=mask), dtype=tla.Float32
-                                    )
-                                    l3 = tla.full(
-                                        s3.reduce(red, mask=mask), dtype=tla.Float32
-                                    )
+                                    l0 = tla.full(s0.reduce(red, mask=mask), dtype=tla.Float32)
+                                    l1 = tla.full(s1.reduce(red, mask=mask), dtype=tla.Float32)
+                                    l2 = tla.full(s2.reduce(red, mask=mask), dtype=tla.Float32)
+                                    l3 = tla.full(s3.reduce(red, mask=mask), dtype=tla.Float32)
                                 if tla.const_expr(OP == OP_MEAN):
                                     l0 = tla.mul(l0, INV_N, mask=mask)
                                     l1 = tla.mul(l1, INV_N, mask=mask)
@@ -693,9 +645,7 @@ def row_reduce_kernel(
                                             dtype=tla.Float32,
                                         ),
                                         tla.full(
-                                            tmx.reduce(
-                                                tla.ReductionOp.MAX, mask=tail_mask
-                                            ),
+                                            tmx.reduce(tla.ReductionOp.MAX, mask=tail_mask),
                                             dtype=tla.Float32,
                                         ),
                                         mask=mask,
@@ -737,9 +687,7 @@ def row_reduce_kernel(
                                         tla.log(
                                             tla.add(
                                                 tla.full(
-                                                    ac.reduce(
-                                                        tla.ReductionOp.ADD, mask=mask
-                                                    ),
+                                                    ac.reduce(tla.ReductionOp.ADD, mask=mask),
                                                     dtype=tla.Float32,
                                                 ),
                                                 tla.full(
@@ -760,9 +708,7 @@ def row_reduce_kernel(
                                         mb,
                                         tla.log(
                                             tla.full(
-                                                ac.reduce(
-                                                    tla.ReductionOp.ADD, mask=mask
-                                                ),
+                                                ac.reduce(tla.ReductionOp.ADD, mask=mask),
                                                 dtype=tla.Float32,
                                             ),
                                             mask=mask,
@@ -785,11 +731,7 @@ def row_reduce_kernel(
                                             _chunk(ub_tile[bi], 0, d3).load(),
                                             mask=mask,
                                         )
-                                red = (
-                                    tla.ReductionOp.MAX
-                                    if OP == OP_MAX
-                                    else tla.ReductionOp.ADD
-                                )
+                                red = tla.ReductionOp.MAX if OP == OP_MAX else tla.ReductionOp.ADD
                                 if tla.const_expr(TAIL != 0):
                                     if tla.const_expr(OP == OP_MAX):
                                         tac = tla.max(
@@ -828,9 +770,7 @@ def row_reduce_kernel(
                                             mask=mask,
                                         )
                                 else:
-                                    l0 = tla.full(
-                                        ac.reduce(red, mask=mask), dtype=tla.Float32
-                                    )
+                                    l0 = tla.full(ac.reduce(red, mask=mask), dtype=tla.Float32)
                                 if tla.const_expr(OP == OP_MEAN):
                                     l0 = tla.mul(l0, INV_N, mask=mask)
                             tla.tile_view(
@@ -914,9 +854,7 @@ def run(x, op="sum"):
     if m == 0:
         return x.new_empty((0,))
     if n > _MAX_COLUMNS:
-        raise ValueError(
-            f"N must be <= {_MAX_COLUMNS} to fit one row and its output in UB, got {n}"
-        )
+        raise ValueError(f"N must be <= {_MAX_COLUMNS} to fit one row and its output in UB, got {n}")
     if x.device.type != "npu":
         raise ValueError("x must be an NPU tensor")
 

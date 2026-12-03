@@ -341,19 +341,12 @@ def aswt_rebalance(
         while cur_n >= 1:
             cur_cube = (1.0 / cur_m) + (1.0 / cur_n)
             cur_bal = _balance_rate(m, n, used, cur_m, cur_n)
-            skip = (
-                balance >= _BALANCE_EDGE
-                and cur_cube > cube_param
-                and cur_cube > cube_edge
-                and cube_edge > 0
-            )
+            skip = balance >= _BALANCE_EDGE and cur_cube > cube_param and cur_cube > cube_edge and cube_edge > 0
             if not skip:
                 cube_bound_cond = cur_cube <= cube_edge and cur_bal > balance
                 ratio = cur_cube / cur_bal
                 best_ratio = cube_param / balance
-                balance_cond = ratio < best_ratio or (
-                    abs(ratio - best_ratio) < _EPSILON and cur_bal > balance
-                )
+                balance_cond = ratio < best_ratio or (abs(ratio - best_ratio) < _EPSILON and cur_bal > balance)
                 if cube_bound_cond or balance_cond:
                     if cube_bound_cond:
                         cube_edge = cur_cube
@@ -370,11 +363,7 @@ def aswt_rebalance(
     base_m = min(_ceil_align(m, _BASIC_16), base_m)
     base_n = min(_ceil_align(n, _BASIC_16), base_n)
 
-    if (
-        prefer_l0c_m_split_db2
-        and base_m > _BASIC_16
-        and base_m * base_n * _FP32 * _DB > _L0C
-    ):
+    if prefer_l0c_m_split_db2 and base_m > _BASIC_16 and base_m * base_n * _FP32 * _DB > _L0C:
         base_m = max(_BASIC_16, _floor_align(base_m // 2, _BASIC_16))
 
     if prefer_ub_db2 and base_n > _BASIC_32 and base_m * base_n * _FP32 > _UB:
@@ -510,13 +499,10 @@ def _cal_l1_tk_cpp(
         cond_no_res = res_kl1 == 0
         cond_k_align_256b = cur_kl1 % (_K_256_BYTE // dtype_bytes) == 0
         cond_k_align = res_kl1 % k_align_unit != 0 and (
-            cond_k_align_256b
-            or ((not cond_k_align_256b) and single_mte < _L1_SINGLE_SIZE_LIMIT)
+            cond_k_align_256b or ((not cond_k_align_256b) and single_mte < _L1_SINGLE_SIZE_LIMIT)
         )
         cond_mte_size = (
-            res_kl1 % k_align_unit == 0
-            and cur_kl1 % k_align_unit == 0
-            and single_mte < _L1_SINGLE_SIZE_LIMIT
+            res_kl1 % k_align_unit == 0 and cur_kl1 % k_align_unit == 0 and single_mte < _L1_SINGLE_SIZE_LIMIT
         )
         if cond_no_res or cond_k_align or cond_mte_size:
             res_kl1 = cur_kl1
@@ -629,13 +615,9 @@ def detect_down_full_load(
     dtype_bytes: int = 2,
 ) -> int:
     """Return 0/1/2 for Down full-load decision (A preferred over B)."""
-    if _check_al1_full_load(
-        m, k, n, res, aic_num=aic_num, has_bias=has_bias, dtype_bytes=dtype_bytes
-    ):
+    if _check_al1_full_load(m, k, n, res, aic_num=aic_num, has_bias=has_bias, dtype_bytes=dtype_bytes):
         return 1
-    if _check_bl1_full_load(
-        m, k, n, res, aic_num=aic_num, has_bias=has_bias, dtype_bytes=dtype_bytes
-    ):
+    if _check_bl1_full_load(m, k, n, res, aic_num=aic_num, has_bias=has_bias, dtype_bytes=dtype_bytes):
         return 2
     return 0
 
@@ -707,9 +689,7 @@ def do_down_full_load_detail(
     bias_dtype_bytes: int = 4,
 ) -> FullLoadDetail | None:
     """Full port of ``DoAL1FullLoad`` / ``DoBL1FullLoad`` (incl. stepK)."""
-    full = detect_down_full_load(
-        m, k, n, res, aic_num=aic_num, has_bias=has_bias, dtype_bytes=dtype_bytes
-    )
+    full = detect_down_full_load(m, k, n, res, aic_num=aic_num, has_bias=has_bias, dtype_bytes=dtype_bytes)
     if full == 0:
         return None
     base_m = int(res.base_m)

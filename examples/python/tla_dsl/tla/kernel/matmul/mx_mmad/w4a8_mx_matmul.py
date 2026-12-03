@@ -14,19 +14,17 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
-from dataclasses import dataclass
+import argparse  # noqa: E402
+from dataclasses import dataclass  # noqa: E402
 
-import catlass.tla as tla
-import gen_data
-from catlass.tla.runtime import from_dlpack
+import catlass.tla as tla  # noqa: E402
+import gen_data  # noqa: E402
+from catlass.tla.runtime import from_dlpack  # noqa: E402
 
 MX_SCALE_GROUP_NUM = 32
 
@@ -86,18 +84,14 @@ def w4a8_mx_matmul(
     ks = 2 if dual else 1
     with tla.vector():
         # The cube loads the actual scales separately; widening preserves them.
-        scale_flat = tla.make_tensor(
-            ub_scale_in, tla.make_layout(tla.make_shape(256), tla.make_stride(1))
-        )
+        scale_flat = tla.make_tensor(ub_scale_in, tla.make_layout(tla.make_shape(256), tla.make_stride(1)))
         with tla.vec.func(mode="simd"):
             scale_flat.store(tla.full(127, dtype=tla.Int8))
         if tla.arch.sub_block_idx() == 0:
             kb = tk // 2 // ks
             kn = tk // ks
             tla.set_flag(ub_free)
-            vblocks = tla.range(
-                tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-            )
+            vblocks = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
             for block_linear in vblocks:
                 block_col = block_linear % grid_n
                 for kk in tla.range(c0, k_tiles, c1):
@@ -138,9 +132,7 @@ def w4a8_mx_matmul(
                     )
                     mx_si = tla.make_tensor(
                         ub_scale_in,
-                        tla.make_layout(
-                            tla.make_shape(tn, kn // 32), tla.make_stride(kn // 32, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(tn, kn // 32), tla.make_stride(kn // 32, 1)),
                     )
                     tla.experimental.mx_to((mx_in, mx_si), (mx_out, mx_si))
                     tla.set_flag(b8_ready)
@@ -156,9 +148,7 @@ def w4a8_mx_matmul(
                 kb_b = tk // 2 // ks
                 kn_b = tk // ks
                 tla.set_flag(ub_free)
-                vblocks_b = tla.range(
-                    tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-                )
+                vblocks_b = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
                 for block_linear_b in vblocks_b:
                     block_col_b = block_linear_b % grid_n
                     for kk_b in tla.range(c0, k_tiles, c1):
@@ -191,15 +181,11 @@ def w4a8_mx_matmul(
                         tla.wait_flag(b4_in_ub)
                         mx_in_b = tla.make_tensor(
                             tla.recast_ptr(ub_b4, dtype=tla.Float4E2M1),
-                            tla.make_layout(
-                                tla.make_shape(tn, kn_b), tla.make_stride(kn_b, 1)
-                            ),
+                            tla.make_layout(tla.make_shape(tn, kn_b), tla.make_stride(kn_b, 1)),
                         )
                         mx_out_b = tla.make_tensor(
                             tla.recast_ptr(ub_b8, dtype=tla.Float8E4M3FN),
-                            tla.make_layout(
-                                tla.make_shape(tn, kn_b), tla.make_stride(kn_b, 1)
-                            ),
+                            tla.make_layout(tla.make_shape(tn, kn_b), tla.make_stride(kn_b, 1)),
                         )
                         mx_si_b = tla.make_tensor(
                             ub_scale_in,
@@ -212,9 +198,7 @@ def w4a8_mx_matmul(
                         tla.set_flag(b8_ready)
                         tla.wait_flag(b8_ready)
                         l1b_half_b = l1b + kk_b % 2 * (tk * tn) + 1 * (tn * kn_b)
-                        t_l1b_b = tla.make_tensor_like(
-                            l1b_half_b, t_ub_b8_b, tla.arch.zN
-                        )
+                        t_l1b_b = tla.make_tensor_like(l1b_half_b, t_ub_b8_b, tla.arch.zN)
                         tla.cross_core_wait_flag(l1b_free, tla.pipes.MTE3, aiv_id=1)
                         tla.copy(t_l1b_b, t_ub_b8_b)
                         tla.set_flag(ub_free)
@@ -233,25 +217,15 @@ def w4a8_mx_matmul(
         for block_linear in cblocks:
             block_row = block_linear // grid_n
             block_col = block_linear % grid_n
-            gm_c_t = tla.tile_view(
-                gm_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col)
-            )
+            gm_c_t = tla.tile_view(gm_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col))
             t_l0c = tla.make_tensor_like(l0c, gm_c_t)
             tla.set_flag(l1a_avail)
             tla.set_flag(l0_avail)
             for kk in tla.range(c0, k_tiles, c1):
-                gm_a_t = tla.tile_view(
-                    gm_a, tla.make_shape(tm, tk), tla.make_coord(block_row, kk)
-                )
-                gm_sa_t = tla.tile_view(
-                    gm_sa, tla.make_shape(tm, sk), tla.make_coord(block_row, kk)
-                )
-                gm_sb_t = tla.tile_view(
-                    gm_sb, tla.make_shape(sk, tn), tla.make_coord(kk, block_col)
-                )
-                gm_b_shape = tla.tile_view(
-                    gm_b4_shape, tla.make_shape(tk, tn), tla.make_coord(kk, block_col)
-                )
+                gm_a_t = tla.tile_view(gm_a, tla.make_shape(tm, tk), tla.make_coord(block_row, kk))
+                gm_sa_t = tla.tile_view(gm_sa, tla.make_shape(tm, sk), tla.make_coord(block_row, kk))
+                gm_sb_t = tla.tile_view(gm_sb, tla.make_shape(sk, tn), tla.make_coord(kk, block_col))
+                gm_b_shape = tla.tile_view(gm_b4_shape, tla.make_shape(tk, tn), tla.make_coord(kk, block_col))
                 t_l1a = tla.make_tensor_like(l1a, gm_a_t)
                 t_l1b = tla.make_tensor_like(
                     tla.recast_ptr(l1b + kk % 2 * (tk * tn), dtype=tla.Float8E4M3FN),
@@ -300,9 +274,7 @@ def main() -> int:
     parser.add_argument("--block-num", type=int, default=1)
     args = parser.parse_args()
     if args.m % 128 or args.n % 128 or args.k % 256 or args.block_num < 1:
-        parser.error(
-            "m and n must be multiples of 128, k a multiple of 256, and block-num positive"
-        )
+        parser.error("m and n must be multiples of 128, k a multiple of 256, and block-num positive")
 
     # Reuse the existing MX matmul host reference and quantization helpers.
     torch.npu.set_device(args.device)
@@ -314,14 +286,7 @@ def main() -> int:
     a_npu = qa.contiguous().view(torch.int8).npu()
     b_npu = qb.contiguous().view(torch.int8).npu()
     sa_npu = sa.view(torch.int8).contiguous().npu()
-    sb_npu = (
-        sb.view(torch.int8)
-        .contiguous()
-        .transpose(0, 1)
-        .contiguous()
-        .transpose(0, 1)
-        .npu()
-    )
+    sb_npu = sb.view(torch.int8).contiguous().transpose(0, 1).contiguous().transpose(0, 1).npu()
     c_npu = torch.zeros(args.m, args.n, dtype=torch.float32, device="npu")
     sk = args.k // MX_SCALE_GROUP_NUM
     tensors = (
@@ -331,9 +296,7 @@ def main() -> int:
             origin_shape=(args.m, args.k),
             element_type=tla.Float8E4M3FN,
         ).mark_layout_dynamic(),
-        from_dlpack(
-            b_npu, layout_tag=tla.arch.RowMajor, origin_shape=(args.n, args.k // 2)
-        ).mark_layout_dynamic(),
+        from_dlpack(b_npu, layout_tag=tla.arch.RowMajor, origin_shape=(args.n, args.k // 2)).mark_layout_dynamic(),
         from_dlpack(
             b_npu,
             layout_tag=tla.arch.ColumnMajor,
@@ -354,19 +317,13 @@ def main() -> int:
         ).mark_layout_dynamic(),
         from_dlpack(c_npu, layout_tag=tla.arch.RowMajor).mark_layout_dynamic(),
     )
-    artifact = tla.compile(
-        w4a8_mx_matmul, *tensors, W4A8Tiling(), options="--npu-arch 3510"
-    )
+    artifact = tla.compile(w4a8_mx_matmul, *tensors, W4A8Tiling(), options="--npu-arch 3510")
     artifact(*tensors, block_num=args.block_num)
     torch.npu.synchronize()
     expected = a_ref @ b_ref
-    rel = (c_npu.cpu() - expected).abs().max().item() / max(
-        expected.abs().max().item(), 1e-30
-    )
+    rel = (c_npu.cpu() - expected).abs().max().item() / max(expected.abs().max().item(), 1e-30)
     passed = rel < 2e-2
-    print(
-        f"W4A8 {args.m}x{args.n}x{args.k}: max relative error={rel:.3e}, passed={passed}"
-    )
+    print(f"W4A8 {args.m}x{args.n}x{args.k}: max relative error={rel:.3e}, passed={passed}")
     return 0 if passed else 1
 
 

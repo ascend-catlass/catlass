@@ -23,9 +23,7 @@ def vf_print(source: tla.Tensor, destination: tla.Tensor, case_id: tla.Int32):
     source_ub_ptr = tla.allocate(64, tla.Float32, tla.AddressSpace.ub, 256)
     destination_ub_ptr = tla.allocate(64, tla.Float32, tla.AddressSpace.ub, 256)
     source_ub = tla.make_tensor_like(source_ub_ptr, source, tla.arch.RowMajor)
-    destination_ub = tla.make_tensor_like(
-        destination_ub_ptr, destination, tla.arch.RowMajor
-    )
+    destination_ub = tla.make_tensor_like(destination_ub_ptr, destination, tla.arch.RowMajor)
     with tla.vector():
         tla.copy(source_ub, source)
         tla.set_flag(loaded)
@@ -45,9 +43,7 @@ def vf_print(source: tla.Tensor, destination: tla.Tensor, case_id: tla.Int32):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Compile one scalar/register/UB SIMD print example."
-    )
+    parser = argparse.ArgumentParser(description="Compile one scalar/register/UB SIMD print example.")
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--device", type=int)
     parser.add_argument("--calls", type=int, default=2)

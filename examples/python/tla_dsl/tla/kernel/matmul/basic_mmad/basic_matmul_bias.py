@@ -26,20 +26,18 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
 
-from helpers import TilingParams
+from helpers import TilingParams  # noqa: E402
 
 
 @tla.kernel
@@ -79,31 +77,15 @@ def basic_mmad_bias_kernel(
     l1_bias_available = tla.flag("l1_bias_available", tla.pipes.MTE1, tla.pipes.MTE2)
     l0_bias_available = tla.flag("l0_bias_available", tla.pipes.CUBE, tla.pipes.MTE1)
 
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
 
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
 
     # Integer route: an i8 x i8 MMAD accumulates into an i32 L0C, not fp32.
     acc_dtype = tla.Int32 if acc_is_int else tla.Float32
@@ -112,9 +94,7 @@ def basic_mmad_bias_kernel(
     bias_dtype = tla.Int32 if acc_is_int else tla.Float32
     l1_bias_ptr = tla.allocate(_tiling.l1_tn, bias_dtype, tla.AddressSpace.l1, 512)
     l0_bias_ptr = tla.allocate(_tiling.l0_tn, bias_dtype, tla.AddressSpace.biasbuf, 512)
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, acc_dtype, tla.AddressSpace.l0c, 1024
-    )
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, acc_dtype, tla.AddressSpace.l0c, 1024)
 
     grid_m = (m + _tiling.l1_tm - 1) // _tiling.l1_tm
     grid_n = (n + _tiling.l1_tn - 1) // _tiling.l1_tn
@@ -136,27 +116,19 @@ def basic_mmad_bias_kernel(
         l1_buf_idx = runtime_zero
         l0_buf_idx = runtime_zero
 
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for block_linear in block_range:
             block_row = block_linear // grid_n
             block_col = block_linear % grid_n
-            gm_a_by_core = tla.tile_view(
-                gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0)
-            )
-            gm_b_by_core = tla.tile_view(
-                gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col)
-            )
+            gm_a_by_core = tla.tile_view(gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0))
+            gm_b_by_core = tla.tile_view(gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col))
             gm_c_by_core = tla.tile_view(
                 gm_c,
                 tla.make_shape(_tiling.l1_tm, _tiling.l1_tn),
                 tla.make_coord(block_row, block_col),
             )
             # Bias is 1 x N; take the N-column slice owned by this MN block.
-            gm_bias_by_core = tla.tile_view(
-                gm_bias, tla.make_shape(_tiling.l1_tn), tla.make_coord(block_col)
-            )
+            gm_bias_by_core = tla.tile_view(gm_bias, tla.make_shape(_tiling.l1_tn), tla.make_coord(block_col))
 
             k_block = gm_a_by_core.origin_shape[1]
             k_l1_count = (k_block + _tiling.l1_tk - 1) // _tiling.l1_tk
@@ -165,9 +137,7 @@ def basic_mmad_bias_kernel(
             l0_c = tla.make_tensor_like(l0c_ptr, gm_c_by_core)
             # The bias tile is one continuous 1-D run, so it is tagged VectorLayout --
             # the tag that matches `tla::detail::isVector` on the device side.
-            l1_bias = tla.make_tensor_like(
-                l1_bias_ptr, gm_bias_by_core, tla.arch.VectorLayout
-            )
+            l1_bias = tla.make_tensor_like(l1_bias_ptr, gm_bias_by_core, tla.arch.VectorLayout)
             l0_bias = tla.make_tensor_like(l0_bias_ptr, l1_bias, tla.arch.VectorLayout)
 
             # Bias is block-resident: reload the slice for this block's columns
@@ -189,12 +159,8 @@ def basic_mmad_bias_kernel(
                     tla.make_coord(k_l1, c0),
                 )
 
-                l1_a = tla.make_tensor_like(
-                    l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1
-                )
-                l1_b = tla.make_tensor_like(
-                    l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1
-                )
+                l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1)
+                l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1)
                 if l1_buf_idx == c0:
                     tla.wait_flag(l1a0_available)
                 else:
@@ -230,12 +196,8 @@ def basic_mmad_bias_kernel(
                         tla.make_coord(k_l0, c0),
                     )
 
-                    l0_a = tla.make_tensor_like(
-                        l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0
-                    )
-                    l0_b = tla.make_tensor_like(
-                        l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0
-                    )
+                    l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0)
+                    l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0)
                     if k_l0 == 0:
                         if l1_buf_idx == c0:
                             tla.wait_flag(l1a0_data_ready)
@@ -284,11 +246,7 @@ def basic_mmad_bias_kernel(
                     tla.set_flag(l0_ab_data_ready)
                     tla.wait_flag(l0_ab_data_ready)
 
-                    unit_flag = (
-                        0b11
-                        if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1)
-                        else 0b10
-                    )
+                    unit_flag = 0b11 if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1) else 0b10
                     if init_c:
                         tla.mmad(
                             l0_c,
@@ -356,21 +314,14 @@ def _decode_hif8(codes: torch.Tensor) -> torch.Tensor:
 
     # Codes 16..127: one of four dot groups sharing the dense formula.
     dense = bits >= 16
-    dot = torch.where(
-        bits < 32, 1, torch.where(bits < 64, 2, torch.where(bits < 96, 3, 4))
-    )
+    dot = torch.where(bits < 32, 1, torch.where(bits < 64, 2, torch.where(bits < 96, 3, 4)))
     mantissa_bits = torch.where(dot <= 2, 3, 5 - dot)
-    exponent_bits = torch.bitwise_right_shift(bits, mantissa_bits) & (
-        torch.pow(2, dot) - 1
-    )
+    exponent_bits = torch.bitwise_right_shift(bits, mantissa_bits) & (torch.pow(2, dot) - 1)
     magnitude = torch.pow(2, dot - 1) | (exponent_bits & (torch.pow(2, dot - 1) - 1))
-    exponent = torch.where(
-        exponent_bits & torch.pow(2, dot - 1) != 0, -magnitude, magnitude
-    )
+    exponent = torch.where(exponent_bits & torch.pow(2, dot - 1) != 0, -magnitude, magnitude)
     mantissa = bits & (torch.pow(2, mantissa_bits) - 1)
     value = torch.pow(2.0, exponent.to(torch.float64)) * (
-        1.0
-        + mantissa.to(torch.float64) / torch.pow(2.0, mantissa_bits.to(torch.float64))
+        1.0 + mantissa.to(torch.float64) / torch.pow(2.0, mantissa_bits.to(torch.float64))
     )
     value = torch.where((exponent == 15) & (mantissa == 1), torch.inf, value)
     out = torch.where(dense, value, out)
@@ -402,9 +353,7 @@ def run(args: argparse.Namespace) -> int:
     )
 
     torch.npu.set_device(args.device)
-    print(
-        f"--- mnk=({args.m},{args.n},{args.k}) dtype={args.dtype_a}/{args.dtype_b} ---"
-    )
+    print(f"--- mnk=({args.m},{args.n},{args.k}) dtype={args.dtype_a}/{args.dtype_b} ---")
     torch.manual_seed(0)
     dtype_a = _TORCH_DTYPES[args.dtype_a]
     dtype_b = _TORCH_DTYPES[args.dtype_b]
@@ -417,9 +366,7 @@ def run(args: argparse.Namespace) -> int:
     out_dtype = torch.int32 if is_int_route else torch.float32
     if is_int_route:
         if args.dtype_b != "i8":
-            raise SystemExit(
-                "the integer mmad route requires --dtype-a i8 --dtype-b i8"
-            )
+            raise SystemExit("the integer mmad route requires --dtype-a i8 --dtype-b i8")
         a = torch.randint(-8, 8, (args.m, args.k), dtype=dtype_a, device="cpu")
         b = torch.randint(-8, 8, (args.k, args.n), dtype=dtype_b, device="cpu")
         # The bias follows the accumulator: i32 alongside the integer route.
@@ -432,23 +379,13 @@ def run(args: argparse.Namespace) -> int:
         # Fixed dense codes 8..15 (1.0..1.875) keep every product positive and
         # the golden around 1e3; the fixed non-zero bias stays a measurable
         # signal at the shared f32 tolerance, so a missing bias fold fails.
-        a = (
-            (torch.arange(args.m * args.k, dtype=torch.int64) % 8 + 8)
-            .reshape(args.m, args.k)
-            .to(torch.uint8)
-        )
-        b = (
-            (torch.arange(args.k * args.n, dtype=torch.int64) % 8 + 8)
-            .reshape(args.k, args.n)
-            .to(torch.uint8)
-        )
+        a = (torch.arange(args.m * args.k, dtype=torch.int64) % 8 + 8).reshape(args.m, args.k).to(torch.uint8)
+        b = (torch.arange(args.k * args.n, dtype=torch.int64) % 8 + 8).reshape(args.k, args.n).to(torch.uint8)
         bias = torch.linspace(0.5, 5.0, args.n)
         ref = (_decode_hif8(a) @ _decode_hif8(b)).float() + bias
     elif is_fp8_route:
         if args.dtype_b not in ("f8e4m3fn", "f8e5m2"):
-            raise SystemExit(
-                "the fp8 mmad route requires f8e4m3fn/f8e5m2 on both sides"
-            )
+            raise SystemExit("the fp8 mmad route requires f8e4m3fn/f8e5m2 on both sides")
         # Round the operands through the fp8 format on the host, so the
         # reference multiplies exactly the values the device sees. Only the
         # accumulation order then differs, which the tolerance covers.
@@ -479,12 +416,8 @@ def run(args: argparse.Namespace) -> int:
     # fp8 cannot cross DLPack as itself, so those buffers go over as bytes with
     # create_tla_tensor's element_type telling the kernel what they hold.
     hif8_element_type = tla.HiFloat8 if is_hif8_route else None
-    a_tensor = create_tla_tensor(
-        a, "row", hif8_element_type or _FP8_TLA_TYPES.get(args.dtype_a)
-    )
-    b_tensor = create_tla_tensor(
-        b, "row", hif8_element_type or _FP8_TLA_TYPES.get(args.dtype_b)
-    )
+    a_tensor = create_tla_tensor(a, "row", hif8_element_type or _FP8_TLA_TYPES.get(args.dtype_a))
+    b_tensor = create_tla_tensor(b, "row", hif8_element_type or _FP8_TLA_TYPES.get(args.dtype_b))
     bias_tensor = create_tla_tensor(bias, "vector")
     c_tensor = create_tla_tensor(c, "row")
 

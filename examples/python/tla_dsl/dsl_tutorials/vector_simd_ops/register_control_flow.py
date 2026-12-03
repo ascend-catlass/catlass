@@ -77,9 +77,7 @@ def _set_kernel_config(
         raise SystemExit("unknown register control-flow operator")
     config = vector_kernel_config(dtype_name, shape, ALL_DTYPES)
     if config.vector_elements != config.lanes:
-        raise SystemExit(
-            "register_control_flow requires exactly one physical vector register"
-        )
+        raise SystemExit("register_control_flow requires exactly one physical vector register")
     VECTOR_ELE = config.vector_elements
     VL_ELE = config.lanes
     _KERNEL_DTYPE = config.tla_dtype

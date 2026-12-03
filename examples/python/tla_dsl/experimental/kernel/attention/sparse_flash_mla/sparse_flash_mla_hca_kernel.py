@@ -142,9 +142,7 @@ def sparse_flash_mla_hca_kernel(
     # ub_sum/ub_dm 连续双槽，OT l1PBuffers[2]/bmm1Buffers[2]/softmaxExpBufs
     # [taskIdMod2] 同款）；PA 串行实例保持单槽字节表与改前逐字节一致。
     use_pa = 1 if (ori_pa_block_size > 0 or cmp_pa_block_size > 0) else 0
-    bufs = alloc_buffers(
-        dtype_in, row_cap, (sink_cap if sink_cap > 0 else None), preload=(use_pa == 0)
-    )
+    bufs = alloc_buffers(dtype_in, row_cap, (sink_cap if sink_cap > 0 else None), preload=(use_pa == 0))
     init_sync(sync, pre_l0c2=(use_pa == 0))
     if use_pa == 0:
         # F6：流水信用预置（s_free 1->2；F14 后 p_free 回执已不存在）。
@@ -259,9 +257,7 @@ def sparse_flash_mla_hca_kernel(
             # 改前逐条一致，单槽 vec1/vec2、局部 K 键控在逐 tile 全排空下
             # 自洽）----
             load_q(sync, bufs, q, task, m, dtype_in, row_base=q_row_base)
-            vec_init_from_sinks(
-                sync, bufs, sinks, task, m, rows, dtype_in, g_off, has_sinks, sink_cap
-            )
+            vec_init_from_sinks(sync, bufs, sinks, task, m, rows, dtype_in, g_off, has_sinks, sink_cap)
 
             for t in tla.range(n_tiles):
                 slot = t - (t // KV_SLOTS) * KV_SLOTS
@@ -607,9 +603,7 @@ def sparse_flash_mla_hca_kernel(
                     slot_p2 = xg2 - (xg2 // PRELOAD_NUM) * PRELOAD_NUM
                     wait_p_ready(sync)
                     for seg in (0, 1, 2, 3):
-                        iterate_bmm2_seg(
-                            sync, bufs, seg, slot_k2, m, dtype_in, slot_p=slot_p2
-                        )
+                        iterate_bmm2_seg(sync, bufs, seg, slot_k2, m, dtype_in, slot_p=slot_p2)
                     # F17 步骤 B：4 段 mmad -> 每 tile 一次整块 fixpipe -> 4 段
                     # vec2（OT IterateBmm2 同构：fixpipe 频次 5 -> 2/tile）。
                     iterate_bmm2_fixpipe(sync, bufs, m)

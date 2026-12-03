@@ -12,7 +12,7 @@ from pathlib import Path
 
 import torch
 import torch.nn.functional as F
-import torch_npu
+import torch_npu  # noqa: F401
 
 
 def _load_run():

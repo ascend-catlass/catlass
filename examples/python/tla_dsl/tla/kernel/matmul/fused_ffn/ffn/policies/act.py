@@ -71,9 +71,7 @@ ACT_POLICIES: dict[str, ActPolicy] = {
 def parse_activation(name: str) -> ActPolicy:
     key = str(name).strip().lower()
     if key not in ACT_POLICIES:
-        raise ValueError(
-            f"unsupported activation {name!r}; choose from {sorted(ACT_POLICIES)}"
-        )
+        raise ValueError(f"unsupported activation {name!r}; choose from {sorted(ACT_POLICIES)}")
     return ACT_POLICIES[key]
 
 

@@ -8,9 +8,7 @@ def ceil_div(a, b):
 
 
 @tla.kernel
-def matrix_add_v2(
-    gm_a: tla.Tensor, gm_b: tla.Tensor, gm_c: tla.Tensor, config: tla.Constexpr
-):
+def matrix_add_v2(gm_a: tla.Tensor, gm_b: tla.Tensor, gm_c: tla.Tensor, config: tla.Constexpr):
     # 定义pingpong的两组六个信号量
     mutex_ub_a = []
     mutex_ub_b = []
@@ -69,27 +67,21 @@ def matrix_add_v2(
                         tla.make_shape(config.dataBlockLen),
                         tla.make_coord(slot_idx),
                     )
-                    ub_a_tile = tla.make_tensor_like(
-                        ub_a_ptr[buffer_idx], gm_a_tile, tla.arch.RowMajor
-                    )
+                    ub_a_tile = tla.make_tensor_like(ub_a_ptr[buffer_idx], gm_a_tile, tla.arch.RowMajor)
 
                     gm_b_tile = tla.tile_view(
                         gm_b_core,
                         tla.make_shape(config.dataBlockLen),
                         tla.make_coord(slot_idx),
                     )
-                    ub_b_tile = tla.make_tensor_like(
-                        ub_b_ptr[buffer_idx], gm_b_tile, tla.arch.RowMajor
-                    )
+                    ub_b_tile = tla.make_tensor_like(ub_b_ptr[buffer_idx], gm_b_tile, tla.arch.RowMajor)
 
                     gm_c_tile = tla.tile_view(
                         gm_c_core,
                         tla.make_shape(config.dataBlockLen),
                         tla.make_coord(slot_idx),
                     )
-                    ub_c_tile = tla.make_tensor_like(
-                        ub_c_ptr[buffer_idx], gm_c_tile, tla.arch.RowMajor
-                    )
+                    ub_c_tile = tla.make_tensor_like(ub_c_ptr[buffer_idx], gm_c_tile, tla.arch.RowMajor)
 
                     mutex_ub_a[buffer_idx].lock(pipe=tla.pipes.MTE2)
                     tla.copy(ub_a_tile, gm_a_tile)

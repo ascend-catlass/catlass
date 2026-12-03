@@ -13,22 +13,20 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
 
-from catlass.types import dtype_size_bytes
+from catlass.types import dtype_size_bytes  # noqa: E402
 
-from helpers import TilingParams, SwizzleParams, compute_ub_slot_elems
+from helpers import TilingParams, SwizzleParams, compute_ub_slot_elems  # noqa: E402
 
 # ---- kernel constants + @tla.kernel ----
 UB_SIZE = tla.arch.get_capacity_in_bytes(tla.AddressSpace.ub)
@@ -97,18 +95,10 @@ def matmul_evg_add_ub_kernel(
     #   V_MTE2  (ub_aux*_available):  Vector frees X/aux slot for MTE2 load (cross-tile)
     #   MTE3_V  (ub_out*_available):  MTE3 store done → Vector may reuse D/out slot (cross-tile)
     # Soft-flags are primed on AIV entry and drained on AIV exit.
-    ub_aux0_data_ready = tla.flag(
-        "ub_aux0_data_ready", tla.pipes.MTE2, tla.pipes.VECTOR
-    )
-    ub_aux1_data_ready = tla.flag(
-        "ub_aux1_data_ready", tla.pipes.MTE2, tla.pipes.VECTOR
-    )
-    ub_out0_data_ready = tla.flag(
-        "ub_out0_data_ready", tla.pipes.VECTOR, tla.pipes.MTE3
-    )
-    ub_out1_data_ready = tla.flag(
-        "ub_out1_data_ready", tla.pipes.VECTOR, tla.pipes.MTE3
-    )
+    ub_aux0_data_ready = tla.flag("ub_aux0_data_ready", tla.pipes.MTE2, tla.pipes.VECTOR)
+    ub_aux1_data_ready = tla.flag("ub_aux1_data_ready", tla.pipes.MTE2, tla.pipes.VECTOR)
+    ub_out0_data_ready = tla.flag("ub_out0_data_ready", tla.pipes.VECTOR, tla.pipes.MTE3)
+    ub_out1_data_ready = tla.flag("ub_out1_data_ready", tla.pipes.VECTOR, tla.pipes.MTE3)
     ub_aux0_available = tla.flag("ub_aux0_available", tla.pipes.VECTOR, tla.pipes.MTE2)
     ub_aux1_available = tla.flag("ub_aux1_available", tla.pipes.VECTOR, tla.pipes.MTE2)
     ub_out0_available = tla.flag("ub_out0_available", tla.pipes.MTE3, tla.pipes.VECTOR)
@@ -120,35 +110,17 @@ def matmul_evg_add_ub_kernel(
     aiv_finish = tla.cross_flag("aiv_finish", mode=4)
 
     # ---- L1/L0/L0C allocates ----
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
 
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
 
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024
-    )
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024)
 
     # ---- UB allocates ----
     # stages==1 must not allocate a second slot pair (UB_SLOT_ELEMS already uses full budget).
@@ -168,13 +140,9 @@ def matmul_evg_add_ub_kernel(
     total_blocks = grid_m * grid_n
     # Folded at compile time via _swizzle.SWIZZLE_DIRECTION (host-set).
     if tla.const_expr(_swizzle.SWIZZLE_DIRECTION == 0):
-        swizzle_tile_count = (
-            grid_m + _swizzle.SWIZZLE_OFFSET - 1
-        ) // _swizzle.SWIZZLE_OFFSET
+        swizzle_tile_count = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
     else:
-        swizzle_tile_count = (
-            grid_n + _swizzle.SWIZZLE_OFFSET - 1
-        ) // _swizzle.SWIZZLE_OFFSET
+        swizzle_tile_count = (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
 
     # ---- cube: prime flags; MN tile loop; K pingpong; FixPipe; handoff; drain ----
     with tla.cube():
@@ -191,9 +159,7 @@ def matmul_evg_add_ub_kernel(
         l1_buf_idx = c0
         l0_buf_idx = c0
 
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for block_linear in block_range:
             # Map linear MN task id → (block_row, block_col) with swizzle (must stay in kernel AST).
             block_row = c0
@@ -206,16 +172,9 @@ def matmul_evg_add_ub_kernel(
                     if swizzle_tile_idx != (swizzle_tile_count - 1)
                     else (grid_m - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
-                block_row = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_rows
-                )
+                block_row = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_rows
                 block_col = in_tile_idx // swizzle_n_rows
-                block_col = (
-                    (grid_n - block_col - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_col
-                )
+                block_col = (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
             else:
                 swizzle_tile_idx = block_linear // (_swizzle.SWIZZLE_OFFSET * grid_m)
                 in_tile_idx = block_linear % (_swizzle.SWIZZLE_OFFSET * grid_m)
@@ -225,21 +184,10 @@ def matmul_evg_add_ub_kernel(
                     else (grid_n - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
                 block_row = in_tile_idx // swizzle_n_cols
-                block_col = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_cols
-                )
-                block_row = (
-                    (grid_m - block_row - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_row
-                )
-            gm_a_by_core = tla.tile_view(
-                gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0)
-            )
-            gm_b_by_core = tla.tile_view(
-                gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col)
-            )
+                block_col = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_cols
+                block_row = (grid_m - block_row - 1) if (swizzle_tile_idx % 2 == 1) else block_row
+            gm_a_by_core = tla.tile_view(gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0))
+            gm_b_by_core = tla.tile_view(gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col))
             gm_d_by_core = tla.tile_view(
                 gm_c,
                 tla.make_shape(_tiling.l1_tm, _tiling.l1_tn),
@@ -270,12 +218,8 @@ def matmul_evg_add_ub_kernel(
                     tla.make_coord(k_l1, c0),
                 )
 
-                l1_a = tla.make_tensor_like(
-                    l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1
-                )
-                l1_b = tla.make_tensor_like(
-                    l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1
-                )
+                l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1)
+                l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1)
                 if l1_buf_idx == c0:
                     tla.wait_flag(l1a0_available)
                 else:
@@ -311,12 +255,8 @@ def matmul_evg_add_ub_kernel(
                         tla.make_coord(k_l0, c0),
                     )
 
-                    l0_a = tla.make_tensor_like(
-                        l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0
-                    )
-                    l0_b = tla.make_tensor_like(
-                        l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0
-                    )
+                    l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0)
+                    l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0)
                     if k_l0 == 0:
                         if l1_buf_idx == c0:
                             tla.wait_flag(l1a0_data_ready)
@@ -390,9 +330,7 @@ def matmul_evg_add_ub_kernel(
                 tla.copy(
                     ub_c,
                     l0_c,
-                    tla.params.CopyL0C2DstParams(
-                        l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                    ),
+                    tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                 )
                 tla.set_flag(l0c_available)
             else:
@@ -425,9 +363,7 @@ def matmul_evg_add_ub_kernel(
     # ---- vector: prime flags; MN loop; load / compute / store epilogue ----
     with tla.vector():
         aiv_sub_idx = tla.arch.sub_block_idx()
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
 
         # Prime per-slot load-ready / store-done flags before the MN loop.
         tla.set_flag(ub_aux0_available)
@@ -450,16 +386,9 @@ def matmul_evg_add_ub_kernel(
                     if swizzle_tile_idx != (swizzle_tile_count - 1)
                     else (grid_m - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
-                block_row = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_rows
-                )
+                block_row = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_rows
                 block_col = in_tile_idx // swizzle_n_rows
-                block_col = (
-                    (grid_n - block_col - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_col
-                )
+                block_col = (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
             else:
                 swizzle_tile_idx = block_linear // (_swizzle.SWIZZLE_OFFSET * grid_m)
                 in_tile_idx = block_linear % (_swizzle.SWIZZLE_OFFSET * grid_m)
@@ -469,15 +398,8 @@ def matmul_evg_add_ub_kernel(
                     else (grid_n - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
                 block_row = in_tile_idx // swizzle_n_cols
-                block_col = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_cols
-                )
-                block_row = (
-                    (grid_m - block_row - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_row
-                )
+                block_col = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_cols
+                block_row = (grid_m - block_row - 1) if (swizzle_tile_idx % 2 == 1) else block_row
 
             tla.cross_core_wait_flag(aic_finish, tla.pipes.VECTOR, aiv_id=0)
             tla.cross_core_wait_flag(aic_finish, tla.pipes.VECTOR, aiv_id=1)
@@ -557,12 +479,8 @@ def matmul_evg_add_ub_kernel(
                         use_ub_stage1 = ub_stage_idx != c0
                     else:
                         use_ub_stage1 = False
-                    ub_addend = tla.make_tensor(
-                        ub_aux_ptr1 if use_ub_stage1 else ub_aux_ptr0, ub_xd_layout
-                    )
-                    ub_result = tla.make_tensor(
-                        ub_out_ptr1 if use_ub_stage1 else ub_out_ptr0, ub_xd_layout
-                    )
+                    ub_addend = tla.make_tensor(ub_aux_ptr1 if use_ub_stage1 else ub_aux_ptr0, ub_xd_layout)
+                    ub_result = tla.make_tensor(ub_out_ptr1 if use_ub_stage1 else ub_out_ptr0, ub_xd_layout)
 
                     # run_tile: Wait V_MTE2 → LOAD → Set MTE2_V
                     if use_ub_stage1:
@@ -599,12 +517,8 @@ def matmul_evg_add_ub_kernel(
                                     tla.make_shape(REG_M, SIMD_LANES),
                                     tla.make_coord(row_i, col_j),
                                 )
-                                tail, remaining = tla.update_mask(
-                                    remaining, dtype=dtype_gm_c
-                                )
-                                result_chunk.store(
-                                    c_chunk.load() + addend_chunk.load(), mask=tail
-                                )
+                                tail, remaining = tla.update_mask(remaining, dtype=dtype_gm_c)
+                                result_chunk.store(c_chunk.load() + addend_chunk.load(), mask=tail)
 
                     if use_ub_stage1:
                         tla.set_flag(ub_aux1_available)
@@ -645,9 +559,7 @@ def matmul_evg_add_ub_kernel(
                         )
                         tile_rows = gm_x_tile.origin_shape[0]
                         tile_cols = gm_x_tile.origin_shape[1]
-                        ub_row_stride = (
-                            (tile_cols + BYTE_PER_C0 - 1) // BYTE_PER_C0
-                        ) * BYTE_PER_C0
+                        ub_row_stride = ((tile_cols + BYTE_PER_C0 - 1) // BYTE_PER_C0) * BYTE_PER_C0
                         ub_xd_layout = tla.make_layout(
                             tla.make_shape(tile_rows, tile_cols),
                             tla.make_stride(ub_row_stride, 1),
@@ -658,12 +570,8 @@ def matmul_evg_add_ub_kernel(
                             use_ub_stage1 = ub_stage_idx != c0
                         else:
                             use_ub_stage1 = False
-                        ub_addend = tla.make_tensor(
-                            ub_aux_ptr1 if use_ub_stage1 else ub_aux_ptr0, ub_xd_layout
-                        )
-                        ub_result = tla.make_tensor(
-                            ub_out_ptr1 if use_ub_stage1 else ub_out_ptr0, ub_xd_layout
-                        )
+                        ub_addend = tla.make_tensor(ub_aux_ptr1 if use_ub_stage1 else ub_aux_ptr0, ub_xd_layout)
+                        ub_result = tla.make_tensor(ub_out_ptr1 if use_ub_stage1 else ub_out_ptr0, ub_xd_layout)
 
                         if use_ub_stage1:
                             tla.wait_flag(ub_aux1_available)
@@ -698,9 +606,7 @@ def matmul_evg_add_ub_kernel(
                                         tla.make_shape(REG_M, SIMD_LANES),
                                         tla.make_coord(r_i, col_j),
                                     )
-                                    tail, remaining = tla.update_mask(
-                                        remaining, dtype=dtype_gm_c
-                                    )
+                                    tail, remaining = tla.update_mask(remaining, dtype=dtype_gm_c)
                                     result_chunk.store(
                                         c_chunk.load() + addend_chunk.load(),
                                         mask=tail,
@@ -811,11 +717,7 @@ def run(args: argparse.Namespace) -> int:
         # The slots below divide the whole 256 KB, which only fits once the
         # compiler stops holding back its 8 KB reserve. The kernel does not spill,
         # so releasing the VF stack half is safe here.
-        options=(
-            "--npu-arch 3510"
-            " --cce-disable-asc-reserved-ubuf"
-            " --cce-disable-vf-stack-reserved-ubuf"
-        ),
+        options=("--npu-arch 3510 --cce-disable-asc-reserved-ubuf --cce-disable-vf-stack-reserved-ubuf"),
     )
     block_num = get_block_num(args.block_num, args.device, kind="cube")
     artifact(a_tensor, b_tensor, c_tensor, block_num=block_num)

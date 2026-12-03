@@ -100,9 +100,7 @@ def row_topk_kernel(
                 else:
                     tail_mask = mask
 
-                lane = tla.arange(base=0, order="increase", dtype=tla.Int32).to(
-                    tla.Float32, cast_none, mask
-                )
+                lane = tla.arange(base=0, order="increase", dtype=tla.Int32).to(tla.Float32, cast_none, mask)
                 packed_v = tla.full(0.0, dtype=tla.Float32)
                 packed_i = tla.full(0.0, dtype=tla.Float32)
 
@@ -113,9 +111,7 @@ def row_topk_kernel(
                     # Reduce the tail with its own mask to exclude UB padding.
                     mx = tla.full(min_value, dtype=tla.Float32)
                     for c in tla.range(n_chunks):
-                        v1 = tla.tile_view(
-                            ub_x, tla.make_shape(1, vl), tla.make_coord(0, c)
-                        ).load()
+                        v1 = tla.tile_view(ub_x, tla.make_shape(1, vl), tla.make_coord(0, c)).load()
                         mx = tla.max(mx, v1, mask=mask)
                     tmx = tla.full(min_value, dtype=tla.Float32)
                     if tla.const_expr(TAIL != 0):
@@ -140,12 +136,10 @@ def row_topk_kernel(
                     # Select the smallest column index that matches the maximum.
                     pos = tla.full(missing_index, dtype=tla.Float32)
                     for cp in tla.range(n_chunks):
-                        v2 = tla.tile_view(
-                            ub_x, tla.make_shape(1, vl), tla.make_coord(0, cp)
-                        ).load()
-                        lc2 = tla.arange(
-                            base=cp * vl, order="increase", dtype=tla.Int32
-                        ).to(tla.Float32, cast_none, mask)
+                        v2 = tla.tile_view(ub_x, tla.make_shape(1, vl), tla.make_coord(0, cp)).load()
+                        lc2 = tla.arange(base=cp * vl, order="increase", dtype=tla.Int32).to(
+                            tla.Float32, cast_none, mask
+                        )
                         pos = tla.min(
                             pos,
                             tla.where(
@@ -209,9 +203,7 @@ def row_topk_kernel(
 
                     # Suppress all matching values in UB for the next rank.
                     for cm in tla.range(n_chunks):
-                        xc = tla.tile_view(
-                            ub_x, tla.make_shape(1, vl), tla.make_coord(0, cm)
-                        )
+                        xc = tla.tile_view(ub_x, tla.make_shape(1, vl), tla.make_coord(0, cm))
                         v3 = xc.load()
                         xc.store(
                             tla.where(
@@ -237,16 +229,10 @@ def row_topk_kernel(
                             mask=tail_mask,
                         )
                     # The next rank reads the same UB row after the vector stores.
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
-                tla.tile_view(ub_pv, tla.make_shape(1, vl), tla.make_coord(0, 0)).store(
-                    packed_v
-                )
-                tla.tile_view(ub_pi, tla.make_shape(1, vl), tla.make_coord(0, 0)).store(
-                    packed_i
-                )
+                tla.tile_view(ub_pv, tla.make_shape(1, vl), tla.make_coord(0, 0)).store(packed_v)
+                tla.tile_view(ub_pi, tla.make_shape(1, vl), tla.make_coord(0, 0)).store(packed_i)
 
             output_slot.unlock(pipe=tla.pipes.VECTOR)
             input_slot.unlock(pipe=tla.pipes.VECTOR)

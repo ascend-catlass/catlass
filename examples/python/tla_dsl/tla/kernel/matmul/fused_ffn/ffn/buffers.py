@@ -103,9 +103,7 @@ def allocate_gemm_pingpong(
         # Exact 512 KiB ping-pong leaves no room for allocate(512) rounding.
         # Legacy seq ``(Ea, tk=1, Eb)``: keep single; stages carve ping-pong.
         l1_single = tla.const_expr(
-            _tiling.l1_tk == 1
-            or 2 * (l1_elems_a + l1_elems_b) * _L1_DTYPE_BYTES
-            > (_L1_BYTES - _L1_FIT_MARGIN)
+            _tiling.l1_tk == 1 or 2 * (l1_elems_a + l1_elems_b) * _L1_DTYPE_BYTES > (_L1_BYTES - _L1_FIT_MARGIN)
         )
         l1a0_ptr = tla.allocate(l1_elems_a, dtype_a, tla.AddressSpace.l1, 512)
         l1a1_ptr = l1a0_ptr
@@ -123,8 +121,7 @@ def allocate_gemm_pingpong(
     l0_a_elems = _tiling.l0_tm * _tiling.l0_tk
     l0_b_elems = _tiling.l0_tk * _tiling.l0_tn
     l0_single = tla.const_expr(
-        2 * l0_a_elems * _L0_DTYPE_BYTES > _L0AB_BYTES
-        or 2 * l0_b_elems * _L0_DTYPE_BYTES > _L0AB_BYTES
+        2 * l0_a_elems * _L0_DTYPE_BYTES > _L0AB_BYTES or 2 * l0_b_elems * _L0_DTYPE_BYTES > _L0AB_BYTES
     )
     if tla.const_expr(not l0_single):
         l0a0_ptr = tla.allocate(_HALF_L0_ELEMS * 2, dtype_a, tla.AddressSpace.l0a, 512)
@@ -136,9 +133,7 @@ def allocate_gemm_pingpong(
         l0a1_ptr = l0a0_ptr
         l0b0_ptr = tla.allocate(l0_b_elems, dtype_b, tla.AddressSpace.l0b, 512)
         l0b1_ptr = l0b0_ptr
-    l0c_slot = (
-        L0C_ELEMS if tla.const_expr(L0C_ELEMS > 0) else _tiling.l0_tm * _tiling.l0_tn
-    )
+    l0c_slot = L0C_ELEMS if tla.const_expr(L0C_ELEMS > 0) else _tiling.l0_tm * _tiling.l0_tn
     # CPP HALF_L0C pingpong: two slots when dbL0C=2 (tile×2 ≤ L0C).
     l0c_n = l0c_slot * L0C_DB if tla.const_expr(L0C_DB > 1) else l0c_slot
     l0c_ptr = tla.allocate(l0c_n, tla.Float32, tla.AddressSpace.l0c, 1024)
@@ -149,9 +144,7 @@ def allocate_gemm_pingpong(
         _bias_db = BIAS_L1_ELEMS * 2
         if tla.const_expr(_tiling.l1_tk == 1 and _tiling.l1_tn == 0):
             # Tail of unified pool: fp16 elems → fp32 view (×2 per slot, ×2 DB).
-            l1_bias_ptr = tla.recast_ptr(
-                l1a0_ptr + (_tiling.l1_tm - _bias_as_a), dtype=tla.Float32
-            )
+            l1_bias_ptr = tla.recast_ptr(l1a0_ptr + (_tiling.l1_tm - _bias_as_a), dtype=tla.Float32)
         else:
             l1_bias_ptr = tla.allocate(_bias_db, tla.Float32, tla.AddressSpace.l1, 512)
         l0_bias_ptr = tla.allocate(_bias_db, tla.Float32, tla.AddressSpace.biasbuf, 512)
@@ -383,15 +376,12 @@ def _merge_tiling_seq_capacity(a: TilingParams, b: TilingParams) -> TilingParams
     allocates one blob; stages carve. Prefer both-dual → up-dual → dn-dual
     → both-single. Returns ``None`` if either stage alone exceeds L1.
     """
-    from ffn.tiling import _L1_DTYPE_BYTES, _L1_FIT_MARGIN, l1_single_bytes
+    from ffn.tiling import _L1_DTYPE_BYTES, l1_single_bytes
 
     if l1_single_bytes(int(a.l1_tm), int(a.l1_tn), int(a.l1_tk)) > _L1_BYTES:
         return None
     dn_full = int(getattr(b, "full_load", 0) or 0) in (1, 2)
-    if (
-        not dn_full
-        and l1_single_bytes(int(b.l1_tm), int(b.l1_tn), int(b.l1_tk)) > _L1_BYTES
-    ):
+    if not dn_full and l1_single_bytes(int(b.l1_tm), int(b.l1_tn), int(b.l1_tk)) > _L1_BYTES:
         return None
     if dn_full and down_full_l1_elems(b) * _L1_DTYPE_BYTES > _L1_BYTES:
         return None
@@ -505,9 +495,7 @@ def share_tilings(
     if balance and m is not None and h is not None and n is not None:
         from ffn.tiling import balance_syncall_tilings
 
-        up_c, down_c = balance_syncall_tilings(
-            int(m), int(h), int(n), up_c, down_c, target_bd=int(target_bd)
-        )
+        up_c, down_c = balance_syncall_tilings(int(m), int(h), int(n), up_c, down_c, target_bd=int(target_bd))
     if down_k is not None and int(down_c.l1_tk) < int(down_k):
         down_c = _shrink_stage_tk_for_l1_split(down_c, buf)
     return up_c, down_c, buf

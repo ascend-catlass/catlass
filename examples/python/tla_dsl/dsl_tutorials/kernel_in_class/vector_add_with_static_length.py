@@ -23,15 +23,13 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import catlass.tla as tla
-from catlass.tla.runtime import from_dlpack
+import catlass.tla as tla  # noqa: E402
+from catlass.tla.runtime import from_dlpack  # noqa: E402
 
 VL_ELE = 64
 
@@ -41,9 +39,7 @@ class VectorAddWithStaticLength:
 
     def __init__(self, n_ele: int, vl_ele: int = VL_ELE) -> None:
         if n_ele <= 0 or n_ele % vl_ele:
-            raise ValueError(
-                f"n_ele={n_ele} must be a positive multiple of vl_ele={vl_ele}"
-            )
+            raise ValueError(f"n_ele={n_ele} must be a positive multiple of vl_ele={vl_ele}")
         self.n_ele = n_ele
         self.vl_ele = vl_ele
 
@@ -108,7 +104,7 @@ class VectorAddWithStaticLength:
 
 def main() -> int:
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     from helpers import compare, get_block_num
 
@@ -117,9 +113,7 @@ def main() -> int:
     block_num = get_block_num(-1, 0, kind="vector")
 
     def bind(buf):
-        return from_dlpack(
-            buf.contiguous(), layout_tag=tla.arch.RowMajor
-        ).mark_compact_shape_dynamic(0)
+        return from_dlpack(buf.contiguous(), layout_tag=tla.arch.RowMajor).mark_compact_shape_dynamic(0)
 
     ok = True
     for n_ele in (64, 384):

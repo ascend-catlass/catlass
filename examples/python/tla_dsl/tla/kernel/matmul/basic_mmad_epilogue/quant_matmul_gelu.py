@@ -13,22 +13,20 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
 
-from catlass.types import dtype_size_bytes
+from catlass.types import dtype_size_bytes  # noqa: E402
 
-from helpers import TilingParams, SwizzleParams, compute_ub_slot_elems
+from helpers import TilingParams, SwizzleParams, compute_ub_slot_elems  # noqa: E402
 
 # ---- kernel constants + @tla.kernel ----
 UB_SIZE = tla.arch.get_capacity_in_bytes(tla.AddressSpace.ub)
@@ -98,35 +96,17 @@ def quant_matmul_gelu_kernel(
     aic_finish_rv = tla.cross_flag("aic_finish_rv", mode=2)
 
     # ---- L1/L0/L0C allocates ----
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
 
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
 
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024
-    )
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024)
 
     # ---- UB allocates ----
     ub_acc_ptr0 = tla.allocate(UB_SLOT_ELEMS, DTYPE_GM_C, tla.AddressSpace.ub, 256)
@@ -143,13 +123,9 @@ def quant_matmul_gelu_kernel(
     total_blocks = grid_m * grid_n
     # Folded at compile time via _swizzle.SWIZZLE_DIRECTION (host-set).
     if tla.const_expr(_swizzle.SWIZZLE_DIRECTION == 0):
-        swizzle_tile_count = (
-            grid_m + _swizzle.SWIZZLE_OFFSET - 1
-        ) // _swizzle.SWIZZLE_OFFSET
+        swizzle_tile_count = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
     else:
-        swizzle_tile_count = (
-            grid_n + _swizzle.SWIZZLE_OFFSET - 1
-        ) // _swizzle.SWIZZLE_OFFSET
+        swizzle_tile_count = (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
 
     # ---- cast preset ----
     cast_i32_to_f32 = tla.params.CastParams(
@@ -169,18 +145,14 @@ def quant_matmul_gelu_kernel(
                 sat_mode=tla.params.SatMode.NOSAT,
                 round_mode=tla.params.RoundMode.CAST_ROUND,
             )
-        pack_store = tla.params.NormalStoreParams(
-            store_dist=tla.params.StoreDist.DIST_PACK_B32
-        )
+        pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
 
     # ---- cube: MN tile loop; K pingpong; FixPipe; handoff ----
     with tla.cube():
         l1_buf_idx = c0
         l0_buf_idx = c0
 
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for block_linear in block_range:
             # Map linear MN task id → (block_row, block_col) with swizzle (must stay in kernel AST).
             block_row = c0
@@ -193,16 +165,9 @@ def quant_matmul_gelu_kernel(
                     if swizzle_tile_idx != (swizzle_tile_count - 1)
                     else (grid_m - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
-                block_row = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_rows
-                )
+                block_row = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_rows
                 block_col = in_tile_idx // swizzle_n_rows
-                block_col = (
-                    (grid_n - block_col - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_col
-                )
+                block_col = (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
             else:
                 swizzle_tile_idx = block_linear // (_swizzle.SWIZZLE_OFFSET * grid_m)
                 in_tile_idx = block_linear % (_swizzle.SWIZZLE_OFFSET * grid_m)
@@ -212,21 +177,10 @@ def quant_matmul_gelu_kernel(
                     else (grid_n - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
                 block_row = in_tile_idx // swizzle_n_cols
-                block_col = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_cols
-                )
-                block_row = (
-                    (grid_m - block_row - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_row
-                )
-            gm_a_by_core = tla.tile_view(
-                gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0)
-            )
-            gm_b_by_core = tla.tile_view(
-                gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col)
-            )
+                block_col = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_cols
+                block_row = (grid_m - block_row - 1) if (swizzle_tile_idx % 2 == 1) else block_row
+            gm_a_by_core = tla.tile_view(gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0))
+            gm_b_by_core = tla.tile_view(gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col))
             gm_workspace_by_core = tla.tile_view(
                 gm_wks,
                 tla.make_shape(_tiling.l1_tm, _tiling.l1_tn),
@@ -253,12 +207,8 @@ def quant_matmul_gelu_kernel(
                     tla.make_coord(k_l1, c0),
                 )
 
-                l1_a = tla.make_tensor_like(
-                    l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1
-                )
-                l1_b = tla.make_tensor_like(
-                    l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1
-                )
+                l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1)
+                l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1)
                 if l1_buf_idx == c0:
                     mutex_l1a0.lock(pipe=tla.pipes.MTE2)
                 else:
@@ -294,12 +244,8 @@ def quant_matmul_gelu_kernel(
                         tla.make_coord(k_l0, c0),
                     )
 
-                    l0_a = tla.make_tensor_like(
-                        l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0
-                    )
-                    l0_b = tla.make_tensor_like(
-                        l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0
-                    )
+                    l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0)
+                    l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0)
                     if l0_buf_idx == c0:
                         mutex_l0a0.lock(pipe=tla.pipes.MTE1)
                     else:
@@ -378,9 +324,7 @@ def quant_matmul_gelu_kernel(
 
             # Notify AIV that this MN tile is ready in GM workspace; reverse every REVERSE_DEPTH tiles.
             tla.cross_core_set_flag(aic_finish, tla.pipes.FIX)
-            per_core_tile_idx = (
-                block_linear - tla.arch.block_idx()
-            ) // tla.arch.block_num()
+            per_core_tile_idx = (block_linear - tla.arch.block_idx()) // tla.arch.block_num()
             if (per_core_tile_idx + 1) % REVERSE_DEPTH == 0:
                 tla.cross_core_wait_flag(aic_finish_rv, tla.pipes.FIX)
 
@@ -389,9 +333,7 @@ def quant_matmul_gelu_kernel(
     # ---- vector: MN loop; load / compute / store epilogue ----
     with tla.vector():
         aiv_sub_idx = tla.arch.sub_block_idx()
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
 
         for block_linear in block_range:
             # Map linear MN task id → (block_row, block_col) with swizzle (must stay in kernel AST).
@@ -405,16 +347,9 @@ def quant_matmul_gelu_kernel(
                     if swizzle_tile_idx != (swizzle_tile_count - 1)
                     else (grid_m - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
-                block_row = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_rows
-                )
+                block_row = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_rows
                 block_col = in_tile_idx // swizzle_n_rows
-                block_col = (
-                    (grid_n - block_col - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_col
-                )
+                block_col = (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
             else:
                 swizzle_tile_idx = block_linear // (_swizzle.SWIZZLE_OFFSET * grid_m)
                 in_tile_idx = block_linear % (_swizzle.SWIZZLE_OFFSET * grid_m)
@@ -424,22 +359,13 @@ def quant_matmul_gelu_kernel(
                     else (grid_n - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
                 block_row = in_tile_idx // swizzle_n_cols
-                block_col = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_cols
-                )
-                block_row = (
-                    (grid_m - block_row - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_row
-                )
+                block_col = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_cols
+                block_row = (grid_m - block_row - 1) if (swizzle_tile_idx % 2 == 1) else block_row
 
             # Wait until AIC has written this tile to GM workspace (MTE2).
             # Every REVERSE_DEPTH tiles, set the reverse cross-core flag.
             tla.cross_core_wait_flag(aic_finish, tla.pipes.MTE2)
-            per_core_tile_idx = (
-                block_linear - tla.arch.block_idx()
-            ) // tla.arch.block_num()
+            per_core_tile_idx = (block_linear - tla.arch.block_idx()) // tla.arch.block_num()
             if (per_core_tile_idx + 1) % REVERSE_DEPTH == 0:
                 tla.cross_core_set_flag(aic_finish_rv, tla.pipes.MTE2)
 
@@ -503,12 +429,8 @@ def quant_matmul_gelu_kernel(
                         use_ub_stage1 = ub_stage_idx != c0
                     else:
                         use_ub_stage1 = False
-                    ub_acc = tla.make_tensor(
-                        ub_acc_ptr1 if use_ub_stage1 else ub_acc_ptr0, ub_layout
-                    )
-                    ub_result = tla.make_tensor(
-                        ub_out_ptr1 if use_ub_stage1 else ub_out_ptr0, ub_layout
-                    )
+                    ub_acc = tla.make_tensor(ub_acc_ptr1 if use_ub_stage1 else ub_acc_ptr0, ub_layout)
+                    ub_result = tla.make_tensor(ub_out_ptr1 if use_ub_stage1 else ub_out_ptr0, ub_layout)
 
                     # Load the accumulator, then compute into the output slot.
                     if use_ub_stage1:
@@ -544,26 +466,16 @@ def quant_matmul_gelu_kernel(
                                     tla.make_shape(REG_M, SIMD_LANES),
                                     tla.make_coord(row_i, col_j),
                                 )
-                                tail, remaining = tla.update_mask(
-                                    remaining, dtype=DTYPE_GM_C
-                                )
-                                xv = c_chunk.load().to(
-                                    tla.Float32, cast_i32_to_f32, mask=tail
-                                )
+                                tail, remaining = tla.update_mask(remaining, dtype=DTYPE_GM_C)
+                                xv = c_chunk.load().to(tla.Float32, cast_i32_to_f32, mask=tail)
                                 xv = tla.mul(xv, quant_scale, mask=tail)
                                 x3 = tla.mul(tla.mul(xv, xv, mask=tail), xv, mask=tail)
-                                inner = tla.add(
-                                    xv, tla.mul(x3, 0.044715, mask=tail), mask=tail
-                                )
-                                den = 1.0 + tla.exp(
-                                    tla.mul(inner, -1.59576912, mask=tail), mask=tail
-                                )
+                                inner = tla.add(xv, tla.mul(x3, 0.044715, mask=tail), mask=tail)
+                                den = 1.0 + tla.exp(tla.mul(inner, -1.59576912, mask=tail), mask=tail)
                                 out = tla.div(xv, den, mask=tail)
                                 if tla.const_expr(dtype_d != DTYPE_EPI):
                                     out = out.to(dtype_d, cast_to_gm_params, mask=tail)
-                                    store_tail, remaining_store = tla.update_mask(
-                                        remaining_store, dtype=dtype_d
-                                    )
+                                    store_tail, remaining_store = tla.update_mask(remaining_store, dtype=dtype_d)
                                     result_chunk.store(out, pack_store, mask=store_tail)
                                 else:
                                     result_chunk.store(out, mask=tail)
@@ -600,9 +512,7 @@ def quant_matmul_gelu_kernel(
                         )
                         tile_rows = gm_c_tile.origin_shape[0]
                         tile_cols = gm_c_tile.origin_shape[1]
-                        ub_row_stride = (
-                            (tile_cols + BYTE_PER_C0 - 1) // BYTE_PER_C0
-                        ) * BYTE_PER_C0
+                        ub_row_stride = ((tile_cols + BYTE_PER_C0 - 1) // BYTE_PER_C0) * BYTE_PER_C0
                         ub_layout = tla.make_layout(
                             tla.make_shape(tile_rows, tile_cols),
                             tla.make_stride(ub_row_stride, 1),
@@ -613,12 +523,8 @@ def quant_matmul_gelu_kernel(
                             use_ub_stage1 = ub_stage_idx != c0
                         else:
                             use_ub_stage1 = False
-                        ub_acc = tla.make_tensor(
-                            ub_acc_ptr1 if use_ub_stage1 else ub_acc_ptr0, ub_layout
-                        )
-                        ub_result = tla.make_tensor(
-                            ub_out_ptr1 if use_ub_stage1 else ub_out_ptr0, ub_layout
-                        )
+                        ub_acc = tla.make_tensor(ub_acc_ptr1 if use_ub_stage1 else ub_acc_ptr0, ub_layout)
+                        ub_result = tla.make_tensor(ub_out_ptr1 if use_ub_stage1 else ub_out_ptr0, ub_layout)
 
                         if use_ub_stage1:
                             mutex_ub_acc1.lock(pipe=tla.pipes.MTE2)
@@ -652,34 +558,20 @@ def quant_matmul_gelu_kernel(
                                         tla.make_shape(REG_M, SIMD_LANES),
                                         tla.make_coord(r_i, col_j),
                                     )
-                                    tail, remaining = tla.update_mask(
-                                        remaining, dtype=DTYPE_GM_C
-                                    )
-                                    xv = c_chunk.load().to(
-                                        tla.Float32, cast_i32_to_f32, mask=tail
-                                    )
+                                    tail, remaining = tla.update_mask(remaining, dtype=DTYPE_GM_C)
+                                    xv = c_chunk.load().to(tla.Float32, cast_i32_to_f32, mask=tail)
                                     xv = tla.mul(xv, quant_scale, mask=tail)
-                                    x3 = tla.mul(
-                                        tla.mul(xv, xv, mask=tail), xv, mask=tail
-                                    )
-                                    inner = tla.add(
-                                        xv, tla.mul(x3, 0.044715, mask=tail), mask=tail
-                                    )
+                                    x3 = tla.mul(tla.mul(xv, xv, mask=tail), xv, mask=tail)
+                                    inner = tla.add(xv, tla.mul(x3, 0.044715, mask=tail), mask=tail)
                                     den = 1.0 + tla.exp(
                                         tla.mul(inner, -1.59576912, mask=tail),
                                         mask=tail,
                                     )
                                     out = tla.div(xv, den, mask=tail)
                                     if tla.const_expr(dtype_d != DTYPE_EPI):
-                                        out = out.to(
-                                            dtype_d, cast_to_gm_params, mask=tail
-                                        )
-                                        store_tail, remaining_store = tla.update_mask(
-                                            remaining_store, dtype=dtype_d
-                                        )
-                                        result_chunk.store(
-                                            out, pack_store, mask=store_tail
-                                        )
+                                        out = out.to(dtype_d, cast_to_gm_params, mask=tail)
+                                        store_tail, remaining_store = tla.update_mask(remaining_store, dtype=dtype_d)
+                                        result_chunk.store(out, pack_store, mask=store_tail)
                                     else:
                                         result_chunk.store(out, mask=tail)
 
@@ -709,9 +601,7 @@ def quant_matmul_gelu_kernel(
 
 EXAMPLE_DIR = Path(__file__).resolve().parent
 DEFAULT_CACHE_DIR = EXAMPLE_DIR / "artifacts" / "runtime-cache"
-DESCRIPTION = (
-    "Quant matmul EVG gelu: D=gelu_tanh(dequant(A@B)) for int8 A/B; dynamic GM."
-)
+DESCRIPTION = "Quant matmul EVG gelu: D=gelu_tanh(dequant(A@B)) for int8 A/B; dynamic GM."
 
 
 def choose_tiling(m: int, n: int, cores: int, elem_bytes: int) -> TilingParams:
@@ -730,9 +620,7 @@ def choose_tiling(m: int, n: int, cores: int, elem_bytes: int) -> TilingParams:
     else:
         l0_tk = 64 if tm <= 128 else 32
         l1_tk = 128
-    return TilingParams(
-        l1_tm=tm, l1_tn=tn, l1_tk=l1_tk, l0_tm=tm, l0_tn=tn, l0_tk=l0_tk
-    )
+    return TilingParams(l1_tm=tm, l1_tn=tn, l1_tk=l1_tk, l0_tm=tm, l0_tn=tn, l0_tk=l0_tk)
 
 
 def _compute_ub_slots() -> tuple[int, int]:
@@ -784,10 +672,7 @@ def run(args: argparse.Namespace) -> int:
     _ub_slot_elements, _simd_lanes = _compute_ub_slots()
     block_num = get_block_num(args.block_num, args.device, kind="cube")
     tiling = choose_tiling(int(args.m), int(args.n), block_num, 1)
-    print(
-        f"tiling L1={tiling.l1_tm}x{tiling.l1_tn}x{tiling.l1_tk} "
-        f"L0={tiling.l0_tm}x{tiling.l0_tn}x{tiling.l0_tk}"
-    )
+    print(f"tiling L1={tiling.l1_tm}x{tiling.l1_tn}x{tiling.l1_tk} L0={tiling.l0_tm}x{tiling.l0_tn}x{tiling.l0_tk}")
     artifact = tla.compile(
         quant_matmul_gelu_kernel,
         a_tensor,
@@ -805,11 +690,7 @@ def run(args: argparse.Namespace) -> int:
         # The slots below divide the whole 256 KB, which only fits once the
         # compiler stops holding back its 8 KB reserve. The kernel does not spill,
         # so releasing the VF stack half is safe here.
-        options=(
-            "--npu-arch 3510"
-            " --cce-disable-asc-reserved-ubuf"
-            " --cce-disable-vf-stack-reserved-ubuf"
-        ),
+        options=("--npu-arch 3510 --cce-disable-asc-reserved-ubuf --cce-disable-vf-stack-reserved-ubuf"),
     )
     artifact(a_tensor, b_tensor, d_tensor, wks_tensor, quant_scale, block_num=block_num)
     torch.npu.synchronize()

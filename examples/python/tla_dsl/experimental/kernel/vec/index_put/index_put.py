@@ -130,15 +130,11 @@ def scatter_add_atomic_kernel(
     stage_ptr = tla.allocate(STAGE, tla.Float32, tla.AddressSpace.ub, 32)
     val_ub = tla.make_tensor(
         val_ptr,
-        tla.make_layout(
-            tla.make_shape(_BATCH), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-        ),
+        tla.make_layout(tla.make_shape(_BATCH), tla.make_stride(1), layoutTag=tla.arch.RowMajor),
     )
     stage = tla.make_tensor(
         stage_ptr,
-        tla.make_layout(
-            tla.make_shape(STAGE), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-        ),
+        tla.make_layout(tla.make_shape(STAGE), tla.make_stride(1), layoutTag=tla.arch.RowMajor),
     )
 
     with tla.vector():
@@ -148,9 +144,7 @@ def scatter_add_atomic_kernel(
             # first VECTOR unlock below also publishes this clear to MTE3.
             with tla.vec.func(mode="simd"):
                 for z in tla.range(STAGE // 64):
-                    tla.tile_view(stage, tla.make_shape(64), tla.make_coord(z)).store(
-                        tla.full(0.0, dtype=tla.Float32)
-                    )
+                    tla.tile_view(stage, tla.make_shape(64), tla.make_coord(z)).store(tla.full(0.0, dtype=tla.Float32))
 
             for bi in tla.range(CHUNK // _BATCH):
                 base = lo + bi * _BATCH
@@ -168,22 +162,16 @@ def scatter_add_atomic_kernel(
 
                 # Vector-produced atomic tiles: lane j -> slot j, lane 0.  The
                 # scatter's mask drops the padded tail, leaving those slots 0.
-                batch_stage = tla.tile_view(
-                    stage, tla.make_shape(_BATCH * _LANE), tla.make_coord(bi)
-                )
+                batch_stage = tla.tile_view(stage, tla.make_shape(_BATCH * _LANE), tla.make_coord(bi))
                 mutex_stage.lock(pipe=tla.pipes.VECTOR)
                 with tla.vec.func(mode="simd"):
-                    vv = tla.tile_view(
-                        val_ub, tla.make_shape(_BATCH), tla.make_coord(0)
-                    ).load()
+                    vv = tla.tile_view(val_ub, tla.make_shape(_BATCH), tla.make_coord(0)).load()
                     lane = tla.arange(base=0, dtype=tla.Int32)
                     offs = tla.mul(lane, tla.full(_LANE, dtype=tla.Int32))
                     gidx = tla.add(tla.full(base, dtype=tla.Int32), lane)
                     msk = tla.cmp(gidx, tla.full(m, dtype=tla.Int32), "lt")
                     tla.scatter(batch_stage, vv, offs.bitcast(tla.UInt32), mask=msk)
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_ALL, tla.params.MemType.VEC_ALL
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_ALL, tla.params.MemType.VEC_ALL)
                 mutex_stage.unlock(pipe=tla.pipes.VECTOR)
 
                 # One 4-byte atomic add per element, at out[index[i]].  The
@@ -195,17 +183,13 @@ def scatter_add_atomic_kernel(
                         if base + j < m:
                             k = gm_idx[base + j].to(tla.Int32)
                             tla.copy(
-                                tla.tile_view(
-                                    gm_out, tla.make_shape(1), tla.make_coord(k)
-                                ),
+                                tla.tile_view(gm_out, tla.make_shape(1), tla.make_coord(k)),
                                 tla.tile_view(
                                     stage,
                                     tla.make_shape(1),
                                     tla.make_coord(bi * _BATCH * _LANE + j * _LANE),
                                 ),
-                                tla.params.CopyUbToGmParams(
-                                    atomic_mode=tla.params.AtomicMode.ADD
-                                ),
+                                tla.params.CopyUbToGmParams(atomic_mode=tla.params.AtomicMode.ADD),
                             )
                 mutex_stage.unlock(pipe=tla.pipes.MTE3)
                 tla.pipe_barrier(tla.pipes.MTE3)
@@ -252,21 +236,15 @@ def scatter_add_atomic_pipe_kernel(
     stage_ptr = tla.allocate(STAGE, tla.Float32, tla.AddressSpace.ub, 32)
     val0 = tla.make_tensor(
         val0_ptr,
-        tla.make_layout(
-            tla.make_shape(_BATCH), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-        ),
+        tla.make_layout(tla.make_shape(_BATCH), tla.make_stride(1), layoutTag=tla.arch.RowMajor),
     )
     val1 = tla.make_tensor(
         val1_ptr,
-        tla.make_layout(
-            tla.make_shape(_BATCH), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-        ),
+        tla.make_layout(tla.make_shape(_BATCH), tla.make_stride(1), layoutTag=tla.arch.RowMajor),
     )
     stage = tla.make_tensor(
         stage_ptr,
-        tla.make_layout(
-            tla.make_shape(STAGE), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-        ),
+        tla.make_layout(tla.make_shape(STAGE), tla.make_stride(1), layoutTag=tla.arch.RowMajor),
     )
 
     with tla.vector():
@@ -275,9 +253,7 @@ def scatter_add_atomic_pipe_kernel(
             # the tile is copied whole, so the padding lanes are added as 0.
             with tla.vec.func(mode="simd"):
                 for z in tla.range(STAGE // 64):
-                    tla.tile_view(stage, tla.make_shape(64), tla.make_coord(z)).store(
-                        tla.full(0.0, dtype=tla.Float32)
-                    )
+                    tla.tile_view(stage, tla.make_shape(64), tla.make_coord(z)).store(tla.full(0.0, dtype=tla.Float32))
             for b2 in tla.range(CHUNK // (2 * _BATCH)):
                 bi = 2 * b2
                 base = lo + bi * _BATCH
@@ -300,24 +276,18 @@ def scatter_add_atomic_pipe_kernel(
                 mutex_val0.lock(pipe=tla.pipes.VECTOR)
                 mutex_stage0.lock(pipe=tla.pipes.VECTOR)
                 with tla.vec.func(mode="simd"):
-                    vv = tla.tile_view(
-                        val0, tla.make_shape(_BATCH), tla.make_coord(0)
-                    ).load()
+                    vv = tla.tile_view(val0, tla.make_shape(_BATCH), tla.make_coord(0)).load()
                     lane = tla.arange(base=0, dtype=tla.Int32)
                     offs = tla.mul(lane, tla.full(_LANE, dtype=tla.Int32))
                     gidx = tla.add(tla.full(base, dtype=tla.Int32), lane)
                     msk = tla.cmp(gidx, tla.full(m, dtype=tla.Int32), "lt")
                     tla.scatter(
-                        tla.tile_view(
-                            stage, tla.make_shape(_BATCH * _LANE), tla.make_coord(bi)
-                        ),
+                        tla.tile_view(stage, tla.make_shape(_BATCH * _LANE), tla.make_coord(bi)),
                         vv,
                         offs.bitcast(tla.UInt32),
                         mask=msk,
                     )
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_ALL, tla.params.MemType.VEC_ALL
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_ALL, tla.params.MemType.VEC_ALL)
                 mutex_stage0.unlock(pipe=tla.pipes.VECTOR)
                 mutex_val0.unlock(pipe=tla.pipes.VECTOR)
 
@@ -327,17 +297,13 @@ def scatter_add_atomic_pipe_kernel(
                         if base + j < m:
                             k = gm_idx[base + j].to(tla.Int32)
                             tla.copy(
-                                tla.tile_view(
-                                    gm_out, tla.make_shape(1), tla.make_coord(k)
-                                ),
+                                tla.tile_view(gm_out, tla.make_shape(1), tla.make_coord(k)),
                                 tla.tile_view(
                                     stage,
                                     tla.make_shape(1),
                                     tla.make_coord(bi * _BATCH * _LANE + j * _LANE),
                                 ),
-                                tla.params.CopyUbToGmParams(
-                                    atomic_mode=tla.params.AtomicMode.ADD
-                                ),
+                                tla.params.CopyUbToGmParams(atomic_mode=tla.params.AtomicMode.ADD),
                             )
                 mutex_stage0.unlock(pipe=tla.pipes.MTE3)
 
@@ -360,9 +326,7 @@ def scatter_add_atomic_pipe_kernel(
                 mutex_val1.lock(pipe=tla.pipes.VECTOR)
                 mutex_stage1.lock(pipe=tla.pipes.VECTOR)
                 with tla.vec.func(mode="simd"):
-                    vv1 = tla.tile_view(
-                        val1, tla.make_shape(_BATCH), tla.make_coord(0)
-                    ).load()
+                    vv1 = tla.tile_view(val1, tla.make_shape(_BATCH), tla.make_coord(0)).load()
                     lane1 = tla.arange(base=0, dtype=tla.Int32)
                     offs1 = tla.mul(lane1, tla.full(_LANE, dtype=tla.Int32))
                     gidx1 = tla.add(tla.full(base1, dtype=tla.Int32), lane1)
@@ -377,9 +341,7 @@ def scatter_add_atomic_pipe_kernel(
                         offs1.bitcast(tla.UInt32),
                         mask=msk1,
                     )
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_ALL, tla.params.MemType.VEC_ALL
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_ALL, tla.params.MemType.VEC_ALL)
                 mutex_stage1.unlock(pipe=tla.pipes.VECTOR)
                 mutex_val1.unlock(pipe=tla.pipes.VECTOR)
 
@@ -389,19 +351,13 @@ def scatter_add_atomic_pipe_kernel(
                         if base1 + j2 < m:
                             k2 = gm_idx[base1 + j2].to(tla.Int32)
                             tla.copy(
-                                tla.tile_view(
-                                    gm_out, tla.make_shape(1), tla.make_coord(k2)
-                                ),
+                                tla.tile_view(gm_out, tla.make_shape(1), tla.make_coord(k2)),
                                 tla.tile_view(
                                     stage,
                                     tla.make_shape(1),
-                                    tla.make_coord(
-                                        (bi + 1) * _BATCH * _LANE + j2 * _LANE
-                                    ),
+                                    tla.make_coord((bi + 1) * _BATCH * _LANE + j2 * _LANE),
                                 ),
-                                tla.params.CopyUbToGmParams(
-                                    atomic_mode=tla.params.AtomicMode.ADD
-                                ),
+                                tla.params.CopyUbToGmParams(atomic_mode=tla.params.AtomicMode.ADD),
                             )
                 mutex_stage1.unlock(pipe=tla.pipes.MTE3)
             tla.pipe_barrier(tla.pipes.MTE3)
@@ -446,9 +402,7 @@ def _vector_cores(index):
 
 
 def _bind(tensor):
-    ptr = tla.make_ptr(
-        _DTYPE[str(tensor.dtype)], int(tensor.data_ptr()), tla.AddressSpace.gm
-    )
+    ptr = tla.make_ptr(_DTYPE[str(tensor.dtype)], int(tensor.data_ptr()), tla.AddressSpace.gm)
     layout = tla.make_layout(
         tla.make_shape(tensor.numel()),
         tla.make_stride(1),
@@ -581,11 +535,7 @@ def run(x, index, values, accumulate=True):
     else:
         mp = m
     blocks, chunk, stage = _atomic_plan(mp, cores)
-    kernel = (
-        scatter_add_atomic_pipe_kernel
-        if chunk % (2 * _BATCH) == 0
-        else scatter_add_atomic_kernel
-    )
+    kernel = scatter_add_atomic_pipe_kernel if chunk % (2 * _BATCH) == 0 else scatter_add_atomic_kernel
     plan = _get_plan(
         ("add_atomic", chunk, idx.dtype, kernel.__name__),
         mp,

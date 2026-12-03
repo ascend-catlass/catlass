@@ -34,9 +34,7 @@ _KERNEL_DTYPE = tla.Float32
 _KERNEL_ELEMENT_BYTES = 4
 _KERNEL_SHAPE = (VECTOR_ELE,)
 _DEFAULT_SENTINEL: float | int = -7
-_UNARY_MODE: Literal["unmasked_unary", "masked_unary", "masked_abs", "masked_neg"] = (
-    "unmasked_unary"
-)
+_UNARY_MODE: Literal["unmasked_unary", "masked_unary", "masked_abs", "masked_neg"] = "unmasked_unary"
 _UNARY_OP: Callable[[Any], Any] | None = None
 _BATCH_OPS = ("exp", "exp", "exp", "exp")
 
@@ -205,15 +203,9 @@ def vector_unary_batch(
     block_idx = tla.arch.block_idx()
     x_gm = tla.tile_view(mem_x, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
     z_gm = tla.tile_view(mem_z, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
-    rlog_gm = tla.tile_view(
-        mem_rlog, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx)
-    )
-    rsqrt_gm = tla.tile_view(
-        mem_rsqrt, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx)
-    )
-    rabs_gm = tla.tile_view(
-        mem_rabs, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx)
-    )
+    rlog_gm = tla.tile_view(mem_rlog, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
+    rsqrt_gm = tla.tile_view(mem_rsqrt, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
+    rabs_gm = tla.tile_view(mem_rabs, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
     x_ub = _make_ub_tensor(x_gm)
     z_ub = _make_ub_tensor(z_gm)
     rlog_ub = _make_ub_tensor(rlog_gm)
@@ -234,21 +226,13 @@ def vector_unary_batch(
                 rabs_t = _chunk(rabs_ub, i)
                 tail, remaining = tla.update_mask(remaining, dtype=_KERNEL_DTYPE)
                 if block_idx == 0:
-                    _batch_unary_chunk(
-                        x_t, z_t, rlog_t, rsqrt_t, rabs_t, tail, _BATCH_OPS[0]
-                    )
+                    _batch_unary_chunk(x_t, z_t, rlog_t, rsqrt_t, rabs_t, tail, _BATCH_OPS[0])
                 elif block_idx == 1:
-                    _batch_unary_chunk(
-                        x_t, z_t, rlog_t, rsqrt_t, rabs_t, tail, _BATCH_OPS[1]
-                    )
+                    _batch_unary_chunk(x_t, z_t, rlog_t, rsqrt_t, rabs_t, tail, _BATCH_OPS[1])
                 elif block_idx == 2:
-                    _batch_unary_chunk(
-                        x_t, z_t, rlog_t, rsqrt_t, rabs_t, tail, _BATCH_OPS[2]
-                    )
+                    _batch_unary_chunk(x_t, z_t, rlog_t, rsqrt_t, rabs_t, tail, _BATCH_OPS[2])
                 else:
-                    _batch_unary_chunk(
-                        x_t, z_t, rlog_t, rsqrt_t, rabs_t, tail, _BATCH_OPS[3]
-                    )
+                    _batch_unary_chunk(x_t, z_t, rlog_t, rsqrt_t, rabs_t, tail, _BATCH_OPS[3])
         tla.set_flag(vec_done)
         tla.wait_flag(vec_done)
         if block_idx == 0:
@@ -328,9 +312,7 @@ def _expected_unary(op_name: str, x: Any) -> Any:
     raise AssertionError(op_name)
 
 
-def _pad_with_sentinel(
-    outputs: tuple[Any, ...], reference: Any, *, total: int = _KERNEL_OUTPUTS
-) -> tuple[Any, ...]:
+def _pad_with_sentinel(outputs: tuple[Any, ...], reference: Any, *, total: int = _KERNEL_OUTPUTS) -> tuple[Any, ...]:
     import torch
 
     padded = list(outputs)
@@ -354,10 +336,7 @@ def _is_unsupported_case(op_name: str, dtype_name: str) -> bool:
 
 def _print_skip(op_name: str, dtype_name: str, shape: tuple[int, ...]) -> None:
     if op_name == "masked_unary":
-        print(
-            f"skip op={op_name} dtype={dtype_name}: "
-            "masked float unary ops require f16 or f32"
-        )
+        print(f"skip op={op_name} dtype={dtype_name}: masked float unary ops require f16 or f32")
         return
     if op_name in _UNMASKED_UNARY_OPS:
         kind = _OPERATOR_SPECS[op_name]["kind"]
@@ -367,19 +346,11 @@ def _print_skip(op_name: str, dtype_name: str, shape: tuple[int, ...]) -> None:
             reason = f"bf16 {op_name} is not supported by AVE v{op_name} intrinsics"
         else:
             reason = "unsupported case"
-        print(
-            f"skip op={op_name} dtype={dtype_name} shape={shape_label(shape)}: {reason}"
-        )
+        print(f"skip op={op_name} dtype={dtype_name} shape={shape_label(shape)}: {reason}")
         return
     if op_name == "masked_neg":
-        reason = (
-            "bf16 neg is not supported by AVE vneg intrinsics"
-            if dtype_name == "bf16"
-            else "unsupported case"
-        )
-        print(
-            f"skip op={op_name} dtype={dtype_name} shape={shape_label(shape)}: {reason}"
-        )
+        reason = "bf16 neg is not supported by AVE vneg intrinsics" if dtype_name == "bf16" else "unsupported case"
+        print(f"skip op={op_name} dtype={dtype_name} shape={shape_label(shape)}: {reason}")
         return
     print(f"skip op={op_name} dtype={dtype_name} shape={shape_label(shape)}")
 
@@ -436,9 +407,7 @@ def _configure_batch(
 def _make_inputs(args: Any, dtype_name: str, torch: Any) -> tuple[Any, ...]:
     _, dtype, _ = _set_kernel_config(args.op, dtype_name, args.shape)
     device = "npu"
-    if args.op == "masked_unary" or (
-        args.op in _UNMASKED_UNARY_OPS and _OPERATOR_SPECS[args.op]["kind"] == "float"
-    ):
+    if args.op == "masked_unary" or (args.op in _UNMASKED_UNARY_OPS and _OPERATOR_SPECS[args.op]["kind"] == "float"):
         idx = torch.arange(VECTOR_ELE, dtype=torch.float32, device=device)
         return (((idx % 32.0) + 1.0).to(dtype),)
     arange = torch.arange(VECTOR_ELE, dtype=torch.int32, device=device)

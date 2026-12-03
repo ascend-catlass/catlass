@@ -21,12 +21,12 @@ for _p in (str(_EXAMPLE_DIR), str(_EXAMPLE_DIR / "host")):
     if _p not in sys.path:
         sys.path.append(_p)
 
-import catlass.tla as tla
-import torch
-import torch_npu
-from catlass.types import dtype_size_bytes
-from ffn.buffers import apply_streamk_tilings, share_tilings
-from ffn.config import (
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
+from catlass.types import dtype_size_bytes  # noqa: E402
+from ffn.buffers import apply_streamk_tilings, share_tilings  # noqa: E402
+from ffn.config import (  # noqa: E402
     BIAS_CUBE_BT,
     BIAS_NONE,
     DOWN_BASIC,
@@ -40,9 +40,9 @@ from ffn.config import (
     UP_L0C2UB,
     build_ffn_config,
 )
-from ffn.kernels.ffn_basic import ffn_basic_kernel
-from ffn.policies.act import parse_activation
-from ffn.stages.up_l0c2ub_silu import (
+from ffn.kernels.ffn_basic import ffn_basic_kernel  # noqa: E402
+from ffn.policies.act import parse_activation  # noqa: E402
+from ffn.stages.up_l0c2ub_silu import (  # noqa: E402
     EVG_UB_NODES,
     EVG_UB_STAGES,
     L0C_SIZE,
@@ -51,7 +51,7 @@ from ffn.stages.up_l0c2ub_silu import (
     swiglu_dual_ub_bytes,
     up_fixpipe_acc_elems,
 )
-from ffn.tiling import (
+from ffn.tiling import (  # noqa: E402
     choose_block_num,
     choose_ffn_host_tilings,
     choose_swizzle_down,
@@ -63,18 +63,14 @@ from ffn.tiling import (
     set_swiglu_up_tn,
     sk_workspace_elems,
 )
-from golden import golden_ffn
-from swiglu_pack import swiglu_simd_lanes
-from tensor_utils import compute_ub_slot_elems, create_tla_tensor, get_block_num
+from golden import golden_ffn  # noqa: E402
+from swiglu_pack import swiglu_simd_lanes  # noqa: E402
+from tensor_utils import compute_ub_slot_elems, create_tla_tensor, get_block_num  # noqa: E402
 
 # Host smoke = ATK ``mixed_tolerance_bm_v2`` (device-iso golden).
 _MIXED_TOL_V2 = {
-    torch.float16: dict(
-        rtol=1.0e-3, atol=1.0e-3, ratio=0.99, max_abs=1e-1, ulp_mult=32
-    ),
-    torch.bfloat16: dict(
-        rtol=7.8e-3, atol=7.8e-3, ratio=0.99, max_abs=1e-1, ulp_mult=32
-    ),
+    torch.float16: dict(rtol=1.0e-3, atol=1.0e-3, ratio=0.99, max_abs=1e-1, ulp_mult=32),
+    torch.bfloat16: dict(rtol=7.8e-3, atol=7.8e-3, ratio=0.99, max_abs=1e-1, ulp_mult=32),
 }
 
 VECTOR_ELE = 256
@@ -83,9 +79,7 @@ VECTOR_ELE = 256
 _CPP_MAX_AXIS = 65535
 
 
-def _spacing_towards_pos_inf(
-    remote_fp32: torch.Tensor, ulp_dtype: torch.dtype
-) -> torch.Tensor:
+def _spacing_towards_pos_inf(remote_fp32: torch.Tensor, ulp_dtype: torch.dtype) -> torch.Tensor:
     """ULP spacing in ``ulp_dtype`` (fp16/bf16), measured in fp32.
 
     ``nextafter`` must run on the target dtype; casting to fp32 first would
@@ -104,9 +98,7 @@ def _mixed_tolerance_bm_v2(y: torch.Tensor, ref: torch.Tensor) -> tuple[bool, fl
     yf = y.detach().cpu().float().reshape(-1)
     rf = ref.detach().cpu().float().reshape(-1)
     abs_err = (yf - rf).abs()
-    matched = float(
-        torch.isclose(yf, rf, rtol=thr["rtol"], atol=thr["atol"]).float().mean().item()
-    )
+    matched = float(torch.isclose(yf, rf, rtol=thr["rtol"], atol=thr["atol"]).float().mean().item())
     spacing = _spacing_towards_pos_inf(rf.reshape(y.shape), y.dtype).reshape(-1)
     soft = (abs_err <= thr["max_abs"]) | (abs_err <= thr["ulp_mult"] * spacing)
     ok = matched >= thr["ratio"] and bool(soft.all().item())
@@ -142,14 +134,7 @@ def _ub_slots(
     # L0C→UB FixPipe acc: per-slot × slots (dual = 2×tile-sized).
     n_slots = max(1, int(acc_slots))
     acc_bytes = int(acc_elems) * 4 * n_slots if acc_elems is not None else L0C_SIZE // 2
-    stages = (
-        1
-        if (
-            n_slots > 1
-            or (acc_elems is not None and int(acc_elems) > L0C_SIZE // 2 // 4)
-        )
-        else EVG_UB_STAGES
-    )
+    stages = 1 if (n_slots > 1 or (acc_elems is not None and int(acc_elems) > L0C_SIZE // 2 // 4)) else EVG_UB_STAGES
     budget = UB_SIZE - acc_bytes - max(0, int(sk_ub_reserve)) - 1024
     return (
         compute_ub_slot_elems(
@@ -202,9 +187,7 @@ def run_from_tensors(
 
     activation = str(activation).strip().lower()
     act_pol = parse_activation(activation)
-    layout_id = (
-        LAYOUT_CANONICAL if str(layout).lower() == "canonical" else LAYOUT_LINEAR
-    )
+    layout_id = LAYOUT_CANONICAL if str(layout).lower() == "canonical" else LAYOUT_LINEAR
     use_bias = bias1 is not None
     if use_bias != (bias2 is not None):
         raise ValueError("bias1 and bias2 must both be set or both be None")
@@ -229,30 +212,22 @@ def run_from_tensors(
     # Prefer w2's H: silu/gelu up_n==H; swiglu up_n==2H.
     if activation == "swiglu":
         if up_n != 2 * h_from_w2:
-            raise ValueError(
-                f"swiglu expects w1 out-dim=2H and w2 H; got up_n={up_n}, H={h_from_w2}"
-            )
+            raise ValueError(f"swiglu expects w1 out-dim=2H and w2 H; got up_n={up_n}, H={h_from_w2}")
         h = h_from_w2
     else:
         if up_n != h_from_w2:
-            raise ValueError(
-                f"{activation} expects w1 out-dim == w2 H; got {up_n} vs {h_from_w2}"
-            )
+            raise ValueError(f"{activation} expects w1 out-dim == w2 H; got {up_n} vs {h_from_w2}")
         h = h_from_w2
     up_n = int(act_pol.up_out_width(h))
     # CPP ACL rejects weight penultimate / GEMM K dims > 65535 (EZ1001).
     for _name, _dim in (("K", k), ("H", h), ("N", n), ("up_n", up_n)):
         if int(_dim) > _CPP_MAX_AXIS:
-            raise ValueError(
-                f"{_name}={_dim} exceeds CPP ACL max {_CPP_MAX_AXIS} (EZ1001)"
-            )
+            raise ValueError(f"{_name}={_dim} exceeds CPP ACL max {_CPP_MAX_AXIS} (EZ1001)")
     bias_mode = BIAS_CUBE_BT if use_bias else BIAS_NONE
     if use_bias:
         bias_torch_dtype = b1.dtype
         if int(b1.numel()) != int(up_n) or int(b2.numel()) != int(n):
-            raise ValueError(
-                f"bias shapes must be bias1[{up_n}], bias2[{n}]; got {tuple(b1.shape)}, {tuple(b2.shape)}"
-            )
+            raise ValueError(f"bias shapes must be bias1[{up_n}], bias2[{n}]; got {tuple(b1.shape)}, {tuple(b2.shape)}")
     else:
         bias_torch_dtype = torch.float32
 
@@ -280,13 +255,9 @@ def run_from_tensors(
     b1_up_dev = None
     b1_dev = b1
     if activation == "swiglu":
-        tiling_up, tiling_down = select_swiglu_tilings(
-            m, k, h, n, tiling_up, tiling_down, cube_max=cube_max
-        )
+        tiling_up, tiling_down = select_swiglu_tilings(m, k, h, n, tiling_up, tiling_down, cube_max=cube_max)
         if down_full == 0:
-            tiling_up, tiling_down, _ = share_tilings(
-                tiling_up, tiling_down, m=m, h=up_n, n=n, down_k=h, target_bd=1
-            )
+            tiling_up, tiling_down, _ = share_tilings(tiling_up, tiling_down, m=m, h=up_n, n=n, down_k=h, target_bd=1)
         swiglu_mode = resolve_swiglu_mode(tiling_up, force=swiglu_mode_force)
         if layout_id == LAYOUT_CANONICAL:
             raise ValueError("SwiGLU + Canonical is not supported")
@@ -320,9 +291,7 @@ def run_from_tensors(
             if down_full != 0:
                 tiling_up, tiling_down = tu, td
             else:
-                tiling_up, tiling_down, _ = share_tilings(
-                    tu, td, m=m, h=up_n, n=n, down_k=h
-                )
+                tiling_up, tiling_down, _ = share_tilings(tu, td, m=m, h=up_n, n=n, down_k=h)
             tiling_up = maybe_force_dual_full_l0_tk(tiling_up)
             w1_dev = w1[:h].contiguous()
             w1_up_dev = w1[h:].contiguous()
@@ -336,9 +305,7 @@ def run_from_tensors(
 
     use_sk = False
     if down_full == 0:
-        use_sk = prefer_down_streamk(
-            m, h, n, tiling_down, cube_max, activation, has_bias=use_bias
-        )
+        use_sk = prefer_down_streamk(m, h, n, tiling_down, cube_max, activation, has_bias=use_bias)
     m_run, n_run = int(m), int(n)
     b2_dev = b2
     if use_sk:
@@ -424,9 +391,7 @@ def run_from_tensors(
                 cube_max,
                 down_streamk=use_sk,
                 down_k=h,
-                swiglu_single_n_align32=(
-                    activation == "swiglu" and swiglu_mode == SWIGLU_SINGLE
-                ),
+                swiglu_single_n_align32=(activation == "swiglu" and swiglu_mode == SWIGLU_SINGLE),
                 has_bias=use_bias,
             )
         )
@@ -435,9 +400,7 @@ def run_from_tensors(
         sk_elems = sk_workspace_elems(bn, tiling_down)
         sk_ws = torch.zeros(int(bn) * 256, 256, dtype=torch.float32, device="cpu")
         if sk_ws.numel() != sk_elems:
-            raise ValueError(
-                f"StreamK workspace size mismatch: {sk_ws.numel()} != {sk_elems}"
-            )
+            raise ValueError(f"StreamK workspace size mismatch: {sk_ws.numel()} != {sk_elems}")
     else:
         sk_ws = torch.zeros(1, 1, dtype=torch.float32, device="cpu")
 
@@ -481,9 +444,7 @@ def run_from_tensors(
         if b1_up_dev is None:
             tb1_up = tb1
         else:
-            tb1_up = create_tla_tensor(
-                _bias_to_bt(b1_up_dev).contiguous().npu(), "vector"
-            )
+            tb1_up = create_tla_tensor(_bias_to_bt(b1_up_dev).contiguous().npu(), "vector")
         tb2 = create_tla_tensor(b2_bt, "vector")
     else:
         b1_dummy = torch.zeros(1, dtype=torch.float32, device="cpu").npu()
@@ -505,12 +466,8 @@ def run_from_tensors(
     acc_slots = 1
     if activation == "swiglu" and swiglu_mode == SWIGLU_DUAL:
         acc_slots = 2
-        acc_elems = up_fixpipe_acc_elems(
-            int(tiling_up.l0_tm), int(tiling_up.l0_tn), compact=True
-        )
-        dual_acc_bytes = swiglu_dual_ub_bytes(
-            int(tiling_up.l0_tm), int(tiling_up.l0_tn)
-        )
+        acc_elems = up_fixpipe_acc_elems(int(tiling_up.l0_tm), int(tiling_up.l0_tn), compact=True)
+        dual_acc_bytes = swiglu_dual_ub_bytes(int(tiling_up.l0_tm), int(tiling_up.l0_tn))
         if dual_acc_bytes + max(0, int(sk_ub)) + 1024 > int(UB_SIZE):
             raise ValueError(
                 "SwiGLU dual UB budget exceeded: "
@@ -662,9 +619,7 @@ def run_once(
     dtype = _dtype_map(dtype_name)
     act_pol = parse_activation(activation)
     up_n = act_pol.up_out_width(h)
-    layout_id = (
-        LAYOUT_CANONICAL if str(layout).lower() == "canonical" else LAYOUT_LINEAR
-    )
+    layout_id = LAYOUT_CANONICAL if str(layout).lower() == "canonical" else LAYOUT_LINEAR
     bdt = str(bias_dtype).lower()
     if bdt in ("same", "x"):
         bias_torch_dtype = dtype
@@ -745,11 +700,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    p = argparse.ArgumentParser(
-        description=(
-            "Fused FFN end-to-end example (Up Matmul + Act + SyncAll + Down Matmul)"
-        )
-    )
+    p = argparse.ArgumentParser(description=("Fused FFN end-to-end example (Up Matmul + Act + SyncAll + Down Matmul)"))
     p.add_argument("--device", type=int, default=0, help="NPU device id")
     p.add_argument("--m", type=int, default=128)
     p.add_argument("--k", type=int, default=256)

@@ -17,17 +17,15 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
+import argparse  # noqa: E402
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
 
 M_DIM = 64
 N_DIM = 64
@@ -60,18 +58,12 @@ def basic_mmad_ptr(lhs: tla.Tensor, rhs: tla.Tensor, out: tla.Tensor) -> None:
     with tla.cube():
         gm_a = tla.make_tensor(
             32 + lhs.ptr + 32 * K_DIM,
-            tla.make_layout(
-                tla.make_shape(L1_M_DIM, L1_K_DIM), tla.make_stride(K_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(L1_M_DIM, L1_K_DIM), tla.make_stride(K_DIM, 1)),
         )
-        gm_b = tla.tile_view(
-            rhs, tla.make_shape(L1_K_DIM, L1_N_DIM), tla.make_coord(1, 0)
-        )
+        gm_b = tla.tile_view(rhs, tla.make_shape(L1_K_DIM, L1_N_DIM), tla.make_coord(1, 0))
         gm_c = tla.make_tensor(
             out.ptr,
-            tla.make_layout(
-                tla.make_shape(L1_K_DIM, L1_N_DIM), tla.make_stride(L1_N_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(L1_K_DIM, L1_N_DIM), tla.make_stride(L1_N_DIM, 1)),
         )
         l1_a = tla.make_tensor_like(l1a_ptr, gm_a, tla.arch.zN)
         l1_b = tla.make_tensor_like(l1b_ptr, gm_b, tla.arch.zN)
@@ -81,12 +73,8 @@ def basic_mmad_ptr(lhs: tla.Tensor, rhs: tla.Tensor, out: tla.Tensor) -> None:
         tla.set_flag(l1_loaded)
         tla.wait_flag(l1_loaded)
 
-        l1_a_by_l0 = tla.tile_view(
-            l1_a, tla.make_shape(L1_M_DIM, L1_K_DIM), tla.make_coord(0, 0)
-        )
-        l1_b_by_l0 = tla.tile_view(
-            l1_b, tla.make_shape(L1_K_DIM, L1_N_DIM), tla.make_coord(0, 0)
-        )
+        l1_a_by_l0 = tla.tile_view(l1_a, tla.make_shape(L1_M_DIM, L1_K_DIM), tla.make_coord(0, 0))
+        l1_b_by_l0 = tla.tile_view(l1_b, tla.make_shape(L1_K_DIM, L1_N_DIM), tla.make_coord(0, 0))
         l0_a = tla.make_tensor_like(l0a_ptr, l1_a_by_l0, tla.arch.zN)
         l0_b = tla.make_tensor_like(l0b_ptr, l1_b_by_l0, tla.arch.nZ)
         l0_c = tla.make_tensor_like(l0c_ptr, gm_c, tla.arch.L0Clayout)
@@ -126,9 +114,7 @@ def run(args: argparse.Namespace) -> int:
     c = c.contiguous().npu()
     a_tensor = from_dlpack(a, layout_tag=tla.arch.RowMajor, origin_shape=(M_DIM, K_DIM))
     b_tensor = from_dlpack(b, layout_tag=tla.arch.RowMajor, origin_shape=(K_DIM, N_DIM))
-    c_tensor = from_dlpack(
-        c, layout_tag=tla.arch.RowMajor, origin_shape=(L1_M_DIM, L1_N_DIM)
-    )
+    c_tensor = from_dlpack(c, layout_tag=tla.arch.RowMajor, origin_shape=(L1_M_DIM, L1_N_DIM))
 
     artifact = tla.compile(
         basic_mmad_ptr,

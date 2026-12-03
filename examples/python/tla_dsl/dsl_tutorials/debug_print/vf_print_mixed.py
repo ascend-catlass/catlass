@@ -28,12 +28,8 @@ def vf_print_mixed(source: tla.Tensor, destination: tla.Tensor):
         tla.print(source, 4)
     with tla.vector():
         tile_index = tla.arch.block_idx() * 2 + tla.arch.sub_block_idx()
-        source_tile = tla.tile_view(
-            source, tla.make_shape(64), tla.make_coord(tile_index)
-        )
-        result_tile = tla.tile_view(
-            destination, tla.make_shape(64), tla.make_coord(tile_index)
-        )
+        source_tile = tla.tile_view(source, tla.make_shape(64), tla.make_coord(tile_index))
+        result_tile = tla.tile_view(destination, tla.make_shape(64), tla.make_coord(tile_index))
         source_ub = tla.make_tensor_like(source_ptr, source_tile, tla.arch.RowMajor)
         result_ub = tla.make_tensor_like(result_ptr, result_tile, tla.arch.RowMajor)
         tla.copy(source_ub, source_tile)
@@ -83,9 +79,7 @@ def _verify_mixed_print_output(
         if shape != ("4" if position == "REG" else "64"):
             raise RuntimeError(f"Unexpected VF shape: {output!r}")
         start = (key[0] * 2 + key[1]) * 64
-        if [float(value) for value in values.split(",")] != expected_values[
-            start : start + 4
-        ]:
+        if [float(value) for value in values.split(",")] != expected_values[start : start + 4]:
             raise RuntimeError(f"Unexpected VF values: {output!r}")
     for block in range(block_num):
         if output.count(f"cube_block={block}\n") != 1:
@@ -105,9 +99,7 @@ def _verify_mixed_print_output(
         raise RuntimeError(f"Unexpected AIV GM record count: {output!r}")
     for block, subblock, values in native_gm:
         start = (int(block) * 2 + int(subblock)) * 64
-        if [float(value) for value in values.split(",")] != source_values[
-            start : start + 4
-        ]:
+        if [float(value) for value in values.split(",")] != source_values[start : start + 4]:
             raise RuntimeError(f"Unexpected AIV GM values: {output!r}")
     if output.count("position=GM") != block_num * 3:
         raise RuntimeError(f"Unexpected GM record count: {output!r}")
@@ -125,9 +117,7 @@ def _verify_mixed_print_output(
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Print both AIV subblocks of mixed Cube+Vector kernels."
-    )
+    parser = argparse.ArgumentParser(description="Print both AIV subblocks of mixed Cube+Vector kernels.")
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--device", type=int)
     parser.add_argument("--block-num", type=int, choices=(1, 2), default=2)
@@ -142,9 +132,7 @@ def main() -> None:
         origin_shape=(elements,),
         layout_tag=tla.arch.RowMajor,
     )
-    compiled = vf_print_mixed.compile(
-        type_args=(tensor, tensor), options="--npu-arch 3510"
-    )
+    compiled = vf_print_mixed.compile(type_args=(tensor, tensor), options="--npu-arch 3510")
     print(f"kernel.o path={compiled.kernel_binary_path}")
     if not args.run:
         return
@@ -159,10 +147,7 @@ def main() -> None:
 
     torch.npu.set_device(args.device)
     for update in (0, 1):
-        source = (
-            torch.arange(elements, dtype=torch.float32, device=f"npu:{args.device}")
-            + update
-        )
+        source = torch.arange(elements, dtype=torch.float32, device=f"npu:{args.device}") + update
         destination = torch.empty_like(source)
         output = _capture_c_stdout(
             lambda: compiled(

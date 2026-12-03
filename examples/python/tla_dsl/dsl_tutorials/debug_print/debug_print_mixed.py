@@ -15,11 +15,9 @@ import ctypes
 import os
 import re
 import tempfile
-from pathlib import Path
 from typing import Callable
 
 import catlass.tla as tla
-import sys
 
 from debug_print import DTYPE_SPECS, _BLOCK_TAG_PREFIX
 
@@ -133,9 +131,7 @@ def _verify_mixed_debug_output(
     collapsed by a MIX-only guard.
     """
     framed = [
-        line
-        for line in output.splitlines()
-        if line.startswith("TLA printf:") and not _CANN_DIAGNOSTIC.fullmatch(line)
+        line for line in output.splitlines() if line.startswith("TLA printf:") and not _CANN_DIAGNOSTIC.fullmatch(line)
     ]
     expected_counts = {
         "cube": (1, 1, 0),
@@ -153,33 +149,21 @@ def _verify_mixed_debug_output(
         )
         matches = [pattern.fullmatch(line) for line in framed]
         cores = {match.group("core") for match in matches if match is not None}
-        if (
-            len(framed) != total
-            or any(match is None for match in matches)
-            or len(cores) != total
-        ):
-            raise RuntimeError(
-                f"expected {print_region} {dtype} records from {total} "
-                f"distinct cores; got {output!r}"
-            )
+        if len(framed) != total or any(match is None for match in matches) or len(cores) != total:
+            raise RuntimeError(f"expected {print_region} {dtype} records from {total} distinct cores; got {output!r}")
         if "malformed" in output or "no records captured" in output:
             raise RuntimeError(f"invalid mixed device debug output: {output!r}")
         return
 
     if dtype is None:
         expected = {
-            "cube": re.compile(
-                rf"^TLA printf: core=[0-9]+ block=0 {_BLOCK_TAG_PREFIX}x=-37$"
-            ),
+            "cube": re.compile(rf"^TLA printf: core=[0-9]+ block=0 {_BLOCK_TAG_PREFIX}x=-37$"),
             "vector": re.compile(
                 rf"^TLA printf: core=(?P<core>[0-9]+) block=0 "
                 rf"{_BLOCK_TAG_PREFIX}v=1\.250000$"
             ),
         }
-    matching = {
-        region: [line for line in framed if pattern.fullmatch(line)]
-        for region, pattern in expected.items()
-    }
+    matching = {region: [line for line in framed if pattern.fullmatch(line)] for region, pattern in expected.items()}
     vector_cores = set()
     for line in matching["vector"]:
         match = expected["vector"].fullmatch(line)
@@ -205,16 +189,14 @@ def dump_tlair(args: argparse.Namespace) -> str:
         dumps = []
         for dtype, spec in DTYPE_SPECS.items():
             scalar = getattr(tla, spec.scalar_type)(spec.value)
-            dumps.append(
-                f"// dtype={dtype}\n{_kernel(args).dump_mlir(type_args=(scalar,))}"
-            )
+            dumps.append(f"// dtype={dtype}\n{_kernel(args).dump_mlir(type_args=(scalar,))}")
         return "\n".join(dumps)
     return _kernel(args).dump_mlir(type_args=(tla.Float32(1.0), tla.Float32(0.25)))
 
 
 def run(args: argparse.Namespace) -> int:
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(args.device)
     kernel_paths = []
@@ -250,9 +232,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--dump-tlair", action="store_true")
     parser.add_argument("--all-dtypes", action="store_true")
     parser.add_argument("--device", type=int, default=0)
-    parser.add_argument(
-        "--print-region", choices=("cube", "vector", "both"), default="both"
-    )
+    parser.add_argument("--print-region", choices=("cube", "vector", "both"), default="both")
     return parser
 
 

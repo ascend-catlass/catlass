@@ -92,9 +92,7 @@ def multi_binary(
                     lt_chunk.store(la_chunk.load() * l_inter + le_chunk.load())
 
             # one operation outside the for loop -> chunk 2
-            t_chunk, inter, a_chunk, e_chunk, x_chunk = _chunk_compute(
-                a_ub, b_ub, c_ub, d_ub, e_ub, t_ub, x_ub, 2
-            )
+            t_chunk, inter, a_chunk, e_chunk, x_chunk = _chunk_compute(a_ub, b_ub, c_ub, d_ub, e_ub, t_ub, x_ub, 2)
             if block_idx == 0:
                 x_chunk.store(a_chunk.load() + inter - e_chunk.load())
             else:
@@ -112,27 +110,21 @@ def multi_binary(
                     jt_chunk.store(ja_chunk.load() * j_inter + je_chunk.load())
 
             # straight-line code again (outside any for loop) -> chunk 4
-            t_chunk, inter, a_chunk, e_chunk, x_chunk = _chunk_compute(
-                a_ub, b_ub, c_ub, d_ub, e_ub, t_ub, x_ub, 4
-            )
+            t_chunk, inter, a_chunk, e_chunk, x_chunk = _chunk_compute(a_ub, b_ub, c_ub, d_ub, e_ub, t_ub, x_ub, 4)
             if block_idx == 0:
                 x_chunk.store(a_chunk.load() + inter - e_chunk.load())
             else:
                 t_chunk.store(a_chunk.load() * inter + e_chunk.load())
 
             # straight-line -> chunk 5
-            t_chunk, inter, a_chunk, e_chunk, x_chunk = _chunk_compute(
-                a_ub, b_ub, c_ub, d_ub, e_ub, t_ub, x_ub, 5
-            )
+            t_chunk, inter, a_chunk, e_chunk, x_chunk = _chunk_compute(a_ub, b_ub, c_ub, d_ub, e_ub, t_ub, x_ub, 5)
             if block_idx == 0:
                 x_chunk.store(a_chunk.load() + inter - e_chunk.load())
             else:
                 t_chunk.store(a_chunk.load() * inter + e_chunk.load())
 
             # straight-line -> chunk 6
-            t_chunk, inter, a_chunk, e_chunk, x_chunk = _chunk_compute(
-                a_ub, b_ub, c_ub, d_ub, e_ub, t_ub, x_ub, 6
-            )
+            t_chunk, inter, a_chunk, e_chunk, x_chunk = _chunk_compute(a_ub, b_ub, c_ub, d_ub, e_ub, t_ub, x_ub, 6)
             if block_idx == 0:
                 x_chunk.store(a_chunk.load() + inter - e_chunk.load())
             else:

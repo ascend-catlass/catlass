@@ -17,9 +17,7 @@ _CAST_ACC_TO_OUT = tla.params.CastParams(
     sat_mode=tla.params.SatMode.NOSAT,
     round_mode=tla.params.RoundMode.CAST_ROUND,
 )
-_PACK_STORE = tla.params.NormalStoreParams(
-    store_dist=tla.params.StoreDist.DIST_PACK_B32
-)
+_PACK_STORE = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
 
 
 def _store_pack_b16(tile, yv, mask_f, mask_h, dtype_gm_c) -> None:
@@ -105,23 +103,13 @@ def swiglu_apply_vl_1d(
             mask_f = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
             mask_h = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float16)
             for r in tla.range(c0, rows, c1):
-                g_row = tla.tile_view(
-                    acc_1d, tla.make_shape(half_w), tla.make_coord(r * c2)
-                )
-                u_row = tla.tile_view(
-                    acc_1d, tla.make_shape(half_w), tla.make_coord(r * c2 + c1)
-                )
+                g_row = tla.tile_view(acc_1d, tla.make_shape(half_w), tla.make_coord(r * c2))
+                u_row = tla.tile_view(acc_1d, tla.make_shape(half_w), tla.make_coord(r * c2 + c1))
                 o_row = tla.tile_view(out_1d, tla.make_shape(half_w), tla.make_coord(r))
                 for vl_i in tla.range(c0, half_vl, c1):
-                    g_chunk = tla.tile_view(
-                        g_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                    )
-                    u_chunk = tla.tile_view(
-                        u_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                    )
-                    o_chunk = tla.tile_view(
-                        o_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                    )
+                    g_chunk = tla.tile_view(g_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
+                    u_chunk = tla.tile_view(u_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
+                    o_chunk = tla.tile_view(o_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
                     gv = g_chunk.load()
                     uv = u_chunk.load()
                     t = tla.mul(gv, -1.0, mask=mask_f)
@@ -130,15 +118,9 @@ def swiglu_apply_vl_1d(
                     t = tla.div(gv, t, mask=mask_f)
                     yv = tla.mul(t, uv, mask=mask_f)
                     _store_pack_b16(o_chunk, yv, mask_f, mask_h, dtype_gm_c)
-                g_tail = tla.tile_view(
-                    g_row, tla.make_shape(SIMD_LANES), tla.make_coord(half_vl)
-                )
-                u_tail = tla.tile_view(
-                    u_row, tla.make_shape(SIMD_LANES), tla.make_coord(half_vl)
-                )
-                o_tail = tla.tile_view(
-                    o_row, tla.make_shape(SIMD_LANES), tla.make_coord(half_vl)
-                )
+                g_tail = tla.tile_view(g_row, tla.make_shape(SIMD_LANES), tla.make_coord(half_vl))
+                u_tail = tla.tile_view(u_row, tla.make_shape(SIMD_LANES), tla.make_coord(half_vl))
+                o_tail = tla.tile_view(o_row, tla.make_shape(SIMD_LANES), tla.make_coord(half_vl))
                 rem_t = TAIL_LANES
                 tail_t, rem_t = tla.update_mask(rem_t, dtype=tla.Float32)
                 gv_t = g_tail.load()
@@ -166,23 +148,13 @@ def swiglu_apply_vl_1d(
             for r in tla.range(c0, rows, c1):
                 remaining = half_w
                 remaining_h = half_w * 2
-                g_row = tla.tile_view(
-                    acc_1d, tla.make_shape(half_w), tla.make_coord(r * c2)
-                )
-                u_row = tla.tile_view(
-                    acc_1d, tla.make_shape(half_w), tla.make_coord(r * c2 + c1)
-                )
+                g_row = tla.tile_view(acc_1d, tla.make_shape(half_w), tla.make_coord(r * c2))
+                u_row = tla.tile_view(acc_1d, tla.make_shape(half_w), tla.make_coord(r * c2 + c1))
                 o_row = tla.tile_view(out_1d, tla.make_shape(half_w), tla.make_coord(r))
                 for vl_i in tla.range(c0, n_vl_tail, c1):
-                    g_chunk = tla.tile_view(
-                        g_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                    )
-                    u_chunk = tla.tile_view(
-                        u_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                    )
-                    result_chunk = tla.tile_view(
-                        o_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                    )
+                    g_chunk = tla.tile_view(g_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
+                    u_chunk = tla.tile_view(u_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
+                    result_chunk = tla.tile_view(o_row, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
                     tail, remaining = tla.update_mask(remaining, dtype=tla.Float32)
                     gv = g_chunk.load()
                     uv = u_chunk.load()
@@ -192,9 +164,7 @@ def swiglu_apply_vl_1d(
                     t = tla.div(gv, t, mask=tail)
                     yv = tla.mul(t, uv, mask=tail)
                     if tla.const_expr(dtype_gm_c != tla.Float32):
-                        tail_h, remaining_h = tla.update_mask(
-                            remaining_h, dtype=tla.Float16
-                        )
+                        tail_h, remaining_h = tla.update_mask(remaining_h, dtype=tla.Float16)
                         result_chunk.store(
                             yv.to(dtype_gm_c, _CAST_ACC_TO_OUT, mask=tail),
                             _PACK_STORE,
@@ -219,9 +189,7 @@ def swiglu_apply_vl_2d(
     half_w = cols_padded // 2
     n_vl = (half_w + SIMD_LANES - 1) // SIMD_LANES
     aligned = (half_w % SIMD_LANES) == c0
-    gate_2d = tla.tile_view(
-        acc_2d, tla.make_shape(rows, half_w), tla.make_coord(c0, c0)
-    )
+    gate_2d = tla.tile_view(acc_2d, tla.make_shape(rows, half_w), tla.make_coord(c0, c0))
     up_2d = tla.tile_view(acc_2d, tla.make_shape(rows, half_w), tla.make_coord(c0, c1))
     with tla.vec.func(mode="simd"):
         if aligned:
@@ -282,9 +250,7 @@ def swiglu_apply_vl_2d(
                     t = tla.div(gv, t, mask=tail)
                     yv = tla.mul(t, uv, mask=tail)
                     if tla.const_expr(dtype_gm_c != tla.Float32):
-                        tail_h, remaining_h = tla.update_mask(
-                            remaining_h, dtype=tla.Float16
-                        )
+                        tail_h, remaining_h = tla.update_mask(remaining_h, dtype=tla.Float16)
                         result_chunk.store(
                             yv.to(dtype_gm_c, _CAST_ACC_TO_OUT, mask=tail),
                             _PACK_STORE,

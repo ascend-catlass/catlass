@@ -16,11 +16,9 @@ import argparse
 import re
 from contextlib import redirect_stdout
 from io import StringIO
-from pathlib import Path
 from typing import Any, Callable, NamedTuple
 
 import catlass.tla as tla
-import sys
 
 
 SOURCE_SHAPE = (8, 4)
@@ -64,9 +62,7 @@ DTYPE_SPECS = {
     "f32": _DTypeSpec("f32", "float32", "Float32", _FLOAT_VALUES),
     "i8": _DTypeSpec("i8", "int8", "Int8", _integer_values(-128, 127)),
     "i16": _DTypeSpec("i16", "int16", "Int16", _integer_values(-32768, 32767)),
-    "i32": _DTypeSpec(
-        "i32", "int32", "Int32", _integer_values(-2147483648, 2147483647)
-    ),
+    "i32": _DTypeSpec("i32", "int32", "Int32", _integer_values(-2147483648, 2147483647)),
     "u8": _DTypeSpec("u8", "uint8", "UInt8", _integer_values(0, 255)),
     "u16": _DTypeSpec("u16", "uint16", "UInt16", _integer_values(0, 65535)),
     "u32": _DTypeSpec("u32", "uint32", "UInt32", _integer_values(0, 4294967295)),
@@ -104,9 +100,7 @@ def _l1_shape(layout: Any, element_bytes: int) -> tuple[int, int]:
     return (c0_elements, L1_OUTER_DIMENSION)
 
 
-def _repeat_values(
-    values: tuple[float | int, ...], count: int
-) -> tuple[float | int, ...]:
+def _repeat_values(values: tuple[float | int, ...], count: int) -> tuple[float | int, ...]:
     repeats = (count + len(values) - 1) // len(values)
     return (values * repeats)[:count]
 
@@ -152,12 +146,8 @@ def _configure_l1_kernel(spec: _DTypeSpec) -> None:
     global _KERNEL_UNSIGNED
     _KERNEL_DTYPE = getattr(tla, spec.tla_dtype)
     _KERNEL_ELEMENT_BYTES = _ELEMENT_BYTES[spec.token]
-    _KERNEL_L1_COPY_DTYPE = (
-        _KERNEL_DTYPE if spec.token in ("f16", "f32", "i8") else tla.Int8
-    )
-    _KERNEL_L1_COPY_ELEMENT_BYTES = (
-        _KERNEL_ELEMENT_BYTES if spec.token in ("f16", "f32", "i8") else 1
-    )
+    _KERNEL_L1_COPY_DTYPE = _KERNEL_DTYPE if spec.token in ("f16", "f32", "i8") else tla.Int8
+    _KERNEL_L1_COPY_ELEMENT_BYTES = _KERNEL_ELEMENT_BYTES if spec.token in ("f16", "f32", "i8") else 1
     _KERNEL_UNSIGNED = spec.token.startswith("u")
 
 
@@ -182,9 +172,7 @@ def print_tensor_aiv_two_calls_kernel(value: tla.Tensor) -> None:
 
 
 @tla.kernel
-def print_tensor_aiv_dynamic_control_flow_kernel(
-    value: tla.Tensor, enabled: tla.Int32, repeats: tla.Int32
-) -> None:
+def print_tensor_aiv_dynamic_control_flow_kernel(value: tla.Tensor, enabled: tla.Int32, repeats: tla.Int32) -> None:
     """Print a tensor from runtime ``if`` and ``scf.for`` control flow.
 
     ``enabled`` deliberately permits an execution with no native print record;
@@ -197,9 +185,7 @@ def print_tensor_aiv_dynamic_control_flow_kernel(
 
 
 @tla.kernel
-def print_tensor_dynamic_aiv_kernel(
-    value: tla.Tensor, rows: tla.Int32, length: tla.Int32
-) -> None:
+def print_tensor_dynamic_aiv_kernel(value: tla.Tensor, rows: tla.Int32, length: tla.Int32) -> None:
     tensor = tla.make_tensor(value.ptr, _dynamic_row_major_layout(rows))
     with tla.vector():
         tla.print(tensor, length)
@@ -227,20 +213,14 @@ def print_tensor_ub_base_two_calls_kernel(value: tla.Tensor) -> None:
 
 @tla.kernel
 def print_tensor_ub_aligned_offset_kernel(value: tla.Tensor) -> None:
-    loaded, copy_ub, gm, print_ub = _prepare_ub_tensors(
-        value, 32 // _KERNEL_ELEMENT_BYTES
-    )
+    loaded, copy_ub, gm, print_ub = _prepare_ub_tensors(value, 32 // _KERNEL_ELEMENT_BYTES)
     with tla.vector():
         _print_ub_tensor(loaded, copy_ub, gm, print_ub, calls=1)
 
 
-def _prepare_ub_tensors(
-    value: tla.Tensor, element_offset: int
-) -> tuple[Any, Any, Any, Any]:
+def _prepare_ub_tensors(value: tla.Tensor, element_offset: int) -> tuple[Any, Any, Any, Any]:
     loaded = tla.flag("print_ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
-    allocation = tla.allocate(
-        32 + element_offset, _KERNEL_COPY_DTYPE, tla.AddressSpace.ub, 256
-    )
+    allocation = tla.allocate(32 + element_offset, _KERNEL_COPY_DTYPE, tla.AddressSpace.ub, 256)
     copy_ptr = allocation + element_offset
     gm_ptr = value.ptr
     print_ptr = copy_ptr
@@ -254,9 +234,7 @@ def _prepare_ub_tensors(
     return loaded, copy_ub, gm, print_ub
 
 
-def _print_ub_tensor(
-    loaded: Any, copy_ub: Any, gm: Any, print_ub: Any, *, calls: int
-) -> None:
+def _print_ub_tensor(loaded: Any, copy_ub: Any, gm: Any, print_ub: Any, *, calls: int) -> None:
     tla.copy(copy_ub, gm)
     tla.set_flag(loaded)
     tla.wait_flag(loaded)
@@ -266,9 +244,7 @@ def _print_ub_tensor(
 
 
 @tla.kernel
-def print_tensor_ub_dynamic_kernel(
-    value: tla.Tensor, rows: tla.Int32, length: tla.Int32
-) -> None:
+def print_tensor_ub_dynamic_kernel(value: tla.Tensor, rows: tla.Int32, length: tla.Int32) -> None:
     loaded = tla.flag("print_ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     ptr = tla.allocate(32, tla.Float32, tla.AddressSpace.ub, 256)
     copy_layout = _ub_row_major_layout()
@@ -282,9 +258,7 @@ def print_tensor_ub_dynamic_kernel(
         tla.print(dynamic_ub, length)
 
 
-def _make_l1_source(
-    value: tla.Tensor, layout: Any, dtype: Any, element_bytes: int
-) -> Any:
+def _make_l1_source(value: tla.Tensor, layout: Any, dtype: Any, element_bytes: int) -> Any:
     source_ptr = tla.recast_ptr(value.ptr, dtype=dtype)
     source_shape = _l1_shape(layout, element_bytes)
     if layout == tla.arch.zN:
@@ -301,9 +275,7 @@ def _make_l1_source(
     return tla.make_tensor(source_ptr, source_layout)
 
 
-def _prepare_l1_tensors(
-    value: tla.Tensor, layout: Any, byte_offset: int
-) -> tuple[Any, Any]:
+def _prepare_l1_tensors(value: tla.Tensor, layout: Any, byte_offset: int) -> tuple[Any, Any]:
     element_offset = byte_offset // _KERNEL_L1_COPY_ELEMENT_BYTES
     allocation_elements = (L1_OUTER_DIMENSION * 32) // _KERNEL_L1_COPY_ELEMENT_BYTES
     allocation = tla.allocate(
@@ -317,9 +289,7 @@ def _prepare_l1_tensors(
     return (
         tla.make_tensor_like(
             copy_ptr,
-            _make_l1_source(
-                value, layout, _KERNEL_L1_COPY_DTYPE, _KERNEL_L1_COPY_ELEMENT_BYTES
-            ),
+            _make_l1_source(value, layout, _KERNEL_L1_COPY_DTYPE, _KERNEL_L1_COPY_ELEMENT_BYTES),
             layout,
         ),
         tla.make_tensor_like(
@@ -359,17 +329,11 @@ def _print_l1(
 ) -> None:
     loaded = tla.flag("print_l1_loaded", tla.pipes.MTE2, tla.pipes.MTE1)
     copy_l1, print_l1 = _prepare_l1_tensors(value, layout, 0)
-    source = _make_l1_source(
-        value, layout, _KERNEL_L1_COPY_DTYPE, _KERNEL_L1_COPY_ELEMENT_BYTES
-    )
+    source = _make_l1_source(value, layout, _KERNEL_L1_COPY_DTYPE, _KERNEL_L1_COPY_ELEMENT_BYTES)
     with tla.cube():
         if outer_coord:
-            copy_l1 = _l1_tile(
-                copy_l1, layout, outer_coord, _KERNEL_L1_COPY_ELEMENT_BYTES
-            )
-            source = _l1_tile(
-                source, layout, outer_coord, _KERNEL_L1_COPY_ELEMENT_BYTES
-            )
+            copy_l1 = _l1_tile(copy_l1, layout, outer_coord, _KERNEL_L1_COPY_ELEMENT_BYTES)
+            source = _l1_tile(source, layout, outer_coord, _KERNEL_L1_COPY_ELEMENT_BYTES)
             print_l1 = _l1_tile(print_l1, layout, outer_coord)
         tla.copy(copy_l1, source)
         tla.set_flag(loaded)
@@ -409,18 +373,10 @@ def _print_l0c(
     l0_loaded = tla.flag("print_l0c_l0_loaded", tla.pipes.MTE1, tla.pipes.CUBE)
     mm_completed = tla.flag("print_l0c_mmad_done", tla.pipes.CUBE, tla.pipes.FIX)
     element_count = dimension * dimension
-    l1a_ptr = tla.allocate(
-        element_count, _KERNEL_L0C_INPUT_DTYPE, tla.AddressSpace.l1, 512
-    )
-    l1b_ptr = tla.allocate(
-        element_count, _KERNEL_L0C_INPUT_DTYPE, tla.AddressSpace.l1, 512
-    )
-    l0a_ptr = tla.allocate(
-        element_count, _KERNEL_L0C_INPUT_DTYPE, tla.AddressSpace.l0a, 512
-    )
-    l0b_ptr = tla.allocate(
-        element_count, _KERNEL_L0C_INPUT_DTYPE, tla.AddressSpace.l0b, 512
-    )
+    l1a_ptr = tla.allocate(element_count, _KERNEL_L0C_INPUT_DTYPE, tla.AddressSpace.l1, 512)
+    l1b_ptr = tla.allocate(element_count, _KERNEL_L0C_INPUT_DTYPE, tla.AddressSpace.l1, 512)
+    l0a_ptr = tla.allocate(element_count, _KERNEL_L0C_INPUT_DTYPE, tla.AddressSpace.l0a, 512)
+    l0b_ptr = tla.allocate(element_count, _KERNEL_L0C_INPUT_DTYPE, tla.AddressSpace.l0b, 512)
     l0c_allocation = tla.allocate(
         element_count + element_offset,
         _KERNEL_L0C_ACC_DTYPE,
@@ -501,13 +457,9 @@ def _kernel(args: argparse.Namespace) -> Callable[..., None]:
         return print_tensor_l1_kernel
     if args.case == "dynamic-control-flow":
         if args.storage != "gm":
-            raise tla.TlaExecutionError(
-                "dynamic-control-flow tensor tla.print requires GM storage"
-            )
+            raise tla.TlaExecutionError("dynamic-control-flow tensor tla.print requires GM storage")
         if args.calls != 1:
-            raise tla.TlaExecutionError(
-                "the dynamic-control-flow case supports one static print site"
-            )
+            raise tla.TlaExecutionError("the dynamic-control-flow case supports one static print site")
         return print_tensor_aiv_dynamic_control_flow_kernel
     if args.storage == "ub":
         kernels = {
@@ -519,9 +471,7 @@ def _kernel(args: argparse.Namespace) -> Callable[..., None]:
         try:
             return kernels[(args.case, args.calls)]
         except KeyError as exc:
-            raise tla.TlaExecutionError(
-                "unsupported UB tensor case/call combination"
-            ) from exc
+            raise tla.TlaExecutionError("unsupported UB tensor case/call combination") from exc
     if args.case == "capacity":
         if args.calls != 1:
             raise tla.TlaExecutionError("the capacity case supports one call")
@@ -537,9 +487,7 @@ def _kernel(args: argparse.Namespace) -> Callable[..., None]:
     try:
         return kernels[args.calls]
     except KeyError as exc:
-        raise tla.TlaExecutionError(
-            "tensor tla.print example supports --calls 1 or 2"
-        ) from exc
+        raise tla.TlaExecutionError("tensor tla.print example supports --calls 1 or 2") from exc
 
 
 def _format_record(
@@ -566,11 +514,7 @@ def _format_record(
 
 
 def _public_records(output: str) -> list[str]:
-    return [
-        line.strip()
-        for line in output.splitlines()
-        if line.strip().startswith("tla.print ")
-    ]
+    return [line.strip() for line in output.splitlines() if line.strip().startswith("tla.print ")]
 
 
 def _verify_public_output(
@@ -585,8 +529,7 @@ def _verify_public_output(
     records = _public_records(output)
     if records != [expected]:
         raise tla.TlaExecutionError(
-            "tensor tla.print native initialization or decoding failed: "
-            f"expected exactly {expected!r}, got {records!r}"
+            f"tensor tla.print native initialization or decoding failed: expected exactly {expected!r}, got {records!r}"
         )
     return expected
 
@@ -598,10 +541,7 @@ def _verify_multi_record_public_output(
     block_count: int,
     spec: _DTypeSpec = DTYPE_SPECS["f32"],
     values: tuple[float | int, ...] | list[float | int] | None = None,
-    values_by_identity: dict[
-        tuple[int, int, int | None], tuple[float | int, ...] | list[float | int]
-    ]
-    | None = None,
+    values_by_identity: dict[tuple[int, int, int | None], tuple[float | int, ...] | list[float | int]] | None = None,
     shape: tuple[int, ...] = SOURCE_SHAPE,
     first_count: int = 16,
     second_count: int | None = None,
@@ -615,10 +555,7 @@ def _verify_multi_record_public_output(
         set(values_by_identity)
         if values_by_identity is not None
         else {
-            (call, block, subblock)
-            for call in range(calls)
-            for block in range(block_count)
-            for subblock in subblocks
+            (call, block, subblock) for call in range(calls) for block in range(block_count) for subblock in subblocks
         }
     )
     seen: set[tuple[int, int, int | None]] = set()
@@ -630,28 +567,16 @@ def _verify_multi_record_public_output(
             record,
         )
         if match is None:
-            raise tla.TlaExecutionError(
-                f"tensor tla.print has malformed record {record!r}"
-            )
+            raise tla.TlaExecutionError(f"tensor tla.print has malformed record {record!r}")
         call = int(match.group(1))
         block = int(match.group(2))
         subblock = int(match.group(3)) if match.group(3) is not None else None
         identity = (call, block, subblock)
         if identity not in expected_identities or identity in seen:
-            raise tla.TlaExecutionError(
-                f"tensor tla.print has unexpected record identity {identity!r}"
-            )
+            raise tla.TlaExecutionError(f"tensor tla.print has unexpected record identity {identity!r}")
         seen.add(identity)
-        count = (
-            first_count
-            if call == 0
-            else (second_count if second_count is not None else first_count // 2)
-        )
-        identity_values = (
-            record_values
-            if values_by_identity is None
-            else values_by_identity[identity]
-        )
+        count = first_count if call == 0 else (second_count if second_count is not None else first_count // 2)
+        identity_values = record_values if values_by_identity is None else values_by_identity[identity]
         expected.append(
             _format_print_tensor_record(
                 identity_values[:count],
@@ -663,9 +588,7 @@ def _verify_multi_record_public_output(
             )
         )
     if seen != expected_identities or records != expected:
-        raise tla.TlaExecutionError(
-            f"tensor tla.print expected {expected_identities!r}, got {records!r}"
-        )
+        raise tla.TlaExecutionError(f"tensor tla.print expected {expected_identities!r}, got {records!r}")
     return "\n".join(expected)
 
 
@@ -687,8 +610,7 @@ def _verify_dynamic_control_flow_public_output(
     malformed = [record for record in records if record != expected]
     if malformed:
         raise tla.TlaExecutionError(
-            "dynamic-control-flow tensor tla.print has malformed record(s): "
-            f"expected {expected!r}, got {malformed!r}"
+            f"dynamic-control-flow tensor tla.print has malformed record(s): expected {expected!r}, got {malformed!r}"
         )
     return "\n".join(records)
 
@@ -702,14 +624,8 @@ def _make_external_unsigned_input(
 ) -> _RuntimeInput:
     import numpy as np
 
-    byte_view = np.asarray(
-        values, dtype=np.dtype(f"<u{_UNSIGNED_ITEMSIZE[spec.token]}")
-    ).view(np.uint8)
-    owner = (
-        torch.from_numpy(byte_view.copy())
-        .to(device="npu", dtype=torch.uint8)
-        .contiguous()
-    )
+    byte_view = np.asarray(values, dtype=np.dtype(f"<u{_UNSIGNED_ITEMSIZE[spec.token]}")).view(np.uint8)
+    owner = torch.from_numpy(byte_view.copy()).to(device="npu", dtype=torch.uint8).contiguous()
     # Unsigned element types without a native torch dtype: bind the byte buffer
     # via from_dlpack and rely on kernel/print paths that accept the storage view.
     value = tla.from_dlpack(
@@ -730,21 +646,13 @@ def _make_runtime_input(
     torch_dtype = getattr(torch, spec.torch_dtype, None)
     if torch_dtype is not None:
         try:
-            owner = (
-                torch.tensor(values, dtype=torch_dtype, device="npu")
-                .reshape(shape)
-                .contiguous()
-            )
-            return _RuntimeInput(
-                tla.from_dlpack(owner, layout_tag=tla.arch.RowMajor), owner
-            )
+            owner = torch.tensor(values, dtype=torch_dtype, device="npu").reshape(shape).contiguous()
+            return _RuntimeInput(tla.from_dlpack(owner, layout_tag=tla.arch.RowMajor), owner)
         except (AttributeError, RuntimeError, TypeError):
             if spec.token not in _UNSIGNED_ITEMSIZE:
                 raise
     if spec.token not in _UNSIGNED_ITEMSIZE:
-        raise tla.TlaExecutionError(
-            f"torch does not expose the required {spec.torch_dtype} dtype"
-        )
+        raise tla.TlaExecutionError(f"torch does not expose the required {spec.torch_dtype} dtype")
     return _make_external_unsigned_input(torch, spec, values=values, shape=shape)
 
 
@@ -756,18 +664,14 @@ def _compile(
     return tla.compile(kernel, *kernel_args, options="--npu-arch 3510")
 
 
-def _prepare_l1_source(
-    args: argparse.Namespace, torch: Any, spec: _DTypeSpec
-) -> tuple[Any, Any, list[float | int]]:
+def _prepare_l1_source(args: argparse.Namespace, torch: Any, spec: _DTypeSpec) -> tuple[Any, Any, list[float | int]]:
     import numpy as np
 
     typed_shape = _l1_shape(args.layout, _ELEMENT_BYTES[spec.token])
     copy_shape = _l1_shape(args.layout, _KERNEL_L1_COPY_ELEMENT_BYTES)
     typed_dtype = np.dtype(spec.torch_dtype)
     if args.case == "block-dependent":
-        typed = np.arange(typed_shape[0] * typed_shape[1], dtype=typed_dtype).reshape(
-            typed_shape
-        )
+        typed = np.arange(typed_shape[0] * typed_shape[1], dtype=typed_dtype).reshape(typed_shape)
     else:
         typed = np.asarray(
             _repeat_values(spec.values, typed_shape[0] * typed_shape[1]),
@@ -814,11 +718,7 @@ def _run_spec(args: argparse.Namespace, torch: Any, spec: _DTypeSpec) -> None:
         else (CAPACITY_SHAPE if args.case == "capacity" else SOURCE_SHAPE)
     )
     if args.case == "capacity":
-        source = (
-            torch.arange(CAPACITY_SHAPE[0], dtype=torch.float32, device="npu")
-            .reshape(CAPACITY_SHAPE)
-            .contiguous()
-        )
+        source = torch.arange(CAPACITY_SHAPE[0], dtype=torch.float32, device="npu").reshape(CAPACITY_SHAPE).contiguous()
         value = tla.from_dlpack(source, layout_tag=tla.arch.RowMajor)
         expected_values: list[float | int] = list(map(float, range(CAPACITY_SHAPE[0])))
     elif args.storage == "l0c":
@@ -828,10 +728,7 @@ def _run_spec(args: argparse.Namespace, torch: Any, spec: _DTypeSpec) -> None:
         input_dtype = torch.int8 if integer_view else torch.float32
         dimension = source_shape[0]
         lhs_source = torch.eye(dimension, dtype=input_dtype, device="npu")
-        rhs_values = (
-            torch.arange(dimension * dimension, dtype=torch.int32).reshape(source_shape)
-            % 64
-        )
+        rhs_values = torch.arange(dimension * dimension, dtype=torch.int32).reshape(source_shape) % 64
         rhs_source = rhs_values.to(dtype=input_dtype, device="npu").contiguous()
         lhs_value = tla.from_dlpack(lhs_source, layout_tag=tla.arch.RowMajor)
         rhs_value = tla.from_dlpack(rhs_source, layout_tag=tla.arch.RowMajor)
@@ -839,11 +736,7 @@ def _run_spec(args: argparse.Namespace, torch: Any, spec: _DTypeSpec) -> None:
         value = lhs_value
         second_value = rhs_value
         accumulator_dtype = np.int32 if integer_view else np.float32
-        expected_tile = (
-            rhs_values[16:32, :16]
-            if args.case == "larger-origin"
-            else rhs_values[:16, :16]
-        )
+        expected_tile = rhs_values[16:32, :16] if args.case == "larger-origin" else rhs_values[:16, :16]
         expected_values = (
             np.asarray(expected_tile.flatten().tolist(), dtype=accumulator_dtype)
             .view(np.dtype(spec.torch_dtype))[:256]
@@ -867,9 +760,7 @@ def _run_spec(args: argparse.Namespace, torch: Any, spec: _DTypeSpec) -> None:
             expected_values = source.flatten()[: len(spec.values)].tolist()
     if args.case == "dynamic-control-flow":
         kernel_args = (value, tla.Int32(args.enabled), tla.Int32(args.repeats))
-    elif (args.storage == "ub" and args.case == "dynamic") or (
-        args.storage == "gm" and args.dynamic_shape
-    ):
+    elif (args.storage == "ub" and args.case == "dynamic") or (args.storage == "gm" and args.dynamic_shape):
         kernel_args = (value, tla.Int32(SOURCE_SHAPE[0]), tla.Int32(16))
     else:
         kernel_args = (value, second_value) if args.storage == "l0c" else (value,)
@@ -933,11 +824,7 @@ def _run_spec(args: argparse.Namespace, torch: Any, spec: _DTypeSpec) -> None:
             spec=spec,
             values=expected_values,
             shape=output_shape,
-            first_count=256
-            if args.storage == "l0c"
-            else 8
-            if args.storage == "l1"
-            else 16,
+            first_count=256 if args.storage == "l0c" else 8 if args.storage == "l1" else 16,
             second_count=256 if args.storage == "l0c" else None,
             subblocks=(None,) if args.storage in ("l1", "l0c") else (0,),
         )
@@ -948,26 +835,14 @@ def _run_spec(args: argparse.Namespace, torch: Any, spec: _DTypeSpec) -> None:
 
 
 def run(args: argparse.Namespace) -> int:
-    if args.case == "capacity" and (
-        args.storage != "gm" or args.dynamic_shape or args.block_num != 1
+    if args.case == "capacity" and (args.storage != "gm" or args.dynamic_shape or args.block_num != 1):
+        raise tla.TlaExecutionError("the capacity case requires static GM printing with --block-num 1")
+    if args.layout == "column-major" and (args.storage != "gm" or args.case != "base" or args.dynamic_shape):
+        raise tla.TlaExecutionError("the column-major case requires static GM base printing")
+    if (args.case in ("capacity", "dynamic") or args.dynamic_shape or args.layout == "column-major") and (
+        args.all_dtypes or args.dtype != "f32"
     ):
-        raise tla.TlaExecutionError(
-            "the capacity case requires static GM printing with --block-num 1"
-        )
-    if args.layout == "column-major" and (
-        args.storage != "gm" or args.case != "base" or args.dynamic_shape
-    ):
-        raise tla.TlaExecutionError(
-            "the column-major case requires static GM base printing"
-        )
-    if (
-        args.case in ("capacity", "dynamic")
-        or args.dynamic_shape
-        or args.layout == "column-major"
-    ) and (args.all_dtypes or args.dtype != "f32"):
-        raise tla.TlaExecutionError(
-            "capacity, dynamic-shape, and column-major cases require --dtype f32"
-        )
+        raise tla.TlaExecutionError("capacity, dynamic-shape, and column-major cases require --dtype f32")
     if args.case == "dynamic-control-flow" and (
         args.storage != "gm"
         or args.dynamic_shape
@@ -992,12 +867,11 @@ def run(args: argparse.Namespace) -> int:
         or args.calls != 1
     ):
         raise tla.TlaExecutionError(
-            "the block-dependent case requires f32 zN L1 printing, "
-            "--block-num 2, and --calls 1"
+            "the block-dependent case requires f32 zN L1 printing, --block-num 2, and --calls 1"
         )
 
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(args.device)
     specs = DTYPE_SPECS.values() if args.all_dtypes else (DTYPE_SPECS[args.dtype],)

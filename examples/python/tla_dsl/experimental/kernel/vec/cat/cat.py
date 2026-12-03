@@ -109,9 +109,7 @@ def cat_dim0_kernel(
                 mutex_ub.lock(pipe=tla.pipes.MTE2)
                 tla.copy(
                     ub_rem,
-                    tla.make_tensor(
-                        gm_src.ptr + tla.Int64(n_units * FLAT_CHUNK), rem_lay
-                    ),
+                    tla.make_tensor(gm_src.ptr + tla.Int64(n_units * FLAT_CHUNK), rem_lay),
                 )
                 mutex_ub.unlock(pipe=tla.pipes.MTE2)
 
@@ -194,8 +192,7 @@ def cat_dim1_kernel(
                 tla.copy(
                     ub_row,
                     tla.make_tensor(
-                        gm_src.ptr
-                        + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(NS),
+                        gm_src.ptr + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(NS),
                         row_lay,
                     ),
                 )
@@ -204,9 +201,7 @@ def cat_dim1_kernel(
                 mutex_ub.lock(pipe=tla.pipes.MTE3)
                 tla.copy(
                     tla.make_tensor(
-                        gm_dst.ptr
-                        + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(NT)
-                        + tla.Int64(COL),
+                        gm_dst.ptr + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(NT) + tla.Int64(COL),
                         row_lay,
                     ),
                     ub_row,
@@ -432,9 +427,7 @@ def cat_dim1_3_kernel(
                     mutex_ub.lock(pipe=tla.pipes.MTE3)
                     tla.copy(
                         tla.make_tensor(
-                            gm_dst.ptr
-                            + row.to(tla.Int64) * tla.Int64(NT)
-                            + tla.Int64(COL0),
+                            gm_dst.ptr + row.to(tla.Int64) * tla.Int64(NT) + tla.Int64(COL0),
                             row0,
                         ),
                         ub_row0,
@@ -485,9 +478,7 @@ def cat_dim1_3_kernel(
                     mutex_ub.lock(pipe=tla.pipes.MTE3)
                     tla.copy(
                         tla.make_tensor(
-                            gm_dst.ptr
-                            + row.to(tla.Int64) * tla.Int64(NT)
-                            + tla.Int64(COL1),
+                            gm_dst.ptr + row.to(tla.Int64) * tla.Int64(NT) + tla.Int64(COL1),
                             row1,
                         ),
                         ub_row1,
@@ -538,9 +529,7 @@ def cat_dim1_3_kernel(
                     mutex_ub.lock(pipe=tla.pipes.MTE3)
                     tla.copy(
                         tla.make_tensor(
-                            gm_dst.ptr
-                            + row.to(tla.Int64) * tla.Int64(NT)
-                            + tla.Int64(COL2),
+                            gm_dst.ptr + row.to(tla.Int64) * tla.Int64(NT) + tla.Int64(COL2),
                             row2,
                         ),
                         ub_row2,
@@ -651,9 +640,7 @@ def _resolve_launcher(artifact):
 
         executor = artifact._get_executor()
         module = executor.jit_module
-        if getattr(module, "uses_scalar_print", False) or getattr(
-            module, "uses_tensor_print", False
-        ):
+        if getattr(module, "uses_scalar_print", False) or getattr(module, "uses_tensor_print", False):
             return None
         return (
             execution_mod,
@@ -707,9 +694,7 @@ def _make_launcher(artifact, tensors, block_num, stream):
                 0,
             )
             if ret:
-                raise RuntimeError(
-                    "acl.rt.launch_kernel_with_host_args failed: {}".format(ret)
-                )
+                raise RuntimeError("acl.rt.launch_kernel_with_host_args failed: {}".format(ret))
 
         # Keep the host buffer alive through the closure.
         direct_launch._host_buf = host_buf
@@ -745,18 +730,12 @@ def _launch(kernel, tensors, extra_args, key, device_index):
     if launch_plan is None:
         artifact = _COMPILED.get(compile_key)
         if artifact is None:
-            bound = tuple(
-                _bind(tensor, tensor.shape[0], tensor.shape[1]) for tensor in tensors
-            )
-            artifact = tla.compile(
-                kernel, *bound, *extra_args, options="--npu-arch 3510"
-            )
+            bound = tuple(_bind(tensor, tensor.shape[0], tensor.shape[1]) for tensor in tensors)
+            artifact = tla.compile(kernel, *bound, *extra_args, options="--npu-arch 3510")
             if len(_COMPILED) >= _MAX_PLANS:
                 _COMPILED.clear()
             _COMPILED[compile_key] = artifact
-        bound = tuple(
-            _bind(tensor, tensor.shape[0], tensor.shape[1]) for tensor in tensors
-        )
+        bound = tuple(_bind(tensor, tensor.shape[0], tensor.shape[1]) for tensor in tensors)
         block_num = _cores(device_index)
         launch_plan = {
             "artifact": artifact,
@@ -772,9 +751,7 @@ def _launch(kernel, tensors, extra_args, key, device_index):
     if launcher is not None:
         launcher()
     else:
-        launch_plan["artifact"](
-            *launch_plan["inputs"], block_num=launch_plan["block_num"], stream=stream
-        )
+        launch_plan["artifact"](*launch_plan["inputs"], block_num=launch_plan["block_num"], stream=stream)
     return launch_plan
 
 
@@ -783,15 +760,9 @@ def _launch_checked(kernel, tensors, extra_args, key, device_index):
     try:
         launch_plan = _launch(kernel, tensors, extra_args, key, device_index)
     except Exception as exc:
-        raise RuntimeError(
-            "{} failed for launch key {!r}".format(kernel.__name__, key)
-        ) from exc
+        raise RuntimeError("{} failed for launch key {!r}".format(kernel.__name__, key)) from exc
     if not isinstance(launch_plan, dict) or launch_plan.get("artifact") is None:
-        raise RuntimeError(
-            "{} returned an invalid launch plan for key {!r}".format(
-                kernel.__name__, key
-            )
-        )
+        raise RuntimeError("{} returned an invalid launch plan for key {!r}".format(kernel.__name__, key))
 
 
 def _remember_call_plan(call_key, rows, cols, device, device_index, empty):
@@ -827,9 +798,7 @@ def _remember_call_launch(call_key, stream, out, plan):
         return
     if len(_CALL_OUTPUTS) >= _MAX_CALL_OUTPUTS:
         _CALL_OUTPUTS.clear()
-    _CALL_OUTPUTS[(call_key, stream, out.data_ptr())] = _launcher_from_plan(
-        plan, stream
-    )
+    _CALL_OUTPUTS[(call_key, stream, out.data_ptr())] = _launcher_from_plan(plan, stream)
 
 
 def _choose_flat_chunk(total_elems, cores):
@@ -887,9 +856,7 @@ def cat(xs, dim=0):
         for x in xs:
             rows += x.shape[0]
         out = (
-            preallocated_out
-            if preallocated_out is not None
-            else _acquire_output(rows, n, device, device_index, stream)
+            preallocated_out if preallocated_out is not None else _acquire_output(rows, n, device, device_index, stream)
         )
         if rows == 0 or n == 0:
             _remember_call_plan(call_key, rows, n, device, device_index, True)
@@ -933,9 +900,7 @@ def cat(xs, dim=0):
     for x in xs:
         n_total += x.shape[1]
     out = (
-        preallocated_out
-        if preallocated_out is not None
-        else _acquire_output(m, n_total, device, device_index, stream)
+        preallocated_out if preallocated_out is not None else _acquire_output(m, n_total, device, device_index, stream)
     )
     if m == 0 or n_total == 0:
         _remember_call_plan(call_key, m, n_total, device, device_index, True)
@@ -946,11 +911,7 @@ def cat(xs, dim=0):
     col = 0
     for ns in widths:
         if ns > STAGE_ELEMS:
-            raise ValueError(
-                "cat(dim=1) supports row width <= {} elements, got {}".format(
-                    STAGE_ELEMS, ns
-                )
-            )
+            raise ValueError("cat(dim=1) supports row width <= {} elements, got {}".format(STAGE_ELEMS, ns))
         columns.append(col)
         col += ns
     cores = _cores(device_index)

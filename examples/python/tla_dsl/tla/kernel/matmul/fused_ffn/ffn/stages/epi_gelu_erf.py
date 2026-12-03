@@ -40,9 +40,7 @@ _CAST_ACC_TO_OUT = tla.params.CastParams(
     sat_mode=tla.params.SatMode.NOSAT,
     round_mode=tla.params.RoundMode.CAST_ROUND,
 )
-_PACK_STORE = tla.params.NormalStoreParams(
-    store_dist=tla.params.StoreDist.DIST_PACK_B32
-)
+_PACK_STORE = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
 
 
 def _gelu_erf_reg(xv, tail):
@@ -158,17 +156,13 @@ def gelu_apply_vl_1d(
             use_dual = tla.const_expr(_gelu_dual_enabled()) and ((n_vl_full % 2) == c0)
             if use_dual:
                 for vl_i in tla.range(c0, n_vl_full, 2):
-                    c0v = tla.tile_view(
-                        acc_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                    )
+                    c0v = tla.tile_view(acc_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
                     c1v = tla.tile_view(
                         acc_1d,
                         tla.make_shape(SIMD_LANES),
                         tla.make_coord(vl_i + c1),
                     )
-                    o0v = tla.tile_view(
-                        out_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                    )
+                    o0v = tla.tile_view(out_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
                     o1v = tla.tile_view(
                         out_1d,
                         tla.make_shape(SIMD_LANES),
@@ -187,12 +181,8 @@ def gelu_apply_vl_1d(
                         o1v.store(y1, mask=mask_f)
             else:
                 for vl_i in tla.range(c0, n_vl_full, c1):
-                    c_chunk = tla.tile_view(
-                        acc_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                    )
-                    result_chunk = tla.tile_view(
-                        out_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                    )
+                    c_chunk = tla.tile_view(acc_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
+                    result_chunk = tla.tile_view(out_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
                     xv = c_chunk.load()
                     yv = _gelu_erf_reg(xv, mask_f)
                     if tla.const_expr(dtype_gm_c != tla.Float32):
@@ -203,12 +193,8 @@ def gelu_apply_vl_1d(
         else:
             remaining = n_elems
             for vl_i in tla.range(c0, n_vl, c1):
-                c_chunk = tla.tile_view(
-                    acc_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                )
-                result_chunk = tla.tile_view(
-                    out_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i)
-                )
+                c_chunk = tla.tile_view(acc_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
+                result_chunk = tla.tile_view(out_1d, tla.make_shape(SIMD_LANES), tla.make_coord(vl_i))
                 # Capture f32 lane count for this VL before update_mask consumes it.
                 rem_before = remaining
                 tail, remaining = tla.update_mask(remaining, dtype=tla.Float32)
@@ -241,9 +227,7 @@ def gelu_apply_vl_2d(
         if aligned:
             mask_f = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
             mask_h = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float16)
-            use_dual = tla.const_expr(_gelu_dual_enabled()) and (
-                (n_simd_strips % 2) == c0
-            )
+            use_dual = tla.const_expr(_gelu_dual_enabled()) and ((n_simd_strips % 2) == c0)
             if use_dual:
                 for row_i in tla.range(c0, tile_rows, c1):
                     for col_j in tla.range(c0, n_simd_strips, 2):

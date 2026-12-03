@@ -51,28 +51,14 @@ def bitwise_ops(
 
     a_gm = tla.tile_view(mem_a, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
     b_gm = tla.tile_view(mem_b, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
-    mask_not_gm = tla.tile_view(
-        mem_mask_not, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-    )
-    mask_and_gm = tla.tile_view(
-        mem_mask_and, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-    )
-    mask_or_gm = tla.tile_view(
-        mem_mask_or, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-    )
-    mask_xor_gm = tla.tile_view(
-        mem_mask_xor, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-    )
-    reg_not_gm = tla.tile_view(
-        mem_reg_not, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-    )
-    reg_and_gm = tla.tile_view(
-        mem_reg_and, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-    )
+    mask_not_gm = tla.tile_view(mem_mask_not, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
+    mask_and_gm = tla.tile_view(mem_mask_and, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
+    mask_or_gm = tla.tile_view(mem_mask_or, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
+    mask_xor_gm = tla.tile_view(mem_mask_xor, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
+    reg_not_gm = tla.tile_view(mem_reg_not, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
+    reg_and_gm = tla.tile_view(mem_reg_and, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
     reg_or_gm = tla.tile_view(mem_reg_or, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
-    reg_xor_gm = tla.tile_view(
-        mem_reg_xor, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-    )
+    reg_xor_gm = tla.tile_view(mem_reg_xor, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
 
     a_ub = _make_ub_tensor(a_gm)
     b_ub = _make_ub_tensor(b_gm)

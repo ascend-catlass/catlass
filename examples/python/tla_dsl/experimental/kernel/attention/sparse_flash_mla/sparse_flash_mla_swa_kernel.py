@@ -88,7 +88,6 @@ def sparse_flash_mla_swa_kernel(
     is_batch_consistency: tla.Constexpr[int],  # F3：OT tiling key 第 7 位
     use_ptab: tla.Constexpr[int],  # F3：长序列逐任务标量表开关
 ) -> None:
-    c0 = 0
     c1 = 1
     c2 = 2
     dtype_in = q.ptr.dtype
@@ -226,7 +225,7 @@ def sparse_flash_mla_swa_kernel(
             pp_nt = ptab[_pb + 7]
             pp_vis = ptab[_pb + 8]
             pp_bbn = ptab[_pb + 9]
-            pp_goff = ptab[_pb + 10]
+            ptab[_pb + 10]
             nx_task = ptab[_pb + 11]
             any_after = ptab[_pb + 12]
             nx_done = any_after
@@ -250,7 +249,6 @@ def sparse_flash_mla_swa_kernel(
             pp_nt = 1
             pp_vis = KV_BLOCK
             pp_bbn = 1
-            pp_goff = 0
             nx_task = task0
             for ct in tla.range(task0, total_tasks, q_bn):
                 ct_tok = ct // g_split
@@ -318,7 +316,6 @@ def sparse_flash_mla_swa_kernel(
                         pp_nt = p_nt
                         pp_vis = p_vis
                         pp_bbn = p_bbn
-                        pp_goff = p_goff
                         p_task = ct
                         p_nt = ct_nt
                         p_vis = ct_vis
@@ -346,9 +343,7 @@ def sparse_flash_mla_swa_kernel(
         # 语境下挂死，见账本 R6；深度 1 与深度 2 的闸点相同，预取距离不变）。
         if g_k == 0:
             if num_tiles > 0:
-                load_q(
-                    sync, bufs, q, task, m, dtype_in, slot_a=q_slot_a, slot_b=q_slot_b
-                )
+                load_q(sync, bufs, q, task, m, dtype_in, slot_a=q_slot_a, slot_b=q_slot_b)
 
         # F6+闸门③④（OT swa_kernel_arch35.h:390-560 ProcessMainFlow，跨任务
         # 连续化）：body x = g_k+i 全局编号，tile x 的 stage0 在 body x、
@@ -507,14 +502,13 @@ def sparse_flash_mla_swa_kernel(
                     # BC 块内标量预初始化（前端规则）；bc=0 编译期消除。
                     tid_in_block1 = j1
                     is_first_base1 = j1 == 0
-                    reduce_block_id1 = j1
                     # F3 BC（Iter23 配对）：每个规约块首 tile 重灌 vec1 初值
                     # （OT ProcessVec1 :945-948 isFirstSoftmaxBase 重灌/
                     # NoUpdate；语义与串行版逐条一致，t -> j1）。
                     if is_batch_consistency == 1:
                         tid_in_block1 = j1 - (j1 // bbn1) * bbn1
                         is_first_base1 = tid_in_block1 == 0
-                        reduce_block_id1 = j1 // bbn1
+                        j1 // bbn1
                         if is_first_base1:
                             if j1 != 0:
                                 # F11·bc：重灌本 tile 槽（xg1%2 = slot_s1）——
@@ -582,7 +576,6 @@ def sparse_flash_mla_swa_kernel(
                 nt2 = num_tiles
                 vis2 = vis
                 bbn2 = base_block_num
-                goff2 = g_off
                 task2 = task
                 if i < c2:
                     if i == c1:
@@ -590,7 +583,6 @@ def sparse_flash_mla_swa_kernel(
                         nt2 = p_nt
                         vis2 = p_vis
                         bbn2 = p_bbn
-                        goff2 = p_goff
                         task2 = p_task
                     else:
                         if p_nt >= 2:
@@ -598,14 +590,12 @@ def sparse_flash_mla_swa_kernel(
                             nt2 = p_nt
                             vis2 = p_vis
                             bbn2 = p_bbn
-                            goff2 = p_goff
                             task2 = p_task
                         else:
                             j2 = pp_nt - 1
                             nt2 = pp_nt
                             vis2 = pp_vis
                             bbn2 = pp_bbn
-                            goff2 = pp_goff
                             task2 = pp_task
                 n_valid2 = vis2 - j2 * KV_BLOCK
                 if n_valid2 > KV_BLOCK:
@@ -642,14 +632,10 @@ def sparse_flash_mla_swa_kernel(
                 # vec2（OT IterateBmm2 同构：fixpipe 频次 5 -> 2/tile；两段
                 # 循环的同步结构仍保持静态，bc=1 的动态 fresh 不落在同步上）。
                 for seg in (0, 1, 2, 3):
-                    iterate_bmm2_seg(
-                        sync, bufs, seg, slot_k2, m, dtype_in, slot_p=slot_p2
-                    )
+                    iterate_bmm2_seg(sync, bufs, seg, slot_k2, m, dtype_in, slot_p=slot_p2)
                 iterate_bmm2_fixpipe(sync, bufs, m)
                 for seg in (0, 1, 2, 3):
-                    process_vec2_seg(
-                        sync, bufs, seg, m, rows, dtype_in, fresh_v2, slot_dm=slot_p2
-                    )
+                    process_vec2_seg(sync, bufs, seg, m, rows, dtype_in, fresh_v2, slot_dm=slot_p2)
                 # F14 步骤 A：p_release 已去除（p_free 回执删除；OT 同款无回
                 # 执，安全链 = s_ready 数据依赖 + AIC 串行程序序 + MTE1 FIFO）。
                 # F3 BC 跨块归一化/staging/合并链（=0 实例整块不存在）——语义
@@ -679,9 +665,7 @@ def sparse_flash_mla_swa_kernel(
                 # csa_block_vector_arch35.h:1138/:1266）。原任务尾串行段拆除；
                 # 与后续 body 的 load/vec1 重叠。
                 if j2 + c1 == nt2:
-                    bmm2_data_copy_out(
-                        sync, bufs, out, task2, m, rows, dtype_in, slot_sum=slot_p2
-                    )
+                    bmm2_data_copy_out(sync, bufs, out, task2, m, rows, dtype_in, slot_sum=slot_p2)
                     if enable_lse == 1:
                         # R37：终态 max/sum 在 slot_p2；行基址 = OT goIdx
                         lse_copy_out(
@@ -692,6 +676,5 @@ def sparse_flash_mla_swa_kernel(
                             m,
                             rows,
                             slot=slot_p2,
-                            row_base=(task2 // g_split) * head_num
-                            + (task2 - (task2 // g_split) * g_split) * half_g,
+                            row_base=(task2 // g_split) * head_num + (task2 - (task2 // g_split) * g_split) * half_g,
                         )

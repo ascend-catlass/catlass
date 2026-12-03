@@ -14,13 +14,11 @@ import argparse
 from collections import Counter
 import ctypes
 import os
-from pathlib import Path
 import re
 import tempfile
 from typing import Any, Callable
 
 import catlass.tla as tla
-import sys
 
 
 @tla.kernel
@@ -98,14 +96,9 @@ def _verify_case_output(output: str, *, payloads: tuple[str, ...], block: int) -
             raise RuntimeError(f"unexpected block id {block_id} in {line!r}")
         actual[(block_id, match.group(2))] += 1
 
-    expected = Counter(
-        (block_id, payload) for block_id in range(block) for payload in payloads
-    )
+    expected = Counter((block_id, payload) for block_id in range(block) for payload in payloads)
     if actual != expected:
-        raise RuntimeError(
-            f"formatted debug records differ: expected {expected!r}, "
-            f"got {actual!r}; output={output!r}"
-        )
+        raise RuntimeError(f"formatted debug records differ: expected {expected!r}, got {actual!r}; output={output!r}")
     if "malformed" in output or "no records captured" in output:
         raise RuntimeError(f"invalid formatted debug output: {output!r}")
 
@@ -127,7 +120,7 @@ def dump_tlair(args: argparse.Namespace) -> str:
 
 def run(args: argparse.Namespace) -> int:
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(args.device)
     _run(args)
@@ -135,9 +128,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Compile and run formatted tla.print examples."
-    )
+    parser = argparse.ArgumentParser(description="Compile and run formatted tla.print examples.")
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--dump-tlair", action="store_true")
     parser.add_argument("--device", type=int, default=0)

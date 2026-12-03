@@ -49,20 +49,14 @@ def _verify_simt_print_output(output: str, *, input_offset: int) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Print scalar and GM/UB prefixes from SIMT threads."
-    )
+    parser = argparse.ArgumentParser(description="Print scalar and GM/UB prefixes from SIMT threads.")
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--device", type=int)
     args = parser.parse_args()
     if args.run and args.device is None:
         parser.error("--run requires --device")
-    tensor = make_fake_tensor(
-        tla.Float32, (64,), (1,), origin_shape=(64,), layout_tag=tla.arch.RowMajor
-    )
-    compiled = simt_print.compile(
-        type_args=(tensor, tensor, tla.Int32(8)), options="--npu-arch 3510"
-    )
+    tensor = make_fake_tensor(tla.Float32, (64,), (1,), origin_shape=(64,), layout_tag=tla.arch.RowMajor)
+    compiled = simt_print.compile(type_args=(tensor, tensor, tla.Int32(8)), options="--npu-arch 3510")
     print(f"kernel.o path={compiled.kernel_binary_path}")
     if not args.run:
         return
@@ -76,9 +70,7 @@ def main() -> None:
         from debug_print import _capture_c_stdout
     torch.npu.set_device(args.device)
     for update in (0, 1):
-        source = (
-            torch.arange(64, dtype=torch.float32, device=f"npu:{args.device}") + update
-        )
+        source = torch.arange(64, dtype=torch.float32, device=f"npu:{args.device}") + update
         output = torch.empty_like(source)
         captured = _capture_c_stdout(
             lambda: compiled(

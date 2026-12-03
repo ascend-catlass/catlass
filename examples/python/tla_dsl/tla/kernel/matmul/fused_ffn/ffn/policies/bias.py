@@ -33,9 +33,7 @@ BIAS_POLICIES: dict[str, BiasPolicy] = {
 def parse_bias(name: str) -> BiasPolicy:
     key = str(name).strip().lower()
     if key not in BIAS_POLICIES:
-        raise ValueError(
-            f"unsupported bias mode {name!r}; choose from {sorted(BIAS_POLICIES)}"
-        )
+        raise ValueError(f"unsupported bias mode {name!r}; choose from {sorted(BIAS_POLICIES)}")
     return BIAS_POLICIES[key]
 
 

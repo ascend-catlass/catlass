@@ -60,9 +60,7 @@ def _p_store64(p_reg, ub_p, row, chunk):
     p2 = eo.to(tla.Float8E4M3FN, cast2, mask=full).bitcast(tla.UInt8)
     p3 = oo.to(tla.Float8E4M3FN, cast3, mask=full).bitcast(tla.UInt8)
     packed = tla.bitwise_or(tla.bitwise_or(p0, p1), tla.bitwise_or(p2, p3))
-    tla.tile_view(ub_p, tla.make_shape(1, 64), tla.make_coord(row, chunk)).store(
-        packed.bitcast(tla.Float8E4M3FN)
-    )
+    tla.tile_view(ub_p, tla.make_shape(1, 64), tla.make_coord(row, chunk)).store(packed.bitcast(tla.Float8E4M3FN))
 
 
 @tla.jit
@@ -100,17 +98,11 @@ def _sf_tile(
         k1 = tla.tile_view(ub_ks, tla.make_shape(1, 64), tla.make_coord(0, 1)).load()
         for i in tla.range(m):
             qs = tla.tile_view(ub_qs, tla.make_shape(1), tla.make_coord(i)).load(
-                params=tla.params.NormalLoadParams(
-                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                )
+                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             )
             qsc = tla.mul(qs, softmax_scale, mask=full)
-            s0 = tla.tile_view(
-                ub_s, tla.make_shape(1, CHUNK), tla.make_coord(i, 0)
-            ).load()
-            s1 = tla.tile_view(
-                ub_s, tla.make_shape(1, CHUNK), tla.make_coord(i, 1)
-            ).load()
+            s0 = tla.tile_view(ub_s, tla.make_shape(1, CHUNK), tla.make_coord(i, 0)).load()
+            s1 = tla.tile_view(ub_s, tla.make_shape(1, CHUNK), tla.make_coord(i, 1)).load()
             s0 = tla.mul(tla.mul(s0, qsc, mask=full), k0, mask=full)
             s1 = tla.mul(tla.mul(s1, qsc, mask=full), k1, mask=full)
             if full_visible == 0:
@@ -128,24 +120,16 @@ def _sf_tile(
                 s1 = tla.where(mask1, s1, minv)
             mx = tla.max(s0, s1, mask=full)
             mxr = mx.reduce(tla.ReductionOp.MAX, mask=full)
-            tla.tile_view(dm_buf, tla.make_shape(1), tla.make_coord(i)).store(
-                mxr, tla.params.UnalignStoreParams()
-            )
+            tla.tile_view(dm_buf, tla.make_shape(1), tla.make_coord(i)).store(mxr, tla.params.UnalignStoreParams())
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             tm_brc = tla.tile_view(dm_buf, tla.make_shape(1), tla.make_coord(i)).load(
-                params=tla.params.NormalLoadParams(
-                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                )
+                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             )
             lm = tla.tile_view(last_max, tla.make_shape(1), tla.make_coord(i)).load(
-                params=tla.params.NormalLoadParams(
-                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                )
+                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             )
             ls = tla.tile_view(last_sum, tla.make_shape(1), tla.make_coord(i)).load(
-                params=tla.params.NormalLoadParams(
-                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                )
+                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             )
             new_max = tm_brc
             dmr = tla.full(1.0, tla.Float32)
@@ -173,9 +157,7 @@ def _sf_tile(
             tla.tile_view(last_sum, tla.make_shape(1), tla.make_coord(i)).store(
                 new_sum, tla.params.UnalignStoreParams()
             )
-            tla.tile_view(dm_buf, tla.make_shape(1), tla.make_coord(i)).store(
-                dmr, tla.params.UnalignStoreParams()
-            )
+            tla.tile_view(dm_buf, tla.make_shape(1), tla.make_coord(i)).store(dmr, tla.params.UnalignStoreParams())
             _p_store64(tla.mul(p0, p_scale, mask=full), ub_p, i, 0)
             _p_store64(tla.mul(p1, p_scale, mask=full), ub_p, i, 1)
         tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
@@ -299,15 +281,9 @@ def fafq_kernel(
                 m_half0 = (pipe_rows + 1) // 2
                 m_sub0 = m_half0 if sub0 == 0 else pipe_rows - m_half0
                 if m_sub0 > 0:
-                    lm0 = tla.make_tensor(
-                        ub_lm, tla.make_layout(tla.make_shape(HALF), tla.make_stride(1))
-                    )
-                    ls0 = tla.make_tensor(
-                        ub_ls, tla.make_layout(tla.make_shape(HALF), tla.make_stride(1))
-                    )
-                    dm0 = tla.make_tensor(
-                        ub_dm, tla.make_layout(tla.make_shape(HALF), tla.make_stride(1))
-                    )
+                    lm0 = tla.make_tensor(ub_lm, tla.make_layout(tla.make_shape(HALF), tla.make_stride(1)))
+                    ls0 = tla.make_tensor(ub_ls, tla.make_layout(tla.make_shape(HALF), tla.make_stride(1)))
+                    dm0 = tla.make_tensor(ub_dm, tla.make_layout(tla.make_shape(HALF), tla.make_stride(1)))
                     acc0 = tla.make_tensor(
                         ub_acc,
                         tla.make_layout(tla.make_shape(HALF, D), tla.make_stride(D, 1)),
@@ -318,15 +294,15 @@ def fafq_kernel(
                         zero0 = tla.full(0.0, tla.Float32)
                         onef0 = tla.full(1.0, tla.Float32)
                         for j in tla.range(m_sub0):
-                            tla.tile_view(
-                                lm0, tla.make_shape(1), tla.make_coord(j)
-                            ).store(minv0, tla.params.UnalignStoreParams())
-                            tla.tile_view(
-                                ls0, tla.make_shape(1), tla.make_coord(j)
-                            ).store(zero0, tla.params.UnalignStoreParams())
-                            tla.tile_view(
-                                dm0, tla.make_shape(1), tla.make_coord(j)
-                            ).store(onef0, tla.params.UnalignStoreParams())
+                            tla.tile_view(lm0, tla.make_shape(1), tla.make_coord(j)).store(
+                                minv0, tla.params.UnalignStoreParams()
+                            )
+                            tla.tile_view(ls0, tla.make_shape(1), tla.make_coord(j)).store(
+                                zero0, tla.params.UnalignStoreParams()
+                            )
+                            tla.tile_view(dm0, tla.make_shape(1), tla.make_coord(j)).store(
+                                onef0, tla.params.UnalignStoreParams()
+                            )
                             tla.tile_view(
                                 acc0,
                                 tla.make_shape(1, 64),
@@ -392,16 +368,12 @@ def fafq_kernel(
                     mtx_l0cs.lock(pipe=tla.pipes.FIX)
                     ub_s_view = tla.make_tensor(
                         ub_s,
-                        tla.make_layout(
-                            tla.make_shape(pipe_rows, PAGE), tla.make_stride(PAGE, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(pipe_rows, PAGE), tla.make_stride(PAGE, 1)),
                     )
                     tla.copy(
                         ub_s_view,
                         l0c_s_t,
-                        tla.params.CopyL0C2DstParams(
-                            l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                        ),
+                        tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                     )
                     mtx_l0cs.unlock(pipe=tla.pipes.FIX)
                     tla.cross_core_set_flag(s_cross, tla.pipes.FIX)
@@ -551,9 +523,7 @@ def fafq_kernel(
                     tla.cross_core_set_flag(p_cross, tla.pipes.MTE1)
                     ub_o_full = tla.make_tensor(
                         ub_o,
-                        tla.make_layout(
-                            tla.make_shape(Q_BLOCK, D), tla.make_stride(D, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(Q_BLOCK, D), tla.make_stride(D, 1)),
                     )
                     l0c_o_t = tla.make_tensor_like(l0c_o, ub_o_full, tla.arch.L0Clayout)
                     mtx_l0a.lock(pipe=tla.pipes.CUBE)
@@ -567,16 +537,12 @@ def fafq_kernel(
                     mtx_l0co.lock(pipe=tla.pipes.FIX)
                     ub_o_view = tla.make_tensor(
                         ub_o,
-                        tla.make_layout(
-                            tla.make_shape(pipe_rows, D), tla.make_stride(D, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(pipe_rows, D), tla.make_stride(D, 1)),
                     )
                     tla.copy(
                         ub_o_view,
                         l0c_o_t,
-                        tla.params.CopyL0C2DstParams(
-                            l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                        ),
+                        tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                     )
                     mtx_l0co.unlock(pipe=tla.pipes.FIX)
                     tla.cross_core_set_flag(o_cross, tla.pipes.FIX)
@@ -607,19 +573,13 @@ def fafq_kernel(
                             tla.make_layout(tla.make_shape(HALF), tla.make_stride(1)),
                         )
                         with tla.vec.func(mode="simd"):
-                            full_r = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
+                            full_r = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                             for ri in tla.range(m_sub_r):
                                 dmv = tla.tile_view(
                                     ub_dm_r,
                                     tla.make_shape(1),
                                     tla.make_coord(ri),
-                                ).load(
-                                    params=tla.params.NormalLoadParams(
-                                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                    )
-                                )
+                                ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                                 r_ov0 = tla.tile_view(
                                     ub_o_sub,
                                     tla.make_shape(1, 64),
@@ -711,9 +671,7 @@ def fafq_kernel(
                         round_mode=tla.params.RoundMode.CAST_ROUND,
                     )
                     with tla.vec.func(mode="simd"):
-                        full_f = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        full_f = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         onef = tla.full(1.0, tla.Float32)
                         vs = gm_vscale[kv_head]
                         for fi in tla.range(m_sub_f):
@@ -721,15 +679,9 @@ def fafq_kernel(
                                 ub_ls_f,
                                 tla.make_shape(1),
                                 tla.make_coord(fi),
-                            ).load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
-                            )
+                            ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                             den = tla.mul(lsv, p_scale, mask=full_f)
-                            den_safe = tla.where(
-                                tla.cmp(den, 0.0, mode="gt"), den, onef
-                            )
+                            den_safe = tla.where(tla.cmp(den, 0.0, mode="gt"), den, onef)
                             inv = tla.div(onef, den_safe, mask=full_f)
                             scale_f = tla.mul(inv, vs, mask=full_f)
                             f_av0 = tla.tile_view(
@@ -779,9 +731,7 @@ def fafq_kernel(
                     )
                     ub_out_g = tla.make_tensor(
                         ub_out,
-                        tla.make_layout(
-                            tla.make_shape(m_sub_f, D), tla.make_stride(D, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(m_sub_f, D), tla.make_stride(D, 1)),
                     )
                     tla.copy(gm_o, ub_out_g)
                     mtx_out.unlock(pipe=tla.pipes.MTE3)
@@ -808,12 +758,12 @@ def fafq_kernel(
         tla.pipe_barrier(tla.pipes.ALL)
 
 
-import math
+import math  # noqa: E402
 
-import torch
-import torch_npu  # noqa: F401
-import catlass.tla as tla
-from catlass.tla.runtime import from_dlpack
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
+import catlass.tla as tla  # noqa: E402
+from catlass.tla.runtime import from_dlpack  # noqa: E402
 
 
 HEAD_DIM = 128
@@ -866,19 +816,11 @@ def run(
     """Launch the FP8 fully-quantized paged GQA flash attention kernel."""
     if q.ndim != 3 or q.shape[2] != HEAD_DIM:
         raise ValueError("q must be [T, H_q, 128]")
-    if (
-        k_cache.ndim != 4
-        or k_cache.shape[1] != PAGE_SIZE
-        or k_cache.shape[3] != HEAD_DIM
-    ):
+    if k_cache.ndim != 4 or k_cache.shape[1] != PAGE_SIZE or k_cache.shape[3] != HEAD_DIM:
         raise ValueError("k_cache must be [num_blocks, 128, H_kv, 128]")
     if v_cache.shape != k_cache.shape:
         raise ValueError("v_cache must match k_cache shape")
-    if (
-        q.dtype != torch.uint8
-        or k_cache.dtype != torch.uint8
-        or v_cache.dtype != torch.uint8
-    ):
+    if q.dtype != torch.uint8 or k_cache.dtype != torch.uint8 or v_cache.dtype != torch.uint8:
         raise TypeError("Q/K/V FP8 data must be carried as uint8 E4M3FN bit patterns")
     if q_scale.ndim != 1 or q_scale.numel() != q.shape[0]:
         raise ValueError("q_scale must have one value per query token")
@@ -946,9 +888,7 @@ def run(
             device=device,
         )
     if total_tokens == 0 or batch == 0:
-        return torch.empty(
-            (total_tokens, num_q_heads, HEAD_DIM), dtype=torch.float16, device=device
-        )
+        return torch.empty((total_tokens, num_q_heads, HEAD_DIM), dtype=torch.float16, device=device)
 
     # Pad Q / q_scale by one M block so every per-head strided GM view is in-bounds.
     q_head = q.permute(1, 0, 2).contiguous().view(torch.int8)
@@ -958,9 +898,7 @@ def run(
         device=device,
     )
     q_pad[:, :total_tokens] = q_head
-    q_scale_pad = torch.ones(
-        (total_tokens + M_BLOCK,), dtype=torch.float32, device=device
-    )
+    q_scale_pad = torch.ones((total_tokens + M_BLOCK,), dtype=torch.float32, device=device)
     q_scale_pad[:total_tokens] = q_scale
 
     cu_q = torch.zeros((batch + 1,), dtype=torch.int32, device=device)
@@ -968,19 +906,13 @@ def run(
         cu_q[i + 1] = cu_q[i] + length
 
     max_q_blocks = max(_ceil_div(length, M_BLOCK) for length in q_lens)
-    out_head = torch.zeros(
-        (num_q_heads, total_tokens, HEAD_DIM), dtype=torch.float16, device=device
-    )
+    out_head = torch.zeros((num_q_heads, total_tokens, HEAD_DIM), dtype=torch.float16, device=device)
 
     t_q = _tla_tensor(q_pad.contiguous().view(-1), tla.arch.RowMajor, tla.Float8E4M3FN)
     t_qscale = _tla_tensor(q_scale_pad, tla.arch.RowMajor)
-    t_k = _tla_tensor(
-        k_cache.contiguous().view(-1), tla.arch.RowMajor, tla.Float8E4M3FN
-    )
+    t_k = _tla_tensor(k_cache.contiguous().view(-1), tla.arch.RowMajor, tla.Float8E4M3FN)
     t_kscale = _tla_tensor(k_scale.contiguous().view(-1), tla.arch.RowMajor)
-    t_v = _tla_tensor(
-        v_cache.contiguous().view(-1), tla.arch.RowMajor, tla.Float8E4M3FN
-    )
+    t_v = _tla_tensor(v_cache.contiguous().view(-1), tla.arch.RowMajor, tla.Float8E4M3FN)
     t_vscale = _tla_tensor(v_scale.contiguous().view(-1), tla.arch.RowMajor)
     t_bt = _tla_tensor(block_table.contiguous().view(-1), tla.arch.RowMajor)
     t_cuq = _tla_tensor(cu_q, tla.arch.RowMajor)

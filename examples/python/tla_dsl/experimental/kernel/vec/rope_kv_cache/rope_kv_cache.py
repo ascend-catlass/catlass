@@ -216,9 +216,7 @@ def rope_kv_cache_kernel(
                             for h in tla.range_constexpr(HQ):
                                 for c in tla.range_constexpr(half // chunk):
                                     col = h * D + c * chunk
-                                    lo = tla.get_tile(
-                                        ub_q[slot], tla.make_coord(row, col), lane
-                                    ).load()
+                                    lo = tla.get_tile(ub_q[slot], tla.make_coord(row, col), lane).load()
                                     hi = tla.get_tile(
                                         ub_q[slot],
                                         tla.make_coord(row, col + half),
@@ -234,15 +232,9 @@ def rope_kv_cache_kernel(
                                         tla.make_coord(row, c * chunk),
                                         lane,
                                     ).load()
-                                    out_lo = tla.sub(
-                                        tla.mul(lo, cos_v), tla.mul(hi, sin_v)
-                                    )
-                                    out_hi = tla.add(
-                                        tla.mul(lo, sin_v), tla.mul(hi, cos_v)
-                                    )
-                                    tla.get_tile(
-                                        ub_qo[slot], tla.make_coord(row, col), lane
-                                    ).store(out_lo)
+                                    out_lo = tla.sub(tla.mul(lo, cos_v), tla.mul(hi, sin_v))
+                                    out_hi = tla.add(tla.mul(lo, sin_v), tla.mul(hi, cos_v))
+                                    tla.get_tile(ub_qo[slot], tla.make_coord(row, col), lane).store(out_lo)
                                     tla.get_tile(
                                         ub_qo[slot],
                                         tla.make_coord(row, col + half),
@@ -267,15 +259,11 @@ def rope_kv_cache_kernel(
                         if dst >= zero:
                             tla.copy(
                                 tla.tile_view(gm_ck, row_kv, tla.make_coord(dst, 0)),
-                                tla.get_tile(
-                                    ub_k[slot], tla.make_coord(row, 0), row_kv
-                                ),
+                                tla.get_tile(ub_k[slot], tla.make_coord(row, 0), row_kv),
                             )
                             tla.copy(
                                 tla.tile_view(gm_cv, row_kv, tla.make_coord(dst, 0)),
-                                tla.get_tile(
-                                    ub_v[slot], tla.make_coord(row, 0), row_kv
-                                ),
+                                tla.get_tile(ub_v[slot], tla.make_coord(row, 0), row_kv),
                             )
                     m_kv[slot].unlock(pipe=tla.pipes.MTE3)
 
@@ -477,7 +465,7 @@ def run(
 
 if __name__ == "__main__":
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(0)
     torch.manual_seed(0)

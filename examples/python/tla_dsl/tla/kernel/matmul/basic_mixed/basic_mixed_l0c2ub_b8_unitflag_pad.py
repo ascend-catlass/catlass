@@ -35,21 +35,19 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import torch
-import torch_npu
-from helpers import TilingParams, create_tla_tensor, get_block_num, compare
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
+from helpers import TilingParams, create_tla_tensor, get_block_num, compare  # noqa: E402
 
-import catlass.tla as tla
-from catlass.params import CopyL0C2DstParams, L0C2UBMode, QuantMode
+import catlass.tla as tla  # noqa: E402
+from catlass.params import CopyL0C2DstParams, L0C2UBMode, QuantMode  # noqa: E402
 
 # Single L1/L0 tile large enough for m_align/n_align ≤ 64.
 _TILE = TilingParams(l1_tm=64, l1_tn=64, l1_tk=64, l0_tm=64, l0_tn=64, l0_tk=64)
@@ -94,15 +92,9 @@ def basic_mixed_l0c2ub_b8_unitflag_pad_kernel(
     # the L0 tile so a valid M/N of 33 still fits the packed layout.
     l1a_ptr = tla.allocate(_TILE.l0_tm * _TILE.l0_tk, dtype_a, tla.AddressSpace.l1, 512)
     l1b_ptr = tla.allocate(_TILE.l0_tk * _TILE.l0_tn, dtype_b, tla.AddressSpace.l1, 512)
-    l0a_ptr = tla.allocate(
-        _TILE.l0_tm * _TILE.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b_ptr = tla.allocate(
-        _TILE.l0_tk * _TILE.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0c_ptr = tla.allocate(
-        _TILE.l0_tm * _TILE.l0_tn, acc_dtype, tla.AddressSpace.l0c, 1024
-    )
+    l0a_ptr = tla.allocate(_TILE.l0_tm * _TILE.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b_ptr = tla.allocate(_TILE.l0_tk * _TILE.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0c_ptr = tla.allocate(_TILE.l0_tm * _TILE.l0_tn, acc_dtype, tla.AddressSpace.l0c, 1024)
     ub_ptr = tla.allocate(_TILE.l0_tm * _TILE.l0_tn, dtype_c, tla.AddressSpace.ub, 256)
 
     c_tag = tla.arch.ColumnMajor if trans_c else tla.arch.RowMajor
@@ -112,12 +104,8 @@ def basic_mixed_l0c2ub_b8_unitflag_pad_kernel(
         tla.set_flag(l0_free)
         tla.set_flag(l0c_available)
 
-        gm_a = tla.tile_view(
-            mem_a, tla.make_shape(m_valid, k_dim), tla.make_coord(c0, c0)
-        )
-        gm_b = tla.tile_view(
-            mem_b, tla.make_shape(k_dim, n_valid), tla.make_coord(c0, c0)
-        )
+        gm_a = tla.tile_view(mem_a, tla.make_shape(m_valid, k_dim), tla.make_coord(c0, c0))
+        gm_b = tla.tile_view(mem_b, tla.make_shape(k_dim, n_valid), tla.make_coord(c0, c0))
 
         tla.wait_flag(l1_free)
         # ColumnMajor: aligned L1A; get_tile + GM→L1 loads only valid M.
@@ -126,9 +114,7 @@ def basic_mixed_l0c2ub_b8_unitflag_pad_kernel(
                 l1a_ptr,
                 tla.make_layout_with_tag((m_cube, k_dim), dtype_a, tla.arch.zN),
             )
-            l1_a_load = tla.get_tile(
-                l1_a, tla.make_coord(c0, c0), tla.make_shape(m_valid, k_dim)
-            )
+            l1_a_load = tla.get_tile(l1_a, tla.make_coord(c0, c0), tla.make_shape(m_valid, k_dim))
             tla.copy(l1_a_load, gm_a)
         else:
             l1_a = tla.make_tensor_like(l1a_ptr, gm_a, tla.arch.zN)
@@ -140,9 +126,7 @@ def basic_mixed_l0c2ub_b8_unitflag_pad_kernel(
                 l1b_ptr,
                 tla.make_layout_with_tag((k_dim, n_cube), dtype_b, tla.arch.zN),
             )
-            l1_b_load = tla.get_tile(
-                l1_b, tla.make_coord(c0, c0), tla.make_shape(k_dim, n_valid)
-            )
+            l1_b_load = tla.get_tile(l1_b, tla.make_coord(c0, c0), tla.make_shape(k_dim, n_valid))
             tla.copy(l1_b_load, gm_b)
         else:
             l1_b = tla.make_tensor_like(l1b_ptr, gm_b, tla.arch.zN)
@@ -290,10 +274,7 @@ def run(args: argparse.Namespace) -> int:
     if k > _TILE.l1_tk:
         raise SystemExit(f"k must fit one L1 tile (k<={_TILE.l1_tk}); got {k}")
     if m > _TILE.l1_tm or n > _TILE.l1_tn:
-        raise SystemExit(
-            f"m/n must fit one L1 tile (m<={_TILE.l1_tm}, n<={_TILE.l1_tn}); "
-            f"got m={m} n={n}"
-        )
+        raise SystemExit(f"m/n must fit one L1 tile (m<={_TILE.l1_tm}, n<={_TILE.l1_tn}); got m={m} n={n}")
 
     trans_c = args.layout_c == "col"
     # Align only the Fixpipe write axis to 32 for unit_flag + b8.
@@ -302,10 +283,7 @@ def run(args: argparse.Namespace) -> int:
     else:
         m_cube, n_cube = m, _round_up(n, _UNIT_ALIGN)
     if m_cube > _TILE.l0_tm or n_cube > _TILE.l0_tn:
-        raise SystemExit(
-            f"aligned cube frame ({m_cube},{n_cube}) exceeds L0 tile "
-            f"({_TILE.l0_tm},{_TILE.l0_tn})"
-        )
+        raise SystemExit(f"aligned cube frame ({m_cube},{n_cube}) exceeds L0 tile ({_TILE.l0_tm},{_TILE.l0_tn})")
 
     torch.npu.set_device(args.device)
 
@@ -319,9 +297,7 @@ def run(args: argparse.Namespace) -> int:
     a = torch.rand(m, k, dtype=torch.float32) * 10.0 - 5.0
     b = torch.rand(k, n, dtype=torch.float32) * 10.0 - 5.0
     acc_ref = a @ b
-    host_golden = per_tensor_quant_golden(
-        acc_ref, dtype_c, args.quant_scale, args.quant_offset
-    )
+    host_golden = per_tensor_quant_golden(acc_ref, dtype_c, args.quant_scale, args.quant_offset)
 
     c = torch.zeros(m, n, dtype=dtype_c)
     if trans_c:
@@ -362,9 +338,7 @@ def run(args: argparse.Namespace) -> int:
     result = c_n.detach().cpu()
     if trans_c:
         result = result.transpose(0, 1).contiguous()
-    max_delta = (
-        (result.to(torch.int32) - host_golden.to(torch.int32)).abs().max().item()
-    )
+    max_delta = (result.to(torch.int32) - host_golden.to(torch.int32)).abs().max().item()
     passed = max_delta <= 1
     print(f"passed={passed} max_abs_delta={max_delta} cache_key={artifact.cache_key}")
     if not passed:
@@ -376,9 +350,7 @@ def run(args: argparse.Namespace) -> int:
 
 def main() -> int:
     torch.manual_seed(0)
-    parser = argparse.ArgumentParser(
-        description="L0C→UB b8 unit_flag pad workaround (align M for col / N for row)."
-    )
+    parser = argparse.ArgumentParser(description="L0C→UB b8 unit_flag pad workaround (align M for col / N for row).")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--m", type=int, default=33, help="valid M (col pads to %%32)")
     parser.add_argument("--n", type=int, default=44, help="valid N (row pads to %%32)")

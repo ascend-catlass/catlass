@@ -13,22 +13,20 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
-from catlass.tla.runtime import from_dlpack
-from catlass.types import dtype_size_bytes
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
+from catlass.tla.runtime import from_dlpack  # noqa: E402
+from catlass.types import dtype_size_bytes  # noqa: E402
 
-from helpers import SwizzleParams, TilingParams
+from helpers import SwizzleParams, TilingParams  # noqa: E402
 
 # Host sets before compile (ArgProxy has no layout_tag during lowering).
 LAYOUT_A_IS_COL = False
@@ -79,9 +77,7 @@ def grouped_matmul_golden(a, b, current_ms, dtype_c):
     offset = 0
     for g, current_m in enumerate(current_ms):
         if current_m > 0:
-            ref[offset : offset + current_m] = (
-                a[offset : offset + current_m].float() @ b[g * k : (g + 1) * k].float()
-            )
+            ref[offset : offset + current_m] = a[offset : offset + current_m].float() @ b[g * k : (g + 1) * k].float()
         offset += current_m
     if dtype_c in (torch.float16, torch.bfloat16):
         ref[:valid_rows] = ref[:valid_rows].to(dtype_c).float()
@@ -122,33 +118,15 @@ def grouped_matmul_slice_m_kernel(
     l0b1_copy_start = tla.flag("l0b1_copy_start", tla.pipes.CUBE, tla.pipes.MTE1)
     l0_copy_end = tla.flag("l0_copy_end", tla.pipes.MTE1, tla.pipes.CUBE)
 
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024)
 
     grid_n = (n_dim + _tiling.l1_tn - 1) // _tiling.l1_tn
 
@@ -183,21 +161,9 @@ def grouped_matmul_slice_m_kernel(
                 # g*K). Keep A/B/C on the same make_tensor GM path — mixing
                 # mark_layout_dynamic tile_view (4D memref) with make_tensor
                 # (2D) breaks TlaCompile copy lowering.
-                layout_tag_a = (
-                    tla.arch.ColumnMajor
-                    if tla.const_expr(LAYOUT_A_IS_COL)
-                    else tla.arch.RowMajor
-                )
-                layout_tag_b = (
-                    tla.arch.ColumnMajor
-                    if tla.const_expr(LAYOUT_B_IS_COL)
-                    else tla.arch.RowMajor
-                )
-                layout_tag_c = (
-                    tla.arch.ColumnMajor
-                    if tla.const_expr(LAYOUT_C_IS_COL)
-                    else tla.arch.RowMajor
-                )
+                layout_tag_a = tla.arch.ColumnMajor if tla.const_expr(LAYOUT_A_IS_COL) else tla.arch.RowMajor
+                layout_tag_b = tla.arch.ColumnMajor if tla.const_expr(LAYOUT_B_IS_COL) else tla.arch.RowMajor
+                layout_tag_c = tla.arch.ColumnMajor if tla.const_expr(LAYOUT_C_IS_COL) else tla.arch.RowMajor
 
                 gm_a_group = tla.make_tensor(
                     gm_a.ptr + m_start.to(tla.Int64) * gm_a.stride[0].to(tla.Int64),
@@ -209,10 +175,7 @@ def grouped_matmul_slice_m_kernel(
                     ),
                 )
                 gm_b_group = tla.make_tensor(
-                    gm_b.ptr
-                    + g.to(tla.Int64)
-                    * k_dim.to(tla.Int64)
-                    * gm_b.stride[0].to(tla.Int64),
+                    gm_b.ptr + g.to(tla.Int64) * k_dim.to(tla.Int64) * gm_b.stride[0].to(tla.Int64),
                     tla.make_layout(
                         tla.make_shape(k_dim, n_dim),
                         tla.make_stride(gm_b.stride[0], gm_b.stride[1]),
@@ -232,12 +195,10 @@ def grouped_matmul_slice_m_kernel(
 
                 start_loop = (core_idx + core_num - start_core_idx) % core_num
                 last_n_row = grid_m - _swizzle.SWIZZLE_OFFSET * (
-                    (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
-                    - 1
+                    (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET - 1
                 )
                 last_n_col = grid_n - _swizzle.SWIZZLE_OFFSET * (
-                    (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
-                    - 1
+                    (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET - 1
                 )
                 block_range = tla.range(start_loop, mn_blocks, core_num)
                 for loop_idx in block_range:
@@ -245,35 +206,19 @@ def grouped_matmul_slice_m_kernel(
                     if tla.const_expr(_swizzle.SWIZZLE_DIRECTION == 0):
                         tile_block_idx = loop_idx // (_swizzle.SWIZZLE_OFFSET * grid_n)
                         in_tile = loop_idx % (_swizzle.SWIZZLE_OFFSET * grid_n)
-                        tile_block_loop = (
-                            grid_m + _swizzle.SWIZZLE_OFFSET - 1
-                        ) // _swizzle.SWIZZLE_OFFSET
-                        n_row = (
-                            last_n_row
-                            if tile_block_idx == tile_block_loop - 1
-                            else _swizzle.SWIZZLE_OFFSET
-                        )
-                        block_row = (
-                            tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_row
-                        )
+                        tile_block_loop = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
+                        n_row = last_n_row if tile_block_idx == tile_block_loop - 1 else _swizzle.SWIZZLE_OFFSET
+                        block_row = tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_row
                         block_col = in_tile // n_row
                         odd = tile_block_idx % 2
                         block_col = block_col + odd * (grid_n - 1 - 2 * block_col)
                     else:
                         tile_block_idx = loop_idx // (_swizzle.SWIZZLE_OFFSET * grid_m)
                         in_tile = loop_idx % (_swizzle.SWIZZLE_OFFSET * grid_m)
-                        tile_block_loop = (
-                            grid_n + _swizzle.SWIZZLE_OFFSET - 1
-                        ) // _swizzle.SWIZZLE_OFFSET
-                        n_col = (
-                            last_n_col
-                            if tile_block_idx == tile_block_loop - 1
-                            else _swizzle.SWIZZLE_OFFSET
-                        )
+                        tile_block_loop = (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
+                        n_col = last_n_col if tile_block_idx == tile_block_loop - 1 else _swizzle.SWIZZLE_OFFSET
                         block_row = in_tile // n_col
-                        block_col = (
-                            tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_col
-                        )
+                        block_col = tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_col
                         odd = tile_block_idx % 2
                         block_row = block_row + odd * (grid_m - 1 - 2 * block_row)
 
@@ -311,12 +256,8 @@ def grouped_matmul_slice_m_kernel(
                         tla.make_shape(_tiling.l1_tk, _tiling.l1_tn),
                         tla.make_coord(c0, c0),
                     )
-                    l1_a = tla.make_tensor_like(
-                        l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_k0
-                    )
-                    l1_b = tla.make_tensor_like(
-                        l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_k0
-                    )
+                    l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_k0)
+                    l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_k0)
                     if l1_buf_idx == c0:
                         tla.wait_flag(l1a0_copy_start)
                     else:
@@ -351,12 +292,8 @@ def grouped_matmul_slice_m_kernel(
                                 tla.make_shape(_tiling.l1_tk, _tiling.l1_tn),
                                 tla.make_coord(k_next, c0),
                             )
-                            l1_a_next = tla.make_tensor_like(
-                                l1a0_ptr if (l1_next == c0) else l1a1_ptr, gm_a_next
-                            )
-                            l1_b_next = tla.make_tensor_like(
-                                l1b0_ptr if (l1_next == c0) else l1b1_ptr, gm_b_next
-                            )
+                            l1_a_next = tla.make_tensor_like(l1a0_ptr if (l1_next == c0) else l1a1_ptr, gm_a_next)
+                            l1_b_next = tla.make_tensor_like(l1b0_ptr if (l1_next == c0) else l1b1_ptr, gm_b_next)
                             if l1_next == c0:
                                 tla.wait_flag(l1a0_copy_start)
                             else:
@@ -386,16 +323,10 @@ def grouped_matmul_slice_m_kernel(
                             tla.make_shape(_tiling.l1_tk, _tiling.l1_tn),
                             tla.make_coord(k_l1, c0),
                         )
-                        l1_a = tla.make_tensor_like(
-                            l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1
-                        )
-                        l1_b = tla.make_tensor_like(
-                            l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1
-                        )
+                        l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1)
+                        l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1)
 
-                        k_l0_count = (
-                            l1_a.origin_shape[1] + _tiling.l0_tk - 1
-                        ) // _tiling.l0_tk
+                        k_l0_count = (l1_a.origin_shape[1] + _tiling.l0_tk - 1) // _tiling.l0_tk
                         k_l0_range = tla.range(c0, k_l0_count, c1)
                         for k_l0 in k_l0_range:
                             l1_a_l0 = tla.tile_view(
@@ -408,12 +339,8 @@ def grouped_matmul_slice_m_kernel(
                                 tla.make_shape(_tiling.l0_tk, _tiling.l0_tn),
                                 tla.make_coord(k_l0, c0),
                             )
-                            l0_a = tla.make_tensor_like(
-                                l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0
-                            )
-                            l0_b = tla.make_tensor_like(
-                                l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0
-                            )
+                            l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0)
+                            l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0)
                             if k_l0 == 0:
                                 if l1_buf_idx == c0:
                                     tla.wait_flag(l1a0_copy_end)
@@ -450,11 +377,7 @@ def grouped_matmul_slice_m_kernel(
                             tla.set_flag(l0_copy_end)
                             tla.wait_flag(l0_copy_end)
 
-                            unit_flag = (
-                                0b11
-                                if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1)
-                                else 0b10
-                            )
+                            unit_flag = 0b11 if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1) else 0b10
                             init_c = True if k_l1 == 0 and k_l0 == 0 else False
                             tla.mmad(
                                 l0_c,
@@ -529,28 +452,19 @@ def run(args: argparse.Namespace) -> int:
     valid_rows = sum(current_ms)
 
     a = torch.rand(args.m, args.k, dtype=dtype_a, device="cpu") * 10.0 - 5.0
-    b = (
-        torch.rand(args.groups * args.k, args.n, dtype=dtype_b, device="cpu") * 10.0
-        - 5.0
-    )
+    b = torch.rand(args.groups * args.k, args.n, dtype=dtype_b, device="cpu") * 10.0 - 5.0
     c = torch.full((args.m, args.n), -7.0, dtype=dtype_c, device="cpu")
     ref = grouped_matmul_golden(a, b, current_ms, dtype_c)
 
-    a = (
-        a.contiguous() if args.layout_a == "row" else a.permute(1, 0).contiguous()
-    ).npu()
-    b = (
-        b.contiguous() if args.layout_b == "row" else b.permute(1, 0).contiguous()
-    ).npu()
+    a = (a.contiguous() if args.layout_a == "row" else a.permute(1, 0).contiguous()).npu()
+    b = (b.contiguous() if args.layout_b == "row" else b.permute(1, 0).contiguous()).npu()
     c = c.contiguous().npu()
     group_list = torch.tensor(prefix, dtype=torch.int32).npu()
 
     a_tensor = create_tla_tensor(a, args.layout_a)
     b_tensor = create_tla_tensor(b, args.layout_b)
     c_tensor = create_tla_tensor(c, "row")
-    gl_tensor = from_dlpack(
-        group_list, layout_tag=tla.arch.RowMajor
-    ).mark_compact_shape_dynamic(0)
+    gl_tensor = from_dlpack(group_list, layout_tag=tla.arch.RowMajor).mark_compact_shape_dynamic(0)
 
     tiling = TilingParams(
         l1_tk=512 // dtype_size_bytes(args.dtype_a),

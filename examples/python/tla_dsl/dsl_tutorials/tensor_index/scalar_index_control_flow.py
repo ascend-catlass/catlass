@@ -205,9 +205,7 @@ def _run_static_1d_2d(args: argparse.Namespace, torch, device: str) -> int:
     artifact(meta, meta_row, markers_t, block_num=args.block_num)
     torch.npu.synchronize()
     if not torch.allclose(markers, expected_markers, rtol=0.0, atol=1e-4):
-        print(
-            f"static_1d_2d_failed expected={expected_markers.tolist()} actual={markers.tolist()}"
-        )
+        print(f"static_1d_2d_failed expected={expected_markers.tolist()} actual={markers.tolist()}")
         return 1
     print("static_1d_2d_ok=True")
     return 0
@@ -224,9 +222,7 @@ def _run_literal_store(args: argparse.Namespace, torch, device: str) -> int:
     torch.npu.synchronize()
     expected = torch.tensor([1.1125, 42.0], dtype=torch.float32, device=device)
     if not torch.allclose(out, expected, rtol=0.0, atol=1e-4):
-        print(
-            f"literal_store_failed expected={expected.tolist()} actual={out.tolist()}"
-        )
+        print(f"literal_store_failed expected={expected.tolist()} actual={out.tolist()}")
         return 1
     print("literal_store_ok=True")
     return 0
@@ -264,9 +260,7 @@ def _run_dynamic_if(
     out: "torch.Tensor",
 ) -> int:
     # Kernel: read_idx = i if i == 0 else 0 → every out[i] is meta[0].
-    expected = torch.full(
-        (LENGTH,), meta[0].item(), dtype=torch.float32, device=out.device
-    )
+    expected = torch.full((LENGTH,), meta[0].item(), dtype=torch.float32, device=out.device)
     artifact = tla.compile(
         scalar_index_dynamic_if_kernel,
         meta_t,
@@ -307,10 +301,7 @@ def _run_value_through_dynamic_if(
         torch.npu.synchronize()
         actual = float(out[0].item())
         if abs(actual - expected_val) > 1e-4:
-            print(
-                f"value_through_dynamic_if_failed selector={selector} "
-                f"expected={expected_val} actual={actual}"
-            )
+            print(f"value_through_dynamic_if_failed selector={selector} expected={expected_val} actual={actual}")
             return 1
         print(f"value_through_dynamic_if_ok=True selector={selector} value={actual}")
     return 0
@@ -334,14 +325,9 @@ def _run_store_in_dynamic_control_flow(
         torch.npu.synchronize()
         actual = [int(value) for value in out.cpu().tolist()]
         if actual != expected:
-            print(
-                "store_in_dynamic_control_flow_failed "
-                f"selector={selector} expected={expected} actual={actual}"
-            )
+            print(f"store_in_dynamic_control_flow_failed selector={selector} expected={expected} actual={actual}")
             return 1
-        print(
-            f"store_in_dynamic_control_flow_ok=True selector={selector} values={actual}"
-        )
+        print(f"store_in_dynamic_control_flow_ok=True selector={selector} values={actual}")
     return 0
 
 
@@ -365,10 +351,7 @@ def _run_constexpr_if(
         artifact(meta_t, out_t, block_num=args.block_num)
         torch.npu.synchronize()
         if not torch.allclose(out, expected, rtol=0.0, atol=1e-4):
-            print(
-                f"constexpr_if_failed reverse={reverse} "
-                f"expected={expected.tolist()} actual={out.tolist()}"
-            )
+            print(f"constexpr_if_failed reverse={reverse} expected={expected.tolist()} actual={out.tolist()}")
             return 1
         print(f"constexpr_if_ok=True reverse={reverse}")
     return 0

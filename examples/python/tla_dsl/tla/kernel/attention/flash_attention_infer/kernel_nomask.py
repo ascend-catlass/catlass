@@ -42,12 +42,8 @@ def flash_attention_nomask_kernel(
     actualQseqlen: tla.Tensor,  # gActualQseqlen：TND 为累加 [B+1]，BSND 占位 [B]
     actualKvseqlen: tla.Tensor,  # gActualKvseqlen：TND 非 paged 累加 [B+1]，BSND 逐 batch [B]
     blockTable: tla.Tensor,  # PA: [B*maxBlocksPerBatch] int32 块表(物理页号)
-    is_fp16: tla.Constexpr[
-        bool
-    ],  # True=fp16 输入，False=bf16 输入（编译期决定 DTYPE_Q/K/V/P/O）
-    uniform_q_seqlen: tla.Constexpr[
-        int
-    ],  # 定长 Q 每 batch 序列长度（0=非 uniform，走运行时路径）
+    is_fp16: tla.Constexpr[bool],  # True=fp16 输入，False=bf16 输入（编译期决定 DTYPE_Q/K/V/P/O）
+    uniform_q_seqlen: tla.Constexpr[int],  # 定长 Q 每 batch 序列长度（0=非 uniform，走运行时路径）
     uniform_kv_seqlen: tla.Constexpr[int],  # 定长 KV 每 batch 序列长度（0=非 uniform）
     uniform_tasks_per_batch: tla.Constexpr[int],  # 每 batch 的 Q 任务数（0=非 uniform）
     paged: tla.Constexpr[bool],  # PA: kernel 侧块表寻址(cache [numBlocks,Hkv,bs,D])
@@ -62,7 +58,6 @@ def flash_attention_nomask_kernel(
     c0 = 0
     c1 = 1
     TND = 0
-    BSND = 1
     if tla.const_expr(is_fp16):
         ctx.DTYPE_Q = tla.Float16
         ctx.DTYPE_K = tla.Float16
@@ -95,9 +90,7 @@ def flash_attention_nomask_kernel(
             curQSeqlen = actualQseqlen[curBatch + 1] - actualQseqlen[curBatch]
         if ctx.kvFormat_ == TND:
             curKvSeqlen = actualKvseqlen[curBatch + 1] - actualKvseqlen[curBatch]
-    task_range = tla.range(
-        tla.arch.block_idx(), ctx.totalTaskNum_, tla.arch.block_num()
-    )
+    task_range = tla.range(tla.arch.block_idx(), ctx.totalTaskNum_, tla.arch.block_num())
     for taskSlotIdx in task_range:
         if tla.const_expr(uniform_tasks_per_batch != 0):
             curBatch = taskSlotIdx // uniform_tasks_per_batch
@@ -119,12 +112,8 @@ def flash_attention_nomask_kernel(
                 if ctx.qFormat_ == TND:
                     curQSeqlen = actualQseqlen[curBatch + 1] - actualQseqlen[curBatch]
                 if ctx.kvFormat_ == TND:
-                    curKvSeqlen = (
-                        actualKvseqlen[curBatch + 1] - actualKvseqlen[curBatch]
-                    )
-                curTotalTaskNum = (
-                    curTotalTaskNum + ceil_div(curQSeqlen, ctx.qBaseTile_) * ctx.qHeads_
-                )
+                    curKvSeqlen = actualKvseqlen[curBatch + 1] - actualKvseqlen[curBatch]
+                curTotalTaskNum = curTotalTaskNum + ceil_div(curQSeqlen, ctx.qBaseTile_) * ctx.qHeads_
             taskIdxCurBatch = taskSlotIdx - preTotalTaskNum
         logicalQSTileIdx = taskIdxCurBatch // ctx.qHeads_
         qHeadIdx = taskIdxCurBatch - logicalQSTileIdx * ctx.qHeads_
@@ -137,11 +126,7 @@ def flash_attention_nomask_kernel(
         )
         kvHeadIdx = qHeadIdx // ctx.groupSize
         gmOffsetV = vBOffset + kvHeadIdx * ctx.vNOffset
-        rowNum = (
-            (curQSeqlen - (qsBlockNum - 1) * ctx.qBaseTile_)
-            if qSTileIdx == qsBlockNum - 1
-            else ctx.qBaseTile_
-        )
+        rowNum = (curQSeqlen - (qsBlockNum - 1) * ctx.qBaseTile_) if qSTileIdx == qsBlockNum - 1 else ctx.qBaseTile_
         kvSTileSizeAct = tla.as_numeric(ctx.kvBaseTile_)
         noSkipKvS = curKvSeqlen
         kvSLoopNum = (noSkipKvS + ctx.kvBaseTile_ - 1) // ctx.kvBaseTile_
@@ -179,9 +164,7 @@ def flash_attention_nomask_kernel(
                 if gatheredKvSTileIdx < kvSLoopNum and cmp:
                     validNum = validNum + 1
                     if gatheredKvSTileIdx == kvSLoopNum - c1:
-                        kvSTileSizeAct = (
-                            gatheredKvSeqlen - gatheredKvSTileIdx * ctx.kvBaseTile_
-                        )
+                        kvSTileSizeAct = gatheredKvSeqlen - gatheredKvSTileIdx * ctx.kvBaseTile_
                     else:
                         kvSTileSizeAct = tla.as_numeric(ctx.kvBaseTile_)
                     isFirstKvSTile = validIdx == c0
@@ -256,17 +239,13 @@ def flash_attention_nomask_kernel(
                     gatheredKvSTileIdxDe = launch_idx_2
                     validIdxDe = validIdx - PRE_LAUNCH
                     if gatheredKvSTileIdxDe == kvSLoopNum - c1:
-                        kvSTileSizeActDe = (
-                            gatheredKvSeqlen - gatheredKvSTileIdxDe * ctx.kvBaseTile_
-                        )
+                        kvSTileSizeActDe = gatheredKvSeqlen - gatheredKvSTileIdxDe * ctx.kvBaseTile_
                     else:
                         kvSTileSizeActDe = tla.as_numeric(ctx.kvBaseTile_)
                     isFirstKvSTileDe = validIdxDe == c0
                     isLastKvSTileDe = gatheredKvSTileIdxDe == kvSLoopNum - c1
                     ubSBufIdDe = validIdxDe % UB_S_OTMP_BUF_STAGES
-                    ubS_ptrDe = (
-                        bufs.ubS_ptrs[0] if ubSBufIdDe == c0 else bufs.ubS_ptrs[1]
-                    )
+                    ubS_ptrDe = bufs.ubS_ptrs[0] if ubSBufIdDe == c0 else bufs.ubS_ptrs[1]
                     ubSTensorTlaDe = tla.make_tensor(
                         ubS_ptrDe,
                         tla.make_layout(
@@ -275,24 +254,16 @@ def flash_attention_nomask_kernel(
                         ),
                     )
                     ubOTmpBufId = validIdxDe % UB_S_OTMP_BUF_STAGES
-                    ubOTmp_ptr = (
-                        bufs.ubOTmp_ptrs[0]
-                        if ubOTmpBufId == c0
-                        else bufs.ubOTmp_ptrs[1]
-                    )
+                    ubOTmp_ptr = bufs.ubOTmp_ptrs[0] if ubOTmpBufId == c0 else bufs.ubOTmp_ptrs[1]
                     ubOTmpTensorTla = tla.make_tensor(
                         ubOTmp_ptr,
-                        tla.make_layout(
-                            tla.make_shape(rowNum, ctx.embed_), tla.make_stride(128, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(rowNum, ctx.embed_), tla.make_stride(128, 1)),
                     )
                     l1PBufIdDe = validIdxDe % P_L1_BUF
                     l1P_ptrDe = (
                         bufs.l1P_ptrs[0]
                         if l1PBufIdDe == c0
-                        else (
-                            bufs.l1P_ptrs[1] if l1PBufIdDe == c1 else bufs.l1P_ptrs[2]
-                        )
+                        else (bufs.l1P_ptrs[1] if l1PBufIdDe == c1 else bufs.l1P_ptrs[2])
                     )
                     l1PTensorTlaDe = tla.make_tensor_like(
                         l1P_ptrDe,
@@ -362,11 +333,7 @@ def _softmax_wrap_nomask(
     c0 = 0
     c1 = 1
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         subBlockIdx = tla.arch.sub_block_idx()
         subIdxEff = subBlockIdx  # 原始索引：m=1 时 sub1 走 m==c0 守卫分支，不做重复计算
         mCopyOffset = (rowNum + 1) // 2
@@ -374,9 +341,7 @@ def _softmax_wrap_nomask(
         m = mHalf if subIdxEff == c0 else (rowNum - mHalf)
         ubP_ptr = bufs.ubP_ptrs[0] if ubSBufId == c0 else bufs.ubP_ptrs[1]
         expMax_ptr = (
-            bufs.expMax_ptrs[0]
-            if l1PBufId == c0
-            else (bufs.expMax_ptrs[1] if l1PBufId == c1 else bufs.expMax_ptrs[2])
+            bufs.expMax_ptrs[0] if l1PBufId == c0 else (bufs.expMax_ptrs[1] if l1PBufId == c1 else bufs.expMax_ptrs[2])
         )
         if m == c0:
             if ubSBufId == 0:
@@ -410,21 +375,11 @@ def _softmax_wrap_nomask(
                 ubP_ptr,
                 tla.make_layout(tla.make_shape(65, 128), tla.make_stride(128, 1)),
             )
-            nowMaxAddr = tla.make_tensor(
-                bufs.nowMax_ptr, tla.make_layout(tla.make_shape(m), tla.make_stride(1))
-            )
-            nowSumAddr = tla.make_tensor(
-                bufs.nowSum_ptr, tla.make_layout(tla.make_shape(m), tla.make_stride(1))
-            )
-            lastMaxAddr = tla.make_tensor(
-                bufs.lastMax_ptr, tla.make_layout(tla.make_shape(m), tla.make_stride(1))
-            )
-            lastSumAddr = tla.make_tensor(
-                bufs.lastSum_ptr, tla.make_layout(tla.make_shape(m), tla.make_stride(1))
-            )
-            expMaxUbAddr = tla.make_tensor(
-                expMax_ptr, tla.make_layout(tla.make_shape(m), tla.make_stride(1))
-            )
+            nowMaxAddr = tla.make_tensor(bufs.nowMax_ptr, tla.make_layout(tla.make_shape(m), tla.make_stride(1)))
+            nowSumAddr = tla.make_tensor(bufs.nowSum_ptr, tla.make_layout(tla.make_shape(m), tla.make_stride(1)))
+            lastMaxAddr = tla.make_tensor(bufs.lastMax_ptr, tla.make_layout(tla.make_shape(m), tla.make_stride(1)))
+            lastSumAddr = tla.make_tensor(bufs.lastSum_ptr, tla.make_layout(tla.make_shape(m), tla.make_stride(1)))
+            expMaxUbAddr = tla.make_tensor(expMax_ptr, tla.make_layout(tla.make_shape(m), tla.make_stride(1)))
             # 等 QK Fixpipe 完成
             if ubSBufId == 0:
                 tla.cross_core_wait_flag(sync.ub_s_cross_ready_0, tla.pipes.VECTOR)
@@ -435,9 +390,7 @@ def _softmax_wrap_nomask(
             else:
                 tla.wait_flag(sync.ub_p_available_1)
             ub_p_zN_full = tla.make_tensor_like(ubP_ptr, ub_p, tla.arch.zNUnAlign)
-            ub_p_zN = tla.tile_view(
-                ub_p_zN_full, tla.make_shape(m, n), tla.make_coord(c0, c0)
-            )
+            ub_p_zN = tla.tile_view(ub_p_zN_full, tla.make_shape(m, n), tla.make_coord(c0, c0))
             if isFirstKvSTile:
                 _sf_first(ctx, n, tailN, m, ub_s, lastMaxAddr, lastSumAddr, ub_p_zN)
             else:
@@ -477,9 +430,7 @@ def _softmax_wrap_nomask(
                 tla.wait_flag(sync.ub_p_data_ready_1)
                 tla.cross_core_set_flag(sync.ub_s_cross_ready_1, tla.pipes.VECTOR)
             # P(UB) -> L1
-            l1P_tile = tla.tile_view(
-                l1PTensorTla, tla.make_shape(mHalf, n), tla.make_coord(subIdxEff, c0)
-            )
+            l1P_tile = tla.tile_view(l1PTensorTla, tla.make_shape(mHalf, n), tla.make_coord(subIdxEff, c0))
             if l1PBufId == c0:
                 tla.cross_core_wait_flag(sync.ub_p_cross_ready_0, tla.pipes.MTE3)
             elif l1PBufId == c1:

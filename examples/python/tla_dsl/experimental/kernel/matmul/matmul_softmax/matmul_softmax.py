@@ -91,9 +91,7 @@ def ms_main_kernel(
     # ---------------------------------------------------------------- cube: GEMM
     # Complexity per tile: O(BM * BN * H) MAC; the statistics stay on the AIV side.
     with tla.cube():
-        ub_z_full = tla.make_tensor(
-            ubz_ptr, tla.make_layout(tla.make_shape(BM, BN), tla.make_stride(BN, 1))
-        )
+        ub_z_full = tla.make_tensor(ubz_ptr, tla.make_layout(tla.make_shape(BM, BN), tla.make_stride(BN, 1)))
         l0_c = tla.make_tensor_like(l0c_ptr, ub_z_full, tla.arch.L0Clayout)
 
         # Two L1 stages so the GM->L1 load of the next K tile runs under the
@@ -114,12 +112,8 @@ def ms_main_kernel(
                     # Prologue: stage the first K tile into L1 buffer 0.  The L0C
                     # mutex lock is deferred to just before the first MAC so this
                     # GM->L1 load overlaps the previous tile's FixPipe drain.
-                    gm_a_p = tla.tile_view(
-                        x, tla.make_shape(BM, BH), tla.make_coord(mb, c0)
-                    )
-                    gm_b_p = tla.tile_view(
-                        w, tla.make_shape(BH, BN), tla.make_coord(c0, vt)
-                    )
+                    gm_a_p = tla.tile_view(x, tla.make_shape(BM, BH), tla.make_coord(mb, c0))
+                    gm_b_p = tla.tile_view(w, tla.make_shape(BH, BN), tla.make_coord(c0, vt))
                     l1_a_p = tla.make_tensor_like(l1a0_ptr, gm_a_p, tla.arch.zN)
                     l1_b_p = tla.make_tensor_like(l1b0_ptr, gm_b_p, tla.arch.zN)
                     mutex_l1a0.lock(pipe=tla.pipes.MTE2)
@@ -156,12 +150,8 @@ def ms_main_kernel(
                             )
                             next_a_ptr = l1a1_ptr if buf == c0 else l1a0_ptr
                             next_b_ptr = l1b1_ptr if buf == c0 else l1b0_ptr
-                            l1_a_n = tla.make_tensor_like(
-                                next_a_ptr, gm_a_n, tla.arch.zN
-                            )
-                            l1_b_n = tla.make_tensor_like(
-                                next_b_ptr, gm_b_n, tla.arch.zN
-                            )
+                            l1_a_n = tla.make_tensor_like(next_a_ptr, gm_a_n, tla.arch.zN)
+                            l1_b_n = tla.make_tensor_like(next_b_ptr, gm_b_n, tla.arch.zN)
                             if buf == c0:
                                 mutex_l1a1.lock(pipe=tla.pipes.MTE2)
                                 mutex_l1b1.lock(pipe=tla.pipes.MTE2)
@@ -179,23 +169,15 @@ def ms_main_kernel(
 
                         cur_a_ptr = l1a0_ptr if buf == c0 else l1a1_ptr
                         cur_b_ptr = l1b0_ptr if buf == c0 else l1b1_ptr
-                        gm_a_c = tla.tile_view(
-                            x, tla.make_shape(BM, BH), tla.make_coord(mb, hb)
-                        )
-                        gm_b_c = tla.tile_view(
-                            w, tla.make_shape(BH, BN), tla.make_coord(hb, vt)
-                        )
+                        gm_a_c = tla.tile_view(x, tla.make_shape(BM, BH), tla.make_coord(mb, hb))
+                        gm_b_c = tla.tile_view(w, tla.make_shape(BH, BN), tla.make_coord(hb, vt))
                         l1_a = tla.make_tensor_like(cur_a_ptr, gm_a_c, tla.arch.zN)
                         l1_b = tla.make_tensor_like(cur_b_ptr, gm_b_c, tla.arch.zN)
 
                         # L0 double buffer: stage chunk 0, then prefetch the next
                         # chunk while the MAC consumes the current one.
-                        l1_a_p0 = tla.tile_view(
-                            l1_a, tla.make_shape(BM, SK), tla.make_coord(c0, c0)
-                        )
-                        l1_b_p0 = tla.tile_view(
-                            l1_b, tla.make_shape(SK, BN), tla.make_coord(c0, c0)
-                        )
+                        l1_a_p0 = tla.tile_view(l1_a, tla.make_shape(BM, SK), tla.make_coord(c0, c0))
+                        l1_b_p0 = tla.tile_view(l1_b, tla.make_shape(SK, BN), tla.make_coord(c0, c0))
                         l0_a_p = tla.make_tensor_like(l0a0_ptr, l1_a_p0, tla.arch.zN)
                         l0_b_p = tla.make_tensor_like(l0b0_ptr, l1_b_p0, tla.arch.nZ)
                         mutex_l0a0.lock(pipe=tla.pipes.MTE1)
@@ -228,12 +210,8 @@ def ms_main_kernel(
                             )
                             nxt_a_ptr = l0a1_ptr if lbuf == c0 else l0a0_ptr
                             nxt_b_ptr = l0b1_ptr if lbuf == c0 else l0b0_ptr
-                            l0_a_n = tla.make_tensor_like(
-                                nxt_a_ptr, l1_a_q, tla.arch.zN
-                            )
-                            l0_b_n = tla.make_tensor_like(
-                                nxt_b_ptr, l1_b_q, tla.arch.nZ
-                            )
+                            l0_a_n = tla.make_tensor_like(nxt_a_ptr, l1_a_q, tla.arch.zN)
+                            l0_b_n = tla.make_tensor_like(nxt_b_ptr, l1_b_q, tla.arch.nZ)
                             if sk + c1 < k_sub:
                                 if lbuf == c0:
                                     mutex_l0a1.lock(pipe=tla.pipes.MTE1)
@@ -252,28 +230,14 @@ def ms_main_kernel(
 
                             cur_l0a_ptr = l0a0_ptr if lbuf == c0 else l0a1_ptr
                             cur_l0b_ptr = l0b0_ptr if lbuf == c0 else l0b1_ptr
-                            l1_a_k = tla.tile_view(
-                                l1_a, tla.make_shape(BM, SK), tla.make_coord(c0, sk)
-                            )
-                            l1_b_k = tla.tile_view(
-                                l1_b, tla.make_shape(SK, BN), tla.make_coord(sk, c0)
-                            )
-                            l0_a = tla.make_tensor_like(
-                                cur_l0a_ptr, l1_a_k, tla.arch.zN
-                            )
-                            l0_b = tla.make_tensor_like(
-                                cur_l0b_ptr, l1_b_k, tla.arch.nZ
-                            )
+                            l1_a_k = tla.tile_view(l1_a, tla.make_shape(BM, SK), tla.make_coord(c0, sk))
+                            l1_b_k = tla.tile_view(l1_b, tla.make_shape(SK, BN), tla.make_coord(sk, c0))
+                            l0_a = tla.make_tensor_like(cur_l0a_ptr, l1_a_k, tla.arch.zN)
+                            l0_b = tla.make_tensor_like(cur_l0b_ptr, l1_b_k, tla.arch.nZ)
 
                             init_c = True if hb == c0 and sk == c0 else False
-                            unit_flag = (
-                                0b11
-                                if (hb + c1 >= h_tiles) and (sk + c1 >= k_sub)
-                                else 0b10
-                            )
-                            tla.mmad(
-                                l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag
-                            )
+                            unit_flag = 0b11 if (hb + c1 >= h_tiles) and (sk + c1 >= k_sub) else 0b10
+                            tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag)
                             if lbuf == c0:
                                 mutex_l0a0.unlock(pipe=tla.pipes.CUBE)
                                 mutex_l0b0.unlock(pipe=tla.pipes.CUBE)
@@ -340,16 +304,14 @@ def ms_main_kernel(
                     # are initialised in VL-row chunks; with a single 64-lane store
                     # only rows below 64 would be initialised when BM > 128.
                     for i0 in tla.range(c0, ROWS_PER_SUB // VL, c1):
-                        tla.tile_view(
-                            ub_rmax, tla.make_shape(VL), tla.make_coord(i0)
-                        ).store(tla.full(MIN_F, dtype=tla.Float32), mask=preg_all)
-                        tla.tile_view(
-                            ub_rsum, tla.make_shape(VL), tla.make_coord(i0)
-                        ).store(tla.full(0.0, dtype=tla.Float32), mask=preg_all)
+                        tla.tile_view(ub_rmax, tla.make_shape(VL), tla.make_coord(i0)).store(
+                            tla.full(MIN_F, dtype=tla.Float32), mask=preg_all
+                        )
+                        tla.tile_view(ub_rsum, tla.make_shape(VL), tla.make_coord(i0)).store(
+                            tla.full(0.0, dtype=tla.Float32), mask=preg_all
+                        )
 
-                brc = tla.params.NormalLoadParams(
-                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                )
+                brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
 
                 for vt in tla.range(vt_lo, vt_hi):
                     v0 = vt * BN
@@ -368,9 +330,7 @@ def ms_main_kernel(
                     # the barrier below keeps it drained before the fixpipe is
                     # allowed to overwrite ub_z with the next tile.
                     gm_z_tile = tla.make_tensor(
-                        logits.ptr
-                        + sub_row0.to(tla.Int64) * tla.Int64(v_pad)
-                        + (vt * BN).to(tla.Int64),
+                        logits.ptr + sub_row0.to(tla.Int64) * tla.Int64(v_pad) + (vt * BN).to(tla.Int64),
                         tla.make_layout(
                             tla.make_shape(ROWS_PER_SUB, BN),
                             tla.make_stride(v_pad, 1),
@@ -383,9 +343,7 @@ def ms_main_kernel(
                     # and the exp-sum, all from the registers loaded for this tile.
                     # Complexity: O(BM * BN) vector work per tile.
                     with tla.vec.func(mode="simd"):
-                        preg_all = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        preg_all = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         one_mask, _ = tla.update_mask(1, dtype=tla.Float32)
                         minv = tla.full(MIN_F, dtype=tla.Float32)
                         # Chunk masks depend only on the tile width, so they are built
@@ -416,70 +374,48 @@ def ms_main_kernel(
                         for r1 in tla.range(ROWS_PER_SUB):
                             # One mask per chunk; the four registers feed both the
                             # max pass and the exp pass.
-                            ra0 = tla.tile_view(
-                                ub_z, tla.make_shape(1, VL), tla.make_coord(r1, 0)
-                            ).load()
+                            ra0 = tla.tile_view(ub_z, tla.make_shape(1, VL), tla.make_coord(r1, 0)).load()
                             ra0 = tla.where(pm1, ra0, minv)
-                            ra1 = tla.tile_view(
-                                ub_z, tla.make_shape(1, VL), tla.make_coord(r1, 1)
-                            ).load()
+                            ra1 = tla.tile_view(ub_z, tla.make_shape(1, VL), tla.make_coord(r1, 1)).load()
                             ra1 = tla.where(pm2, ra1, minv)
-                            ra2 = tla.tile_view(
-                                ub_z, tla.make_shape(1, VL), tla.make_coord(r1, 2)
-                            ).load()
+                            ra2 = tla.tile_view(ub_z, tla.make_shape(1, VL), tla.make_coord(r1, 2)).load()
                             ra2 = tla.where(pm3, ra2, minv)
-                            ra3 = tla.tile_view(
-                                ub_z, tla.make_shape(1, VL), tla.make_coord(r1, 3)
-                            ).load()
+                            ra3 = tla.tile_view(ub_z, tla.make_shape(1, VL), tla.make_coord(r1, 3)).load()
                             ra3 = tla.where(pm4, ra3, minv)
 
                             mxv = tla.max(ra0, ra1, mask=preg_all)
                             mxv = tla.max(mxv, ra2, mask=preg_all)
                             mxv = tla.max(mxv, ra3, mask=preg_all)
                             tmax = mxv.reduce(tla.ReductionOp.MAX, mask=preg_all)
-                            old_max = tla.tile_view(
-                                ub_rmax, tla.make_shape(1), tla.make_coord(r1)
-                            ).load(params=brc)
+                            old_max = tla.tile_view(ub_rmax, tla.make_shape(1), tla.make_coord(r1)).load(params=brc)
                             new_max = tla.max(old_max, tmax, mask=preg_all)
-                            tla.tile_view(
-                                ub_rmax, tla.make_shape(1), tla.make_coord(r1)
-                            ).store(new_max, tla.params.UnalignStoreParams())
+                            tla.tile_view(ub_rmax, tla.make_shape(1), tla.make_coord(r1)).store(
+                                new_max, tla.params.UnalignStoreParams()
+                            )
                             tla.local_mem_bar(
                                 tla.params.MemType.VEC_STORE,
                                 tla.params.MemType.VEC_LOAD,
                             )
-                            maxb = tla.tile_view(
-                                ub_rmax, tla.make_shape(1), tla.make_coord(r1)
-                            ).load(params=brc)
+                            maxb = tla.tile_view(ub_rmax, tla.make_shape(1), tla.make_coord(r1)).load(params=brc)
 
-                            sv = tla.exp(
-                                tla.sub(ra0, maxb, mask=preg_all), mask=preg_all
-                            )
+                            sv = tla.exp(tla.sub(ra0, maxb, mask=preg_all), mask=preg_all)
                             sv = tla.add(
                                 sv,
-                                tla.exp(
-                                    tla.sub(ra1, maxb, mask=preg_all), mask=preg_all
-                                ),
+                                tla.exp(tla.sub(ra1, maxb, mask=preg_all), mask=preg_all),
                                 mask=preg_all,
                             )
                             sv = tla.add(
                                 sv,
-                                tla.exp(
-                                    tla.sub(ra2, maxb, mask=preg_all), mask=preg_all
-                                ),
+                                tla.exp(tla.sub(ra2, maxb, mask=preg_all), mask=preg_all),
                                 mask=preg_all,
                             )
                             sv = tla.add(
                                 sv,
-                                tla.exp(
-                                    tla.sub(ra3, maxb, mask=preg_all), mask=preg_all
-                                ),
+                                tla.exp(tla.sub(ra3, maxb, mask=preg_all), mask=preg_all),
                                 mask=preg_all,
                             )
                             tile_exp_sum = sv.reduce(tla.ReductionOp.ADD, mask=preg_all)
-                            old_sum = tla.tile_view(
-                                ub_rsum, tla.make_shape(1), tla.make_coord(r1)
-                            ).load(params=brc)
+                            old_sum = tla.tile_view(ub_rsum, tla.make_shape(1), tla.make_coord(r1)).load(params=brc)
                             delta = tla.where(
                                 one_mask,
                                 tla.sub(old_max, maxb, mask=preg_all),
@@ -491,9 +427,9 @@ def ms_main_kernel(
                                 tla.mul(old_sum, scale, mask=preg_all),
                                 mask=preg_all,
                             )
-                            tla.tile_view(
-                                ub_rsum, tla.make_shape(1), tla.make_coord(r1)
-                            ).store(new_sum, tla.params.UnalignStoreParams())
+                            tla.tile_view(ub_rsum, tla.make_shape(1), tla.make_coord(r1)).store(
+                                new_sum, tla.params.UnalignStoreParams()
+                            )
 
                     tla.pipe_barrier(tla.pipes.ALL)
                     tla.cross_core_set_flag(exchange, tla.pipes.VECTOR)
@@ -540,9 +476,7 @@ def ms_merge_kernel(
                 for ms2 in tla.range(0, NV):
                     lo2 = ms2 * tiles_per_seg
                     if lo2 < nv_tiles:
-                        total = total + tile_sum[mr, ms2] * tla.exp(
-                            tile_max[mr, ms2] - mx
-                        )
+                        total = total + tile_sum[mr, ms2] * tla.exp(tile_max[mr, ms2] - mx)
                 row_max[mr] = mx
                 row_sum[mr] = total
 
@@ -584,12 +518,8 @@ def ms_norm_kernel(
             uby_ptr,
             tla.make_layout(tla.make_shape(NORM_ROWS, BN), tla.make_stride(BN, 1)),
         )
-        ub_rmax = tla.make_tensor(
-            ub_rmax_ptr, tla.make_layout(tla.make_shape(NORM_ROWS), tla.make_stride(1))
-        )
-        ub_rsum = tla.make_tensor(
-            ub_rsum_ptr, tla.make_layout(tla.make_shape(NORM_ROWS), tla.make_stride(1))
-        )
+        ub_rmax = tla.make_tensor(ub_rmax_ptr, tla.make_layout(tla.make_shape(NORM_ROWS), tla.make_stride(1)))
+        ub_rsum = tla.make_tensor(ub_rsum_ptr, tla.make_layout(tla.make_shape(NORM_ROWS), tla.make_stride(1)))
 
         # FP32 -> BF16 keeps the fp32 exponent range; SAT is not needed because
         # every softmax entry lies in [0, 1].
@@ -600,9 +530,7 @@ def ms_norm_kernel(
         )
         # A f32->bf16 cast leaves the value in the low half of each B32 slot;
         # PACK_B32 packs those halves densely on the way to UB.
-        pack_store = tla.params.NormalStoreParams(
-            store_dist=tla.params.StoreDist.DIST_PACK_B32
-        )
+        pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
         brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
 
         for task in tla.range(tla.arch.block_idx(), total_tasks, tla.arch.block_num()):
@@ -613,9 +541,7 @@ def ms_norm_kernel(
 
             gm_z_tile = tla.make_tensor(
                 logits.ptr + row0.to(tla.Int64) * tla.Int64(v_pad) + col0.to(tla.Int64),
-                tla.make_layout(
-                    tla.make_shape(NORM_ROWS, BN), tla.make_stride(v_pad, 1)
-                ),
+                tla.make_layout(tla.make_shape(NORM_ROWS, BN), tla.make_stride(v_pad, 1)),
             )
             with tla.mutex_guard(mutex_z):
                 tla.copy(ub_z, gm_z_tile)
@@ -638,26 +564,16 @@ def ms_norm_kernel(
             with tla.mutex_guard(mutex_z, mutex_y):
                 with tla.vec.func(mode="simd"):
                     preg_all = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-                    store_all = tla.create_mask(
-                        pattern=tla.mask.ALL, dtype=tla.BFloat16
-                    )
+                    store_all = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.BFloat16)
                     for r1 in tla.range(NORM_ROWS):
-                        rmax = tla.tile_view(
-                            ub_rmax, tla.make_shape(1), tla.make_coord(r1)
-                        ).load(params=brc)
-                        rsum = tla.tile_view(
-                            ub_rsum, tla.make_shape(1), tla.make_coord(r1)
-                        ).load(params=brc)
+                        rmax = tla.tile_view(ub_rmax, tla.make_shape(1), tla.make_coord(r1)).load(params=brc)
+                        rsum = tla.tile_view(ub_rsum, tla.make_shape(1), tla.make_coord(r1)).load(params=brc)
                         for cb in tla.range(c0, BN // VL, c1):
-                            zv = tla.tile_view(
-                                ub_z, tla.make_shape(1, VL), tla.make_coord(r1, cb)
-                            ).load()
+                            zv = tla.tile_view(ub_z, tla.make_shape(1, VL), tla.make_coord(r1, cb)).load()
                             zv = tla.sub(zv, rmax, mask=preg_all)
                             zv = tla.exp(zv, mask=preg_all)
                             zv = tla.div(zv, rsum, mask=preg_all)
-                            tla.tile_view(
-                                ub_y, tla.make_shape(1, VL), tla.make_coord(r1, cb)
-                            ).store(
+                            tla.tile_view(ub_y, tla.make_shape(1, VL), tla.make_coord(r1, cb)).store(
                                 zv.to(tla.BFloat16, out_cast, preg_all),
                                 pack_store,
                                 mask=store_all,
@@ -665,9 +581,7 @@ def ms_norm_kernel(
 
             gm_y_tile = tla.make_tensor(
                 y.ptr + row0.to(tla.Int64) * tla.Int64(v_pad) + col0.to(tla.Int64),
-                tla.make_layout(
-                    tla.make_shape(NORM_ROWS, BN), tla.make_stride(v_pad, 1)
-                ),
+                tla.make_layout(tla.make_shape(NORM_ROWS, BN), tla.make_stride(v_pad, 1)),
             )
             with tla.mutex_guard(mutex_y):
                 tla.copy(gm_y_tile, ub_y)

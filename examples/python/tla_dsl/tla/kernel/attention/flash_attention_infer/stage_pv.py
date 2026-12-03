@@ -41,16 +41,9 @@ def _pv_cube_stage(
         kvShapeRowDe = task.curKvSeqlen
         kvShapeColDe = tla.as_numeric(ctx.embed_)
         if tla.const_expr(ctx.paged):
-            phys_v = blockTable[
-                task.curBatch * ctx.max_blocks_per_batch + gatheredKvSTileIdxDe
-            ]
+            phys_v = blockTable[task.curBatch * ctx.max_blocks_per_batch + gatheredKvSTileIdxDe]
             v_tile_base = (
-                value.ptr
-                + (
-                    phys_v * ctx.kvHeads_ * ctx.kvBaseTile_
-                    + task.kvHeadIdx * ctx.kvBaseTile_
-                )
-                * ctx.embed_
+                value.ptr + (phys_v * ctx.kvHeads_ * ctx.kvBaseTile_ + task.kvHeadIdx * ctx.kvBaseTile_) * ctx.embed_
             )
         else:
             gm_v = tla.make_tensor(
@@ -63,26 +56,14 @@ def _pv_cube_stage(
             )
         # 跨相 L0A/L0B 前缀和
         prefixSumL0AStagesDe = (
-            (
-                (validIdxDe + c1 + PRE_LAUNCH) * ctx.mm1L0ATotalStages_
-                + validIdxDe * ctx.mm2L0ATotalStages_
-            )
+            ((validIdxDe + c1 + PRE_LAUNCH) * ctx.mm1L0ATotalStages_ + validIdxDe * ctx.mm2L0ATotalStages_)
             if gatheredKvSTileIdx < kvSLoopNum - PRE_LAUNCH
-            else (
-                (validNum) * ctx.mm1L0ATotalStages_
-                + validIdxDe * ctx.mm2L0ATotalStages_
-            )
+            else ((validNum) * ctx.mm1L0ATotalStages_ + validIdxDe * ctx.mm2L0ATotalStages_)
         )
         prefixSumL0BStagesDe = (
-            (
-                (validIdxDe + c1 + PRE_LAUNCH) * ctx.mm1L0BTotalStages_
-                + validIdxDe * ctx.mm2L0BTotalStages_
-            )
+            ((validIdxDe + c1 + PRE_LAUNCH) * ctx.mm1L0BTotalStages_ + validIdxDe * ctx.mm2L0BTotalStages_)
             if gatheredKvSTileIdx < kvSLoopNum - PRE_LAUNCH
-            else (
-                (validNum) * ctx.mm1L0BTotalStages_
-                + validIdxDe * ctx.mm2L0BTotalStages_
-            )
+            else ((validNum) * ctx.mm1L0BTotalStages_ + validIdxDe * ctx.mm2L0BTotalStages_)
         )
         # L1 buffer 选择
         l1BvBufId = validIdxDe % V_L1_BUF  # l1BBufId = idxDe % vL1BufNum
@@ -151,9 +132,7 @@ def _pv_cube_stage(
             tla.set_flag(sync.v_l0b_data_ready_0)  # MTE1_MTE2
         else:
             tla.set_flag(sync.v_l0b_data_ready_1)
-        l1_p_l0 = tla.tile_view(
-            l1PTensorTlaDe, tla.make_shape(128, 128), tla.make_coord(c0, c0)
-        )
+        l1_p_l0 = tla.tile_view(l1PTensorTlaDe, tla.make_shape(128, 128), tla.make_coord(c0, c0))
         l0a_ptrDe = bufs.l0a_ptrs[0] if l0ABufIdDe == c0 else bufs.l0a_ptrs[1]
         l0_a2 = tla.make_tensor_like(l0a_ptrDe, l1PTensorTlaDe, tla.arch.zN)
         if l0ABufIdDe == c0:

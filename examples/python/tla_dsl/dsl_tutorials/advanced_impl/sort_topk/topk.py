@@ -45,9 +45,7 @@ def topk_kernel(mem_keys: tla.Tensor, mem_val: tla.Tensor, mem_idx: tla.Tensor) 
     ig = tla.tile_view(mem_idx, tla.make_shape(N), tla.make_coord(0))
 
     def ubuf():
-        return tla.make_tensor_like(
-            tla.allocate(N, tla.UInt8, tla.AddressSpace.ub, 256), kg, tla.arch.RowMajor
-        )
+        return tla.make_tensor_like(tla.allocate(N, tla.UInt8, tla.AddressSpace.ub, 256), kg, tla.arch.RowMajor)
 
     ku = ubuf()
     t0 = ubuf()
@@ -80,13 +78,9 @@ def topk_kernel(mem_keys: tla.Tensor, mem_val: tla.Tensor, mem_idx: tla.Tensor) 
             consts = (k0u8, k1u8, k2u8, k3u8, k3u8, b0u16, b1u16, b2u16, b3u16)
             m_all128 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.UInt16)
             zero16 = tla.full(0, dtype=tla.Int16)
-            lane_u16 = tla.arange(base=0, order="increase", dtype=tla.Int16).bitcast(
-                tla.UInt16
-            )
+            lane_u16 = tla.arange(base=0, order="increase", dtype=tla.Int16).bitcast(tla.UInt16)
             bins = lane_u16
-            lane_u8 = tla.arange(base=0, order="increase", dtype=tla.Int8).bitcast(
-                tla.UInt8
-            )
+            lane_u8 = tla.arange(base=0, order="increase", dtype=tla.Int8).bitcast(tla.UInt8)
 
             # 排序；取最大需降序，故前后取反
             work = keys
@@ -94,32 +88,20 @@ def topk_kernel(mem_keys: tla.Tensor, mem_val: tla.Tensor, mem_idx: tla.Tensor) 
                 work = tla.bitwise_not(keys.bitcast(tla.Int8)).bitcast(tla.UInt8)
             TV(t0).store(lane_u8)
             tla.local_mem_bar(tla.params.MemType.VEC_ALL, tla.params.MemType.VEC_ALL)
-            _sort_pass(
-                work, TV(t0), TV(t1), 0, consts, m_all128, lane_u16, bins, zero16
-            )
-            _sort_pass(
-                work, TV(t1), TV(t2), 2, consts, m_all128, lane_u16, bins, zero16
-            )
-            _sort_pass(
-                work, TV(t2), TV(t3), 4, consts, m_all128, lane_u16, bins, zero16
-            )
-            _sort_pass(
-                work, TV(t3), TV(t4), 6, consts, m_all128, lane_u16, bins, zero16
-            )
+            _sort_pass(work, TV(t0), TV(t1), 0, consts, m_all128, lane_u16, bins, zero16)
+            _sort_pass(work, TV(t1), TV(t2), 2, consts, m_all128, lane_u16, bins, zero16)
+            _sort_pass(work, TV(t2), TV(t3), 4, consts, m_all128, lane_u16, bins, zero16)
+            _sort_pass(work, TV(t3), TV(t4), 6, consts, m_all128, lane_u16, bins, zero16)
             perm = TV(t4).load()
             sorted_v = tla.gather(work, perm)
             if IS_LARGEST:
-                sorted_v = tla.bitwise_not(sorted_v.bitcast(tla.Int8)).bitcast(
-                    tla.UInt8
-                )
+                sorted_v = tla.bitwise_not(sorted_v.bitcast(tla.Int8)).bitcast(tla.UInt8)
 
             # 取前 k 个；K==256 时 lane<256 恒真，用全 1 掩码
             if KEEP_ALL:
                 keep = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.UInt8)
             else:
-                keep = tla.cmp(
-                    lane_u8, tla.full(K_BITS, dtype=tla.Int8).bitcast(tla.UInt8), "lt"
-                )
+                keep = tla.cmp(lane_u8, tla.full(K_BITS, dtype=tla.Int8).bitcast(tla.UInt8), "lt")
             TV(dv).store(tla.squeeze(sorted_v, keep))
             TV(di).store(tla.squeeze(perm, keep))
         tla.set_flag(done)
@@ -131,9 +113,7 @@ def topk_kernel(mem_keys: tla.Tensor, mem_val: tla.Tensor, mem_idx: tla.Tensor) 
 
 def main() -> int:
     global IS_LARGEST, K, KEEP_ALL, K_BITS
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--device", type=int, default=0)
     ap.add_argument("--k", type=int, default=8)
     ap.add_argument("--smallest", type=int, default=0, help="1 = select the smallest")
@@ -155,9 +135,7 @@ def main() -> int:
     ts = tla.from_dlpack(src.contiguous(), layout_tag=tla.arch.RowMajor)
     tv = tla.from_dlpack(val.contiguous(), layout_tag=tla.arch.RowMajor)
     ti = tla.from_dlpack(idx.contiguous(), layout_tag=tla.arch.RowMajor)
-    tla.compile(topk_kernel, ts, tv, ti, options="--npu-arch 3510")(
-        ts, tv, ti, block_num=1
-    )
+    tla.compile(topk_kernel, ts, tv, ti, options="--npu-arch 3510")(ts, tv, ti, block_num=1)
     torch.npu.synchronize()
     got = val.cpu().to(torch.int64)[:K]
     gidx = idx.cpu().to(torch.int64)[:K]

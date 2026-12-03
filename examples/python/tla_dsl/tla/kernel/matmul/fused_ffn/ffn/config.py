@@ -90,18 +90,12 @@ def validate_combo(
         mode_name = "dual" if int(swiglu_mode) == SWIGLU_DUAL else "single"
         sm = SWIGLU_POLICIES[mode_name]
         if require_implemented and not sm.implemented:
-            raise ValueError(
-                f"swiglu mode {mode_name!r} not implemented yet (Phase-1 S4/P1.b)"
-            )
+            raise ValueError(f"swiglu mode {mode_name!r} not implemented yet (Phase-1 S4/P1.b)")
     if require_implemented and not pol.implemented:
-        raise ValueError(
-            f"activation {pol.name!r} device path not implemented yet (see ffn_phase1_design.md)"
-        )
+        raise ValueError(f"activation {pol.name!r} device path not implemented yet (see ffn_phase1_design.md)")
     bpol = get_bias_policy(bias_mode)
     if require_implemented and not bpol.implemented:
-        raise ValueError(
-            f"bias mode {bpol.name!r} not implemented yet (see ffn.policies.bias next-PR checklist)"
-        )
+        raise ValueError(f"bias mode {bpol.name!r} not implemented yet (see ffn.policies.bias next-PR checklist)")
 
 
 def build_ffn_config(
@@ -118,9 +112,7 @@ def build_ffn_config(
     from ffn.policies.act import parse_activation
 
     if int(up_path) != UP_L0C2UB:
-        raise ValueError(
-            f"up_path={up_path!r} unsupported; product path is L0C→UB only (UP_L0C2UB={UP_L0C2UB})"
-        )
+        raise ValueError(f"up_path={up_path!r} unsupported; product path is L0C→UB only (UP_L0C2UB={UP_L0C2UB})")
     pol = parse_activation(activation)
     validate_combo(
         pol.act_id,

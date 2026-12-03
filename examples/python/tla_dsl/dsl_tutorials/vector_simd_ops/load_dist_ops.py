@@ -94,12 +94,8 @@ def load_dist_ops_kernel(mem_src: tla.Tensor, mem_dst: tla.Tensor) -> None:
                 # (brc: 1 element broadcast; us/unpack: VL/2 elements;
                 # e2b: one element per 32-byte DataBlock; blk: one DataBlock
                 # replicated across all VL/DB DataBlocks).
-                src_tile = tla.tile_view(
-                    src_ub, tla.make_shape(SRC_VIEW_ELE), tla.make_coord(i)
-                )
-                dst_tile = tla.tile_view(
-                    dst_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
+                src_tile = tla.tile_view(src_ub, tla.make_shape(SRC_VIEW_ELE), tla.make_coord(i))
+                dst_tile = tla.tile_view(dst_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
                 dist_reg = src_tile.load(_LOAD_PARAMS)
                 dst_tile.store(dist_reg)
 
@@ -128,10 +124,7 @@ def _src_view_ele(op_name: str, vl_ele: int) -> int:
 
 
 def _operator_specs() -> dict[str, dict[str, Any]]:
-    return {
-        op_name: {"default_atol": 0.0, "dtypes": (dtype,)}
-        for op_name, dtype in _OP_DTYPES.items()
-    }
+    return {op_name: {"default_atol": 0.0, "dtypes": (dtype,)} for op_name, dtype in _OP_DTYPES.items()}
 
 
 def _is_unsupported_case(op_name: str, dtype_name: str) -> bool:
@@ -141,10 +134,7 @@ def _is_unsupported_case(op_name: str, dtype_name: str) -> bool:
 
 def _print_skip(op_name: str, dtype_name: str, shape: tuple[int, ...]) -> None:
     del shape
-    print(
-        f"skip op={op_name} dtype={dtype_name}: "
-        f"{op_name} currently requires {_OP_DTYPES.get(op_name, '?')}"
-    )
+    print(f"skip op={op_name} dtype={dtype_name}: {op_name} currently requires {_OP_DTYPES.get(op_name, '?')}")
 
 
 def _set_kernel_config(
@@ -187,9 +177,7 @@ def _expected(op_name: str, inputs: tuple[Any, ...]) -> Any:
 
     (src,) = inputs
     # Kernel writes LOOPS*VL lanes and leaves the host sentinel in the rest.
-    dst = torch.full(
-        (VECTOR_ELE,), _KERNEL_SENTINEL, dtype=src.dtype, device=src.device
-    )
+    dst = torch.full((VECTOR_ELE,), _KERNEL_SENTINEL, dtype=src.dtype, device=src.device)
     if op_name == "brc_b16":
         # Each source element is broadcast across a full VL register.
         distributed = torch.repeat_interleave(src, VL_ELE)
@@ -215,10 +203,7 @@ def _expected(op_name: str, inputs: tuple[Any, ...]) -> Any:
 
 HARNESS = DirectVectorOpHarness(
     DirectVectorOpConfig(
-        description=(
-            "Compile and run tile.load distribution modes "
-            "(brc_b16/us_b16/unpack_b16/e2b_b16/e2b_b32/blk)."
-        ),
+        description=("Compile and run tile.load distribution modes (brc_b16/us_b16/unpack_b16/e2b_b16/e2b_b32/blk)."),
         kernel=load_dist_ops_kernel,
         all_dtypes=ALL_DTYPES,
         operator_specs=_operator_specs,

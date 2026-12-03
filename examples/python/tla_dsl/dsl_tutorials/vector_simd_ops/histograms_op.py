@@ -31,9 +31,7 @@ DST_ELE = 128  # full VL for i16 (one bin half)
 
 
 @tla.kernel
-def histograms_frequency_bins_op(
-    mem_src: tla.Tensor, mem_dst_lo: tla.Tensor, mem_dst_hi: tla.Tensor
-) -> None:
+def histograms_frequency_bins_op(mem_src: tla.Tensor, mem_dst_lo: tla.Tensor, mem_dst_hi: tla.Tensor) -> None:
     ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
 
@@ -66,12 +64,8 @@ def histograms_frequency_bins_op(
 
         with tla.vec.func(mode="simd"):
             src_tile = tla.tile_view(src_ub, tla.make_shape(SRC_ELE), tla.make_coord(0))
-            dst_lo_tile = tla.tile_view(
-                dst_lo_ub, tla.make_shape(DST_ELE), tla.make_coord(0)
-            )
-            dst_hi_tile = tla.tile_view(
-                dst_hi_ub, tla.make_shape(DST_ELE), tla.make_coord(0)
-            )
+            dst_lo_tile = tla.tile_view(dst_lo_ub, tla.make_shape(DST_ELE), tla.make_coord(0))
+            dst_hi_tile = tla.tile_view(dst_hi_ub, tla.make_shape(DST_ELE), tla.make_coord(0))
 
             keys = src_tile.load()
             mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Int8)
@@ -107,9 +101,7 @@ def histograms_frequency_bins_op(
 
 
 @tla.kernel
-def histograms_accumulate_bins_op(
-    mem_src: tla.Tensor, mem_dst_lo: tla.Tensor, mem_dst_hi: tla.Tensor
-) -> None:
+def histograms_accumulate_bins_op(mem_src: tla.Tensor, mem_dst_lo: tla.Tensor, mem_dst_hi: tla.Tensor) -> None:
     ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
 
@@ -141,12 +133,8 @@ def histograms_accumulate_bins_op(
 
         with tla.vec.func(mode="simd"):
             src_tile = tla.tile_view(src_ub, tla.make_shape(SRC_ELE), tla.make_coord(0))
-            dst_lo_tile = tla.tile_view(
-                dst_lo_ub, tla.make_shape(DST_ELE), tla.make_coord(0)
-            )
-            dst_hi_tile = tla.tile_view(
-                dst_hi_ub, tla.make_shape(DST_ELE), tla.make_coord(0)
-            )
+            dst_lo_tile = tla.tile_view(dst_lo_ub, tla.make_shape(DST_ELE), tla.make_coord(0))
+            dst_hi_tile = tla.tile_view(dst_hi_ub, tla.make_shape(DST_ELE), tla.make_coord(0))
 
             keys = src_tile.load()
             mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Int8)
@@ -270,9 +258,7 @@ def _golden_accumulate_half(src_bytes: Any, *, bin1: bool) -> Any:
     return hist.to(torch.int16)
 
 
-def _print_half_mismatch(
-    label: str, actual: Any, expected: Any, *, ok_lo: bool, ok_hi: bool
-) -> None:
+def _print_half_mismatch(label: str, actual: Any, expected: Any, *, ok_lo: bool, ok_hi: bool) -> None:
     if ok_lo and ok_hi:
         return
     mism_lo = actual[0].ne(expected[0]).nonzero(as_tuple=False).flatten()[:8]
@@ -281,14 +267,10 @@ def _print_half_mismatch(
     print(f"{label} first BIN1 mismatch indices={mism_hi.tolist()}")
     if mism_lo.numel():
         i = int(mism_lo[0].item())
-        print(
-            f"{label} BIN0[{i}] actual={int(actual[0][i])} expected={int(expected[0][i])}"
-        )
+        print(f"{label} BIN0[{i}] actual={int(actual[0][i])} expected={int(expected[0][i])}")
     if mism_hi.numel():
         i = int(mism_hi[0].item())
-        print(
-            f"{label} BIN1[{i}] actual={int(actual[1][i])} expected={int(expected[1][i])}"
-        )
+        print(f"{label} BIN1[{i}] actual={int(actual[1][i])} expected={int(expected[1][i])}")
 
 
 def _run_dual_bins(
@@ -332,9 +314,7 @@ def _run_dual_bins(
     print("launch_ok=True")
     print(f"BIN0 equals expected? {ok_lo}")
     print(f"BIN1 equals expected? {ok_hi}")
-    _print_half_mismatch(
-        op_name, (dst_lo, dst_hi), (exp_lo, exp_hi), ok_lo=ok_lo, ok_hi=ok_hi
-    )
+    _print_half_mismatch(op_name, (dst_lo, dst_hi), (exp_lo, exp_hi), ok_lo=ok_lo, ok_hi=ok_hi)
     return 0 if ok else 1
 
 
@@ -406,10 +386,7 @@ def _run_frequency_into(device: int) -> int:
 
     exp = _golden_frequency_half(src, bin1=False).to(device="npu") + 1
     ok = bool(dst.eq(exp).all())
-    print(
-        "compile_ok=True host=torch_npu op=histograms_frequency_into "
-        "dtype=i8->i16 layout=row"
-    )
+    print("compile_ok=True host=torch_npu op=histograms_frequency_into dtype=i8->i16 layout=row")
     print(f"kernel.o path={artifact.kernel_binary_path}")
     print("launch_ok=True")
     print(f"output equals expected frequency+seed? {ok}")
@@ -423,9 +400,7 @@ def _run_frequency_into(device: int) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="On-device e2e for tla.histograms (all FREQUENCY/ACCUMULATE modes)."
-    )
+    parser = argparse.ArgumentParser(description="On-device e2e for tla.histograms (all FREQUENCY/ACCUMULATE modes).")
     parser.add_argument("--run", action="store_true", help="Compile and launch on NPU")
     parser.add_argument(
         "--mode",

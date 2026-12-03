@@ -162,9 +162,7 @@ def _expected(op_name: str, inputs: tuple[Any, ...]) -> Any:
     if data_a.dtype in (torch.uint8, torch.uint16, torch.uint32, torch.uint64):
         # torch.where has no unsigned-integer kernels; select in int64 and cast
         # back. Values stay exact for these inputs.
-        result = torch.where(
-            selected, data_a.to(torch.int64), data_b.to(torch.int64)
-        ).to(data_a.dtype)
+        result = torch.where(selected, data_a.to(torch.int64), data_b.to(torch.int64)).to(data_a.dtype)
     else:
         result = torch.where(selected, data_a, data_b)
     return result.to(inputs[0].device)

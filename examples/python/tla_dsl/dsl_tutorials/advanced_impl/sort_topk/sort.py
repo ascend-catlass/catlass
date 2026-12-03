@@ -79,9 +79,7 @@ def _pass(keys, src_tile, dst_tile, shift, consts, m_all128, lane_u16, bins, zer
         lo_pack = tla.unpack(compact, part=tla.RegPart.LOW).bitcast(tla.UInt8)
         hi_pack = tla.unpack(compact, part=tla.RegPart.HIGH).bitcast(tla.UInt8)
         base_u16 = tla.full(base_b, dtype=tla.Int16).bitcast(tla.UInt16)
-        take1 = tla.cmp(
-            lane_u16, tla.full(cnt_b, dtype=tla.Int16).bitcast(tla.UInt16), "lt"
-        )
+        take1 = tla.cmp(lane_u16, tla.full(cnt_b, dtype=tla.Int16).bitcast(tla.UInt16), "lt")
         tgt1 = tla.add(base_u16, lane_u16)
         tla.scatter(dst_tile, lo_pack, tgt1, mask=take1)
         c128u16 = tla.full(128, dtype=tla.Int16).bitcast(tla.UInt16)
@@ -143,9 +141,7 @@ def sort_kernel(mem_keys: tla.Tensor, mem_val: tla.Tensor, mem_idx: tla.Tensor) 
     ig = tla.tile_view(mem_idx, tla.make_shape(N), tla.make_coord(0))
 
     def u8buf():
-        return tla.make_tensor_like(
-            tla.allocate(N, tla.UInt8, tla.AddressSpace.ub, 256), kg, tla.arch.RowMajor
-        )
+        return tla.make_tensor_like(tla.allocate(N, tla.UInt8, tla.AddressSpace.ub, 256), kg, tla.arch.RowMajor)
 
     ku = u8buf()  # 输入 key
     du = u8buf()  # 排序后的值
@@ -173,17 +169,13 @@ def sort_kernel(mem_keys: tla.Tensor, mem_val: tla.Tensor, mem_idx: tla.Tensor) 
             consts = (k0u8, k1u8, k2u8, k3u8, k3u8, b0u16, b1u16, b2u16, b3u16)
             m_all128 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.UInt16)
             zero16 = tla.full(0, dtype=tla.Int16)
-            lane_u16 = tla.arange(base=0, order="increase", dtype=tla.Int16).bitcast(
-                tla.UInt16
-            )
+            lane_u16 = tla.arange(base=0, order="increase", dtype=tla.Int16).bitcast(tla.UInt16)
             bins = lane_u16
 
             def TV(t):
                 return tla.tile_view(t, tla.make_shape(N), tla.make_coord(0))
 
-            lane_u8 = tla.arange(base=0, order="increase", dtype=tla.Int8).bitcast(
-                tla.UInt8
-            )
+            lane_u8 = tla.arange(base=0, order="increase", dtype=tla.Int8).bitcast(tla.UInt8)
 
             # 符号位 0x80
             sign_bit = tla.full(-128, dtype=tla.Int8)
@@ -212,9 +204,7 @@ def sort_kernel(mem_keys: tla.Tensor, mem_val: tla.Tensor, mem_idx: tla.Tensor) 
 
 def main() -> int:
     global DESCENDING, IS_FLOAT, KEY_BITS, SIGNED
-    ap = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--device", type=int, default=0)
     ap.add_argument("--dtype", default="u8", choices=sorted(DTYPE_SPECS))
     ap.add_argument("--desc", type=int, default=0, help="1 = descending")
@@ -236,9 +226,7 @@ def main() -> int:
     ts = tla.from_dlpack(src.contiguous(), layout_tag=tla.arch.RowMajor)
     tv = tla.from_dlpack(val.contiguous(), layout_tag=tla.arch.RowMajor)
     ti = tla.from_dlpack(idx.contiguous(), layout_tag=tla.arch.RowMajor)
-    tla.compile(sort_kernel, ts, tv, ti, options="--npu-arch 3510")(
-        ts, tv, ti, block_num=1
-    )
+    tla.compile(sort_kernel, ts, tv, ti, options="--npu-arch 3510")(ts, tv, ti, block_num=1)
     torch.npu.synchronize()
     if SIGNED:
         got = val.cpu().to(torch.int8).to(torch.int64)

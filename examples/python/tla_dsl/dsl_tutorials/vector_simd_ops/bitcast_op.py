@@ -107,12 +107,8 @@ def bitcast_op(
                 a_h = a_v.to(tla.Float16, _TRAIT_F32_TO_F16)
                 h_signed_rt = a_h.bitcast(tla.Int16).bitcast(tla.Float16)
                 h_bf_rt = a_h.bitcast(tla.BFloat16).bitcast(tla.Float16)
-                h_signed_delta = h_signed_rt.to(tla.Float32, _TRAIT_WIDEN_F32) - a_h.to(
-                    tla.Float32, _TRAIT_WIDEN_F32
-                )
-                h_bf_delta = h_bf_rt.to(tla.Float32, _TRAIT_WIDEN_F32) - a_h.to(
-                    tla.Float32, _TRAIT_WIDEN_F32
-                )
+                h_signed_delta = h_signed_rt.to(tla.Float32, _TRAIT_WIDEN_F32) - a_h.to(tla.Float32, _TRAIT_WIDEN_F32)
+                h_bf_delta = h_bf_rt.to(tla.Float32, _TRAIT_WIDEN_F32) - a_h.to(tla.Float32, _TRAIT_WIDEN_F32)
 
                 # The real use: read the biased exponent out of the bit pattern.
                 bits = a_v.bitcast(tla.Int32)
@@ -122,13 +118,7 @@ def bitcast_op(
                 )
                 exponent_f32 = exponent_bits.to(tla.Float32, _TRAIT_WIDEN_F32)
 
-                out_chunk.store(
-                    exponent_f32
-                    + signed_delta
-                    + unsigned_delta
-                    + h_signed_delta
-                    + h_bf_delta
-                )
+                out_chunk.store(exponent_f32 + signed_delta + unsigned_delta + h_signed_delta + h_bf_delta)
 
         tla.set_flag(vec_done)
         tla.wait_flag(vec_done)

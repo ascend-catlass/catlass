@@ -56,9 +56,7 @@ _TORCH_DTYPE_MAP: dict[str, str] = {
 
 
 @tla.kernel
-def load_mask_dist_kernel(
-    mem_src: tla.Tensor, mem_mask: tla.Tensor, mem_dst: tla.Tensor
-) -> None:
+def load_mask_dist_kernel(mem_src: tla.Tensor, mem_mask: tla.Tensor, mem_dst: tla.Tensor) -> None:
     src_loaded = tla.flag("src_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     mask_loaded = tla.flag("mask_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     done = tla.flag("done", tla.pipes.VECTOR, tla.pipes.MTE3)
@@ -85,15 +83,9 @@ def load_mask_dist_kernel(
         tla.wait_flag(mask_loaded)
 
         with tla.vec.func(mode="simd"):
-            src_tile = tla.tile_view(
-                src_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-            )
-            mask_tile = tla.tile_view(
-                mask_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-            )
-            dst_tile = tla.tile_view(
-                dst_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-            )
+            src_tile = tla.tile_view(src_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
+            mask_tile = tla.tile_view(mask_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
+            dst_tile = tla.tile_view(dst_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
 
             src_reg = src_tile.load()
             mask_reg = mask_tile.load(_MASK_LOAD_PARAMS)
@@ -121,9 +113,7 @@ def _runtime_tensor(dev_buf: Any) -> Any:
     )
 
 
-def _mask_tensor_with_byte_pattern(
-    torch: Any, *, op: str, mask_dtype: str, device: str
-) -> tuple[Any, Any]:
+def _mask_tensor_with_byte_pattern(torch: Any, *, op: str, mask_dtype: str, device: str) -> tuple[Any, Any]:
     """Build a VL=64 mask tile whose first 64 **bytes** match the i8 reference."""
     import numpy as np
 
@@ -144,9 +134,7 @@ def _mask_tensor_with_byte_pattern(
     if op == "ds":
         # Same byte layout as historical i8 DS e2e → lane i ↔ byte i.
         byte_mask = torch.from_numpy(pattern.astype(np.int8))
-        expected = torch.where(
-            byte_mask.to(torch.bool), src_ref, torch.zeros_like(src_ref)
-        )
+        expected = torch.where(byte_mask.to(torch.bool), src_ref, torch.zeros_like(src_ref))
     else:
         expected = torch.zeros_like(src_ref)
         for i in range(16):
@@ -170,9 +158,7 @@ def _run_case(
 
     src = torch.linspace(-17.0, 46.0, VECTOR_ELE, dtype=torch.float32, device="npu")
     dst = torch.full((VECTOR_ELE,), -999.0, dtype=torch.float32, device="npu")
-    mask, expected_cpu = _mask_tensor_with_byte_pattern(
-        torch, op=op, mask_dtype=mask_dtype, device="npu"
-    )
+    mask, expected_cpu = _mask_tensor_with_byte_pattern(torch, op=op, mask_dtype=mask_dtype, device="npu")
     expected = expected_cpu.to(device="npu")
 
     op_tag = f"mask_{op}"
@@ -204,10 +190,7 @@ def _run_case(
             "expected": expected[index].item(),
         }
 
-    print(
-        f"compile_ok=True host=torch_npu op={op_tag} "
-        f"dtype={dtype_tag} layout={layout_tag}"
-    )
+    print(f"compile_ok=True host=torch_npu op={op_tag} dtype={dtype_tag} layout={layout_tag}")
     print(f"kernel.o path={artifact.kernel_binary_path}")
     print("launch_ok=True")
     print(f"output equals expected {op_tag}? {ok}")
@@ -218,8 +201,7 @@ def _run_case(
 def main() -> int:
     parser = argparse.ArgumentParser(
         description=(
-            "MaskLoadParams DIST_US/DIST_DS e2e: AscendC-aligned b8/b16/b32/b64 "
-            "mask UB + tla.where on f32 companion."
+            "MaskLoadParams DIST_US/DIST_DS e2e: AscendC-aligned b8/b16/b32/b64 mask UB + tla.where on f32 companion."
         )
     )
     parser.add_argument(

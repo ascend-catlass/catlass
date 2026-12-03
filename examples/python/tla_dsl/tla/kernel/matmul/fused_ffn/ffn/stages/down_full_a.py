@@ -86,9 +86,7 @@ def stage_down_full_a(
     b_one = _tiling.l1_tk * _tiling.l1_tn
     buf_n = _tiling.l1_buf_num if _tiling.l1_buf_num >= 2 else 2
     dual_b = tla.const_expr(buf_n >= 2)
-    buf_unified = tla.const_expr(
-        L1_SINGLE and BUF_L1_TM > 0 and BUF_L1_TK == 1 and BUF_L1_TN == 0
-    )
+    buf_unified = tla.const_expr(L1_SINGLE and BUF_L1_TM > 0 and BUF_L1_TK == 1 and BUF_L1_TN == 0)
     if tla.const_expr(buf_unified):
         l1_base = l1a0_ptr
         l1a_c = l1_base
@@ -110,9 +108,7 @@ def stage_down_full_a(
     total_blocks = grid_m * grid_n
     m_l0_count = (l1_tm + l0_tm - 1) // l0_tm
     n_l0_count = (l1_tn + l0_tn - 1) // l0_tn
-    swizzle_tile_count = (
-        grid_m + _swizzle.SWIZZLE_OFFSET - 1
-    ) // _swizzle.SWIZZLE_OFFSET
+    swizzle_tile_count = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
 
     with tla.cube():
         tla.set_flag(l1_0_available)
@@ -150,14 +146,9 @@ def stage_down_full_a(
                 if swizzle_tile_idx != (swizzle_tile_count - 1)
                 else (grid_m - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
             )
-            block_row = (
-                swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                + in_tile_idx % swizzle_n_rows
-            )
+            block_row = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_rows
             block_col = in_tile_idx // swizzle_n_rows
-            block_col = (
-                (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
-            )
+            block_col = (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
 
             # N-tail width for this scheduler tile (bias/B DMA must not use full l1_tn).
             work_tn = l1_tn
@@ -169,9 +160,7 @@ def stage_down_full_a(
 
             if tla.const_expr(USE_BIAS):
                 gm_bias_tile = gm_l1_abs_1d(gm_bias, work_tn, block_col * l1_tn)
-                l1_bias_tile = tla.make_tensor_like(
-                    l1_bias_ptr, gm_bias_tile, tla.arch.VectorLayout
-                )
+                l1_bias_tile = tla.make_tensor_like(l1_bias_ptr, gm_bias_tile, tla.arch.VectorLayout)
                 tla.wait_flag(l1_bias_available)
                 tla.copy(l1_bias_tile, gm_bias_tile)
                 tla.set_flag(l1_bias_data_ready)
@@ -206,12 +195,8 @@ def stage_down_full_a(
                             tla.make_shape(l0_tn),
                             tla.make_coord(n_i),
                         )
-                        cur_l0_bias_ptr = (
-                            l0_bias_ptr if bias_buf_idx == c0 else l0_bias_ptr1
-                        )
-                        l0_bias = tla.make_tensor_like(
-                            cur_l0_bias_ptr, l1_bias_use, tla.arch.VectorLayout
-                        )
+                        cur_l0_bias_ptr = l0_bias_ptr if bias_buf_idx == c0 else l0_bias_ptr1
+                        l0_bias = tla.make_tensor_like(cur_l0_bias_ptr, l1_bias_use, tla.arch.VectorLayout)
                         tla.wait_flag(l0_bias_available)
                         tla.copy(l0_bias, l1_bias_use)
 

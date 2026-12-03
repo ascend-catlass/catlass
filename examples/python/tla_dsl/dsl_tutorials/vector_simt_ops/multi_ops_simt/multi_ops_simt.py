@@ -186,9 +186,7 @@ def _run_float(args, dtype_key, torch, from_dlpack) -> bool:
     clamped = (((af + bf) - cf) * df / ef).clamp(-8.0, 8.0)
     selected = torch.where(af > bf, clamped, clamped + 1.0)
     expected_arith = selected.to(dt).to(via).to(dt)  # the cast round-trip
-    expected_math = (
-        expected_arith.float().abs().sqrt() + gf.exp() + hf.log() + af**2.0
-    ).to(dt)
+    expected_math = (expected_arith.float().abs().sqrt() + gf.exp() + hf.log() + af**2.0).to(dt)
 
     _compile_and_launch(
         args,
@@ -201,23 +199,15 @@ def _run_float(args, dtype_key, torch, from_dlpack) -> bool:
     untouched = int((arith_out == _SENTINEL).sum()) + int((math_out == _SENTINEL).sum())
     arith_ok = bool(torch.equal(arith_out, expected_arith))
     rtol, atol = (1e-5, 1e-4) if dt is torch.float32 else (5e-2, 5e-2)
-    math_ok = bool(
-        torch.isclose(
-            math_out.float(), expected_math.float(), rtol=rtol, atol=atol
-        ).all()
-    )
+    math_ok = bool(torch.isclose(math_out.float(), expected_math.float(), rtol=rtol, atol=atol).all())
     if not arith_ok:
         bad = (arith_out != expected_arith).nonzero().flatten()[:3].tolist()
-        print(
-            f"        arith mismatch at {bad}: got={arith_out[bad].tolist()} "
-            f"want={expected_arith[bad].tolist()}"
-        )
+        print(f"        arith mismatch at {bad}: got={arith_out[bad].tolist()} want={expected_arith[bad].tolist()}")
     if not math_ok:
         diff = (math_out.float() - expected_math.float()).abs()
         k = int(diff.argmax())
         print(
-            f"        math worst at {k}: got={float(math_out[k])} "
-            f"want={float(expected_math[k])} diff={float(diff[k])}"
+            f"        math worst at {k}: got={float(math_out[k])} want={float(expected_math[k])} diff={float(diff[k])}"
         )
     ok = arith_ok and math_ok
     print(
@@ -258,14 +248,8 @@ def _run_int(args, dtype_key, torch, from_dlpack) -> bool:
     ok = bool(torch.equal(arith_out, expected_arith))
     if not ok:
         bad = (arith_out != expected_arith).nonzero().flatten()[:3].tolist()
-        print(
-            f"        mismatch at {bad}: got={arith_out[bad].tolist()} "
-            f"want={expected_arith[bad].tolist()}"
-        )
-    print(
-        f"  {dtype_key:>4}: arith_ok={ok} untouched={untouched}/{N_ELE} "
-        f"-> {'PASS' if ok else 'FAIL'}"
-    )
+        print(f"        mismatch at {bad}: got={arith_out[bad].tolist()} want={expected_arith[bad].tolist()}")
+    print(f"  {dtype_key:>4}: arith_ok={ok} untouched={untouched}/{N_ELE} -> {'PASS' if ok else 'FAIL'}")
     return ok
 
 
@@ -315,9 +299,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Compile and run the per-thread scalar op kernels."
-    )
+    parser = argparse.ArgumentParser(description="Compile and run the per-thread scalar op kernels.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument(
         "--dtype",

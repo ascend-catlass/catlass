@@ -41,15 +41,9 @@ def add_ub(
 
 @tla.kernel
 def extern_simd_vf_add(a: tla.Tensor, b: tla.Tensor, c: tla.Tensor) -> None:
-    x = tla.make_tensor_like(
-        tla.allocate(TILE, tla.Float32, tla.AddressSpace.ub, 256), a, tla.arch.RowMajor
-    )
-    y = tla.make_tensor_like(
-        tla.allocate(TILE, tla.Float32, tla.AddressSpace.ub, 256), b, tla.arch.RowMajor
-    )
-    z = tla.make_tensor_like(
-        tla.allocate(TILE, tla.Float32, tla.AddressSpace.ub, 256), c, tla.arch.RowMajor
-    )
+    x = tla.make_tensor_like(tla.allocate(TILE, tla.Float32, tla.AddressSpace.ub, 256), a, tla.arch.RowMajor)
+    y = tla.make_tensor_like(tla.allocate(TILE, tla.Float32, tla.AddressSpace.ub, 256), b, tla.arch.RowMajor)
+    z = tla.make_tensor_like(tla.allocate(TILE, tla.Float32, tla.AddressSpace.ub, 256), c, tla.arch.RowMajor)
     loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     done = tla.flag("done", tla.pipes.VECTOR, tla.pipes.MTE3)
     with tla.vector():

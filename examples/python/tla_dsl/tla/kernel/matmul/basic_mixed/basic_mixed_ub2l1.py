@@ -13,16 +13,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
+import catlass.tla as tla  # noqa: E402
 
 
 # Shape and element type both come from the CLI. They are module globals
@@ -34,10 +32,7 @@ N_DIM = 32
 K_DIM = 32
 ELEM = None  # ElemSpec, bound by run()
 
-DESCRIPTION = (
-    "Basic Mixed UB→L1 (RowMajor→zN) + cross_core sync, over every element "
-    "type the route supports."
-)
+DESCRIPTION = "Basic Mixed UB→L1 (RowMajor→zN) + cross_core sync, over every element type the route supports."
 
 # ---------------------------------------------------------------------------
 # Kernel
@@ -86,12 +81,8 @@ def basic_mixed_ub2l1(
 
         tla.cross_core_wait_flag(ub2l1_done, tla.pipes.MTE1)
 
-        l1_a_l0 = tla.tile_view(
-            l1_a, tla.make_shape(M_DIM, K_DIM), tla.make_coord(0, 0)
-        )
-        l1_b_l0 = tla.tile_view(
-            l1_b, tla.make_shape(K_DIM, N_DIM), tla.make_coord(0, 0)
-        )
+        l1_a_l0 = tla.tile_view(l1_a, tla.make_shape(M_DIM, K_DIM), tla.make_coord(0, 0))
+        l1_b_l0 = tla.tile_view(l1_b, tla.make_shape(K_DIM, N_DIM), tla.make_coord(0, 0))
         l0_a = tla.make_tensor_like(l0a_ptr, l1_a_l0, tla.arch.zN)
         l0_b = tla.make_tensor_like(l0b_ptr, l1_b_l0, tla.arch.nZ)
         l0_c = tla.make_tensor_like(l0c_ptr, gm_c, tla.arch.L0Clayout)
@@ -112,12 +103,8 @@ def basic_mixed_ub2l1(
     with tla.vector():
         vec_idx = tla.arch.sub_block_idx()
 
-        gm_a_full = tla.tile_view(
-            lhs, tla.make_shape(M_DIM, K_DIM), tla.make_coord(0, 0)
-        )
-        gm_a = tla.tile_view(
-            lhs, tla.make_shape(M_DIM // 2, K_DIM), tla.make_coord(vec_idx, 0)
-        )
+        gm_a_full = tla.tile_view(lhs, tla.make_shape(M_DIM, K_DIM), tla.make_coord(0, 0))
+        gm_a = tla.tile_view(lhs, tla.make_shape(M_DIM // 2, K_DIM), tla.make_coord(vec_idx, 0))
 
         ub_a = tla.make_tensor_like(ub_a_ptr, gm_a, tla.arch.RowMajor)
 
@@ -130,9 +117,7 @@ def basic_mixed_ub2l1(
         tla.wait_flag(ub_loaded)
 
         l1_a_full = tla.make_tensor_like(l1a_ptr, gm_a_full, tla.arch.zN)
-        l1_a = tla.tile_view(
-            l1_a_full, tla.make_shape(M_DIM // 2, K_DIM), tla.make_coord(vec_idx, 0)
-        )
+        l1_a = tla.tile_view(l1_a_full, tla.make_shape(M_DIM // 2, K_DIM), tla.make_coord(vec_idx, 0))
         tla.cross_core_wait_flag(ub2l1_ready, tla.pipes.MTE3)
         tla.copy(l1_a, ub_a)
         tla.cross_core_set_flag(ub2l1_done, tla.pipes.MTE3)
@@ -192,9 +177,7 @@ def run(args: argparse.Namespace) -> int:
     )
     for space, required, capacity in usage:
         if required > capacity:
-            raise ValueError(
-                f"ub2l1 {space} requires {required} bytes, capacity is {capacity}"
-            )
+            raise ValueError(f"ub2l1 {space} requires {required} bytes, capacity is {capacity}")
 
     torch.npu.set_device(args.device)
     torch.manual_seed(0)
@@ -207,13 +190,9 @@ def run(args: argparse.Namespace) -> int:
         dtype=ELEM.torch_acc(),
         device="cpu",
     ).npu()
-    a_tensor, b_tensor, c_tensor = make_operand_tensors(
-        ELEM, a, b, out, args.layout_a, args.layout_b
-    )
+    a_tensor, b_tensor, c_tensor = make_operand_tensors(ELEM, a, b, out, args.layout_a, args.layout_b)
 
-    artifact = tla.compile(
-        basic_mixed_ub2l1, a_tensor, b_tensor, c_tensor, options="--npu-arch 3510"
-    )
+    artifact = tla.compile(basic_mixed_ub2l1, a_tensor, b_tensor, c_tensor, options="--npu-arch 3510")
     block_num = get_block_num(args.block_num, args.device, kind="mix")
     artifact(a_tensor, b_tensor, c_tensor, block_num=block_num)
     torch.npu.synchronize()

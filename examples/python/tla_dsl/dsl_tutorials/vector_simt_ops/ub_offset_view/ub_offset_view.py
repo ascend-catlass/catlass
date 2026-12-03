@@ -23,7 +23,6 @@ the wrong value with no diagnostic anywhere.
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 
 import catlass.tla as tla
 
@@ -109,21 +108,15 @@ def run(args: argparse.Namespace) -> int:
         at_offset, at_zero = float(out[0]), float(out[1])
         # tail[0] must land on full[OFFSET], and must NOT land on full[0].
         passed = at_offset == VALUE and at_zero == 0.0
-        print(
-            f"full[{OFFSET}]={at_offset} (want {VALUE})   full[0]={at_zero} (want 0.0)"
-        )
+        print(f"full[{OFFSET}]={at_offset} (want {VALUE})   full[0]={at_zero} (want 0.0)")
         if at_zero == VALUE:
-            print(
-                "        the offset view wrote element 0: the view's coord was dropped"
-            )
+            print("        the offset view wrote element 0: the view's coord was dropped")
         print(f"passed={passed} cache_key={artifact.cache_key}")
         return 0 if passed else 1
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Offset UB view read from a SIMT region."
-    )
+    parser = argparse.ArgumentParser(description="Offset UB view read from a SIMT region.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--cache-dir", default=None)
     parser.add_argument("--force-recompile", action="store_true")

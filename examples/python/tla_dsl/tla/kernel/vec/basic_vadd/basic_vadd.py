@@ -13,17 +13,15 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-from catlass.tla.runtime import from_dlpack
+import catlass.tla as tla  # noqa: E402
+from catlass.tla.runtime import from_dlpack  # noqa: E402
 
 # VECTOR_ELE is the static UB allocation upper bound (compile-time capacity).
 # GM extents come from mark_compact_shape_dynamic host tensors (no Int32 n_ele).
@@ -146,15 +144,9 @@ def basic_vadd_mutex_with(gm_a: tla.Tensor, gm_b: tla.Tensor, gm_c: tla.Tensor) 
         with tla.mutex_guard(mutex_ub_a, mutex_ub_b, mutex_ub_c):
             with tla.vec.func(mode="simd"):
                 for i in tla.range((n_ele + VL_ELE - 1) // VL_ELE):
-                    ub_vl_a = tla.tile_view(
-                        ub_a, tla.make_shape(VL_ELE), tla.make_coord(i)
-                    )
-                    ub_vl_b = tla.tile_view(
-                        ub_b, tla.make_shape(VL_ELE), tla.make_coord(i)
-                    )
-                    ub_vl_c = tla.tile_view(
-                        ub_c, tla.make_shape(VL_ELE), tla.make_coord(i)
-                    )
+                    ub_vl_a = tla.tile_view(ub_a, tla.make_shape(VL_ELE), tla.make_coord(i))
+                    ub_vl_b = tla.tile_view(ub_b, tla.make_shape(VL_ELE), tla.make_coord(i))
+                    ub_vl_c = tla.tile_view(ub_c, tla.make_shape(VL_ELE), tla.make_coord(i))
 
                     reg_a = ub_vl_a.load()
                     reg_b = ub_vl_b.load()
@@ -212,7 +204,7 @@ def golden(a, b):
 
 def run(args: argparse.Namespace) -> int:
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     from helpers import (
         get_block_num,
@@ -248,9 +240,7 @@ def run(args: argparse.Namespace) -> int:
     sentinel = sentinel_of[dtype_name]
 
     def create_tla_tensor(dev_buf):
-        return from_dlpack(
-            dev_buf.contiguous(), layout_tag=tla.arch.RowMajor
-        ).mark_compact_shape_dynamic(0)
+        return from_dlpack(dev_buf.contiguous(), layout_tag=tla.arch.RowMajor).mark_compact_shape_dynamic(0)
 
     if args.use_mutex:
         kernel = basic_vadd_mutex
@@ -302,9 +292,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Compile and run a vector add.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--n", type=int, default=VECTOR_ELE)
-    parser.add_argument(
-        "--dtype", choices=("f32", "f16", "i8", "i16", "i32"), default="f32"
-    )
+    parser.add_argument("--dtype", choices=("f32", "f16", "i8", "i16", "i32"), default="f32")
     parser.add_argument(
         "--block-num",
         type=int,

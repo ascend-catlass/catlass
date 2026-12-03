@@ -29,9 +29,7 @@ def verify_result(output, golden, *, expected_size=None):
     output = np.fromfile(output, dtype=np.float32).reshape(-1)
     golden = np.fromfile(golden, dtype=np.float32).reshape(-1)
     if output.size == 0 or output.size != golden.size:
-        print(
-            f"[ERROR] invalid element counts: output={output.size}, golden={golden.size}"
-        )
+        print(f"[ERROR] invalid element counts: output={output.size}, golden={golden.size}")
         return False
     if expected_size is not None and output.size != expected_size:
         print(f"[ERROR] expected {expected_size} elements, got {output.size}")
@@ -39,9 +37,7 @@ def verify_result(output, golden, *, expected_size=None):
     if not np.all(np.isfinite(output)) or not np.all(np.isfinite(golden)):
         print("[ERROR] output and golden must contain only finite values")
         return False
-    different_element_results = np.isclose(
-        output, golden, rtol=RELATIVE_TOL, atol=ABSOLUTE_TOL, equal_nan=False
-    )
+    different_element_results = np.isclose(output, golden, rtol=RELATIVE_TOL, atol=ABSOLUTE_TOL, equal_nan=False)
     different_element_indexes = np.flatnonzero(~different_element_results)
     for index in range(len(different_element_indexes)):
         real_index = different_element_indexes[index]
@@ -62,8 +58,7 @@ def verify_result(output, golden, *, expected_size=None):
             break
     error_ratio = float(different_element_indexes.size) / golden.size
     print(
-        "mismatched elements: %d / %d, error ratio: %.8f"
-        % (different_element_indexes.size, golden.size, error_ratio)
+        "mismatched elements: %d / %d, error ratio: %.8f" % (different_element_indexes.size, golden.size, error_ratio)
     )
     return different_element_indexes.size == 0
 

@@ -119,66 +119,30 @@ def block_sparse_attention_backward_kernel(
     mtx_v = tla.mutex("bsa_bwd_l1_v", id=7)
     mtx_p = tla.mutex("bsa_bwd_l1_p", id=8)
 
-    l0a_ptr = tla.allocate(
-        q_block * head_dim, io_dtype, tla.AddressSpace.l0a, alignment
-    )
-    l0b_ptr = tla.allocate(
-        head_dim * kv_block, io_dtype, tla.AddressSpace.l0b, alignment
-    )
-    l0a_aux_ptr = tla.allocate(
-        q_block * head_dim, io_dtype, tla.AddressSpace.l0a, alignment
-    )
-    l0b_aux_ptr = tla.allocate(
-        head_dim * kv_block, io_dtype, tla.AddressSpace.l0b, alignment
-    )
-    l0c_tmp_ptr = tla.allocate(
-        q_block * kv_block, tla.Float32, tla.AddressSpace.l0c, l0c_alignment
-    )
-    l0c_aux_ptr = tla.allocate(
-        q_block * kv_block, tla.Float32, tla.AddressSpace.l0c, l0c_alignment
-    )
-    l0c_dq_ptr = tla.allocate(
-        q_block * head_dim, tla.Float32, tla.AddressSpace.l0c, l0c_alignment
-    )
+    l0a_ptr = tla.allocate(q_block * head_dim, io_dtype, tla.AddressSpace.l0a, alignment)
+    l0b_ptr = tla.allocate(head_dim * kv_block, io_dtype, tla.AddressSpace.l0b, alignment)
+    l0a_aux_ptr = tla.allocate(q_block * head_dim, io_dtype, tla.AddressSpace.l0a, alignment)
+    l0b_aux_ptr = tla.allocate(head_dim * kv_block, io_dtype, tla.AddressSpace.l0b, alignment)
+    l0c_tmp_ptr = tla.allocate(q_block * kv_block, tla.Float32, tla.AddressSpace.l0c, l0c_alignment)
+    l0c_aux_ptr = tla.allocate(q_block * kv_block, tla.Float32, tla.AddressSpace.l0c, l0c_alignment)
+    l0c_dq_ptr = tla.allocate(q_block * head_dim, tla.Float32, tla.AddressSpace.l0c, l0c_alignment)
 
-    l1_q_ptr = tla.allocate(
-        q_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_do_ptr = tla.allocate(
-        q_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_k_ptr = tla.allocate(
-        kv_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_v_ptr = tla.allocate(
-        kv_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_ds_ptr = tla.allocate(
-        2 * q_block * kv_block, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_pt_ptr = tla.allocate(
-        2 * kv_block * q_block, io_dtype, tla.AddressSpace.l1, alignment
-    )
+    l1_q_ptr = tla.allocate(q_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_do_ptr = tla.allocate(q_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_k_ptr = tla.allocate(kv_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_v_ptr = tla.allocate(kv_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_ds_ptr = tla.allocate(2 * q_block * kv_block, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_pt_ptr = tla.allocate(2 * kv_block * q_block, io_dtype, tla.AddressSpace.l1, alignment)
 
-    score_ptr = tla.allocate(
-        2 * half_q * kv_block, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    dp_ptr = tla.allocate(
-        2 * half_q * kv_block, tla.Float32, tla.AddressSpace.ub, alignment
-    )
+    score_ptr = tla.allocate(2 * half_q * kv_block, tla.Float32, tla.AddressSpace.ub, alignment)
+    dp_ptr = tla.allocate(2 * half_q * kv_block, tla.Float32, tla.AddressSpace.ub, alignment)
     d_ptr = tla.allocate(half_q, tla.Float32, tla.AddressSpace.ub, alignment)
-    lse_ptr = tla.allocate(half_q, tla.Float32, tla.AddressSpace.ub, alignment)
+    tla.allocate(half_q, tla.Float32, tla.AddressSpace.ub, alignment)
     # GM->UB DMA pads each packed LSE row to a 32-byte boundary.
     lse_ub_head_stride = ((q_heads + 7) // 8) * 8
-    lse_gather_ptr = tla.allocate(
-        half_q * lse_ub_head_stride, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    p_ptr = tla.allocate(
-        (half_q + c1) * kv_block, io_dtype, tla.AddressSpace.ub, alignment
-    )
-    ds_ptr = tla.allocate(
-        (half_q + c1) * kv_block, io_dtype, tla.AddressSpace.ub, alignment
-    )
+    lse_gather_ptr = tla.allocate(half_q * lse_ub_head_stride, tla.Float32, tla.AddressSpace.ub, alignment)
+    p_ptr = tla.allocate((half_q + c1) * kv_block, io_dtype, tla.AddressSpace.ub, alignment)
+    ds_ptr = tla.allocate((half_q + c1) * kv_block, io_dtype, tla.AddressSpace.ub, alignment)
     zero_ptr = tla.allocate(
         zero_tile_rows * head_dim,
         tla.Float32,
@@ -217,11 +181,7 @@ def block_sparse_attention_backward_kernel(
             tla.cross_core_set_flag(pds_free_1, tla.pipes.MTE1, aiv_id=1)
 
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         init_vec_idx = tla.arch.sub_block_idx()
         if init_vec_idx == c0:
             tla.cross_core_set_flag(cv_free_0, tla.pipes.VECTOR, aiv_id=0)
@@ -363,27 +323,19 @@ def block_sparse_attention_backward_kernel(
 
             q_gm = tla.make_tensor(
                 mem_q.ptr + q_base + q_block_idx * q_block * q_stride,
-                tla.make_layout(
-                    tla.make_shape(q_size, head_dim), tla.make_stride(q_stride, c1)
-                ),
+                tla.make_layout(tla.make_shape(q_size, head_dim), tla.make_stride(q_stride, c1)),
             )
             do_gm = tla.make_tensor(
                 mem_do.ptr + q_base + q_block_idx * q_block * q_stride,
-                tla.make_layout(
-                    tla.make_shape(q_size, head_dim), tla.make_stride(q_stride, c1)
-                ),
+                tla.make_layout(tla.make_shape(q_size, head_dim), tla.make_stride(q_stride, c1)),
             )
             l1_q_ref = tla.make_tensor(
                 l1_q_ptr,
-                tla.make_layout(
-                    tla.make_shape(q_size, head_dim), tla.make_stride(head_dim, c1)
-                ),
+                tla.make_layout(tla.make_shape(q_size, head_dim), tla.make_stride(head_dim, c1)),
             )
             l1_do_ref = tla.make_tensor(
                 l1_do_ptr,
-                tla.make_layout(
-                    tla.make_shape(q_size, head_dim), tla.make_stride(head_dim, c1)
-                ),
+                tla.make_layout(tla.make_shape(q_size, head_dim), tla.make_stride(head_dim, c1)),
             )
             l1_q = tla.make_tensor_like(l1_q_ptr, l1_q_ref, tla.arch.zN)
             l1_do = tla.make_tensor_like(l1_do_ptr, l1_do_ref, tla.arch.zN)
@@ -400,9 +352,7 @@ def block_sparse_attention_backward_kernel(
                 q_sub = q_first_half if vec_idx == c0 else q_size - q_first_half
                 q_sub_offset = vec_idx * half_q
                 lse_gm = tla.make_tensor(
-                    mem_lse.ptr
-                    + lse_base
-                    + (q_block_idx * q_block + q_sub_offset) * lse_stride,
+                    mem_lse.ptr + lse_base + (q_block_idx * q_block + q_sub_offset) * lse_stride,
                     tla.make_layout(tla.make_shape(q_sub), tla.make_stride(lse_stride)),
                 )
                 lse_ub = tla.make_tensor(
@@ -418,12 +368,7 @@ def block_sparse_attention_backward_kernel(
                 )
                 if use_varlen != 0:
                     lse_gather_gm = tla.make_tensor(
-                        mem_lse.ptr
-                        + (
-                            lse_base
-                            - head_idx
-                            + (q_block_idx * q_block + q_sub_offset) * q_heads
-                        ),
+                        mem_lse.ptr + (lse_base - head_idx + (q_block_idx * q_block + q_sub_offset) * q_heads),
                         tla.make_layout(
                             tla.make_shape(q_sub, q_heads),
                             tla.make_stride(q_heads, c1),
@@ -483,20 +428,12 @@ def block_sparse_attention_backward_kernel(
                             tla.make_shape(c1, head_dim),
                             tla.make_coord(cache_row, c0),
                         ).load()
-                        do_odd = do_cache_row.to(
-                            tla.Float32, widen_zero, mask=compute_mask
-                        )
-                        do_even = do_cache_row.to(
-                            tla.Float32, widen_one, mask=compute_mask
-                        )
+                        do_odd = do_cache_row.to(tla.Float32, widen_zero, mask=compute_mask)
+                        do_even = do_cache_row.to(tla.Float32, widen_one, mask=compute_mask)
                         o_odd = o_cache_row.to(tla.Float32, widen_zero, mask=io_mask)
                         o_even = o_cache_row.to(tla.Float32, widen_one, mask=io_mask)
-                        dot_odd = tla.mul(do_odd, o_odd, mask=f32_mask).reduce(
-                            tla.ReductionOp.ADD, mask=f32_mask
-                        )
-                        dot_even = tla.mul(do_even, o_even, mask=f32_mask).reduce(
-                            tla.ReductionOp.ADD, mask=f32_mask
-                        )
+                        dot_odd = tla.mul(do_odd, o_odd, mask=f32_mask).reduce(tla.ReductionOp.ADD, mask=f32_mask)
+                        dot_even = tla.mul(do_even, o_even, mask=f32_mask).reduce(tla.ReductionOp.ADD, mask=f32_mask)
                         dot = tla.add(
                             tla.full(dot_odd, dtype=tla.Float32),
                             tla.full(dot_even, dtype=tla.Float32),
@@ -535,9 +472,7 @@ def block_sparse_attention_backward_kernel(
                     mask_head = c0
                     if mask_heads != c1:
                         mask_head = head_idx
-                    mask_row = (
-                        batch_idx * mask_heads + mask_head
-                    ) * q_block_count + q_block_idx
+                    mask_row = (batch_idx * mask_heads + mask_head) * q_block_count + q_block_idx
                     physical_block = block_indices[mask_row, current_sparse_idx]
                     k_remaining = k_length - physical_block * kv_block
                     k_size = tla.as_numeric(kv_block)
@@ -548,7 +483,7 @@ def block_sparse_attention_backward_kernel(
                         producer_q_size = tla.as_numeric(c0)
                         k_size = tla.as_numeric(c0)
 
-                    k_rows_gm = tla.make_tensor(
+                    tla.make_tensor(
                         mem_k.ptr + k_base + physical_block * kv_block * k_stride,
                         tla.make_layout(
                             tla.make_shape(k_size, head_dim),
@@ -586,9 +521,7 @@ def block_sparse_attention_backward_kernel(
                                 layoutTag=tla.arch.ColumnMajor,
                             ),
                         )
-                        l1_k_col = tla.make_tensor_like(
-                            l1_k_ptr, l1_k_col_ref, tla.arch.nZ
-                        )
+                        l1_k_col = tla.make_tensor_like(l1_k_ptr, l1_k_col_ref, tla.arch.nZ)
                         mtx_k.lock(pipe=tla.pipes.MTE2)
                         tla.copy(l1_k_col, k_cols_gm)
                         mtx_k.unlock(pipe=tla.pipes.MTE2)
@@ -600,9 +533,7 @@ def block_sparse_attention_backward_kernel(
                                 layoutTag=tla.arch.ColumnMajor,
                             ),
                         )
-                        l1_v_col = tla.make_tensor_like(
-                            l1_v_ptr, l1_v_col_ref, tla.arch.nZ
-                        )
+                        l1_v_col = tla.make_tensor_like(l1_v_ptr, l1_v_col_ref, tla.arch.nZ)
                         mtx_v.lock(pipe=tla.pipes.MTE2)
                         tla.copy(l1_v_col, v_cols_gm)
                         mtx_v.unlock(pipe=tla.pipes.MTE2)
@@ -616,9 +547,7 @@ def block_sparse_attention_backward_kernel(
                                 tla.make_stride(k_size, c1),
                             ),
                         )
-                        l0_score = tla.make_tensor_like(
-                            l0c_tmp_ptr, score_ref, tla.arch.L0Clayout
-                        )
+                        l0_score = tla.make_tensor_like(l0c_tmp_ptr, score_ref, tla.arch.L0Clayout)
                         mtx_ab.lock(pipe=tla.pipes.MTE1)
                         tla.copy(l0_q, l1_q)
                         tla.copy(l0_kt, l1_k_col)
@@ -648,9 +577,7 @@ def block_sparse_attention_backward_kernel(
                         tla.copy(
                             score_ub,
                             l0_score,
-                            tla.params.CopyL0C2DstParams(
-                                l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                            ),
+                            tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                         )
                         mtx_c.unlock(pipe=tla.pipes.FIX)
 
@@ -663,9 +590,7 @@ def block_sparse_attention_backward_kernel(
                                 layoutTag=tla.arch.ColumnMajor,
                             ),
                         )
-                        l1_v_col = tla.make_tensor_like(
-                            l1_v_ptr, l1_v_col_ref, tla.arch.nZ
-                        )
+                        l1_v_col = tla.make_tensor_like(l1_v_ptr, l1_v_col_ref, tla.arch.nZ)
                         mtx_v.lock(pipe=tla.pipes.MTE1)
                         l0_do = tla.make_tensor_like(l0a_aux_ptr, l1_do, tla.arch.zN)
                         l0_vt = tla.make_tensor_like(l0b_aux_ptr, l1_v_col, tla.arch.nZ)
@@ -676,9 +601,7 @@ def block_sparse_attention_backward_kernel(
                                 tla.make_stride(k_size, c1),
                             ),
                         )
-                        l0_dp = tla.make_tensor_like(
-                            l0c_aux_ptr, dp_ref, tla.arch.L0Clayout
-                        )
+                        l0_dp = tla.make_tensor_like(l0c_aux_ptr, dp_ref, tla.arch.L0Clayout)
                         mtx_aux_ab.lock(pipe=tla.pipes.MTE1)
                         tla.copy(l0_do, l1_do)
                         tla.copy(l0_vt, l1_v_col)
@@ -700,9 +623,7 @@ def block_sparse_attention_backward_kernel(
                         tla.copy(
                             dp_ub,
                             l0_dp,
-                            tla.params.CopyL0C2DstParams(
-                                l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                            ),
+                            tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                         )
                         mtx_aux_c.unlock(pipe=tla.pipes.FIX)
                         if cv_slot == c0:
@@ -720,28 +641,16 @@ def block_sparse_attention_backward_kernel(
                         vec_idx = tla.arch.sub_block_idx()
                         if vec_idx == c0:
                             if cv_slot == c0:
-                                tla.cross_core_wait_flag(
-                                    cv_ready_0, tla.pipes.VECTOR, aiv_id=0
-                                )
+                                tla.cross_core_wait_flag(cv_ready_0, tla.pipes.VECTOR, aiv_id=0)
                             else:
-                                tla.cross_core_wait_flag(
-                                    cv_ready_1, tla.pipes.VECTOR, aiv_id=0
-                                )
+                                tla.cross_core_wait_flag(cv_ready_1, tla.pipes.VECTOR, aiv_id=0)
                         else:
                             if cv_slot == c0:
-                                tla.cross_core_wait_flag(
-                                    cv_ready_0, tla.pipes.VECTOR, aiv_id=1
-                                )
+                                tla.cross_core_wait_flag(cv_ready_0, tla.pipes.VECTOR, aiv_id=1)
                             else:
-                                tla.cross_core_wait_flag(
-                                    cv_ready_1, tla.pipes.VECTOR, aiv_id=1
-                                )
+                                tla.cross_core_wait_flag(cv_ready_1, tla.pipes.VECTOR, aiv_id=1)
                         q_first_half = (producer_q_size + c1) // 2
-                        q_sub = (
-                            q_first_half
-                            if vec_idx == c0
-                            else producer_q_size - q_first_half
-                        )
+                        q_sub = q_first_half if vec_idx == c0 else producer_q_size - q_first_half
                         score_ub = tla.make_tensor(
                             cv_score_ptr,
                             tla.make_layout(
@@ -753,12 +662,10 @@ def block_sparse_attention_backward_kernel(
                             lse_gather_ptr + lse_local_head,
                             tla.make_layout(
                                 tla.make_shape(q_sub),
-                                tla.make_stride(
-                                    lse_ub_head_stride if use_varlen != 0 else c1
-                                ),
+                                tla.make_stride(lse_ub_head_stride if use_varlen != 0 else c1),
                             ),
                         )
-                        lse_gather_compute = tla.make_tensor(
+                        tla.make_tensor(
                             lse_gather_ptr,
                             tla.make_layout(
                                 tla.make_shape(q_sub, q_heads),
@@ -779,17 +686,11 @@ def block_sparse_attention_backward_kernel(
                                 tla.make_stride(kv_block, c1),
                             ),
                         )
-                        p_direct_base = tla.make_tensor_like(
-                            p_ptr, p_direct_row, tla.arch.zNUnAlign
-                        )
+                        p_direct_base = tla.make_tensor_like(p_ptr, p_direct_row, tla.arch.zNUnAlign)
 
                         vec_idx = tla.arch.sub_block_idx()
                         q_first_half = (producer_q_size + c1) // 2
-                        q_sub = (
-                            q_first_half
-                            if vec_idx == c0
-                            else producer_q_size - q_first_half
-                        )
+                        q_sub = q_first_half if vec_idx == c0 else producer_q_size - q_first_half
                         dp_ub = tla.make_tensor(
                             cv_dp_ptr,
                             tla.make_layout(
@@ -801,7 +702,7 @@ def block_sparse_attention_backward_kernel(
                             d_ptr,
                             tla.make_layout(tla.make_shape(q_sub), tla.make_stride(c1)),
                         )
-                        p_fp32_base = tla.make_tensor(
+                        tla.make_tensor(
                             cv_score_ptr,
                             tla.make_layout(
                                 tla.make_shape(q_sub, kv_block),
@@ -829,9 +730,7 @@ def block_sparse_attention_backward_kernel(
                                 tla.make_stride(kv_block, c1),
                             ),
                         )
-                        p_direct_base = tla.make_tensor_like(
-                            p_ptr, p_direct_row, tla.arch.zNUnAlign
-                        )
+                        p_direct_base = tla.make_tensor_like(p_ptr, p_direct_row, tla.arch.zNUnAlign)
                         ds_direct_row = tla.make_tensor(
                             ds_ptr,
                             tla.make_layout(
@@ -839,16 +738,10 @@ def block_sparse_attention_backward_kernel(
                                 tla.make_stride(kv_block, c1),
                             ),
                         )
-                        ds_direct_base = tla.make_tensor_like(
-                            ds_ptr, ds_direct_row, tla.arch.zNUnAlign
-                        )
+                        ds_direct_base = tla.make_tensor_like(ds_ptr, ds_direct_row, tla.arch.zNUnAlign)
                         with tla.vec.func(mode="simd"):
-                            f32_mask = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
-                            b16_mask = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=io_dtype
-                            )
+                            f32_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                            b16_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
                             if tla.const_expr(inline_tail == 0):
                                 tail = (k_size - c1) % fp32_lanes + c1
                                 tail_mask = tla.update_mask(tail, dtype=tla.Float32)[0]
@@ -862,9 +755,7 @@ def block_sparse_attention_backward_kernel(
                                                 tla.make_coord(row_pad, c1),
                                             )
                                             s_tail.store(
-                                                tla.where(
-                                                    tail_mask, s_tail.load(), min_reg
-                                                ),
+                                                tla.where(tail_mask, s_tail.load(), min_reg),
                                                 mask=f32_mask,
                                             )
                                         else:
@@ -874,9 +765,7 @@ def block_sparse_attention_backward_kernel(
                                                 tla.make_coord(row_pad, c0),
                                             )
                                             s_first.store(
-                                                tla.where(
-                                                    tail_mask, s_first.load(), min_reg
-                                                ),
+                                                tla.where(tail_mask, s_first.load(), min_reg),
                                                 mask=f32_mask,
                                             )
                                             s_second = tla.tile_view(
@@ -890,18 +779,12 @@ def block_sparse_attention_backward_kernel(
                                         tla.params.MemType.VEC_LOAD,
                                     )
                             else:
-                                valid_first = tla.update_mask(
-                                    (k_size + c1) // 2, dtype=tla.Float32
-                                )[0]
-                                valid_second = tla.update_mask(
-                                    k_size // 2, dtype=tla.Float32
-                                )[0]
+                                valid_first = tla.update_mask((k_size + c1) // 2, dtype=tla.Float32)[0]
+                                valid_second = tla.update_mask(k_size // 2, dtype=tla.Float32)[0]
                                 inline_zero = tla.full(0.0, dtype=tla.Float32)
                             if tla.const_expr(inline_tail == 0):
                                 dp_pad_tail = (k_size - c1) % fp32_lanes + c1
-                                dp_pad_tail_mask = tla.update_mask(
-                                    dp_pad_tail, dtype=tla.Float32
-                                )[0]
+                                dp_pad_tail_mask = tla.update_mask(dp_pad_tail, dtype=tla.Float32)[0]
                                 dp_pad_zero_reg = tla.full(0.0, dtype=tla.Float32)
                                 if k_size != kv_block:
                                     for dp_pad_row_pad in tla.range(q_sub):
@@ -964,15 +847,11 @@ def block_sparse_attention_backward_kernel(
                                         tla.make_shape(c1),
                                         tla.make_coord(row),
                                     ).load(
-                                        params=tla.params.NormalLoadParams(
-                                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                        )
+                                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                     )
                                     p_odd = tla.exp(
                                         tla.sub(
-                                            tla.mul(
-                                                s_odd, softmax_scale, mask=f32_mask
-                                            ),
+                                            tla.mul(s_odd, softmax_scale, mask=f32_mask),
                                             lse,
                                             mask=f32_mask,
                                         ),
@@ -980,21 +859,15 @@ def block_sparse_attention_backward_kernel(
                                     )
                                     p_even = tla.exp(
                                         tla.sub(
-                                            tla.mul(
-                                                s_even, softmax_scale, mask=f32_mask
-                                            ),
+                                            tla.mul(s_even, softmax_scale, mask=f32_mask),
                                             lse,
                                             mask=f32_mask,
                                         ),
                                         mask=f32_mask,
                                     )
                                     if tla.const_expr(inline_tail != 0):
-                                        p_odd = tla.where(
-                                            valid_first, p_odd, inline_zero
-                                        )
-                                        p_even = tla.where(
-                                            valid_second, p_even, inline_zero
-                                        )
+                                        p_odd = tla.where(valid_first, p_odd, inline_zero)
+                                        p_even = tla.where(valid_second, p_even, inline_zero)
                                     p_b16 = tla.bitwise_or(
                                         p_odd.to(io_dtype, cast_zero, mask=f32_mask),
                                         p_even.to(io_dtype, cast_one, mask=f32_mask),
@@ -1013,9 +886,7 @@ def block_sparse_attention_backward_kernel(
                                             tla.make_coord(row, c0),
                                         ).store(
                                             p_b16,
-                                            params=tla.params.BlockStoreParams(
-                                                block_stride=half_q + c1
-                                            ),
+                                            params=tla.params.BlockStoreParams(block_stride=half_q + c1),
                                             mask=b16_mask,
                                         )
                                     dp_row = tla.tile_view(
@@ -1029,12 +900,12 @@ def block_sparse_attention_backward_kernel(
                                         )
                                     )
                                     if pass_idx == c0:
-                                        dot_odd = tla.mul(
-                                            p_odd, dp_odd, mask=f32_mask
-                                        ).reduce(tla.ReductionOp.ADD, mask=f32_mask)
-                                        dot_even = tla.mul(
-                                            p_even, dp_even, mask=f32_mask
-                                        ).reduce(tla.ReductionOp.ADD, mask=f32_mask)
+                                        dot_odd = tla.mul(p_odd, dp_odd, mask=f32_mask).reduce(
+                                            tla.ReductionOp.ADD, mask=f32_mask
+                                        )
+                                        dot_even = tla.mul(p_even, dp_even, mask=f32_mask).reduce(
+                                            tla.ReductionOp.ADD, mask=f32_mask
+                                        )
                                         dot = tla.add(
                                             tla.full(dot_odd, dtype=tla.Float32),
                                             tla.full(dot_even, dtype=tla.Float32),
@@ -1075,19 +946,11 @@ def block_sparse_attention_backward_kernel(
                                             mask=f32_mask,
                                         )
                                         if tla.const_expr(inline_tail != 0):
-                                            ds_odd = tla.where(
-                                                valid_first, ds_odd, inline_zero
-                                            )
-                                            ds_even = tla.where(
-                                                valid_second, ds_even, inline_zero
-                                            )
+                                            ds_odd = tla.where(valid_first, ds_odd, inline_zero)
+                                            ds_even = tla.where(valid_second, ds_even, inline_zero)
                                         ds_b16 = tla.bitwise_or(
-                                            ds_odd.to(
-                                                io_dtype, cast_zero, mask=f32_mask
-                                            ),
-                                            ds_even.to(
-                                                io_dtype, cast_one, mask=f32_mask
-                                            ),
+                                            ds_odd.to(io_dtype, cast_zero, mask=f32_mask),
+                                            ds_even.to(io_dtype, cast_one, mask=f32_mask),
                                             mask=b16_mask,
                                         )
                                         if tla.const_expr(direct_pds == 0):
@@ -1106,9 +969,7 @@ def block_sparse_attention_backward_kernel(
                                                 tla.make_coord(row, c0),
                                             ).store(
                                                 ds_b16,
-                                                params=tla.params.BlockStoreParams(
-                                                    block_stride=half_q + c1
-                                                ),
+                                                params=tla.params.BlockStoreParams(block_stride=half_q + c1),
                                                 mask=b16_mask,
                                             )
                             for tail_row in tla.range((q_sub // 4) * 4, q_sub, c1):
@@ -1118,24 +979,16 @@ def block_sparse_attention_backward_kernel(
                                     tla.make_coord(tail_row, c0),
                                 )
                                 tail_s_odd, tail_s_even = tail_score_row.load(
-                                    params=tla.params.NormalLoadParams(
-                                        load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                                    )
+                                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32)
                                 )
                                 tail_lse = tla.tile_view(
                                     lse_ub,
                                     tla.make_shape(c1),
                                     tla.make_coord(tail_row),
-                                ).load(
-                                    params=tla.params.NormalLoadParams(
-                                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                    )
-                                )
+                                ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                                 tail_p_odd = tla.exp(
                                     tla.sub(
-                                        tla.mul(
-                                            tail_s_odd, softmax_scale, mask=f32_mask
-                                        ),
+                                        tla.mul(tail_s_odd, softmax_scale, mask=f32_mask),
                                         tail_lse,
                                         mask=f32_mask,
                                     ),
@@ -1143,21 +996,15 @@ def block_sparse_attention_backward_kernel(
                                 )
                                 tail_p_even = tla.exp(
                                     tla.sub(
-                                        tla.mul(
-                                            tail_s_even, softmax_scale, mask=f32_mask
-                                        ),
+                                        tla.mul(tail_s_even, softmax_scale, mask=f32_mask),
                                         tail_lse,
                                         mask=f32_mask,
                                     ),
                                     mask=f32_mask,
                                 )
                                 if tla.const_expr(inline_tail != 0):
-                                    tail_p_odd = tla.where(
-                                        valid_first, tail_p_odd, inline_zero
-                                    )
-                                    tail_p_even = tla.where(
-                                        valid_second, tail_p_even, inline_zero
-                                    )
+                                    tail_p_odd = tla.where(valid_first, tail_p_odd, inline_zero)
+                                    tail_p_even = tla.where(valid_second, tail_p_even, inline_zero)
                                 tail_p_b16 = tla.bitwise_or(
                                     tail_p_odd.to(io_dtype, cast_zero, mask=f32_mask),
                                     tail_p_even.to(io_dtype, cast_one, mask=f32_mask),
@@ -1176,9 +1023,7 @@ def block_sparse_attention_backward_kernel(
                                         tla.make_coord(tail_row, c0),
                                     ).store(
                                         tail_p_b16,
-                                        params=tla.params.BlockStoreParams(
-                                            block_stride=half_q + c1
-                                        ),
+                                        params=tla.params.BlockStoreParams(block_stride=half_q + c1),
                                         mask=b16_mask,
                                     )
                                 tail_dp_row = tla.tile_view(
@@ -1187,17 +1032,15 @@ def block_sparse_attention_backward_kernel(
                                     tla.make_coord(tail_row, c0),
                                 )
                                 tail_dp_odd, tail_dp_even = tail_dp_row.load(
-                                    params=tla.params.NormalLoadParams(
-                                        load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                                    )
+                                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32)
                                 )
                                 if pass_idx == c0:
-                                    tail_dot_odd = tla.mul(
-                                        tail_p_odd, tail_dp_odd, mask=f32_mask
-                                    ).reduce(tla.ReductionOp.ADD, mask=f32_mask)
-                                    tail_dot_even = tla.mul(
-                                        tail_p_even, tail_dp_even, mask=f32_mask
-                                    ).reduce(tla.ReductionOp.ADD, mask=f32_mask)
+                                    tail_dot_odd = tla.mul(tail_p_odd, tail_dp_odd, mask=f32_mask).reduce(
+                                        tla.ReductionOp.ADD, mask=f32_mask
+                                    )
+                                    tail_dot_even = tla.mul(tail_p_even, tail_dp_even, mask=f32_mask).reduce(
+                                        tla.ReductionOp.ADD, mask=f32_mask
+                                    )
                                     tail_dot = tla.add(
                                         tla.full(tail_dot_odd, dtype=tla.Float32),
                                         tla.full(tail_dot_even, dtype=tla.Float32),
@@ -1209,9 +1052,7 @@ def block_sparse_attention_backward_kernel(
                                         tla.make_coord(tail_row),
                                     )
                                     tail_old_d = tail_d_row.load(
-                                        params=tla.params.NormalLoadParams(
-                                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                        )
+                                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                     )
                                     tail_d_row.store(
                                         tla.add(tail_old_d, tail_dot, mask=f32_mask),
@@ -1223,38 +1064,24 @@ def block_sparse_attention_backward_kernel(
                                         tla.make_shape(c1),
                                         tla.make_coord(tail_row),
                                     ).load(
-                                        params=tla.params.NormalLoadParams(
-                                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                        )
+                                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                     )
                                     tail_ds_odd = tla.mul(
                                         tail_p_odd,
-                                        tla.sub(
-                                            tail_dp_odd, tail_d_value, mask=f32_mask
-                                        ),
+                                        tla.sub(tail_dp_odd, tail_d_value, mask=f32_mask),
                                         mask=f32_mask,
                                     )
                                     tail_ds_even = tla.mul(
                                         tail_p_even,
-                                        tla.sub(
-                                            tail_dp_even, tail_d_value, mask=f32_mask
-                                        ),
+                                        tla.sub(tail_dp_even, tail_d_value, mask=f32_mask),
                                         mask=f32_mask,
                                     )
                                     if tla.const_expr(inline_tail != 0):
-                                        tail_ds_odd = tla.where(
-                                            valid_first, tail_ds_odd, inline_zero
-                                        )
-                                        tail_ds_even = tla.where(
-                                            valid_second, tail_ds_even, inline_zero
-                                        )
+                                        tail_ds_odd = tla.where(valid_first, tail_ds_odd, inline_zero)
+                                        tail_ds_even = tla.where(valid_second, tail_ds_even, inline_zero)
                                     tail_ds_b16 = tla.bitwise_or(
-                                        tail_ds_odd.to(
-                                            io_dtype, cast_zero, mask=f32_mask
-                                        ),
-                                        tail_ds_even.to(
-                                            io_dtype, cast_one, mask=f32_mask
-                                        ),
+                                        tail_ds_odd.to(io_dtype, cast_zero, mask=f32_mask),
+                                        tail_ds_even.to(io_dtype, cast_one, mask=f32_mask),
                                         mask=b16_mask,
                                     )
                                     if tla.const_expr(direct_pds == 0):
@@ -1273,9 +1100,7 @@ def block_sparse_attention_backward_kernel(
                                             tla.make_coord(tail_row, c0),
                                         ).store(
                                             tail_ds_b16,
-                                            params=tla.params.BlockStoreParams(
-                                                block_stride=half_q + c1
-                                            ),
+                                            params=tla.params.BlockStoreParams(block_stride=half_q + c1),
                                             mask=b16_mask,
                                         )
                             tla.local_mem_bar(
@@ -1286,46 +1111,27 @@ def block_sparse_attention_backward_kernel(
                         tla.pipe_barrier(tla.pipes.ALL)
                         if vec_idx == c0:
                             if cv_slot == c0:
-                                tla.cross_core_set_flag(
-                                    cv_free_0, tla.pipes.VECTOR, aiv_id=0
-                                )
+                                tla.cross_core_set_flag(cv_free_0, tla.pipes.VECTOR, aiv_id=0)
                             else:
-                                tla.cross_core_set_flag(
-                                    cv_free_1, tla.pipes.VECTOR, aiv_id=0
-                                )
+                                tla.cross_core_set_flag(cv_free_1, tla.pipes.VECTOR, aiv_id=0)
                         else:
                             if cv_slot == c0:
-                                tla.cross_core_set_flag(
-                                    cv_free_0, tla.pipes.VECTOR, aiv_id=1
-                                )
+                                tla.cross_core_set_flag(cv_free_0, tla.pipes.VECTOR, aiv_id=1)
                             else:
-                                tla.cross_core_set_flag(
-                                    cv_free_1, tla.pipes.VECTOR, aiv_id=1
-                                )
+                                tla.cross_core_set_flag(cv_free_1, tla.pipes.VECTOR, aiv_id=1)
                         if pass_idx != c0:
                             if vec_idx == c0:
                                 if cv_slot == c0:
-                                    tla.cross_core_wait_flag(
-                                        pds_free_0, tla.pipes.MTE3, aiv_id=0
-                                    )
+                                    tla.cross_core_wait_flag(pds_free_0, tla.pipes.MTE3, aiv_id=0)
                                 else:
-                                    tla.cross_core_wait_flag(
-                                        pds_free_1, tla.pipes.MTE3, aiv_id=0
-                                    )
+                                    tla.cross_core_wait_flag(pds_free_1, tla.pipes.MTE3, aiv_id=0)
                             else:
                                 if cv_slot == c0:
-                                    tla.cross_core_wait_flag(
-                                        pds_free_0, tla.pipes.MTE3, aiv_id=1
-                                    )
+                                    tla.cross_core_wait_flag(pds_free_0, tla.pipes.MTE3, aiv_id=1)
                                 else:
-                                    tla.cross_core_wait_flag(
-                                        pds_free_1, tla.pipes.MTE3, aiv_id=1
-                                    )
+                                    tla.cross_core_wait_flag(pds_free_1, tla.pipes.MTE3, aiv_id=1)
                             if tla.const_expr(direct_pds == 0):
-                                scratch_offset = (
-                                    tla.arch.block_idx() * q_block * kv_block
-                                    + vec_idx * half_q * kv_block
-                                )
+                                scratch_offset = tla.arch.block_idx() * q_block * kv_block + vec_idx * half_q * kv_block
                                 p_gm = tla.make_tensor(
                                     scratch_p.ptr + scratch_offset,
                                     tla.make_layout(
@@ -1356,9 +1162,7 @@ def block_sparse_attention_backward_kernel(
                                         tla.make_stride(kv_block, c1),
                                     ),
                                 )
-                                l1_ds_full = tla.make_tensor_like(
-                                    cv_ds_ptr, l1_ds_ref, tla.arch.zN
-                                )
+                                l1_ds_full = tla.make_tensor_like(cv_ds_ptr, l1_ds_ref, tla.arch.zN)
                                 l1_ds_half = tla.tile_view(
                                     l1_ds_full,
                                     tla.make_shape(half_q, k_size),
@@ -1394,9 +1198,7 @@ def block_sparse_attention_backward_kernel(
                                         tla.make_stride(kv_block, c1),
                                     ),
                                 )
-                                l1_p_full = tla.make_tensor_like(
-                                    cv_p_ptr, l1_p_ref, tla.arch.zN
-                                )
+                                l1_p_full = tla.make_tensor_like(cv_p_ptr, l1_p_ref, tla.arch.zN)
                                 l1_p_half = tla.tile_view(
                                     l1_p_full,
                                     tla.make_shape(half_q, k_size),
@@ -1417,41 +1219,27 @@ def block_sparse_attention_backward_kernel(
                             tla.pipe_barrier(tla.pipes.ALL)
                             if vec_idx == c0:
                                 if cv_slot == c0:
-                                    tla.cross_core_set_flag(
-                                        pds_ready_0, tla.pipes.MTE3, aiv_id=0
-                                    )
+                                    tla.cross_core_set_flag(pds_ready_0, tla.pipes.MTE3, aiv_id=0)
                                 else:
-                                    tla.cross_core_set_flag(
-                                        pds_ready_1, tla.pipes.MTE3, aiv_id=0
-                                    )
+                                    tla.cross_core_set_flag(pds_ready_1, tla.pipes.MTE3, aiv_id=0)
                             else:
                                 if cv_slot == c0:
-                                    tla.cross_core_set_flag(
-                                        pds_ready_0, tla.pipes.MTE3, aiv_id=1
-                                    )
+                                    tla.cross_core_set_flag(pds_ready_0, tla.pipes.MTE3, aiv_id=1)
                                 else:
-                                    tla.cross_core_set_flag(
-                                        pds_ready_1, tla.pipes.MTE3, aiv_id=1
-                                    )
+                                    tla.cross_core_set_flag(pds_ready_1, tla.pipes.MTE3, aiv_id=1)
 
                     if pass_idx != c0 and sparse_idx != c0:
                         previous_sparse_idx = sparse_idx - c1
                         consume_slot = previous_sparse_idx % 2
                         consume_ds_ptr = l1_ds_ptr + consume_slot * q_block * kv_block
                         consume_p_ptr = l1_pt_ptr + consume_slot * q_block * kv_block
-                        previous_physical_block = block_indices[
-                            mask_row, previous_sparse_idx
-                        ]
-                        previous_k_remaining = (
-                            k_length - previous_physical_block * kv_block
-                        )
+                        previous_physical_block = block_indices[mask_row, previous_sparse_idx]
+                        previous_k_remaining = k_length - previous_physical_block * kv_block
                         previous_k_size = tla.as_numeric(kv_block)
                         if previous_k_remaining < kv_block:
                             previous_k_size = previous_k_remaining
                         previous_k_rows_gm = tla.make_tensor(
-                            mem_k.ptr
-                            + k_base
-                            + previous_physical_block * kv_block * k_stride,
+                            mem_k.ptr + k_base + previous_physical_block * kv_block * k_stride,
                             tla.make_layout(
                                 tla.make_shape(previous_k_size, head_dim),
                                 tla.make_stride(k_stride, c1),
@@ -1460,24 +1248,14 @@ def block_sparse_attention_backward_kernel(
                         with tla.cube():
                             if tla.const_expr(direct_pds == 0):
                                 if consume_slot == c0:
-                                    tla.cross_core_wait_flag(
-                                        pds_ready_0, tla.pipes.MTE2, aiv_id=0
-                                    )
+                                    tla.cross_core_wait_flag(pds_ready_0, tla.pipes.MTE2, aiv_id=0)
                                 else:
-                                    tla.cross_core_wait_flag(
-                                        pds_ready_1, tla.pipes.MTE2, aiv_id=0
-                                    )
+                                    tla.cross_core_wait_flag(pds_ready_1, tla.pipes.MTE2, aiv_id=0)
                                 if consume_slot == c0:
-                                    tla.cross_core_wait_flag(
-                                        pds_ready_0, tla.pipes.MTE2, aiv_id=1
-                                    )
+                                    tla.cross_core_wait_flag(pds_ready_0, tla.pipes.MTE2, aiv_id=1)
                                 else:
-                                    tla.cross_core_wait_flag(
-                                        pds_ready_1, tla.pipes.MTE2, aiv_id=1
-                                    )
-                                scratch_offset = (
-                                    tla.arch.block_idx() * q_block * kv_block
-                                )
+                                    tla.cross_core_wait_flag(pds_ready_1, tla.pipes.MTE2, aiv_id=1)
+                                scratch_offset = tla.arch.block_idx() * q_block * kv_block
                                 ds_scratch_row = tla.make_tensor(
                                     scratch_ds.ptr + scratch_offset,
                                     tla.make_layout(
@@ -1485,27 +1263,17 @@ def block_sparse_attention_backward_kernel(
                                         tla.make_stride(kv_block, c1),
                                     ),
                                 )
-                                l1_ds = tla.make_tensor_like(
-                                    consume_ds_ptr, ds_scratch_row, tla.arch.zN
-                                )
+                                l1_ds = tla.make_tensor_like(consume_ds_ptr, ds_scratch_row, tla.arch.zN)
                                 tla.copy(l1_ds, ds_scratch_row)
                             else:
                                 if consume_slot == c0:
-                                    tla.cross_core_wait_flag(
-                                        pds_ready_0, tla.pipes.MTE1, aiv_id=0
-                                    )
+                                    tla.cross_core_wait_flag(pds_ready_0, tla.pipes.MTE1, aiv_id=0)
                                 else:
-                                    tla.cross_core_wait_flag(
-                                        pds_ready_1, tla.pipes.MTE1, aiv_id=0
-                                    )
+                                    tla.cross_core_wait_flag(pds_ready_1, tla.pipes.MTE1, aiv_id=0)
                                 if consume_slot == c0:
-                                    tla.cross_core_wait_flag(
-                                        pds_ready_0, tla.pipes.MTE1, aiv_id=1
-                                    )
+                                    tla.cross_core_wait_flag(pds_ready_0, tla.pipes.MTE1, aiv_id=1)
                                 else:
-                                    tla.cross_core_wait_flag(
-                                        pds_ready_1, tla.pipes.MTE1, aiv_id=1
-                                    )
+                                    tla.cross_core_wait_flag(pds_ready_1, tla.pipes.MTE1, aiv_id=1)
                                 l1_ds_row_ref = tla.make_tensor(
                                     consume_ds_ptr,
                                     tla.make_layout(
@@ -1513,9 +1281,7 @@ def block_sparse_attention_backward_kernel(
                                         tla.make_stride(kv_block, c1),
                                     ),
                                 )
-                                l1_ds_storage = tla.make_tensor_like(
-                                    consume_ds_ptr, l1_ds_row_ref, tla.arch.zN
-                                )
+                                l1_ds_storage = tla.make_tensor_like(consume_ds_ptr, l1_ds_row_ref, tla.arch.zN)
                                 l1_ds = tla.tile_view(
                                     l1_ds_storage,
                                     tla.make_shape(q_size, previous_k_size),
@@ -1529,9 +1295,7 @@ def block_sparse_attention_backward_kernel(
                                     tla.make_stride(head_dim, c1),
                                 ),
                             )
-                            l1_k_row = tla.make_tensor_like(
-                                l1_k_ptr, l1_k_row_ref, tla.arch.zN
-                            )
+                            l1_k_row = tla.make_tensor_like(l1_k_ptr, l1_k_row_ref, tla.arch.zN)
                             mtx_k.lock(pipe=tla.pipes.MTE2)
                             tla.copy(l1_k_row, previous_k_rows_gm)
                             mtx_k.unlock(pipe=tla.pipes.MTE2)
@@ -1543,9 +1307,7 @@ def block_sparse_attention_backward_kernel(
                                     tla.make_stride(kv_block, c1),
                                 ),
                             )
-                            l0_ds = tla.make_tensor_like(
-                                l0a_ptr, l0_ds_ref, tla.arch.zN
-                            )
+                            l0_ds = tla.make_tensor_like(l0a_ptr, l0_ds_ref, tla.arch.zN)
                             l0_k = tla.make_tensor_like(l0b_ptr, l1_k_row, tla.arch.nZ)
                             if sparse_idx == c1:
                                 mtx_dq_c.lock(pipe=tla.pipes.CUBE)
@@ -1565,9 +1327,7 @@ def block_sparse_attention_backward_kernel(
 
                         with tla.cube():
                             if tla.const_expr(direct_pds == 0):
-                                scratch_offset = (
-                                    tla.arch.block_idx() * q_block * kv_block
-                                )
+                                scratch_offset = tla.arch.block_idx() * q_block * kv_block
                                 ds_scratch_t = tla.make_tensor(
                                     scratch_ds.ptr + scratch_offset,
                                     tla.make_layout(
@@ -1576,9 +1336,7 @@ def block_sparse_attention_backward_kernel(
                                         layoutTag=tla.arch.ColumnMajor,
                                     ),
                                 )
-                                l1_dst = tla.make_tensor_like(
-                                    consume_ds_ptr, ds_scratch_t, tla.arch.nZ
-                                )
+                                l1_dst = tla.make_tensor_like(consume_ds_ptr, ds_scratch_t, tla.arch.nZ)
                             else:
                                 l1_ds_t_ref = tla.make_tensor(
                                     consume_ds_ptr,
@@ -1588,18 +1346,14 @@ def block_sparse_attention_backward_kernel(
                                         layoutTag=tla.arch.ColumnMajor,
                                     ),
                                 )
-                                l1_dst_storage = tla.make_tensor_like(
-                                    consume_ds_ptr, l1_ds_t_ref, tla.arch.nZ
-                                )
+                                l1_dst_storage = tla.make_tensor_like(consume_ds_ptr, l1_ds_t_ref, tla.arch.nZ)
                                 l1_dst = tla.tile_view(
                                     l1_dst_storage,
                                     tla.make_shape(previous_k_size, q_size),
                                     tla.make_coord(c0, c0),
                                 )
                             l0_dst = tla.make_tensor_like(l0a_aux_ptr, l1_dst)
-                            l0_q_b = tla.make_tensor_like(
-                                l0b_aux_ptr, l1_q, tla.arch.nZ
-                            )
+                            l0_q_b = tla.make_tensor_like(l0b_aux_ptr, l1_q, tla.arch.nZ)
                             dk_ref = tla.make_tensor(
                                 l0c_tmp_ptr,
                                 tla.make_layout(
@@ -1607,9 +1361,7 @@ def block_sparse_attention_backward_kernel(
                                     tla.make_stride(head_dim, c1),
                                 ),
                             )
-                            l0_dk = tla.make_tensor_like(
-                                l0c_tmp_ptr, dk_ref, tla.arch.L0Clayout
-                            )
+                            l0_dk = tla.make_tensor_like(l0c_tmp_ptr, dk_ref, tla.arch.L0Clayout)
                             mtx_aux_ab.lock(pipe=tla.pipes.MTE1)
                             tla.copy(l0_dst, l1_dst)
                             tla.copy(l0_q_b, l1_q)
@@ -1626,9 +1378,7 @@ def block_sparse_attention_backward_kernel(
                             mtx_c.unlock(pipe=tla.pipes.CUBE)
                             mtx_c.lock(pipe=tla.pipes.FIX)
                             dk_acc_gm = tla.make_tensor(
-                                mem_dk_acc.ptr
-                                + k_base
-                                + previous_physical_block * kv_block * k_stride,
+                                mem_dk_acc.ptr + k_base + previous_physical_block * kv_block * k_stride,
                                 tla.make_layout(
                                     tla.make_shape(previous_k_size, head_dim),
                                     tla.make_stride(k_stride, c1),
@@ -1637,18 +1387,14 @@ def block_sparse_attention_backward_kernel(
                             tla.copy(
                                 dk_acc_gm,
                                 l0_dk,
-                                tla.params.CopyL0C2DstParams(
-                                    atomic_mode=tla.params.AtomicMode.ADD
-                                ),
+                                tla.params.CopyL0C2DstParams(atomic_mode=tla.params.AtomicMode.ADD),
                             )
                             mtx_c.unlock(pipe=tla.pipes.FIX)
 
                         with tla.cube():
                             mtx_p.lock(pipe=tla.pipes.MTE2)
                             if tla.const_expr(direct_pds == 0):
-                                scratch_offset = (
-                                    tla.arch.block_idx() * q_block * kv_block
-                                )
+                                scratch_offset = tla.arch.block_idx() * q_block * kv_block
                                 p_scratch_t = tla.make_tensor(
                                     scratch_p.ptr + scratch_offset,
                                     tla.make_layout(
@@ -1660,21 +1406,13 @@ def block_sparse_attention_backward_kernel(
                                 l1_pt = tla.make_tensor_like(consume_p_ptr, p_scratch_t)
                                 tla.copy(l1_pt, p_scratch_t)
                                 if consume_slot == c0:
-                                    tla.cross_core_set_flag(
-                                        pds_free_0, tla.pipes.MTE2, aiv_id=0
-                                    )
+                                    tla.cross_core_set_flag(pds_free_0, tla.pipes.MTE2, aiv_id=0)
                                 else:
-                                    tla.cross_core_set_flag(
-                                        pds_free_1, tla.pipes.MTE2, aiv_id=0
-                                    )
+                                    tla.cross_core_set_flag(pds_free_1, tla.pipes.MTE2, aiv_id=0)
                                 if consume_slot == c0:
-                                    tla.cross_core_set_flag(
-                                        pds_free_0, tla.pipes.MTE2, aiv_id=1
-                                    )
+                                    tla.cross_core_set_flag(pds_free_0, tla.pipes.MTE2, aiv_id=1)
                                 else:
-                                    tla.cross_core_set_flag(
-                                        pds_free_1, tla.pipes.MTE2, aiv_id=1
-                                    )
+                                    tla.cross_core_set_flag(pds_free_1, tla.pipes.MTE2, aiv_id=1)
                             else:
                                 l1_pt_ref = tla.make_tensor(
                                     consume_p_ptr,
@@ -1684,9 +1422,7 @@ def block_sparse_attention_backward_kernel(
                                         layoutTag=tla.arch.ColumnMajor,
                                     ),
                                 )
-                                l1_pt_storage = tla.make_tensor_like(
-                                    consume_p_ptr, l1_pt_ref, tla.arch.nZ
-                                )
+                                l1_pt_storage = tla.make_tensor_like(consume_p_ptr, l1_pt_ref, tla.arch.nZ)
                                 l1_pt = tla.tile_view(
                                     l1_pt_storage,
                                     tla.make_shape(previous_k_size, q_size),
@@ -1703,30 +1439,20 @@ def block_sparse_attention_backward_kernel(
                                     tla.make_stride(head_dim, c1),
                                 ),
                             )
-                            l0_dv = tla.make_tensor_like(
-                                l0c_aux_ptr, dv_ref, tla.arch.L0Clayout
-                            )
+                            l0_dv = tla.make_tensor_like(l0c_aux_ptr, dv_ref, tla.arch.L0Clayout)
                             mtx_ab.lock(pipe=tla.pipes.MTE1)
                             tla.copy(l0_pt, l1_pt)
                             mtx_p.unlock(pipe=tla.pipes.MTE1)
                             tla.copy(l0_do_b, l1_do)
                             if tla.const_expr(direct_pds != 0):
                                 if consume_slot == c0:
-                                    tla.cross_core_set_flag(
-                                        pds_free_0, tla.pipes.MTE1, aiv_id=0
-                                    )
+                                    tla.cross_core_set_flag(pds_free_0, tla.pipes.MTE1, aiv_id=0)
                                 else:
-                                    tla.cross_core_set_flag(
-                                        pds_free_1, tla.pipes.MTE1, aiv_id=0
-                                    )
+                                    tla.cross_core_set_flag(pds_free_1, tla.pipes.MTE1, aiv_id=0)
                                 if consume_slot == c0:
-                                    tla.cross_core_set_flag(
-                                        pds_free_0, tla.pipes.MTE1, aiv_id=1
-                                    )
+                                    tla.cross_core_set_flag(pds_free_0, tla.pipes.MTE1, aiv_id=1)
                                 else:
-                                    tla.cross_core_set_flag(
-                                        pds_free_1, tla.pipes.MTE1, aiv_id=1
-                                    )
+                                    tla.cross_core_set_flag(pds_free_1, tla.pipes.MTE1, aiv_id=1)
                             mtx_ab.unlock(pipe=tla.pipes.MTE1)
                             mtx_ab.lock(pipe=tla.pipes.CUBE)
                             mtx_aux_c.lock(pipe=tla.pipes.CUBE)
@@ -1742,9 +1468,7 @@ def block_sparse_attention_backward_kernel(
                             mtx_aux_c.unlock(pipe=tla.pipes.CUBE)
                             mtx_aux_c.lock(pipe=tla.pipes.FIX)
                             dv_acc_gm = tla.make_tensor(
-                                mem_dv_acc.ptr
-                                + k_base
-                                + previous_physical_block * kv_block * k_stride,
+                                mem_dv_acc.ptr + k_base + previous_physical_block * kv_block * k_stride,
                                 tla.make_layout(
                                     tla.make_shape(previous_k_size, head_dim),
                                     tla.make_stride(k_stride, c1),
@@ -1753,9 +1477,7 @@ def block_sparse_attention_backward_kernel(
                             tla.copy(
                                 dv_acc_gm,
                                 l0_dv,
-                                tla.params.CopyL0C2DstParams(
-                                    atomic_mode=tla.params.AtomicMode.ADD
-                                ),
+                                tla.params.CopyL0C2DstParams(atomic_mode=tla.params.AtomicMode.ADD),
                             )
                             mtx_aux_c.unlock(pipe=tla.pipes.FIX)
 
@@ -1813,9 +1535,7 @@ def block_sparse_attention_backward_kernel(
                 tla.copy(
                     dq_out_ub,
                     l0_dq_tile,
-                    tla.params.CopyL0C2DstParams(
-                        l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                    ),
+                    tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                 )
                 mtx_dq_c.unlock(pipe=tla.pipes.FIX)
                 tla.cross_core_set_flag(dq_out_ready, tla.pipes.FIX, aiv_id=0)
@@ -1830,7 +1550,7 @@ def block_sparse_attention_backward_kernel(
                 dq_first_half = (q_size + c1) // 2
                 dq_sub = dq_first_half if dq_vec_idx == c0 else q_size - dq_first_half
                 dq_sub_offset = dq_vec_idx * dq_first_half
-                dq_acc_ub = tla.make_tensor(
+                tla.make_tensor(
                     zero_ptr,
                     tla.make_layout(
                         tla.make_shape(dq_sub, head_dim),
@@ -1846,23 +1566,15 @@ def block_sparse_attention_backward_kernel(
                 )
                 dq_acc_flat = tla.make_tensor(
                     zero_ptr,
-                    tla.make_layout(
-                        tla.make_shape(dq_sub * head_dim), tla.make_stride(c1)
-                    ),
+                    tla.make_layout(tla.make_shape(dq_sub * head_dim), tla.make_stride(c1)),
                 )
                 dq_out_flat = tla.make_tensor(
                     post_out_ptr,
-                    tla.make_layout(
-                        tla.make_shape(dq_sub * head_dim), tla.make_stride(c1)
-                    ),
+                    tla.make_layout(tla.make_shape(dq_sub * head_dim), tla.make_stride(c1)),
                 )
-                dq_pack_store = tla.params.NormalStoreParams(
-                    store_dist=tla.params.StoreDist.DIST_PACK_B32
-                )
+                dq_pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
                 with tla.vec.func(mode="simd"):
-                    dq_f32_mask = tla.create_mask(
-                        pattern=tla.mask.ALL, dtype=tla.Float32
-                    )
+                    dq_f32_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                     dq_b16_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
                     for dq_vec in tla.range(c0, dq_sub * head_dim // fp32_lanes, c1):
                         dq_src = tla.tile_view(
@@ -1875,9 +1587,9 @@ def block_sparse_attention_backward_kernel(
                             tla.make_shape(fp32_lanes),
                             tla.make_coord(dq_vec),
                         )
-                        dq_value = tla.mul(
-                            dq_src.load(), softmax_scale, mask=dq_f32_mask
-                        ).to(io_dtype, cast_zero, mask=dq_f32_mask)
+                        dq_value = tla.mul(dq_src.load(), softmax_scale, mask=dq_f32_mask).to(
+                            io_dtype, cast_zero, mask=dq_f32_mask
+                        )
                         dq_dst.store(dq_value, dq_pack_store, mask=dq_b16_mask)
                     tla.local_mem_bar(
                         tla.params.MemType.VEC_STORE,
@@ -1885,9 +1597,7 @@ def block_sparse_attention_backward_kernel(
                     )
                 tla.pipe_barrier(tla.pipes.ALL)
                 dq_out_gm = tla.make_tensor(
-                    mem_dq.ptr
-                    + q_base
-                    + (q_block_idx * q_block + dq_sub_offset) * q_stride,
+                    mem_dq.ptr + q_base + (q_block_idx * q_block + dq_sub_offset) * q_stride,
                     tla.make_layout(
                         tla.make_shape(dq_sub, head_dim),
                         tla.make_stride(q_stride, c1),
@@ -1942,31 +1652,21 @@ def block_sparse_attention_backward_kernel(
         # Reuse it for dV so the two outputs share the post-phase barriers.
         post_dk_ub = tla.make_tensor(
             zero_ptr,
-            tla.make_layout(
-                tla.make_shape(zero_tile_rows, head_dim), tla.make_stride(head_dim, c1)
-            ),
+            tla.make_layout(tla.make_shape(zero_tile_rows, head_dim), tla.make_stride(head_dim, c1)),
         )
         post_dv_ub = tla.make_tensor(
             score_ptr,
-            tla.make_layout(
-                tla.make_shape(zero_tile_rows, head_dim), tla.make_stride(head_dim, c1)
-            ),
+            tla.make_layout(tla.make_shape(zero_tile_rows, head_dim), tla.make_stride(head_dim, c1)),
         )
         post_dk_out_ub = tla.make_tensor(
             post_out_ptr,
-            tla.make_layout(
-                tla.make_shape(zero_tile_rows, head_dim), tla.make_stride(head_dim, c1)
-            ),
+            tla.make_layout(tla.make_shape(zero_tile_rows, head_dim), tla.make_stride(head_dim, c1)),
         )
         post_dv_out_ub = tla.make_tensor(
             p_ptr,
-            tla.make_layout(
-                tla.make_shape(zero_tile_rows, head_dim), tla.make_stride(head_dim, c1)
-            ),
+            tla.make_layout(tla.make_shape(zero_tile_rows, head_dim), tla.make_stride(head_dim, c1)),
         )
-        post_pack_store = tla.params.NormalStoreParams(
-            store_dist=tla.params.StoreDist.DIST_PACK_B32
-        )
+        post_pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
         for post_row in tla.range(
             post_worker_idx * zero_tile_rows,
             total_k_rows,
@@ -1977,33 +1677,19 @@ def block_sparse_attention_backward_kernel(
                 post_rows = tla.as_numeric(zero_tile_rows)
             post_shape = tla.make_shape(post_rows, head_dim)
             post_layout = tla.make_layout(post_shape, tla.make_stride(head_dim, c1))
-            post_dk_acc_gm = tla.make_tensor(
-                mem_dk_acc.ptr + post_row * head_dim, post_layout
-            )
-            post_dv_acc_gm = tla.make_tensor(
-                mem_dv_acc.ptr + post_row * head_dim, post_layout
-            )
-            post_dk_out_gm = tla.make_tensor(
-                mem_dk.ptr + post_row * head_dim, post_layout
-            )
-            post_dv_out_gm = tla.make_tensor(
-                mem_dv.ptr + post_row * head_dim, post_layout
-            )
+            post_dk_acc_gm = tla.make_tensor(mem_dk_acc.ptr + post_row * head_dim, post_layout)
+            post_dv_acc_gm = tla.make_tensor(mem_dv_acc.ptr + post_row * head_dim, post_layout)
+            post_dk_out_gm = tla.make_tensor(mem_dk.ptr + post_row * head_dim, post_layout)
+            post_dv_out_gm = tla.make_tensor(mem_dv.ptr + post_row * head_dim, post_layout)
             post_dk_tile = tla.tile_view(post_dk_ub, post_shape, tla.make_coord(c0, c0))
             post_dv_tile = tla.tile_view(post_dv_ub, post_shape, tla.make_coord(c0, c0))
-            post_dk_out_tile = tla.tile_view(
-                post_dk_out_ub, post_shape, tla.make_coord(c0, c0)
-            )
-            post_dv_out_tile = tla.tile_view(
-                post_dv_out_ub, post_shape, tla.make_coord(c0, c0)
-            )
+            post_dk_out_tile = tla.tile_view(post_dk_out_ub, post_shape, tla.make_coord(c0, c0))
+            post_dv_out_tile = tla.tile_view(post_dv_out_ub, post_shape, tla.make_coord(c0, c0))
             tla.copy(post_dk_tile, post_dk_acc_gm)
             tla.copy(post_dv_tile, post_dv_acc_gm)
             tla.pipe_barrier(tla.pipes.ALL)
             post_elems = post_rows * head_dim
-            post_flat_layout = tla.make_layout(
-                tla.make_shape(post_elems), tla.make_stride(c1)
-            )
+            post_flat_layout = tla.make_layout(tla.make_shape(post_elems), tla.make_stride(c1))
             post_dk_flat = tla.make_tensor(zero_ptr, post_flat_layout)
             post_dv_flat = tla.make_tensor(score_ptr, post_flat_layout)
             post_dk_out_flat = tla.make_tensor(post_out_ptr, post_flat_layout)
@@ -2016,15 +1702,9 @@ def block_sparse_attention_backward_kernel(
                         cast_vec = cast_group * 4 + cast_slot
                         cast_shape = tla.make_shape(fp32_lanes)
                         cast_coord = tla.make_coord(cast_vec)
-                        dk_values = tla.tile_view(
-                            post_dk_flat, cast_shape, cast_coord
-                        ).load()
-                        dv_values = tla.tile_view(
-                            post_dv_flat, cast_shape, cast_coord
-                        ).load()
-                        dk_values = tla.mul(
-                            dk_values, softmax_scale, mask=post_f32_mask
-                        )
+                        dk_values = tla.tile_view(post_dk_flat, cast_shape, cast_coord).load()
+                        dv_values = tla.tile_view(post_dv_flat, cast_shape, cast_coord).load()
+                        dk_values = tla.mul(dk_values, softmax_scale, mask=post_f32_mask)
                         dk_cast = dk_values.to(io_dtype, cast_zero, mask=post_f32_mask)
                         dv_cast = dv_values.to(io_dtype, cast_zero, mask=post_f32_mask)
                         tla.tile_view(post_dk_out_flat, cast_shape, cast_coord).store(
@@ -2037,43 +1717,25 @@ def block_sparse_attention_backward_kernel(
                             post_pack_store,
                             mask=post_b16_mask,
                         )
-                for tail_cast_vec in tla.range(
-                    ((post_elems // fp32_lanes) // 4) * 4, post_elems // fp32_lanes, c1
-                ):
+                for tail_cast_vec in tla.range(((post_elems // fp32_lanes) // 4) * 4, post_elems // fp32_lanes, c1):
                     tail_cast_shape = tla.make_shape(fp32_lanes)
                     tail_cast_coord = tla.make_coord(tail_cast_vec)
-                    tail_dk_values = tla.tile_view(
-                        post_dk_flat, tail_cast_shape, tail_cast_coord
-                    ).load()
-                    tail_dv_values = tla.tile_view(
-                        post_dv_flat, tail_cast_shape, tail_cast_coord
-                    ).load()
-                    tail_dk_values = tla.mul(
-                        tail_dk_values, softmax_scale, mask=post_f32_mask
-                    )
-                    tail_dk_cast = tail_dk_values.to(
-                        io_dtype, cast_zero, mask=post_f32_mask
-                    )
-                    tail_dv_cast = tail_dv_values.to(
-                        io_dtype, cast_zero, mask=post_f32_mask
-                    )
-                    tla.tile_view(
-                        post_dk_out_flat, tail_cast_shape, tail_cast_coord
-                    ).store(
+                    tail_dk_values = tla.tile_view(post_dk_flat, tail_cast_shape, tail_cast_coord).load()
+                    tail_dv_values = tla.tile_view(post_dv_flat, tail_cast_shape, tail_cast_coord).load()
+                    tail_dk_values = tla.mul(tail_dk_values, softmax_scale, mask=post_f32_mask)
+                    tail_dk_cast = tail_dk_values.to(io_dtype, cast_zero, mask=post_f32_mask)
+                    tail_dv_cast = tail_dv_values.to(io_dtype, cast_zero, mask=post_f32_mask)
+                    tla.tile_view(post_dk_out_flat, tail_cast_shape, tail_cast_coord).store(
                         tail_dk_cast,
                         post_pack_store,
                         mask=post_b16_mask,
                     )
-                    tla.tile_view(
-                        post_dv_out_flat, tail_cast_shape, tail_cast_coord
-                    ).store(
+                    tla.tile_view(post_dv_out_flat, tail_cast_shape, tail_cast_coord).store(
                         tail_dv_cast,
                         post_pack_store,
                         mask=post_b16_mask,
                     )
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             tla.pipe_barrier(tla.pipes.ALL)
             tla.copy(post_dk_out_gm, post_dk_out_tile)
             tla.copy(post_dv_out_gm, post_dv_out_tile)
@@ -2108,9 +1770,7 @@ def block_sparse_attention_backward(
         or grad_output.dim() != expected_rank
         or attention_out.dim() != expected_rank
     ):
-        raise ValueError(
-            "q, k, v, grad_output, and attention_out must all use BNSD or TND"
-        )
+        raise ValueError("q, k, v, grad_output, and attention_out must all use BNSD or TND")
     if (
         not q.is_contiguous()
         or not k.is_contiguous()
@@ -2131,9 +1791,7 @@ def block_sparse_attention_backward(
         or grad_output.device != q.device
         or attention_out.device != q.device
     ):
-        raise ValueError(
-            "q, k, v, grad_output, and attention_out must share dtype and device"
-        )
+        raise ValueError("q, k, v, grad_output, and attention_out must share dtype and device")
     if tuple(attention_out.shape) != tuple(grad_output.shape):
         raise ValueError("attention_out shape must match grad_output")
     if softmax_lse.dtype != torch.float32 or softmax_lse.device != q.device:
@@ -2250,10 +1908,7 @@ def block_sparse_attention_backward(
         int(k.numel()),
         int(block_indices.size(-1)),
         use_varlen,
-        (
-            q_sequence_length <= 2048
-            and (use_varlen or kv_sequence_length % kv_block != 0)
-        ),
+        (q_sequence_length <= 2048 and (use_varlen or kv_sequence_length % kv_block != 0)),
     )
     executor = _EXECUTOR_CACHE.get(executor_key)
     if executor is None:
@@ -2277,12 +1932,7 @@ def block_sparse_attention_backward(
             cu_k_t,
             *scalar_args,
             1,
-            1
-            if (
-                q_sequence_length <= 2048
-                and (use_varlen or kv_sequence_length % kv_block != 0)
-            )
-            else 0,
+            1 if (q_sequence_length <= 2048 and (use_varlen or kv_sequence_length % kv_block != 0)) else 0,
             q_heads,
             kv_heads,
             head_dim,

@@ -72,9 +72,7 @@ def _window(ub, offset: int):
 
 
 @tla.kernel
-def load_store_unalign_op(
-    mem_x: tla.Tensor, mem_y: tla.Tensor, mem_z: tla.Tensor
-) -> None:
+def load_store_unalign_op(mem_x: tla.Tensor, mem_y: tla.Tensor, mem_z: tla.Tensor) -> None:
     ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
 
@@ -176,9 +174,7 @@ def _configure(
         "bf16": tla.BFloat16,
     }[dtype_name]
     _KERNEL_DTYPE = dtype
-    TILE_EXTENT = (
-        _default_tile_extent(dtype_name) if tile_extent is None else tile_extent
-    )
+    TILE_EXTENT = _default_tile_extent(dtype_name) if tile_extent is None else tile_extent
     if TILE_EXTENT < 1:
         raise SystemExit("--tile-extent must be >= 1")
     OFFSET = offset
@@ -191,9 +187,7 @@ def _configure(
 
 
 def _wrap(buf: Any) -> Any:
-    return from_dlpack(
-        buf.contiguous(), layout_tag=tla.arch.RowMajor
-    ).mark_compact_shape_dynamic(0)
+    return from_dlpack(buf.contiguous(), layout_tag=tla.arch.RowMajor).mark_compact_shape_dynamic(0)
 
 
 def _expected_add(x: Any, y: Any, z_sentinel: Any) -> Any:
@@ -283,9 +277,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Unaligned PostMode UPDATE load/store with auto Pre/Post"
-    )
+    parser = argparse.ArgumentParser(description="Unaligned PostMode UPDATE load/store with auto Pre/Post")
     parser.add_argument("op", nargs="?", default="add", choices=("add",))
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--block-num", type=int, default=1)
@@ -315,10 +307,7 @@ def main() -> int:
     parser.add_argument(
         "--all",
         action="store_true",
-        help=(
-            "Run f32/f16 × update/once × offset{0,1} × tile_extent{default,1} "
-            "(dense); also one inplace case."
-        ),
+        help=("Run f32/f16 × update/once × offset{0,1} × tile_extent{default,1} (dense); also one inplace case."),
     )
     args = parser.parse_args()
     if args.offset < 0:

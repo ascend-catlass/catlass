@@ -15,15 +15,13 @@ import argparse
 import sys
 from pathlib import Path
 
-_DSL_BASE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_BASE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 _DSL_PATH_ADDED = _DSL_BASE_PATH not in sys.path
 if _DSL_PATH_ADDED:
     sys.path.append(_DSL_BASE_PATH)
 
-import catlass.tla as tla
-from catlass.tla.runtime import from_dlpack
+import catlass.tla as tla  # noqa: E402
+from catlass.tla.runtime import from_dlpack  # noqa: E402
 
 
 TILE_ELE = 256
@@ -127,9 +125,7 @@ def run(device: int) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Run a two-extern GM-to-UB-to-GM copy."
-    )
+    parser = argparse.ArgumentParser(description="Run a two-extern GM-to-UB-to-GM copy.")
     parser.add_argument("--device", type=int, default=0)
     args = parser.parse_args()
     try:

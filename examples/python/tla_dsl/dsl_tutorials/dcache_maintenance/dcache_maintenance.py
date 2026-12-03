@@ -24,7 +24,7 @@ import catlass.tla as tla
 from catlass.params import DcciTarget
 
 if TYPE_CHECKING:
-    import torch
+    pass
 
 INITIAL = 11
 DIRTY = 101
@@ -187,10 +187,7 @@ def _run_case(
 
     actual = int(probe[index].item())
     if actual != DIRTY:
-        print(
-            f"{name}_failed expected={DIRTY} actual={actual} "
-            f"index={index} initial={INITIAL} dirty={DIRTY}"
-        )
+        print(f"{name}_failed expected={DIRTY} actual={actual} index={index} initial={INITIAL} dirty={DIRTY}")
         return 1
     print(f"{name}_ok=True published value={actual}")
     return 0
@@ -212,9 +209,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Scalar dcache maintenance: dcci_cacheline / dcci_cachelines."
-    )
+    parser = argparse.ArgumentParser(description="Scalar dcache maintenance: dcci_cacheline / dcci_cachelines.")
     parser.add_argument("--device", type=int, default=0)
     return run(parser.parse_args())
 

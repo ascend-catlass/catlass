@@ -38,25 +38,17 @@ def make_widen(fp8_type, slot, masked):
             tla.arch.RowMajor,
         )
         with tla.vector():
-            tla.arch.set_ctrl(
-                tla.params.CTRLValue(
-                    saturation_strategy=tla.params.OverrideStrategy.USE_API
-                )
-            )
+            tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
             tla.copy(ub_in, gm_in)
             tla.set_flag(loaded)
             tla.wait_flag(loaded)
             with tla.vec.func(mode="simd"):
-                values = tla.tile_view(
-                    ub_in, tla.make_shape(2 * N), tla.make_coord(0)
-                ).load()
+                values = tla.tile_view(ub_in, tla.make_shape(2 * N), tla.make_coord(0)).load()
                 mask = None
                 if tla.const_expr(masked):
                     mask = tla.create_mask(pattern=tla.mask.M3, dtype=fp8_type)
                 result = values.to(tla.Float16, params, mask)
-                tla.tile_view(ub_out, tla.make_shape(N), tla.make_coord(0)).store(
-                    result
-                )
+                tla.tile_view(ub_out, tla.make_shape(N), tla.make_coord(0)).store(result)
             tla.set_flag(done)
             tla.wait_flag(done)
             tla.copy(gm_out, ub_out)
@@ -97,20 +89,13 @@ def run(args: argparse.Namespace) -> int:
             artifact(t_in, t_out, block_num=1)
             torch.npu.synchronize()
             actual = wide.cpu().view(torch.int16)
-            reference = (
-                torch.where(indices % 3 == 0, selected, 0) if masked else selected
-            )
+            reference = torch.where(indices % 3 == 0, selected, 0) if masked else selected
             if fp8_type is tla.Float8E4M3FN:
                 # Compare NaNs by classification after conversion through Float32.
-                both_nan = (
-                    actual.view(torch.float16).isnan()
-                    & reference.view(torch.float16).isnan()
-                )
+                both_nan = actual.view(torch.float16).isnan() & reference.view(torch.float16).isnan()
                 actual = torch.where(both_nan, reference, actual)
             torch.testing.assert_close(actual, reference)
-            print(
-                f"{fp8_type.__name__} to Float16: slot={slot.name}, M3 mask={masked} passed"
-            )
+            print(f"{fp8_type.__name__} to Float16: slot={slot.name}, M3 mask={masked} passed")
     return 0
 
 

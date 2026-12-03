@@ -18,22 +18,20 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-from dataclasses import dataclass
-import argparse
+from dataclasses import dataclass  # noqa: E402
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
-from catlass.params import NormalStoreParams, StoreDist
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
+from catlass.params import NormalStoreParams, StoreDist  # noqa: E402
 
-from helpers import (
+from helpers import (  # noqa: E402
     TilingParams,
     SwizzleParams,
 )
@@ -112,43 +110,23 @@ def multi_core_splitk_mmad_kernel(
     reduce_v_mte3 = tla.flag("reduce_v_mte3", tla.pipes.VECTOR, tla.pipes.MTE3)
 
     # L1 ping-pong tiles for A (M×K) and B (K×N)
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
     # L0 ping-pong tiles inside Cube
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024
-    )
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024)
 
     # UB: split-K gather rows; optional narrow-type cast staging.
     ub_reduce_ptr = tla.allocate(COMPUTE_LENGTH, dtype_w, tla.AddressSpace.ub, 256)
 
     # Narrowing cast to GM C: f16 uses floor rounding, bf16 uses round-to-nearest.
     if tla.const_expr(dtype_gm_c != tla.Float32):
-        ub_cast_ptr = tla.allocate(
-            _splitk.task_per_aiv, dtype_gm_c, tla.AddressSpace.ub, 256
-        )
+        ub_cast_ptr = tla.allocate(_splitk.task_per_aiv, dtype_gm_c, tla.AddressSpace.ub, 256)
         if tla.const_expr(dtype_gm_c == tla.Float16):
             cast_trait_zero = tla.params.CastParams(
                 reg_slot=tla.params.RegSlot.ZERO,
@@ -201,32 +179,20 @@ def multi_core_splitk_mmad_kernel(
             # _swizzle.SWIZZLE_DIRECTION is host-set before compile (0=Zn when m>n, else Nz).
             if tla.const_expr(_swizzle.SWIZZLE_DIRECTION == 0):
                 # Zn: bands along M, serpentine N
-                tile_block_loop = (
-                    grid_m + _swizzle.SWIZZLE_OFFSET - 1
-                ) // _swizzle.SWIZZLE_OFFSET
+                tile_block_loop = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
                 tile_block_idx = inner_idx // (_swizzle.SWIZZLE_OFFSET * grid_n)
                 in_tile = inner_idx % (_swizzle.SWIZZLE_OFFSET * grid_n)
-                n_row = (
-                    last_n_row
-                    if tile_block_idx == tile_block_loop - 1
-                    else _swizzle.SWIZZLE_OFFSET
-                )
+                n_row = last_n_row if tile_block_idx == tile_block_loop - 1 else _swizzle.SWIZZLE_OFFSET
                 block_row = tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_row
                 block_col = in_tile // n_row
                 odd = tile_block_idx % 2
                 block_col = block_col + odd * (grid_n - 1 - 2 * block_col)
             else:
                 # Nz: bands along N, serpentine M
-                tile_block_loop = (
-                    grid_n + _swizzle.SWIZZLE_OFFSET - 1
-                ) // _swizzle.SWIZZLE_OFFSET
+                tile_block_loop = (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
                 tile_block_idx = inner_idx // (_swizzle.SWIZZLE_OFFSET * grid_m)
                 in_tile = inner_idx % (_swizzle.SWIZZLE_OFFSET * grid_m)
-                n_col = (
-                    last_n_col
-                    if tile_block_idx == tile_block_loop - 1
-                    else _swizzle.SWIZZLE_OFFSET
-                )
+                n_col = last_n_col if tile_block_idx == tile_block_loop - 1 else _swizzle.SWIZZLE_OFFSET
                 block_row = in_tile // n_col
                 block_col = tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_col
                 odd = tile_block_idx % 2
@@ -242,15 +208,9 @@ def multi_core_splitk_mmad_kernel(
                 slice_tiles = quot + 1
 
             # GM views for this M×N tile and workspace slice row.
-            gm_a_by_core = tla.tile_view(
-                gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0)
-            )
-            gm_b_by_core = tla.tile_view(
-                gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col)
-            )
-            gm_ws_plane = tla.tile_view(
-                gm_workspace, tla.make_shape(m, n), tla.make_coord(slice_idx, c0)
-            )
+            gm_a_by_core = tla.tile_view(gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0))
+            gm_b_by_core = tla.tile_view(gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col))
+            gm_ws_plane = tla.tile_view(gm_workspace, tla.make_shape(m, n), tla.make_coord(slice_idx, c0))
             gm_w_by_core = tla.tile_view(
                 gm_ws_plane,
                 tla.make_shape(_tiling.l1_tm, _tiling.l1_tn),
@@ -275,12 +235,8 @@ def multi_core_splitk_mmad_kernel(
                 )
 
                 # Select ping or pong L1 buffer for this K step.
-                l1_a = tla.make_tensor_like(
-                    l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1
-                )
-                l1_b = tla.make_tensor_like(
-                    l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1
-                )
+                l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1)
+                l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1)
 
                 # L1 A: wait for free buffer, GM→L1, release load-done flag.
                 if l1_buf_idx == c0:
@@ -320,12 +276,8 @@ def multi_core_splitk_mmad_kernel(
                     )
 
                     # L0 A/B ping-pong is independent of L1 selection.
-                    l0_a = tla.make_tensor_like(
-                        l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0
-                    )
-                    l0_b = tla.make_tensor_like(
-                        l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0
-                    )
+                    l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0)
+                    l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0)
 
                     # First L0 sub-tile: wait until L1 load completes.
                     if k_l0 == 0:
@@ -364,11 +316,7 @@ def multi_core_splitk_mmad_kernel(
                     tla.set_flag(l0_ab_data_ready)
                     tla.wait_flag(l0_ab_data_ready)
 
-                    unit_flag = (
-                        0b11
-                        if (k_local == slice_tiles - 1) and (k_l0 == k_l0_count - 1)
-                        else 0b10
-                    )
+                    unit_flag = 0b11 if (k_local == slice_tiles - 1) and (k_l0 == k_l0_count - 1) else 0b10
                     init_c = True if k_local == 0 and k_l0 == 0 else False
                     tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag)
 
@@ -413,16 +361,12 @@ def multi_core_splitk_mmad_kernel(
         aiv_id = tla.arch.block_idx() * SUB_BLOCK_NUM + sub
         aiv_num = tla.arch.block_num() * SUB_BLOCK_NUM
 
-        gm_ws_plane = tla.tile_view(
-            gm_workspace, tla.make_shape(m, n), tla.make_coord(c0, c0)
-        )
+        gm_ws_plane = tla.tile_view(gm_workspace, tla.make_shape(m, n), tla.make_coord(c0, c0))
         ws_base_ptr = gm_ws_plane.ptr
         c_plane = tla.tile_view(gm_c, tla.make_shape(m, n), tla.make_coord(c0, c0))
         c_base_ptr = c_plane.ptr
 
-        ub_row_layout = tla.make_layout(
-            tla.make_shape(_splitk.ub_row_stride), tla.make_stride(1)
-        )
+        ub_row_layout = tla.make_layout(tla.make_shape(_splitk.ub_row_stride), tla.make_stride(1))
         ub_reduce_acc = tla.make_tensor(ub_reduce_ptr, ub_row_layout)
 
         tla.set_flag(reduce_mte3_mte2)
@@ -432,9 +376,7 @@ def multi_core_splitk_mmad_kernel(
         _task_per_aiv = tla.as_numeric(_splitk.task_per_aiv).to(tla.Int64)
         for loop_idx in loop_range:
             src_off = loop_idx.to(tla.Int64) * _task_per_aiv
-            remaining = tla.as_numeric(_splitk.element_count).to(
-                tla.Int64
-            ) - src_off.to(tla.Int64)
+            remaining = tla.as_numeric(_splitk.element_count).to(tla.Int64) - src_off.to(tla.Int64)
             actual_tile_len = _task_per_aiv
             if remaining < _task_per_aiv:
                 actual_tile_len = remaining
@@ -482,9 +424,7 @@ def multi_core_splitk_mmad_kernel(
                         reduce_acc_chunk.store(
                             reduce_acc_chunk.load() + reduce_src_chunk.load(),
                         )
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
                 if tla.const_expr(dtype_gm_c != tla.Float32):
                     # f32→f16/bf16 cast leaves values in low-16 of each B32 slot;
@@ -494,9 +434,7 @@ def multi_core_splitk_mmad_kernel(
                     pack_store = NormalStoreParams(store_dist=StoreDist.DIST_PACK_B32)
                     ub_out_1d = tla.make_tensor(
                         ub_cast_ptr,
-                        tla.make_layout(
-                            tla.make_shape(_splitk.task_per_aiv), tla.make_stride(1)
-                        ),
+                        tla.make_layout(tla.make_shape(_splitk.task_per_aiv), tla.make_stride(1)),
                     )
                     for cast_vl_idx in tla.range(_splitk.reduce_vl_loops):
                         cast_acc_chunk = tla.tile_view(
@@ -597,29 +535,21 @@ def workspace_shape(m_val: int, n_val: int, factor: int) -> tuple[int, int]:
     return rows, n_val
 
 
-def compute_reduce_tiling(
-    m_val: int, n_val: int, factor: int, aic_core_num: int
-) -> SplitKParams:
+def compute_reduce_tiling(m_val: int, n_val: int, factor: int, aic_core_num: int) -> SplitKParams:
     if aic_core_num <= 0:
         raise ValueError(f"aic_core_num must be positive; got {aic_core_num}")
     elem_count = m_val * n_val
     aiv_num = aic_core_num * 2
     per_aiv = (elem_count + aiv_num - 1) // aiv_num
-    task = (
-        (per_aiv + ELE_PER_VECTOR_BLOCK - 1) // ELE_PER_VECTOR_BLOCK
-    ) * ELE_PER_VECTOR_BLOCK
+    task = ((per_aiv + ELE_PER_VECTOR_BLOCK - 1) // ELE_PER_VECTOR_BLOCK) * ELE_PER_VECTOR_BLOCK
     task_vl_cap = 512 * ELE_PER_VECTOR_BLOCK
-    task_stage_cap = (
-        COMPUTE_LENGTH // factor // ELE_PER_VECTOR_BLOCK * ELE_PER_VECTOR_BLOCK
-    )
+    task_stage_cap = COMPUTE_LENGTH // factor // ELE_PER_VECTOR_BLOCK * ELE_PER_VECTOR_BLOCK
     task = min(task, task_stage_cap, task_vl_cap)
     if task == 0:
         task = ELE_PER_VECTOR_BLOCK
     ub_stride = ((task + ELE_NUM_ALIGN - 1) // ELE_NUM_ALIGN) * ELE_NUM_ALIGN
     if factor * ub_stride > COMPUTE_LENGTH:
-        raise ValueError(
-            f"splitk reduce UB overflow: factor={factor} ub_row_stride={ub_stride}"
-        )
+        raise ValueError(f"splitk reduce UB overflow: factor={factor} ub_row_stride={ub_stride}")
     loops = (elem_count + task - 1) // task
     return SplitKParams(
         splitk_factor=factor,
@@ -672,12 +602,8 @@ def run(args: argparse.Namespace) -> int:
     ws_rows, ws_cols = workspace_shape(args.m, args.n, factor)
     w = torch.zeros(ws_rows, ws_cols, dtype=torch.float32, device="cpu")
 
-    a = (
-        a.contiguous() if args.layout_a == "row" else a.permute(1, 0).contiguous()
-    ).npu()
-    b = (
-        b.contiguous() if args.layout_b == "row" else b.permute(1, 0).contiguous()
-    ).npu()
+    a = (a.contiguous() if args.layout_a == "row" else a.permute(1, 0).contiguous()).npu()
+    b = (b.contiguous() if args.layout_b == "row" else b.permute(1, 0).contiguous()).npu()
     c = c.contiguous().npu()
     w = w.contiguous().npu()
     a_tensor = create_tla_tensor(a, args.layout_a)
@@ -694,11 +620,7 @@ def run(args: argparse.Namespace) -> int:
         _tiling_params,
         _swizzle_params,
         _splitk_params,
-        options=(
-            "--npu-arch 3510"
-            " --cce-disable-asc-reserved-ubuf"
-            " --cce-disable-vf-stack-reserved-ubuf"
-        ),
+        options=("--npu-arch 3510 --cce-disable-asc-reserved-ubuf --cce-disable-vf-stack-reserved-ubuf"),
     )
     artifact(a_tensor, b_tensor, c_tensor, w_tensor, block_num=block_num)
     torch.npu.synchronize()

@@ -13,17 +13,15 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-from catlass.params import BlockStoreParams
+import catlass.tla as tla  # noqa: E402
+from catlass.params import BlockStoreParams  # noqa: E402
 
 
 def ceil_div(a: int, b: int) -> int:
@@ -197,9 +195,7 @@ def run(args: argparse.Namespace) -> int:
     if min(args.m, args.n, args.k) <= 0:
         raise ValueError(f"M/N/K must be positive; received {args.m}/{args.n}/{args.k}")
     if args.m > 64 or args.m % 2 or args.n > 64 or args.k > 256:
-        raise ValueError(
-            "store_zNUnAlign requires even M in [2, 64], N in [1, 64], K in [1, 256]"
-        )
+        raise ValueError("store_zNUnAlign requires even M in [2, 64], N in [1, 64], K in [1, 256]")
 
     import torch
     import torch_npu  # noqa: F401
@@ -212,20 +208,14 @@ def run(args: argparse.Namespace) -> int:
 
     torch.npu.set_device(args.device)
     torch.manual_seed(0)
-    print(
-        f"--- basic_mixed_store_zNUnAlign dtype={args.dtype} mnk=({mi},{ni},{ki}) ---"
-    )
+    print(f"--- basic_mixed_store_zNUnAlign dtype={args.dtype} mnk=({mi},{ni},{ki}) ---")
 
     # The GM shape is the CLI's, not the L1 tile's: the destination row count is
     # a runtime value, so an M that is not a multiple of the fractal height is
     # exactly what this route has to get right.
     a, b, ref = ELEM.operands(mi, ni, ki)
-    out = torch.full(
-        (mi, ni), ELEM.sentinel(args.sentinel), dtype=ELEM.torch_acc(), device="cpu"
-    ).npu()
-    a_tensor, b_tensor, c_tensor = make_operand_tensors(
-        ELEM, a, b, out, args.layout_a, args.layout_b
-    )
+    out = torch.full((mi, ni), ELEM.sentinel(args.sentinel), dtype=ELEM.torch_acc(), device="cpu").npu()
+    a_tensor, b_tensor, c_tensor = make_operand_tensors(ELEM, a, b, out, args.layout_a, args.layout_b)
 
     artifact = tla.compile(
         basic_mixed_store_zNUnAlign,

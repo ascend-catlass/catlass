@@ -88,9 +88,7 @@ def stage_down_full_b(
     a_one = _tiling.l1_tm * _tiling.l1_tk
     carve_buf_n = _tiling.l1_buf_num if _tiling.l1_buf_num >= 2 else 2
     dual_a = tla.const_expr(carve_buf_n >= 2)
-    buf_unified = tla.const_expr(
-        L1_SINGLE and BUF_L1_TM > 0 and BUF_L1_TK == 1 and BUF_L1_TN == 0
-    )
+    buf_unified = tla.const_expr(L1_SINGLE and BUF_L1_TM > 0 and BUF_L1_TK == 1 and BUF_L1_TN == 0)
     if tla.const_expr(buf_unified):
         l1_base = l1a0_ptr
         l1a0_c = l1_base
@@ -111,9 +109,7 @@ def stage_down_full_b(
     grid_n = (n + l1_tn - 1) // l1_tn
     total_blocks = grid_m * grid_n
     n_l0_count = (l1_tn + l0_tn - 1) // l0_tn
-    swizzle_tile_count = (
-        grid_m + _swizzle.SWIZZLE_OFFSET - 1
-    ) // _swizzle.SWIZZLE_OFFSET
+    swizzle_tile_count = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
 
     with tla.cube():
         tla.set_flag(l1_0_available)
@@ -145,9 +141,7 @@ def stage_down_full_b(
 
         if tla.const_expr(USE_BIAS):
             gm_bias_full = gm_l1_abs_1d(gm_bias, n, c0)
-            l1_bias_full = tla.make_tensor_like(
-                l1_bias_ptr, gm_bias_full, tla.arch.VectorLayout
-            )
+            l1_bias_full = tla.make_tensor_like(l1_bias_ptr, gm_bias_full, tla.arch.VectorLayout)
             tla.wait_flag(l1_bias_available)
             tla.copy(l1_bias_full, gm_bias_full)
             tla.set_flag(l1_bias_data_ready)
@@ -172,17 +166,10 @@ def stage_down_full_b(
                 if swizzle_tile_idx != (swizzle_tile_count - 1)
                 else (grid_m - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
             )
-            block_row = (
-                swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                + in_tile_idx % swizzle_n_rows
-            )
+            block_row = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_rows
             block_col = in_tile_idx // swizzle_n_rows
-            block_col = (
-                (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
-            )
-            gm_a_row = tla.tile_view(
-                gm_a, tla.make_shape(l1_tm, k), tla.make_coord(block_row, c0)
-            )
+            block_col = (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
+            gm_a_row = tla.tile_view(gm_a, tla.make_shape(l1_tm, k), tla.make_coord(block_row, c0))
             k_block = gm_a_row.origin_shape[1]
             k_l1_count = (k_block + l1_tk - 1) // l1_tk
 
@@ -203,12 +190,8 @@ def stage_down_full_b(
                         tla.make_shape(l0_tn),
                         tla.make_coord(block_col * n_l0_count + n_i),
                     )
-                    cur_l0_bias_ptr = (
-                        l0_bias_ptr if bias_buf_idx == c0 else l0_bias_ptr1
-                    )
-                    l0_bias = tla.make_tensor_like(
-                        cur_l0_bias_ptr, l1_bias_tile, tla.arch.VectorLayout
-                    )
+                    cur_l0_bias_ptr = l0_bias_ptr if bias_buf_idx == c0 else l0_bias_ptr1
+                    l0_bias = tla.make_tensor_like(cur_l0_bias_ptr, l1_bias_tile, tla.arch.VectorLayout)
                     tla.wait_flag(l1_bias_data_ready)
                     tla.wait_flag(l0_bias_available)
                     tla.copy(l0_bias, l1_bias_tile)
@@ -216,9 +199,7 @@ def stage_down_full_b(
                 for k_l1 in tla.range(c0, k_l1_count, c1):
                     gm_a_l1 = gm_l1_tile(gm_a_row, l1_tm, l1_tk, c0, k_l1)
                     cur_tk = gm_a_l1.origin_shape[1]
-                    l1_a = tla.make_tensor_like(
-                        l1a0_c if (l1_buf_idx == c0) else l1a1_c, gm_a_l1
-                    )
+                    l1_a = tla.make_tensor_like(l1a0_c if (l1_buf_idx == c0) else l1a1_c, gm_a_l1)
                     if l1_buf_idx == c0:
                         tla.wait_flag(l1_0_available)
                     else:
@@ -303,11 +284,7 @@ def stage_down_full_b(
                         else:
                             # !isTrans: resident zN pitch is kAlign; rem
                             # kL0/nL0 set L0 mStep/kStep.
-                            k_align = (
-                                _tiling.resident_k
-                                if _tiling.resident_k > 0
-                                else ((k + 15) // 16) * 16
-                            )
+                            k_align = _tiling.resident_k if _tiling.resident_k > 0 else ((k + 15) // 16) * 16
                             nz_off = n_off * k_align + k_off * c0_elems
                             l1_b_k = tla.make_tensor(
                                 l1b_c + nz_off,

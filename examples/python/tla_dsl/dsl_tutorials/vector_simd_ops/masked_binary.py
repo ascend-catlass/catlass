@@ -114,24 +114,12 @@ def masked_binary(
                 av = a_t.load()
                 bv = b_t.load()
 
-                tail, remaining = tla.update_mask(
-                    remaining, dtype=_KERNEL_DTYPE
-                )  # tail bound
-                m_add = tla.create_mask(
-                    pattern=tla.mask.H, dtype=_KERNEL_DTYPE
-                )  # first half
-                m_sub = tla.create_mask(
-                    pattern=tla.mask.Q, dtype=_KERNEL_DTYPE
-                )  # first quarter
-                m_mul = tla.create_mask(
-                    pattern=tla.mask.M4, dtype=_KERNEL_DTYPE
-                )  # multiples of 4
-                m_div = tla.create_mask(
-                    pattern=tla.mask.H, dtype=_KERNEL_DTYPE
-                )  # first half
-                m_sel = tla.create_mask(
-                    pattern=tla.mask.H, dtype=_KERNEL_DTYPE
-                )  # first half
+                tail, remaining = tla.update_mask(remaining, dtype=_KERNEL_DTYPE)  # tail bound
+                m_add = tla.create_mask(pattern=tla.mask.H, dtype=_KERNEL_DTYPE)  # first half
+                m_sub = tla.create_mask(pattern=tla.mask.Q, dtype=_KERNEL_DTYPE)  # first quarter
+                m_mul = tla.create_mask(pattern=tla.mask.M4, dtype=_KERNEL_DTYPE)  # multiples of 4
+                m_div = tla.create_mask(pattern=tla.mask.H, dtype=_KERNEL_DTYPE)  # first half
+                m_sel = tla.create_mask(pattern=tla.mask.H, dtype=_KERNEL_DTYPE)  # first half
 
                 radd_t.store(tla.add(av, bv, mask=m_add), mask=tail)
                 rsub_t.store(tla.sub(av, bv, mask=m_sub), mask=tail)

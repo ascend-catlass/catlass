@@ -73,15 +73,9 @@ def load_dintlv_op(
             for i in tla.range(LOOPS):
                 # VL-wide view at element offset 2*i*VL: AVE DINTLV reads 2*VL
                 # from this base (same convention as HIVMAVE ProcessVsstb).
-                src_tile = tla.tile_view(
-                    src_ub, tla.make_shape(VL_ELE), tla.make_coord(i * 2)
-                )
-                even_tile = tla.tile_view(
-                    even_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
-                odd_tile = tla.tile_view(
-                    odd_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
+                src_tile = tla.tile_view(src_ub, tla.make_shape(VL_ELE), tla.make_coord(i * 2))
+                even_tile = tla.tile_view(even_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
+                odd_tile = tla.tile_view(odd_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
                 even_reg, odd_reg = src_tile.load(_DINTLV_LOAD)
                 even_tile.store(even_reg)
                 odd_tile.store(odd_reg)
@@ -116,9 +110,7 @@ def _is_unsupported_case(op_name: str, dtype_name: str) -> bool:
 
 def _print_skip(op_name: str, dtype_name: str, shape: tuple[int, ...]) -> None:
     del shape
-    print(
-        f"skip op={op_name} dtype={dtype_name}: DIST_DINTLV_B32 currently requires f32"
-    )
+    print(f"skip op={op_name} dtype={dtype_name}: DIST_DINTLV_B32 currently requires f32")
 
 
 def _set_kernel_config(
@@ -134,9 +126,7 @@ def _set_kernel_config(
         raise SystemExit(f"DIST_DINTLV_B32 currently requires f32, got {dtype_name}")
     config = vector_kernel_config(dtype_name, (VECTOR_ELE,), ALL_DTYPES)
     if VECTOR_ELE % (2 * config.lanes) != 0:
-        raise SystemExit(
-            f"VECTOR_ELE={VECTOR_ELE} must be a multiple of 2*VL={2 * config.lanes}"
-        )
+        raise SystemExit(f"VECTOR_ELE={VECTOR_ELE} must be a multiple of 2*VL={2 * config.lanes}")
 
     _KERNEL_SHAPE = (VECTOR_ELE,)
     VL_ELE = config.lanes
@@ -171,9 +161,7 @@ def _expected(op_name: str, inputs: tuple[Any, ...]) -> tuple[Any, Any]:
 
 HARNESS = DirectVectorOpHarness(
     DirectVectorOpConfig(
-        description=(
-            "Compile and run DIST_DINTLV_B32 dual-destination interleaved load (f32)."
-        ),
+        description=("Compile and run DIST_DINTLV_B32 dual-destination interleaved load (f32)."),
         kernel=load_dintlv_op,
         all_dtypes=ALL_DTYPES,
         operator_specs=_operator_specs,

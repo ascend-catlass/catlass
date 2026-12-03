@@ -52,12 +52,8 @@ def invert_register(
     invert: tla.Constexpr,
     unpack: tla.Constexpr,
 ) -> None:
-    x = tla.make_tensor_like(
-        tla.allocate(256, tla.UInt8, tla.AddressSpace.ub, 256), src, tla.arch.RowMajor
-    )
-    y = tla.make_tensor_like(
-        tla.allocate(256, tla.UInt8, tla.AddressSpace.ub, 256), dst, tla.arch.RowMajor
-    )
+    x = tla.make_tensor_like(tla.allocate(256, tla.UInt8, tla.AddressSpace.ub, 256), src, tla.arch.RowMajor)
+    y = tla.make_tensor_like(tla.allocate(256, tla.UInt8, tla.AddressSpace.ub, 256), dst, tla.arch.RowMajor)
     loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     done = tla.flag("done", tla.pipes.VECTOR, tla.pipes.MTE3)
     with tla.vector():
@@ -92,9 +88,7 @@ def run(device: int = 0, dtype: str = "all") -> None:
         kernel = tla.compile(invert_register, *args, *ops, options="--npu-arch 3510")
         kernel(*args, block_num=1)
         torch.npu.synchronize()
-        torch.testing.assert_close(
-            dst.cpu(), torch.bitwise_not(src.cpu()), rtol=0, atol=0
-        )
+        torch.testing.assert_close(dst.cpu(), torch.bitwise_not(src.cpu()), rtol=0, atol=0)
         print(f"passed: {name}; kernel={kernel.kernel_binary_path}")
 
 

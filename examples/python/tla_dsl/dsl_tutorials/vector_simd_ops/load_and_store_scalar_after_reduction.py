@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import catlass.tla as tla
-import sys
 
 DEMO_DIR = Path(__file__).resolve().parent
 
@@ -52,15 +51,9 @@ def load_and_store_scalar_after_reduction(
         tla.set_flag(loaded)
         tla.wait_flag(loaded)
         with tla.vec.func(mode="simd"):
-            x_vec_tile = tla.tile_view(
-                x_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-            )
-            reduced_vec_tile = tla.tile_view(
-                reduced_ub, tla.make_shape(1), tla.make_coord(0)
-            )
-            stored_vec_tile = tla.tile_view(
-                stored_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-            )
+            x_vec_tile = tla.tile_view(x_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
+            reduced_vec_tile = tla.tile_view(reduced_ub, tla.make_shape(1), tla.make_coord(0))
+            stored_vec_tile = tla.tile_view(stored_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
             reduce_mask = tla.create_mask(
                 pattern=tla.mask.ALL,
                 dtype=tla.Float32,
@@ -89,12 +82,8 @@ def load_and_store_scalar_after_reduction(
 
         # Exercise a second UB scalar load/store pair directly in tla.vector,
         # outside tla.vec.func.
-        reduced_scalar_tile = tla.tile_view(
-            reduced_ub, tla.make_shape(1), tla.make_coord(0)
-        )
-        stored_scalar_tile = tla.tile_view(
-            stored_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-        )
+        reduced_scalar_tile = tla.tile_view(reduced_ub, tla.make_shape(1), tla.make_coord(0))
+        stored_scalar_tile = tla.tile_view(stored_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
         vector_scalar = reduced_scalar_tile[0]
         stored_scalar_tile[VECTOR_STORE_INDEX] = vector_scalar
 
@@ -114,9 +103,7 @@ def _runtime_tensor(dev_buf: Any) -> Any:
 
 
 def _compile(args: argparse.Namespace, *type_args: Any) -> Any:
-    return tla.compile(
-        load_and_store_scalar_after_reduction, *type_args, options="--npu-arch 3510"
-    )
+    return tla.compile(load_and_store_scalar_after_reduction, *type_args, options="--npu-arch 3510")
 
 
 def main() -> int:
@@ -130,7 +117,7 @@ def main() -> int:
     args = parser.parse_args()
 
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(args.device)
     x = torch.linspace(-17.0, 46.0, VECTOR_ELE, dtype=torch.float32, device="npu")
@@ -149,9 +136,7 @@ def main() -> int:
     expected_stored[VEC_FUNC_STORE_INDEX] = expected_scalar
     expected_stored[VECTOR_STORE_INDEX] = expected_scalar
 
-    reduced_ok = bool(
-        torch.isclose(reduced_out[0], expected_scalar, rtol=0.0, atol=1e-4)
-    )
+    reduced_ok = bool(torch.isclose(reduced_out[0], expected_scalar, rtol=0.0, atol=1e-4))
     vec_func_store_ok = bool(
         torch.isclose(
             stored_out[VEC_FUNC_STORE_INDEX],
@@ -168,25 +153,14 @@ def main() -> int:
             atol=1e-4,
         )
     )
-    stored_ok = bool(
-        torch.isclose(stored_out, expected_stored, rtol=0.0, atol=1e-4).all()
-    )
+    stored_ok = bool(torch.isclose(stored_out, expected_stored, rtol=0.0, atol=1e-4).all())
 
-    print(
-        "compile_ok=True host=torch_npu "
-        "op=load_and_store_scalar_after_reduction dtype=f32"
-    )
+    print("compile_ok=True host=torch_npu op=load_and_store_scalar_after_reduction dtype=f32")
     print(f"kernel.o path={artifact.kernel_binary_path}")
     print("launch_ok=True")
     print(f"reduction UB slot equals expected scalar? {reduced_ok}")
-    print(
-        "tla.vec.func UB scalar load/store wrote index "
-        f"{VEC_FUNC_STORE_INDEX}? {vec_func_store_ok}"
-    )
-    print(
-        "tla.vector UB scalar load/store wrote index "
-        f"{VECTOR_STORE_INDEX}? {vector_store_ok}"
-    )
+    print(f"tla.vec.func UB scalar load/store wrote index {VEC_FUNC_STORE_INDEX}? {vec_func_store_ok}")
+    print(f"tla.vector UB scalar load/store wrote index {VECTOR_STORE_INDEX}? {vector_store_ok}")
     print(f"complete stored output matches expected? {stored_ok}")
     print(f"expected scalar={float(expected_scalar.cpu())}")
     print(f"reduced scalar={float(reduced_out[0].cpu())}")
@@ -196,9 +170,7 @@ def main() -> int:
         f"{float(stored_out[VECTOR_STORE_INDEX].cpu())})"
     )
     print(f"stored_out[:9]={stored_out[:9].cpu()}")
-    return (
-        0 if reduced_ok and vec_func_store_ok and vector_store_ok and stored_ok else 1
-    )
+    return 0 if reduced_ok and vec_func_store_ok and vector_store_ok and stored_ok else 1
 
 
 if __name__ == "__main__":

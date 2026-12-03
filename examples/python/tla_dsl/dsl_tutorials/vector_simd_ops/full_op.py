@@ -90,17 +90,13 @@ def _configure(dtype_name: str, shape: int) -> DTypeCase:
     global _KERNEL_DTYPE, _SCALAR, _VEC_SOURCE, ELEMENT_BYTES, LANES, LOOPS
     global VECTOR_ELE, MASK_LANES
     if dtype_name not in DTYPE_CASES:
-        raise SystemExit(
-            f"unsupported --dtype {dtype_name!r}; expected one of: "
-            f"{', '.join(ALL_DTYPES)}"
-        )
+        raise SystemExit(f"unsupported --dtype {dtype_name!r}; expected one of: {', '.join(ALL_DTYPES)}")
     case = DTYPE_CASES[dtype_name]
     ELEMENT_BYTES = case.element_bytes
     LANES = REGISTER_BYTES // ELEMENT_BYTES
     if shape % LANES:
         raise SystemExit(
-            f"full_op.py: {dtype_name} requires --shape to be a multiple of "
-            f"{LANES} (one full vector register)"
+            f"full_op.py: {dtype_name} requires --shape to be a multiple of {LANES} (one full vector register)"
         )
     VECTOR_ELE = shape
     LOOPS = shape // LANES
@@ -170,11 +166,7 @@ def full_op(
                     tail,
                 )
                 if _VEC_SOURCE:
-                    reduced = (
-                        _chunk(x_ub, i)
-                        .load()
-                        .reduce(tla.ReductionOp.ADD, mask=all_lanes)
-                    )
+                    reduced = _chunk(x_ub, i).load().reduce(tla.ReductionOp.ADD, mask=all_lanes)
                     _store_chunk(fragment_ub, i, tla.full(reduced, _KERNEL_DTYPE), tail)
                     _store_chunk(
                         fragment_masked_ub,
@@ -222,24 +214,16 @@ def _guard_value(case: DTypeCase, torch: Any) -> Any:
     return -999 if case.torch_dtype in ("float16", "float32", "bfloat16") else 7
 
 
-def _check_expected(
-    case: DTypeCase, actual: Any, expected: Any, torch: Any, atol: float
-) -> bool:
+def _check_expected(case: DTypeCase, actual: Any, expected: Any, torch: Any, atol: float) -> bool:
     act = actual.cpu()
     if case.torch_dtype is None:
         return bool(act.all()) if expected is True else bool((~act).all())
     if isinstance(expected, float):
-        return bool(
-            torch.isclose(
-                act, torch.full_like(act, expected), rtol=0.0, atol=atol
-            ).all()
-        )
+        return bool(torch.isclose(act, torch.full_like(act, expected), rtol=0.0, atol=atol).all())
     return bool(act.eq(expected).all())
 
 
-def _run_case(
-    dtype_name: str, shape: int, device: int, block_num: int, torch: Any
-) -> bool:
+def _run_case(dtype_name: str, shape: int, device: int, block_num: int, torch: Any) -> bool:
     case = _configure(dtype_name, shape)
     guard = _guard_value(case, torch)
 
@@ -284,26 +268,16 @@ def _run_case(
     torch.npu.synchronize()
 
     ok = True
-    ok &= _check_expected(
-        case, outs["out_scalar"][guard_elems:-guard_elems], case.expected, torch, 1e-3
-    )
-    masked = outs["out_scalar_masked"][guard_elems:-guard_elems].reshape(LOOPS, LANES)[
-        :, :MASK_LANES
-    ]
+    ok &= _check_expected(case, outs["out_scalar"][guard_elems:-guard_elems], case.expected, torch, 1e-3)
+    masked = outs["out_scalar_masked"][guard_elems:-guard_elems].reshape(LOOPS, LANES)[:, :MASK_LANES]
     ok &= _check_expected(case, masked, case.expected, torch, 1e-3)
     if _VEC_SOURCE:
-        ok &= _check_expected(
-            case, outs["out_fragment"][guard_elems:-guard_elems], LANES, torch, 1e-3
-        )
-        masked_vec = outs["out_fragment_masked"][guard_elems:-guard_elems].reshape(
-            LOOPS, LANES
-        )[:, :MASK_LANES]
+        ok &= _check_expected(case, outs["out_fragment"][guard_elems:-guard_elems], LANES, torch, 1e-3)
+        masked_vec = outs["out_fragment_masked"][guard_elems:-guard_elems].reshape(LOOPS, LANES)[:, :MASK_LANES]
         ok &= _check_expected(case, masked_vec, LANES, torch, 1e-3)
     for name, buf in outs.items():
         cpu_buf = buf.cpu()
-        guards_ok = bool(cpu_buf[:guard_elems].eq(guard).all()) and bool(
-            cpu_buf[-guard_elems:].eq(guard).all()
-        )
+        guards_ok = bool(cpu_buf[:guard_elems].eq(guard).all()) and bool(cpu_buf[-guard_elems:].eq(guard).all())
         if not guards_ok:
             print(f"full_op: {dtype_name} guard bytes changed around output {name}")
             ok = False

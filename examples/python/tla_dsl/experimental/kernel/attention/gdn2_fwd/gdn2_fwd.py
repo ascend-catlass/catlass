@@ -46,9 +46,7 @@ def gm_view(x, offset, rows, cols, pitch):
     )
 
 
-COMPONENT_CAST = tla.params.CastParams(
-    sat_mode=tla.params.SatMode.NOSAT, round_mode=tla.params.RoundMode.CAST_ROUND
-)
+COMPONENT_CAST = tla.params.CastParams(sat_mode=tla.params.SatMode.NOSAT, round_mode=tla.params.RoundMode.CAST_ROUND)
 WIDEN_CAST = tla.params.CastParams()
 
 PACK16 = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
@@ -87,32 +85,23 @@ def export_w(whout, wlout, ub, f, mtx_w):
     with tla.vec.func(mode="simd"):
         for row in tla.range(32):
             for part in tla.range_constexpr(2):
-                value = (
-                    tla.full(0.0, tla.Float32)
-                    - sub(result, row, part * 64, 1, 64).load()
-                )
+                value = tla.full(0.0, tla.Float32) - sub(result, row, part * 64, 1, 64).load()
                 store_components(
                     value,
                     sub(high, row, part * 64, 1, 64),
                     sub(low, row, part * 64, 1, 64),
                 )
     mtx_w.unlock(pipe=tla.pipes.VECTOR)
-    off = tla.Int64(f) * tla.Int64(8192) + tla.Int64(
-        tla.arch.sub_block_idx()
-    ) * tla.Int64(4096)
+    off = tla.Int64(f) * tla.Int64(8192) + tla.Int64(tla.arch.sub_block_idx()) * tla.Int64(4096)
     mtx_w.lock(pipe=tla.pipes.MTE3)
     tla.copy(gm_view(whout, off, 32, 128, 128), high)
     tla.copy(gm_view(wlout, off, 32, 128, 128), low)
     mtx_w.unlock(pipe=tla.pipes.MTE3)
 
 
-FIRST32 = tla.params.NormalStoreParams(
-    store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32
-)
+FIRST32 = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32)
 
-ZERO_CAST = tla.params.CastParams(
-    sat_mode=tla.params.SatMode.NOSAT, round_mode=tla.params.RoundMode.CAST_ROUND
-)
+ZERO_CAST = tla.params.CastParams(sat_mode=tla.params.SatMode.NOSAT, round_mode=tla.params.RoundMode.CAST_ROUND)
 
 UNPACK16 = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_UNPACK_B16)
 
@@ -129,12 +118,8 @@ def store_native_pair(value, high, low, row):
     native_hi, unused_hi = tla.deinterleave(hi, hi)
     native_lo, unused_lo = tla.deinterleave(lo, lo)
     active = tla.create_mask(pattern=tla.mask.VL64, dtype=tla.BFloat16)
-    sub(high, 0, row * 16, 1, 128).store(
-        native_hi, tla.params.BlockStoreParams(block_stride=64), mask=active
-    )
-    sub(low, 0, row * 16, 1, 128).store(
-        native_lo, tla.params.BlockStoreParams(block_stride=64), mask=active
-    )
+    sub(high, 0, row * 16, 1, 128).store(native_hi, tla.params.BlockStoreParams(block_stride=64), mask=active)
+    sub(low, 0, row * 16, 1, 128).store(native_lo, tla.params.BlockStoreParams(block_stride=64), mask=active)
 
 
 @tla.jit
@@ -152,24 +137,16 @@ def s0_bg(k, b, ub, lp, koff, boff, valid, slot, b_bf16, mtx_raw, mtx_stage):
         with tla.vec.func(mode="simd"):
             zero = tla.full(0.0, tla.Float32)
             for pad_row in tla.range(valid, 64):
-                sub(kr, pad_row, 0, 1, 64).store(
-                    zero.to(tla.BFloat16, ZERO_CAST), PACK16
-                )
+                sub(kr, pad_row, 0, 1, 64).store(zero.to(tla.BFloat16, ZERO_CAST), PACK16)
                 if b_bf16:
-                    sub(br, pad_row, 0, 1, 64).store(
-                        zero.to(tla.BFloat16, ZERO_CAST), PACK16
-                    )
+                    sub(br, pad_row, 0, 1, 64).store(zero.to(tla.BFloat16, ZERO_CAST), PACK16)
                 else:
                     sub(br, pad_row, 0, 1, 64).store(zero)
     mtx_raw.unlock(pipe=tla.pipes.VECTOR)
     # Q/G and K/B intentionally share raw storage. Q reads must finish.
     mtx_raw.lock(pipe=tla.pipes.MTE2)
-    tla.copy(
-        sub(kr, 0, 0, valid, 64), gm_view(k, koff + tla.Int64(col), valid, 64, 128)
-    )
-    tla.copy(
-        sub(br, 0, 0, valid, 64), gm_view(b, boff + tla.Int64(col), valid, 64, 128)
-    )
+    tla.copy(sub(kr, 0, 0, valid, 64), gm_view(k, koff + tla.Int64(col), valid, 64, 128))
+    tla.copy(sub(br, 0, 0, valid, 64), gm_view(b, boff + tla.Int64(col), valid, 64, 128))
     mtx_raw.unlock(pipe=tla.pipes.MTE2)
     mtx_raw.lock(pipe=tla.pipes.VECTOR)
     mtx_stage.lock(pipe=tla.pipes.VECTOR)
@@ -180,15 +157,11 @@ def s0_bg(k, b, ub, lp, koff, boff, valid, slot, b_bf16, mtx_raw, mtx_stage):
             beta = read_f32(sub(br, bg_row, 0, 1, 64), b_bf16)
             p = sub(prefix, bg_row, 0, 1, 64).load()
             value = (beta * key) * p
-            sub(original, 0, bg_row * 8, 1, 64).store(
-                value, tla.params.BlockStoreParams(block_stride=64)
-            )
+            sub(original, 0, bg_row * 8, 1, 64).store(value, tla.params.BlockStoreParams(block_stride=64))
             store_native_pair(value, high, low, bg_row)
             largest = tla.max(largest, tla.abs(key))
         mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-        sub(control, 0, slot * 4 + 2, 1, 1).store(
-            largest.reduce(tla.ReductionOp.MAX, mask=mask), FIRST32
-        )
+        sub(control, 0, slot * 4 + 2, 1, 1).store(largest.reduce(tla.ReductionOp.MAX, mask=mask), FIRST32)
     mtx_stage.unlock(pipe=tla.pipes.VECTOR)
     mtx_raw.unlock(pipe=tla.pipes.VECTOR)
     original_dest = tensor(lp + (368 + 32 * slot) * 256, 64, 128, tag=tla.arch.zN)
@@ -219,9 +192,7 @@ def _safe_tile(ub, lp, slot, value, mtx_stage):
         for flag_row in tla.range(1, 16):
             sub(flag, flag_row, 0, 1, 8).store(zero)
         indices = tla.arange(0, dtype=tla.Int32)
-        sub(flag, 0, 0, 1, 8).store(
-            tla.where(tla.cmp(indices, 0, "eq"), tla.full(value, tla.Float32), zero)
-        )
+        sub(flag, 0, 0, 1, 8).store(tla.where(tla.cmp(indices, 0, "eq"), tla.full(value, tla.Float32), zero))
     mtx_stage.unlock(pipe=tla.pipes.VECTOR)
     bridge = tensor(lp + (slot * 184 + 128) * 256, 16, 16, tag=tla.arch.zN)
     mtx_stage.lock(pipe=tla.pipes.MTE3)
@@ -291,9 +262,7 @@ def s0_kt(ub, lp, slot, kt0, kt1, endout, f, mtx_stage):
             row = 63 - reverse
             value = read_f32(sub(kr, row, 0, 1, 64), True) * suffix
             hi = component_high(value)
-            lo = (value - hi.to(tla.Float32, WIDEN_CAST)).to(
-                tla.BFloat16, COMPONENT_CAST
-            )
+            lo = (value - hi.to(tla.Float32, WIDEN_CAST)).to(tla.BFloat16, COMPONENT_CAST)
             sub(high, row, 0, 1, 64).store(hi, PACK16)
             sub(low, row, 0, 1, 64).store(lo, PACK16)
             suffix = suffix * sub(decay, row, 0, 1, 64).load()
@@ -301,12 +270,8 @@ def s0_kt(ub, lp, slot, kt0, kt1, endout, f, mtx_stage):
     off = tla.Int64(f) * tla.Int64(8192) + tla.Int64(col)
     end = tensor(ub + 172 * 256 + slot * 128, 1, 128)
     mtx_stage.lock(pipe=tla.pipes.MTE3)
-    tla.copy(
-        gm_view(kt0, off, 64, 64, 128), tensor(ub + 72 * 256, 64, 64, tla.BFloat16)
-    )
-    tla.copy(
-        gm_view(kt1, off, 64, 64, 128), tensor(ub + 80 * 256, 64, 64, tla.BFloat16)
-    )
+    tla.copy(gm_view(kt0, off, 64, 64, 128), tensor(ub + 72 * 256, 64, 64, tla.BFloat16))
+    tla.copy(gm_view(kt1, off, 64, 64, 128), tensor(ub + 80 * 256, 64, 64, tla.BFloat16))
     tla.copy(
         gm_view(endout, tla.Int64(f) * tla.Int64(128) + tla.Int64(col), 1, 64, 128),
         sub(end, 0, col, 1, 64),
@@ -330,23 +295,15 @@ def s0_qg(q, g, qout, ub, lp, qoff, goff, valid, slot, g_bf16, f, mtx_raw, mtx_s
         with tla.vec.func(mode="simd"):
             zero = tla.full(0.0, tla.Float32)
             for pad_row in tla.range(valid, 64):
-                sub(qr, pad_row, 0, 1, 64).store(
-                    zero.to(tla.BFloat16, ZERO_CAST), PACK16
-                )
+                sub(qr, pad_row, 0, 1, 64).store(zero.to(tla.BFloat16, ZERO_CAST), PACK16)
                 if g_bf16:
-                    sub(gr, pad_row, 0, 1, 64).store(
-                        zero.to(tla.BFloat16, ZERO_CAST), PACK16
-                    )
+                    sub(gr, pad_row, 0, 1, 64).store(zero.to(tla.BFloat16, ZERO_CAST), PACK16)
                 else:
                     sub(gr, pad_row, 0, 1, 64).store(zero)
     mtx_raw.unlock(pipe=tla.pipes.VECTOR)
     mtx_raw.lock(pipe=tla.pipes.MTE2)
-    tla.copy(
-        sub(qr, 0, 0, valid, 64), gm_view(q, qoff + tla.Int64(col), valid, 64, 128)
-    )
-    tla.copy(
-        sub(gr, 0, 0, valid, 64), gm_view(g, goff + tla.Int64(col), valid, 64, 128)
-    )
+    tla.copy(sub(qr, 0, 0, valid, 64), gm_view(q, qoff + tla.Int64(col), valid, 64, 128))
+    tla.copy(sub(gr, 0, 0, valid, 64), gm_view(g, goff + tla.Int64(col), valid, 64, 128))
     mtx_raw.unlock(pipe=tla.pipes.MTE2)
     mtx_raw.lock(pipe=tla.pipes.VECTOR)
     mtx_stage.lock(pipe=tla.pipes.VECTOR)
@@ -361,9 +318,7 @@ def s0_qg(q, g, qout, ub, lp, qoff, goff, valid, slot, g_bf16, f, mtx_raw, mtx_s
             sub(prefix, prefix_row, 0, 1, 64).store(cumulative)
         sub(end, 0, col, 1, 64).store(cumulative)
         mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-        sub(control, 0, slot * 4, 1, 1).store(
-            cumulative.reduce(tla.ReductionOp.MIN, mask=mask), FIRST32
-        )
+        sub(control, 0, slot * 4, 1, 1).store(cumulative.reduce(tla.ReductionOp.MIN, mask=mask), FIRST32)
         tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         largest = tla.full(0.0, tla.Float32)
         for query_row in tla.range(64):
@@ -377,9 +332,7 @@ def s0_qg(q, g, qout, ub, lp, qoff, goff, valid, slot, g_bf16, f, mtx_raw, mtx_s
             sub(native, 0, query_row * 16, 1, 128).store(
                 native_value, tla.params.BlockStoreParams(block_stride=64), mask=active
             )
-        sub(control, 0, slot * 4 + 1, 1, 1).store(
-            largest.reduce(tla.ReductionOp.MAX, mask=mask), FIRST32
-        )
+        sub(control, 0, slot * 4 + 1, 1, 1).store(largest.reduce(tla.ReductionOp.MAX, mask=mask), FIRST32)
     mtx_stage.unlock(pipe=tla.pipes.VECTOR)
     mtx_raw.unlock(pipe=tla.pipes.VECTOR)
     off = tla.Int64(f) * tla.Int64(8192) + tla.Int64(col)
@@ -389,9 +342,7 @@ def s0_qg(q, g, qout, ub, lp, qoff, goff, valid, slot, g_bf16, f, mtx_raw, mtx_s
         sub(dest, 0, col, 64, 64),
         tensor(ub + 176 * 256, 64, 64, tla.BFloat16, tla.arch.zN),
     )
-    tla.copy(
-        gm_view(qout, off, 64, 64, 128), tensor(ub + 56 * 256, 64, 64, tla.BFloat16)
-    )
+    tla.copy(gm_view(qout, off, 64, 64, 128), tensor(ub + 56 * 256, 64, 64, tla.BFloat16))
     mtx_stage.unlock(pipe=tla.pipes.MTE3)
 
 
@@ -434,21 +385,15 @@ def prepare_factors(
     if valid > 64:
         valid = 64
     qoff = (
-        tla.Int64(batch) * tla.Int64(hk) * tla.Int64(length)
-        + tla.Int64(kh) * tla.Int64(length)
-        + tla.Int64(start)
+        tla.Int64(batch) * tla.Int64(hk) * tla.Int64(length) + tla.Int64(kh) * tla.Int64(length) + tla.Int64(start)
     ) * tla.Int64(128)
     goff = (
-        tla.Int64(batch) * tla.Int64(hg) * tla.Int64(length)
-        + tla.Int64(gh) * tla.Int64(length)
-        + tla.Int64(start)
+        tla.Int64(batch) * tla.Int64(hg) * tla.Int64(length) + tla.Int64(gh) * tla.Int64(length) + tla.Int64(start)
     ) * tla.Int64(128)
     boff = (
-        tla.Int64(batch) * tla.Int64(hb) * tla.Int64(length)
-        + tla.Int64(bh) * tla.Int64(length)
-        + tla.Int64(start)
+        tla.Int64(batch) * tla.Int64(hb) * tla.Int64(length) + tla.Int64(bh) * tla.Int64(length) + tla.Int64(start)
     ) * tla.Int64(128)
-    col = tla.arch.sub_block_idx() * 64
+    tla.arch.sub_block_idx() * 64
     if phase == 0 or phase == 1:
         s0_qg(
             q,
@@ -572,16 +517,12 @@ def s1_scores(ub, lp, ap, bp, cp, slot, mtx_l0a, mtx_l0b, mtx_l0c):
         tla.copy(
             score,
             c,
-            tla.params.CopyL0C2DstParams(
-                l0c2ub_mode=tla.params.L0C2UBMode.NO_SPLIT_VEC_0
-            ),
+            tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.NO_SPLIT_VEC_0),
         )
         tla.copy(
             score,
             c,
-            tla.params.CopyL0C2DstParams(
-                l0c2ub_mode=tla.params.L0C2UBMode.NO_SPLIT_VEC_1
-            ),
+            tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.NO_SPLIT_VEC_1),
         )
         mtx_l0c.unlock(pipe=tla.pipes.FIX)
     fa = tensor(ap, 16, 16, tag=tla.arch.zN)
@@ -642,9 +583,7 @@ def s2_leaves(ub, lp, slot, mtx_leaf):
             for previous in tla.range(leaf_row):
                 previous_row = row0 + previous
                 c0 = sub(lower, inverse_row, previous_row, 1, 1).load(BROADCAST32)
-                c1 = sub(lower, inverse_row + 16, previous_row + 16, 1, 1).load(
-                    BROADCAST32
-                )
+                c1 = sub(lower, inverse_row + 16, previous_row + 16, 1, 1).load(BROADCAST32)
                 coefficient = tla.where(upper_mask, c0, c1)
                 row_values = sub(inverse, previous_row, 0, 1, 64).load()
                 result = result - coefficient * row_values
@@ -657,9 +596,7 @@ def s2_leaves(ub, lp, slot, mtx_leaf):
             tla.local_mem_bar(tla.params.MemType.VEC_LOAD, tla.params.MemType.VEC_STORE)
             sub(inverse, row0 + expand_row, 0, 1, 64).store(upper)
             sub(inverse, row0 + 16 + expand_row, 0, 1, 64).store(lower_leaf)
-            sub(native_inverse, 0, expand_row * 8, 1, 64).store(
-                upper, tla.params.BlockStoreParams(block_stride=32)
-            )
+            sub(native_inverse, 0, expand_row * 8, 1, 64).store(upper, tla.params.BlockStoreParams(block_stride=32))
             sub(native_inverse, 0, (expand_row + 16) * 8, 1, 64).store(
                 lower_leaf, tla.params.BlockStoreParams(block_stride=32)
             )
@@ -682,9 +619,7 @@ def s2_leaves(ub, lp, slot, mtx_leaf):
             tensor(ub + 176 * 256, 64, 64, tag=tla.arch.zN),
         )
     dest = tensor(lp + (slot * 184 + 164) * 256, 64, 64, tag=tla.arch.zN)
-    tla.copy(
-        sub(dest, row0, 0, 32, 64), tensor(ub + 192 * 256, 32, 64, tag=tla.arch.zN)
-    )
+    tla.copy(sub(dest, row0, 0, 32, 64), tensor(ub + 192 * 256, 32, 64, tag=tla.arch.zN))
     mtx_leaf.unlock(pipe=tla.pipes.MTE3)
 
 
@@ -698,9 +633,7 @@ def s2_output_score(ub, lp, slot):
 
 
 @tla.jit
-def s2_scores(
-    q, k, g, b, ub, f, length, hk, hf, hg, hb, g_bf16, b_bf16, mtx_vs, mtx_raw
-):
+def s2_scores(q, k, g, b, ub, f, length, hk, hf, hg, hb, g_bf16, b_bf16, mtx_vs, mtx_raw):
     aq = tensor(ub + 88 * 256, 64, 64)
     lower = tensor(ub + 104 * 256, 64, 64)
     flags = tensor(ub + 136 * 256, 16, 16)
@@ -725,16 +658,13 @@ def s2_scores(
         if valid > 64:
             valid = 64
         qoff = (
-            (tla.Int64(batch) * tla.Int64(hk) + tla.Int64(kh)) * tla.Int64(length)
-            + tla.Int64(block) * tla.Int64(64)
+            (tla.Int64(batch) * tla.Int64(hk) + tla.Int64(kh)) * tla.Int64(length) + tla.Int64(block) * tla.Int64(64)
         ) * tla.Int64(128)
         goff = (
-            (tla.Int64(batch) * tla.Int64(hg) + tla.Int64(gh)) * tla.Int64(length)
-            + tla.Int64(block) * tla.Int64(64)
+            (tla.Int64(batch) * tla.Int64(hg) + tla.Int64(gh)) * tla.Int64(length) + tla.Int64(block) * tla.Int64(64)
         ) * tla.Int64(128)
         boff = (
-            (tla.Int64(batch) * tla.Int64(hb) + tla.Int64(bh)) * tla.Int64(length)
-            + tla.Int64(block) * tla.Int64(64)
+            (tla.Int64(batch) * tla.Int64(hb) + tla.Int64(bh)) * tla.Int64(length) + tla.Int64(block) * tla.Int64(64)
         ) * tla.Int64(128)
         kr = tensor(ub, 64, 128, tla.BFloat16)
         qr = tensor(ub + 176 * 256, 64, 128, tla.BFloat16)
@@ -747,12 +677,8 @@ def s2_scores(
                 fallback_zero = tla.full(0.0, tla.Float32)
                 for pad_row in tla.range(valid, 64):
                     for pad_part in tla.range_constexpr(2):
-                        sub(kr, pad_row, pad_part * 64, 1, 64).store(
-                            fallback_zero.to(tla.BFloat16, ZERO_CAST), PACK16
-                        )
-                        sub(qr, pad_row, pad_part * 64, 1, 64).store(
-                            fallback_zero.to(tla.BFloat16, ZERO_CAST), PACK16
-                        )
+                        sub(kr, pad_row, pad_part * 64, 1, 64).store(fallback_zero.to(tla.BFloat16, ZERO_CAST), PACK16)
+                        sub(qr, pad_row, pad_part * 64, 1, 64).store(fallback_zero.to(tla.BFloat16, ZERO_CAST), PACK16)
                         if b_bf16:
                             sub(br, pad_row, pad_part * 64, 1, 64).store(
                                 fallback_zero.to(tla.BFloat16, ZERO_CAST), PACK16
@@ -779,37 +705,25 @@ def s2_scores(
                 gate0 = read_f32(sub(gr, gate_row, 0, 1, 64), g_bf16)
                 gate1 = read_f32(sub(gr, gate_row, 64, 1, 64), g_bf16)
                 if g_bf16:
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_LOAD, tla.params.MemType.VEC_STORE
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_LOAD, tla.params.MemType.VEC_STORE)
                 sub(decay, gate_row, 0, 1, 64).store(tla.exp(gate0))
                 sub(decay, gate_row, 64, 1, 64).store(tla.exp(gate1))
                 if g_bf16:
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         with tla.vec.func(mode="simd"):
             all_lanes = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
             for fallback_row in tla.range(64):
                 for fallback_part in tla.range_constexpr(2):
-                    qrow = read_f32(
-                        sub(qr, fallback_row, fallback_part * 64, 1, 64), True
-                    )
-                    krow = read_f32(
-                        sub(kr, fallback_row, fallback_part * 64, 1, 64), True
-                    )
-                    brow = read_f32(
-                        sub(br, fallback_row, fallback_part * 64, 1, 64), b_bf16
-                    )
+                    qrow = read_f32(sub(qr, fallback_row, fallback_part * 64, 1, 64), True)
+                    krow = read_f32(sub(kr, fallback_row, fallback_part * 64, 1, 64), True)
+                    brow = read_f32(sub(br, fallback_row, fallback_part * 64, 1, 64), b_bf16)
                     bk = brow * krow
                     product = tla.full(1.0, tla.Float32)
                     for reverse_j in tla.range(fallback_row + 1):
                         j = fallback_row - reverse_j
                         kj = read_f32(sub(kr, j, fallback_part * 64, 1, 64), True)
                         weighted = kj * product
-                        qp = (qrow * weighted).reduce(
-                            tla.ReductionOp.ADD, mask=all_lanes
-                        )
+                        qp = (qrow * weighted).reduce(tla.ReductionOp.ADD, mask=all_lanes)
                         lp = (bk * weighted).reduce(tla.ReductionOp.ADD, mask=all_lanes)
                         if fallback_part == 0:
                             sub(aq, fallback_row, j, 1, 1).store(qp, FIRST32)
@@ -817,18 +731,10 @@ def s2_scores(
                         else:
                             oldq = sub(aq, fallback_row, j, 1, 1).load(BROADCAST32)
                             oldl = sub(lower, fallback_row, j, 1, 1).load(BROADCAST32)
-                            sub(aq, fallback_row, j, 1, 1).store(
-                                oldq + tla.full(qp, tla.Float32), FIRST32
-                            )
-                            sub(lower, fallback_row, j, 1, 1).store(
-                                oldl + tla.full(lp, tla.Float32), FIRST32
-                            )
-                        product = (
-                            product * sub(decay, j, fallback_part * 64, 1, 64).load()
-                        )
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                            sub(aq, fallback_row, j, 1, 1).store(oldq + tla.full(qp, tla.Float32), FIRST32)
+                            sub(lower, fallback_row, j, 1, 1).store(oldl + tla.full(lp, tla.Float32), FIRST32)
+                        product = product * sub(decay, j, fallback_part * 64, 1, 64).load()
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         mtx_raw.unlock(pipe=tla.pipes.VECTOR)
     with tla.vec.func(mode="simd"):
         indices = tla.arange(0, dtype=tla.Int32)
@@ -836,12 +742,8 @@ def s2_scores(
         for mask_row in tla.range(64):
             qvalue = sub(aq, mask_row, 0, 1, 64).load()
             lvalue = sub(lower, mask_row, 0, 1, 64).load()
-            sub(aq, mask_row, 0, 1, 64).store(
-                tla.where(tla.cmp(indices, mask_row, "le"), qvalue, zeros)
-            )
-            sub(lower, mask_row, 0, 1, 64).store(
-                tla.where(tla.cmp(indices, mask_row, "lt"), lvalue, zeros)
-            )
+            sub(aq, mask_row, 0, 1, 64).store(tla.where(tla.cmp(indices, mask_row, "le"), qvalue, zeros))
+            sub(lower, mask_row, 0, 1, 64).store(tla.where(tla.cmp(indices, mask_row, "lt"), lvalue, zeros))
 
 
 @tla.jit
@@ -964,9 +866,7 @@ def s6_merge_inverse(lp, ap, bp, cp, slot, aout, f, mtx_l0a, mtx_l0b, mtx_l0c, m
     mtx_l0c.lock(pipe=tla.pipes.FIX)
     mtx_l1.lock(pipe=tla.pipes.FIX)
     tla.copy(sub(inverse, 32, 0, 32, 32), c)
-    tla.copy(
-        gm_view(aout, tla.Int64(f) * tla.Int64(4096) + tla.Int64(2048), 32, 32, 64), c
-    )
+    tla.copy(gm_view(aout, tla.Int64(f) * tla.Int64(4096) + tla.Int64(2048), 32, 32, 64), c)
     mtx_l1.unlock(pipe=tla.pipes.FIX)
     mtx_l0c.unlock(pipe=tla.pipes.FIX)
 
@@ -1030,9 +930,7 @@ def prepare_kernel(
     l0 = tla.cross_flag("leaf0", mode=4)
     l1 = tla.cross_flag("leaf1", mode=4)
     wf = tla.cross_flag("W", mode=4)
-    count = (
-        factors - tla.arch.block_idx() + tla.arch.block_num() - 1
-    ) // tla.arch.block_num()
+    count = (factors - tla.arch.block_idx() + tla.arch.block_num() - 1) // tla.arch.block_num()
     with tla.cube():
         cube_set(p0)
         cube_set(p1)
@@ -1051,13 +949,9 @@ def prepare_kernel(
                 cube_wait(l1)
             f = tla.arch.block_idx() + iteration * tla.arch.block_num()
             s3_inverse_products(lp, ap, bp, cp, slot, mtx_l0a, mtx_l0b, mtx_l0c, mtx_l1)
-            s4_merge_pairs(
-                lp, ap, bp, cp, slot, aout, f, mtx_l0a, mtx_l0b, mtx_l0c, mtx_l1
-            )
+            s4_merge_pairs(lp, ap, bp, cp, slot, aout, f, mtx_l0a, mtx_l0b, mtx_l0c, mtx_l1)
             s5_inverse_product(lp, ap, bp, cp, slot, mtx_l0a, mtx_l0b, mtx_l0c, mtx_l1)
-            s6_merge_inverse(
-                lp, ap, bp, cp, slot, aout, f, mtx_l0a, mtx_l0b, mtx_l0c, mtx_l1
-            )
+            s6_merge_inverse(lp, ap, bp, cp, slot, aout, f, mtx_l0a, mtx_l0b, mtx_l0c, mtx_l1)
             cube_wait(wf)
             prepare_w(ub, lp, ap, bp, cp, slot, mtx_l0a, mtx_l0b, mtx_l0c, mtx_l1)
             cube_publish(wf)
@@ -1253,9 +1147,7 @@ def recurrent_component_mmad(
     c = tensor(cp, 64, width, tag=tla.arch.L0Clayout)
     mtx_l0c.lock(pipe=tla.pipes.CUBE)
     for term in tla.range_constexpr(terms):
-        lhs = tensor(
-            lhs_ptr + (term // 2) * 16 * 256, 64, 128, tla.BFloat16, tla.arch.zN
-        )
+        lhs = tensor(lhs_ptr + (term // 2) * 16 * 256, 64, 128, tla.BFloat16, tla.arch.zN)
         rhs = tensor(
             rhs_ptr + (term % 2) * (width // 4) * 256,
             128,
@@ -1345,9 +1237,7 @@ def compute_state_product(ub, lp, ap, bp, cp, slot, width, mtx_l0a, mtx_l0b, mtx
                     tla.arch.nZ,
                 ),
             )
-        right = tensor(
-            bp + plane * (width // 8) * 256, 64, width, tla.BFloat16, tla.arch.nZ
-        )
+        right = tensor(bp + plane * (width // 8) * 256, 64, width, tla.BFloat16, tla.arch.nZ)
         tla.copy(
             right,
             tensor(
@@ -1366,12 +1256,8 @@ def compute_state_product(ub, lp, ap, bp, cp, slot, width, mtx_l0a, mtx_l0b, mtx
     c = tensor(cp + 32 * 256, 128, width, tag=tla.arch.L0Clayout)
     for term in tla.range_constexpr(4):
         a = tensor(ap + (term // 2) * 16 * 256, 128, 64, tla.BFloat16, tla.arch.zN)
-        b = tensor(
-            bp + (term % 2) * (width // 8) * 256, 64, width, tla.BFloat16, tla.arch.nZ
-        )
-        tla.mmad(
-            c, a, b, init_c=(term == 0), hf32_mode=tla.params.HF32Mode.HF32_DISABLE
-        )
+        b = tensor(bp + (term % 2) * (width // 8) * 256, 64, width, tla.BFloat16, tla.arch.nZ)
+        tla.mmad(c, a, b, init_c=(term == 0), hf32_mode=tla.params.HF32Mode.HF32_DISABLE)
     a0 = tensor(ap, 128, 64, tla.BFloat16, tla.arch.zN)
     b2 = tensor(bp + 2 * (width // 8) * 256, 64, width, tla.BFloat16, tla.arch.nZ)
     tla.mmad(c, a0, b2, init_c=False, hf32_mode=tla.params.HF32Mode.HF32_DISABLE)
@@ -1411,9 +1297,7 @@ def factor_index(head, block, length, hk, hv, hf):
     value_head = head % hv
     batch = head // hv
     fh = value_head if hf == hv else value_head // (hv // hk)
-    return (tla.Int64(batch) * tla.Int64(hf) + tla.Int64(fh)) * tla.Int64(
-        (length + 63) // 64
-    ) + tla.Int64(block)
+    return (tla.Int64(batch) * tla.Int64(hf) + tla.Int64(fh)) * tla.Int64((length + 63) // 64) + tla.Int64(block)
 
 
 @tla.jit
@@ -1422,9 +1306,7 @@ def load_factors(qg, kt0, kt1, aq, ainv, wh, wl, lp, f, slot, mtx_fac):
     base = lp + slot * 128 * 256
     off = tla.Int64(f) * tla.Int64(8192)
     soff = tla.Int64(f) * tla.Int64(4096)
-    tla.copy(
-        tensor(base, 64, 128, tla.BFloat16, tla.arch.zN), gm_view(qg, off, 64, 128, 128)
-    )
+    tla.copy(tensor(base, 64, 128, tla.BFloat16, tla.arch.zN), gm_view(qg, off, 64, 128, 128))
     tla.copy(
         tensor(base + 16 * 256, 64, 128, tla.BFloat16, tla.arch.zN),
         gm_view(wh, off, 64, 128, 128),
@@ -1441,9 +1323,7 @@ def load_factors(qg, kt0, kt1, aq, ainv, wh, wl, lp, f, slot, mtx_fac):
         tensor(base + 64 * 256, 64, 128, tla.BFloat16, tla.arch.zN),
         gm_view(kt1, off, 64, 128, 128),
     )
-    tla.copy(
-        tensor(base + 96 * 256, 64, 64, tag=tla.arch.zN), gm_view(aq, soff, 64, 64, 64)
-    )
+    tla.copy(tensor(base + 96 * 256, 64, 64, tag=tla.arch.zN), gm_view(aq, soff, 64, 64, 64))
     tla.copy(
         tensor(base + 112 * 256, 64, 64, tag=tla.arch.zN),
         gm_view(ainv, soff, 64, 64, 64),
@@ -1459,9 +1339,7 @@ def predict(lp, ap, bp, cp, slot, width, mtx_l0a, mtx_l0b, mtx_l0c):
     mtx_l0b.lock(pipe=tla.pipes.MTE1)
     for plane in tla.range_constexpr(2):
         a = tensor(ap + plane * 16 * 256, 64, 128, tla.BFloat16, tla.arch.zN)
-        b = tensor(
-            bp + plane * (width // 4) * 256, 128, width, tla.BFloat16, tla.arch.nZ
-        )
+        b = tensor(bp + plane * (width // 4) * 256, 128, width, tla.BFloat16, tla.arch.nZ)
         tla.copy(
             a,
             tensor(
@@ -1490,12 +1368,8 @@ def predict(lp, ap, bp, cp, slot, width, mtx_l0a, mtx_l0b, mtx_l0c):
     c = tensor(cp, 64, width, tag=tla.arch.L0Clayout)
     for term in tla.range_constexpr(4):
         left = tensor(ap + (term // 2) * 16 * 256, 64, 128, tla.BFloat16, tla.arch.zN)
-        right = tensor(
-            bp + (term % 2) * (width // 4) * 256, 128, width, tla.BFloat16, tla.arch.nZ
-        )
-        tla.mmad(
-            c, left, right, init_c=False, hf32_mode=tla.params.HF32Mode.HF32_DISABLE
-        )
+        right = tensor(bp + (term % 2) * (width // 4) * 256, 128, width, tla.BFloat16, tla.arch.nZ)
+        tla.mmad(c, left, right, init_c=False, hf32_mode=tla.params.HF32Mode.HF32_DISABLE)
     mtx_l0c.unlock(pipe=tla.pipes.CUBE)
     mtx_l0a.unlock(pipe=tla.pipes.CUBE)
     mtx_l0b.unlock(pipe=tla.pipes.CUBE)
@@ -1573,14 +1447,10 @@ def cube_group(
         predict(lp, ap, bp, cp, slot, width, mtx_l0a, mtx_l0b, mtx_l0c)
         publish_delta(ub, lp, cp, slot, width, mtx_l0c, mtx_l1)
         cube_publish(dflag)
-        compute_output(
-            ub, lp, ap, bp, cp, slot, width, mtx_l0a, mtx_l0b, mtx_l0c, mtx_l1
-        )
+        compute_output(ub, lp, ap, bp, cp, slot, width, mtx_l0a, mtx_l0b, mtx_l0c, mtx_l1)
         cube_publish(oflag)
         cube_wait(dflag)
-        compute_state_product(
-            ub, lp, ap, bp, cp, slot, width, mtx_l0a, mtx_l0b, mtx_l0c
-        )
+        compute_state_product(ub, lp, ap, bp, cp, slot, width, mtx_l0a, mtx_l0b, mtx_l0c)
         cube_publish(hflag)
         if slot == 0:
             mtx_fac0.unlock(pipe=tla.pipes.MTE1)
@@ -1595,9 +1465,7 @@ def triplet(value):
     high = component_high(value)
     residual = value - high.to(tla.Float32, WIDEN_CAST)
     middle = residual.to(tla.BFloat16, COMPONENT_CAST)
-    low = (residual - middle.to(tla.Float32, WIDEN_CAST)).to(
-        tla.BFloat16, COMPONENT_CAST
-    )
+    low = (residual - middle.to(tla.Float32, WIDEN_CAST)).to(tla.BFloat16, COMPONENT_CAST)
     return high, middle, low
 
 
@@ -1606,19 +1474,11 @@ def store_native_triplet(value, high, middle, low, row, part, width):
     hi_packed, hi_unused = tla.deinterleave(hi, hi)
     mid_packed, mid_unused = tla.deinterleave(mid, mid)
     lo_packed, lo_unused = tla.deinterleave(lo, lo)
-    active = tla.create_mask(
-        pattern=tla.mask.VL32 if width == 32 else tla.mask.VL64, dtype=tla.BFloat16
-    )
+    active = tla.create_mask(pattern=tla.mask.VL32 if width == 32 else tla.mask.VL64, dtype=tla.BFloat16)
     offset = row * 16 + part * 64 * 32
-    sub(high, 0, offset, 1, 128).store(
-        hi_packed, tla.params.BlockStoreParams(block_stride=32), mask=active
-    )
-    sub(middle, 0, offset, 1, 128).store(
-        mid_packed, tla.params.BlockStoreParams(block_stride=32), mask=active
-    )
-    sub(low, 0, offset, 1, 128).store(
-        lo_packed, tla.params.BlockStoreParams(block_stride=32), mask=active
-    )
+    sub(high, 0, offset, 1, 128).store(hi_packed, tla.params.BlockStoreParams(block_stride=32), mask=active)
+    sub(middle, 0, offset, 1, 128).store(mid_packed, tla.params.BlockStoreParams(block_stride=32), mask=active)
+    sub(low, 0, offset, 1, 128).store(lo_packed, tla.params.BlockStoreParams(block_stride=32), mask=active)
 
 
 @tla.jit
@@ -1634,12 +1494,8 @@ def encode_delta_v128(ub, lp, block, width, mtx_delta):
     with tla.vec.func(mode="simd"):
         for encode_row in tla.range(32):
             for encode_part in tla.range_constexpr((width + 63) // 64):
-                value = sub(
-                    source, 0, encode_row * width + encode_part * 64, 1, 64
-                ).load()
-                store_native_triplet(
-                    value, high, middle, low, encode_row, encode_part, width
-                )
+                value = sub(source, 0, encode_row * width + encode_part * 64, 1, 64).load()
+                store_native_triplet(value, high, middle, low, encode_row, encode_part, width)
     mtx_delta.unlock(pipe=tla.pipes.VECTOR)
     row0 = tla.arch.sub_block_idx() * 32
     mtx_delta.lock(pipe=tla.pipes.MTE3)
@@ -1663,9 +1519,7 @@ def store_two_bf16_rows(encoded, dest, row, prefix_elements, stride, first, seco
     sub(dest, 0, prefix_elements + row * 16, 1, 128).store(
         native, tla.params.BlockStoreParams(block_stride=stride), mask=first
     )
-    sub(dest, 0, (row + 1) * 16, 1, 128).store(
-        native, tla.params.BlockStoreParams(block_stride=stride), mask=second
-    )
+    sub(dest, 0, (row + 1) * 16, 1, 128).store(native, tla.params.BlockStoreParams(block_stride=stride), mask=second)
 
 
 @tla.jit
@@ -1679,9 +1533,7 @@ def encode_delta(ub, lp, block, width, mtx_delta):
         mtx_delta.lock(pipe=tla.pipes.VECTOR)
         with tla.vec.func(mode="simd"):
             first = tla.create_mask(pattern=tla.mask.VL32, dtype=tla.BFloat16)
-            second = tla.bitwise_xor(
-                tla.create_mask(pattern=tla.mask.VL64, dtype=tla.BFloat16), first
-            )
+            second = tla.bitwise_xor(tla.create_mask(pattern=tla.mask.VL64, dtype=tla.BFloat16), first)
             for pair in tla.range(16):
                 value = sub(source, 0, pair * 64, 1, 64).load()
                 hi, mid, lo = triplet(value)
@@ -1692,9 +1544,7 @@ def encode_delta(ub, lp, block, width, mtx_delta):
         row0 = tla.arch.sub_block_idx() * 32
         mtx_delta.lock(pipe=tla.pipes.MTE3)
         for plane in tla.range_constexpr(3):
-            dest = tensor(
-                lp + (448 + plane * 4) * 256, 64, 32, tla.BFloat16, tla.arch.zN
-            )
+            dest = tensor(lp + (448 + plane * 4) * 256, 64, 32, tla.BFloat16, tla.arch.zN)
             tla.copy(
                 sub(dest, row0, 0, 32, 32),
                 tensor(raw + (plane * 8 + 2) * 256, 32, 32, tla.BFloat16, tla.arch.zN),
@@ -1709,22 +1559,14 @@ def store_native_components(value, high, low, row, part, width):
     lo = (value - hi.to(tla.Float32, WIDEN_CAST)).to(tla.BFloat16, COMPONENT_CAST)
     packed_hi, unused_hi = tla.deinterleave(hi, hi)
     packed_lo, unused_lo = tla.deinterleave(lo, lo)
-    active = tla.create_mask(
-        pattern=tla.mask.VL32 if width == 32 else tla.mask.VL64, dtype=tla.BFloat16
-    )
+    active = tla.create_mask(pattern=tla.mask.VL32 if width == 32 else tla.mask.VL64, dtype=tla.BFloat16)
     offset = row * 16 + part * 64 * 64
-    sub(high, 0, offset, 1, 128).store(
-        packed_hi, tla.params.BlockStoreParams(block_stride=64), mask=active
-    )
-    sub(low, 0, offset, 1, 128).store(
-        packed_lo, tla.params.BlockStoreParams(block_stride=64), mask=active
-    )
+    sub(high, 0, offset, 1, 128).store(packed_hi, tla.params.BlockStoreParams(block_stride=64), mask=active)
+    sub(low, 0, offset, 1, 128).store(packed_lo, tla.params.BlockStoreParams(block_stride=64), mask=active)
 
 
 @tla.jit
-def initialize_state(
-    initial, ub, lp, head, vcol, width, has_initial, mtx_raw, mtx_init
-):
+def initialize_state(initial, ub, lp, head, vcol, width, has_initial, mtx_raw, mtx_init):
     lanes = 32 if width == 32 else 64
     tla.pipe_barrier(tla.pipes.ALL)
     row0 = tla.arch.sub_block_idx() * 64
@@ -1733,9 +1575,7 @@ def initialize_state(
     high = tensor(ub + 144 * 256, 1, 8192, tla.BFloat16)
     low = tensor(ub + 160 * 256, 1, 8192, tla.BFloat16)
     if has_initial:
-        off = (tla.Int64(head) * tla.Int64(128) + tla.Int64(row0)) * tla.Int64(
-            128
-        ) + tla.Int64(vcol)
+        off = (tla.Int64(head) * tla.Int64(128) + tla.Int64(row0)) * tla.Int64(128) + tla.Int64(vcol)
         mtx_raw.lock(pipe=tla.pipes.MTE2)
         tla.copy(hold, gm_view(initial, off, 64, width, 128))
         mtx_raw.unlock(pipe=tla.pipes.MTE2)
@@ -1744,12 +1584,8 @@ def initialize_state(
         with tla.vec.func(mode="simd"):
             for init_row in tla.range(64):
                 for init_part in tla.range_constexpr((width + 63) // 64):
-                    value = sub(
-                        hold_flat, 0, init_row * width + init_part * 64, 1, 64
-                    ).load()
-                    store_native_components(
-                        value, high, low, init_row, init_part, width
-                    )
+                    value = sub(hold_flat, 0, init_row * width + init_part * 64, 1, 64).load()
+                    store_native_components(value, high, low, init_row, init_part, width)
         mtx_init.unlock(pipe=tla.pipes.VECTOR)
         mtx_raw.unlock(pipe=tla.pipes.VECTOR)
     else:
@@ -1759,14 +1595,10 @@ def initialize_state(
             for zero_row in tla.range(64):
                 for zero_part in tla.range_constexpr((width + 63) // 64):
                     sub(hold, zero_row, zero_part * 64, 1, lanes).store(zeros)
-                    store_native_components(
-                        zeros, high, low, zero_row, zero_part, width
-                    )
+                    store_native_components(zeros, high, low, zero_row, zero_part, width)
         mtx_init.unlock(pipe=tla.pipes.VECTOR)
     dest_high = tensor(lp + 256 * 256, 128, width, tla.BFloat16, tla.arch.zN)
-    dest_low = tensor(
-        lp + (256 + width // 4) * 256, 128, width, tla.BFloat16, tla.arch.zN
-    )
+    dest_low = tensor(lp + (256 + width // 4) * 256, 128, width, tla.BFloat16, tla.arch.zN)
     mtx_init.lock(pipe=tla.pipes.MTE3)
     tla.copy(
         sub(dest_high, row0, 0, 64, width),
@@ -1813,13 +1645,9 @@ def load_values_pair(
             zeros = tla.full(0.0, tla.Float32)
             for pad_row in tla.range(valid, 64):
                 for pad_part in tla.range_constexpr((width + 63) // 64):
-                    sub(vr, pad_row, pad_part * 64, 1, lanes).store(
-                        zeros.to(tla.BFloat16, ZERO_CAST), PACK16
-                    )
+                    sub(vr, pad_row, pad_part * 64, 1, lanes).store(zeros.to(tla.BFloat16, ZERO_CAST), PACK16)
                     if w_bf16:
-                        sub(wr, pad_row, pad_part * 64, 1, lanes).store(
-                            zeros.to(tla.BFloat16, ZERO_CAST), PACK16
-                        )
+                        sub(wr, pad_row, pad_part * 64, 1, lanes).store(zeros.to(tla.BFloat16, ZERO_CAST), PACK16)
                     else:
                         sub(wr, pad_row, pad_part * 64, 1, lanes).store(zeros)
     mtx_raw.unlock(pipe=tla.pipes.VECTOR)
@@ -1828,9 +1656,7 @@ def load_values_pair(
         sub(end, 0, key0, 1, 64),
         gm_view(end_gm, tla.Int64(f) * tla.Int64(128) + tla.Int64(key0), 1, 64, 128),
     )
-    off = (
-        tla.Int64(head) * tla.Int64(length) + tla.Int64(block) * tla.Int64(64)
-    ) * tla.Int64(128) + tla.Int64(vcol)
+    off = (tla.Int64(head) * tla.Int64(length) + tla.Int64(block) * tla.Int64(64)) * tla.Int64(128) + tla.Int64(vcol)
     tla.copy(sub(vr, 0, 0, valid, width), gm_view(v, off, valid, width, 128))
     tla.copy(sub(wr, 0, 0, valid, width), gm_view(w, off, valid, width, 128))
     mtx_raw.unlock(pipe=tla.pipes.MTE2)
@@ -1841,9 +1667,7 @@ def load_values_pair(
     mtx_stage.lock(pipe=tla.pipes.VECTOR)
     with tla.vec.func(mode="simd"):
         first = tla.create_mask(pattern=tla.mask.VL32, dtype=tla.Float32)
-        second = tla.bitwise_xor(
-            tla.create_mask(pattern=tla.mask.VL64, dtype=tla.Float32), first
-        )
+        second = tla.bitwise_xor(tla.create_mask(pattern=tla.mask.VL64, dtype=tla.Float32), first)
         for pair in tla.range(16):
             value = read_f32(sub(v_flat, 0, (row0 + pair * 2) * 32, 1, 64), True)
             weight = read_f32(sub(w_flat, 0, (row0 + pair * 2) * 32, 1, 64), w_bf16)
@@ -1858,9 +1682,7 @@ def load_values_pair(
     mtx_raw.unlock(pipe=tla.pipes.VECTOR)
     dest = tensor(lp + (320 + 32 * slot) * 256, 64, width, tag=tla.arch.zN)
     mtx_stage.lock(pipe=tla.pipes.MTE3)
-    tla.copy(
-        sub(dest, row0, 0, 32, width), tensor(ub + 96 * 256, 32, width, tag=tla.arch.zN)
-    )
+    tla.copy(sub(dest, row0, 0, 32, width), tensor(ub + 96 * 256, 32, width, tag=tla.arch.zN))
     mtx_stage.unlock(pipe=tla.pipes.MTE3)
 
 
@@ -1898,13 +1720,9 @@ def load_values_v128(
             zeros = tla.full(0.0, tla.Float32)
             for pad_row in tla.range(valid, 64):
                 for pad_part in tla.range_constexpr((width + 63) // 64):
-                    sub(vr, pad_row, pad_part * 64, 1, lanes).store(
-                        zeros.to(tla.BFloat16, ZERO_CAST), PACK16
-                    )
+                    sub(vr, pad_row, pad_part * 64, 1, lanes).store(zeros.to(tla.BFloat16, ZERO_CAST), PACK16)
                     if w_bf16:
-                        sub(wr, pad_row, pad_part * 64, 1, lanes).store(
-                            zeros.to(tla.BFloat16, ZERO_CAST), PACK16
-                        )
+                        sub(wr, pad_row, pad_part * 64, 1, lanes).store(zeros.to(tla.BFloat16, ZERO_CAST), PACK16)
                     else:
                         sub(wr, pad_row, pad_part * 64, 1, lanes).store(zeros)
     mtx_raw.unlock(pipe=tla.pipes.VECTOR)
@@ -1913,9 +1731,7 @@ def load_values_v128(
         sub(end, 0, key0, 1, 64),
         gm_view(end_gm, tla.Int64(f) * tla.Int64(128) + tla.Int64(key0), 1, 64, 128),
     )
-    off = (
-        tla.Int64(head) * tla.Int64(length) + tla.Int64(block) * tla.Int64(64)
-    ) * tla.Int64(128) + tla.Int64(vcol)
+    off = (tla.Int64(head) * tla.Int64(length) + tla.Int64(block) * tla.Int64(64)) * tla.Int64(128) + tla.Int64(vcol)
     tla.copy(sub(vr, 0, 0, valid, width), gm_view(v, off, valid, width, 128))
     tla.copy(sub(wr, 0, 0, valid, width), gm_view(w, off, valid, width, 128))
     mtx_raw.unlock(pipe=tla.pipes.MTE2)
@@ -1927,12 +1743,8 @@ def load_values_v128(
     with tla.vec.func(mode="simd"):
         for row in tla.range(32):
             for part in tla.range_constexpr((width + 63) // 64):
-                value = read_f32(
-                    sub(v_flat, 0, (row0 + row) * width + part * 64, 1, 64), True
-                )
-                weight = read_f32(
-                    sub(w_flat, 0, (row0 + row) * width + part * 64, 1, 64), w_bf16
-                )
+                value = read_f32(sub(v_flat, 0, (row0 + row) * width + part * 64, 1, 64), True)
+                weight = read_f32(sub(w_flat, 0, (row0 + row) * width + part * 64, 1, 64), w_bf16)
                 target = sub(native_staging, 0, row * 8 + part * 64 * 32, 1, 64)
                 if width == 32:
                     active = tla.create_mask(pattern=tla.mask.VL32, dtype=tla.Float32)
@@ -1942,16 +1754,12 @@ def load_values_v128(
                         mask=active,
                     )
                 else:
-                    target.store(
-                        value * weight, tla.params.BlockStoreParams(block_stride=32)
-                    )
+                    target.store(value * weight, tla.params.BlockStoreParams(block_stride=32))
     mtx_stage.unlock(pipe=tla.pipes.VECTOR)
     mtx_raw.unlock(pipe=tla.pipes.VECTOR)
     dest = tensor(lp + (320 + 32 * slot) * 256, 64, width, tag=tla.arch.zN)
     mtx_stage.lock(pipe=tla.pipes.MTE3)
-    tla.copy(
-        sub(dest, row0, 0, 32, width), tensor(ub + 96 * 256, 32, width, tag=tla.arch.zN)
-    )
+    tla.copy(sub(dest, row0, 0, 32, width), tensor(ub + 96 * 256, 32, width, tag=tla.arch.zN))
     mtx_stage.unlock(pipe=tla.pipes.MTE3)
 
 
@@ -2022,17 +1830,11 @@ def encode_state(ub, width, block):
         for update_row in tla.range(64):
             gate = sub(end, 0, key0 + update_row, 1, 1).load(BROADCAST32)
             for update_part in tla.range_constexpr((width + 63) // 64):
-                previous = sub(
-                    hold_flat, 0, update_row * width + update_part * 64, 1, 64
-                ).load()
-                increment = sub(
-                    product, 0, update_row * width + update_part * 64, 1, 64
-                ).load()
+                previous = sub(hold_flat, 0, update_row * width + update_part * 64, 1, 64).load()
+                increment = sub(product, 0, update_row * width + update_part * 64, 1, 64).load()
                 current = previous * gate + increment
                 sub(hold, update_row, update_part * 64, 1, lanes).store(current)
-                store_native_components(
-                    current, high, low, update_row, update_part, width
-                )
+                store_native_components(current, high, low, update_row, update_part, width)
 
 
 @tla.jit
@@ -2045,9 +1847,7 @@ def encode_state_pair(ub, block):
     low = tensor(ub + 156 * 256, 1, 8192, tla.BFloat16)
     with tla.vec.func(mode="simd"):
         first = tla.create_mask(pattern=tla.mask.VL32, dtype=tla.BFloat16)
-        second = tla.bitwise_xor(
-            tla.create_mask(pattern=tla.mask.VL64, dtype=tla.BFloat16), first
-        )
+        second = tla.bitwise_xor(tla.create_mask(pattern=tla.mask.VL64, dtype=tla.BFloat16), first)
         first_row = tla.cmp(tla.arange(0, dtype=tla.Int32), 32, "lt")
         for pair in tla.range(32):
             row = pair * 2
@@ -2059,17 +1859,13 @@ def encode_state_pair(ub, block):
             current = previous * gate + increment
             sub(hold, 0, row * 32, 1, 64).store(current)
             hi = component_high(current)
-            lo = (current - hi.to(tla.Float32, WIDEN_CAST)).to(
-                tla.BFloat16, COMPONENT_CAST
-            )
+            lo = (current - hi.to(tla.Float32, WIDEN_CAST)).to(tla.BFloat16, COMPONENT_CAST)
             store_two_bf16_rows(hi, high, row, 2048, 64, first, second)
             store_two_bf16_rows(lo, low, row, 2048, 64, first, second)
 
 
 @tla.jit
-def update_state(
-    final_state, ub, lp, head, vcol, width, block, length, write_final, mtx_state
-):
+def update_state(final_state, ub, lp, head, vcol, width, block, length, write_final, mtx_state):
     key0 = tla.arch.sub_block_idx() * 64
     hold = tensor(ub + 112 * 256, 64, width)
     mtx_state.lock(pipe=tla.pipes.VECTOR)
@@ -2079,9 +1875,7 @@ def update_state(
         encode_state(ub, width, block)
     mtx_state.unlock(pipe=tla.pipes.VECTOR)
     next_high = tensor(lp + 256 * 256, 128, width, tla.BFloat16, tla.arch.zN)
-    next_low = tensor(
-        lp + (256 + width // 4) * 256, 128, width, tla.BFloat16, tla.arch.zN
-    )
+    next_low = tensor(lp + (256 + width // 4) * 256, 128, width, tla.BFloat16, tla.arch.zN)
     mtx_state.lock(pipe=tla.pipes.MTE3)
     tla.copy(
         sub(next_high, key0, 0, 64, width),
@@ -2093,9 +1887,7 @@ def update_state(
     )
     if write_final:
         if block == (length + 63) // 64 - 1:
-            state_offset = (
-                tla.Int64(head) * tla.Int64(128) + tla.Int64(key0)
-            ) * tla.Int64(128) + tla.Int64(vcol)
+            state_offset = (tla.Int64(head) * tla.Int64(128) + tla.Int64(key0)) * tla.Int64(128) + tla.Int64(vcol)
             tla.copy(gm_view(final_state, state_offset, 64, width, 128), hold)
     mtx_state.unlock(pipe=tla.pipes.MTE3)
 
@@ -2134,9 +1926,7 @@ def encode_output_v128(ub, width, block, scale):
         for output_row in tla.range(32):
             for output_part in tla.range_constexpr((width + 63) // 64):
                 raw = sub(raw_output, output_row, output_part * 64, 1, lanes).load()
-                sub(output, output_row, output_part * 64, 1, lanes).store(
-                    bf16_rne(raw * multiplier), PACK16
-                )
+                sub(output, output_row, output_part * 64, 1, lanes).store(bf16_rne(raw * multiplier), PACK16)
 
 
 @tla.jit
@@ -2148,9 +1938,7 @@ def encode_output(ub, width, block, scale):
             multiplier = tla.full(scale, tla.Float32)
             for pair in tla.range(16):
                 raw = sub(source, 0, pair * 64, 1, 64).load()
-                sub(output, 0, pair * 64, 1, 64).store(
-                    bf16_rne(raw * multiplier), PACK16
-                )
+                sub(output, 0, pair * 64, 1, 64).store(bf16_rne(raw * multiplier), PACK16)
     else:
         encode_output_v128(ub, width, block, scale)
 
@@ -2167,14 +1955,10 @@ def write_output(out, ub, head, vcol, width, block, length, scale, mtx_out):
         valid = 32
     mtx_out.lock(pipe=tla.pipes.MTE3)
     if valid > 0:
-        offset = (
-            tla.Int64(head) * tla.Int64(length)
-            + tla.Int64(block) * tla.Int64(64)
-            + tla.Int64(row0)
-        ) * tla.Int64(128) + tla.Int64(vcol)
-        tla.copy(
-            gm_view(out, offset, valid, width, 128), sub(output, 0, 0, valid, width)
-        )
+        offset = (tla.Int64(head) * tla.Int64(length) + tla.Int64(block) * tla.Int64(64) + tla.Int64(row0)) * tla.Int64(
+            128
+        ) + tla.Int64(vcol)
+        tla.copy(gm_view(out, offset, valid, width, 128), sub(output, 0, 0, valid, width))
     mtx_out.unlock(pipe=tla.pipes.MTE3)
 
 
@@ -2216,9 +2000,7 @@ def vector_group(
     initialize_state(initial, ub, lp, head, vcol, width, has_initial, mtx_raw, mtx_init)
     vector_set(hflag)
     f = factor_index(head, 0, length, hk, hv, hf)
-    load_values(
-        v, w, end, ub, lp, head, vcol, width, 0, f, length, w_bf16, mtx_raw, mtx_stage
-    )
+    load_values(v, w, end, ub, lp, head, vcol, width, 0, f, length, w_bf16, mtx_raw, mtx_stage)
     vector_set(wv0)
     for block in tla.range(blocks):
         if block + 1 < blocks:
@@ -2316,9 +2098,7 @@ def recurrent_kernel(
     mtx_out = tla.mutex("gdn2_rec_out", id=11)
     with tla.cube():
         if full_heads > 0:
-            for cg_full in tla.range(
-                tla.arch.block_idx(), full_heads, tla.arch.block_num()
-            ):
+            for cg_full in tla.range(tla.arch.block_idx(), full_heads, tla.arch.block_num()):
                 cube_group(
                     qg,
                     kt0,
@@ -2352,9 +2132,7 @@ def recurrent_kernel(
                     done,
                 )
         if full_heads < groups:
-            for cg_tail in tla.range(
-                full_heads + tla.arch.block_idx(), groups, tla.arch.block_num()
-            ):
+            for cg_tail in tla.range(full_heads + tla.arch.block_idx(), groups, tla.arch.block_num()):
                 ch_tail = full_heads + (cg_tail - full_heads) // 4
                 cube_group(
                     qg,
@@ -2391,9 +2169,7 @@ def recurrent_kernel(
         tla.pipe_barrier(tla.pipes.ALL)
     with tla.vector():
         if full_heads > 0:
-            for vg_full in tla.range(
-                tla.arch.block_idx(), full_heads, tla.arch.block_num()
-            ):
+            for vg_full in tla.range(tla.arch.block_idx(), full_heads, tla.arch.block_num()):
                 vector_group(
                     v,
                     w,
@@ -2428,9 +2204,7 @@ def recurrent_kernel(
                     done,
                 )
         if full_heads < groups:
-            for vg_tail in tla.range(
-                full_heads + tla.arch.block_idx(), groups, tla.arch.block_num()
-            ):
+            for vg_tail in tla.range(full_heads + tla.arch.block_idx(), groups, tla.arch.block_num()):
                 vh_tail = full_heads + (vg_tail - full_heads) // 4
                 vc_tail = (vg_tail - full_heads) % 4 * 32
                 vector_group(
@@ -2493,9 +2267,7 @@ def _compiled_artifact(kernel, key, bindings, compile_args):
     with _ARTIFACT_CACHE_LOCK:
         artifact = _ARTIFACT_CACHE.get(key)
         if artifact is None:
-            artifact = tla.compile(
-                kernel, *bindings, *compile_args, options="--npu-arch 3510"
-            )
+            artifact = tla.compile(kernel, *bindings, *compile_args, options="--npu-arch 3510")
             _ARTIFACT_CACHE[key] = artifact
             if len(_ARTIFACT_CACHE) > _ARTIFACT_CACHE_LIMIT:
                 _ARTIFACT_CACHE.popitem(last=False)
@@ -2505,9 +2277,7 @@ def _compiled_artifact(kernel, key, bindings, compile_args):
 
 
 def _workspace_bytes(factors):
-    return factors * sum(
-        rows * cols * dtype.itemsize for rows, cols, dtype in _WORKSPACE_LAYOUT
-    )
+    return factors * sum(rows * cols * dtype.itemsize for rows, cols, dtype in _WORKSPACE_LAYOUT)
 
 
 def validate_inputs(
@@ -2551,10 +2321,7 @@ def validate_inputs(
     if any(x.dtype not in (torch.bfloat16, torch.float32) for x in (g, b, w_gate)):
         raise TypeError("g, b and w_gate must be BF16 or FP32")
     if initial_state is not None:
-        if (
-            not isinstance(initial_state, torch.Tensor)
-            or initial_state.dtype != torch.float32
-        ):
+        if not isinstance(initial_state, torch.Tensor) or initial_state.dtype != torch.float32:
             raise TypeError("initial_state must be an FP32 tensor or None")
         if initial_state.shape != (batch, hv, 128, 128):
             raise ValueError("initial_state must have shape [B, HV, K, V]")
@@ -2565,11 +2332,7 @@ def validate_inputs(
         raise ValueError("all tensors must be contiguous")
     if scale is None:
         scale = 128**-0.5
-    if (
-        isinstance(scale, bool)
-        or not isinstance(scale, numbers.Real)
-        or not math.isfinite(scale)
-    ):
+    if isinstance(scale, bool) or not isinstance(scale, numbers.Real) or not math.isfinite(scale):
         raise ValueError("scale must be a finite real scalar or None")
     return float(scale)
 
@@ -2605,26 +2368,17 @@ def gdn2_fwd(
     factors = batch * hf * ((length + 63) // 64)
     # Both supported logical chunks are composed of identical 64-token work units.
     # Use explicit 64-bit element offsets in the device and reject overflow here.
-    if any(
-        x.numel() > ((1 << 63) - 1) // x.element_size() for x in (q, k, v, g, b, w_gate)
-    ):
+    if any(x.numel() > ((1 << 63) - 1) // x.element_size() for x in (q, k, v, g, b, w_gate)):
         raise OverflowError("input byte count exceeds signed 64-bit addressing")
-    if (
-        _workspace_bytes(factors) > (1 << 63) - 1
-        or batch * hv * 128 * 128 * 4 > (1 << 63) - 1
-    ):
-        raise OverflowError(
-            "workspace or state byte count exceeds signed 64-bit addressing"
-        )
+    if _workspace_bytes(factors) > (1 << 63) - 1 or batch * hv * 128 * 128 * 4 > (1 << 63) - 1:
+        raise OverflowError("workspace or state byte count exceeds signed 64-bit addressing")
     with torch.npu.device(q.device):
         cores = torch.npu.get_device_properties(q.device).cube_core_num
         full_heads = batch * hv // cores * cores
         groups = full_heads + 4 * (batch * hv - full_heads)
         out = torch.empty(v.shape, dtype=v.dtype, device=v.device)
         final_state = (
-            torch.empty((batch, hv, 128, 128), dtype=torch.float32, device=q.device)
-            if output_final_state
-            else None
+            torch.empty((batch, hv, 128, 128), dtype=torch.float32, device=q.device) if output_final_state else None
         )
         dummy = (
             torch.empty((1, 128), dtype=torch.float32, device=q.device)
@@ -2635,8 +2389,7 @@ def gdn2_fwd(
         state_output = final_state if final_state is not None else dummy
         # Qg, Kt high/low, end, Aq, inverse, negative-W high/low.
         workspace = [
-            torch.empty((factors * rows, cols), dtype=dtype, device=q.device)
-            for rows, cols, dtype in _WORKSPACE_LAYOUT
+            torch.empty((factors * rows, cols), dtype=dtype, device=q.device) for rows, cols, dtype in _WORKSPACE_LAYOUT
         ]
         prep_inputs = [x.detach().reshape(-1, 128) for x in (q, k, g, b)] + workspace
         state_inputs = (
@@ -2699,12 +2452,8 @@ def gdn2_fwd(
         )
         # Resolve both artifacts and all bindings before either launch. No Host
         # compilation/binding work is inserted between the two device stages.
-        prep_artifact = _compiled_artifact(
-            prepare_kernel, prep_key, prep_bindings, prep_args
-        )
-        state_artifact = _compiled_artifact(
-            recurrent_kernel, state_key, state_bindings, state_args
-        )
+        prep_artifact = _compiled_artifact(prepare_kernel, prep_key, prep_bindings, prep_args)
+        state_artifact = _compiled_artifact(recurrent_kernel, state_key, state_bindings, state_args)
         prep_artifact(*prep_bindings, block_num=min(cores, factors))
         state_artifact(*state_bindings, block_num=min(cores, groups))
     return out, final_state

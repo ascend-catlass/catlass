@@ -54,7 +54,7 @@ def basic_vadd_simt(gm_a: tla.Tensor, gm_b: tla.Tensor, gm_c: tla.Tensor) -> Non
 
 def run(args: argparse.Namespace) -> int:
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     n_ele = VECTOR_ELE
 

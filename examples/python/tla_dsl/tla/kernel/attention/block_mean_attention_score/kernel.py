@@ -92,14 +92,10 @@ def block_mean_attention_score_kernel(
             ready = ready0 if serial % 2 == 0 else ready1
             free = free0 if serial % 2 == 0 else free1
             with tla.cube():
-                for cpart in tla.range(
-                    (_tiling.l1_tm + C_SLICE_ROWS - 1) // C_SLICE_ROWS
-                ):
+                for cpart in tla.range((_tiling.l1_tm + C_SLICE_ROWS - 1) // C_SLICE_ROWS):
                     slice_start = key_start + cpart * C_SLICE_ROWS
                     slice_rows = mk - cpart * C_SLICE_ROWS
-                    slice_rows = (
-                        slice_rows if slice_rows < C_SLICE_ROWS else C_SLICE_ROWS
-                    )
+                    slice_rows = slice_rows if slice_rows < C_SLICE_ROWS else C_SLICE_ROWS
                     if slice_rows > 0:
                         slice_serial = serial * 2 + cpart
                         produce_qk(

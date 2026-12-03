@@ -122,10 +122,7 @@ def _run_mask_pack(args: argparse.Namespace) -> int:
             "expected": expected[pos].item(),
         }
 
-    print(
-        "compile_ok=True host=torch_npu op=mask_pack "
-        f"mask_width={args.mask_width} part={args.part}"
-    )
+    print(f"compile_ok=True host=torch_npu op=mask_pack mask_width={args.mask_width} part={args.part}")
     print(f"kernel.o path={artifact.kernel_binary_path}")
     print("launch_ok=True")
     print(f"output equals expected mask pack? {ok}")
@@ -220,9 +217,7 @@ def _run_vector_pack(args: argparse.Namespace) -> int:
     print(f"vector pack/unpack correct? {ok}")
     if not ok:
         index = int((actual != expected).nonzero()[0].item())
-        print(
-            f"first mismatch: index={index} actual={actual[index].item()} expected={expected[index].item()}"
-        )
+        print(f"first mismatch: index={index} actual={actual[index].item()} expected={expected[index].item()}")
     return 0 if ok else 1
 
 

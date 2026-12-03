@@ -20,7 +20,6 @@ from smla_csa_common import (
     L0_D,
     L0_D64,
     L0_D_CHUNKS,
-    NUM_D_CHUNKS,
     Q_HALF,
     Q_ROWS,
     aic_fix_l0c_to_ub_uf3,
@@ -38,24 +37,18 @@ def l1_q_tensor(ptr, dtype, rows):
     读回来的是一半真实、一半未初始化（实测 S ~1e36）。m==Q_ROWS 时两种写法退化相同，
     所以此前只有 heads=64 是对的。
     """
-    return tla.make_tensor(
-        ptr, tla.make_layout_with_tag((rows, Q_HALF), dtype, tla.arch.zN)
-    )
+    return tla.make_tensor(ptr, tla.make_layout_with_tag((rows, Q_HALF), dtype, tla.arch.zN))
 
 
 @tla.jit
 def l1_k_tensor(ptr, dtype):
-    return tla.make_tensor(
-        ptr, tla.make_layout_with_tag((HEAD_DIM, KV_BLOCK), dtype, tla.arch.nZ)
-    )
+    return tla.make_tensor(ptr, tla.make_layout_with_tag((HEAD_DIM, KV_BLOCK), dtype, tla.arch.nZ))
 
 
 @tla.jit
 def l1_v_tensor(ptr, dtype):
     # 同一批字节的 zN 视图（V≡K 复用；与 csa_block_cube 的 l1V 别名一致）
-    return tla.make_tensor(
-        ptr, tla.make_layout_with_tag((KV_BLOCK, HEAD_DIM), dtype, tla.arch.zN)
-    )
+    return tla.make_tensor(ptr, tla.make_layout_with_tag((KV_BLOCK, HEAD_DIM), dtype, tla.arch.zN))
 
 
 @tla.jit
@@ -66,27 +59,22 @@ def l1_v_seg_tensor(ptr, dtype):
     (kv%16)*16 + (kv//16)*256 + (dim%16) + (dim//16)*2048 与父张量
     zN(128,512) 完全一致，所以指针 + seg*16384 等价于逻辑列偏移 seg*128。
     """
-    return tla.make_tensor(
-        ptr, tla.make_layout_with_tag((KV_BLOCK, D_CHUNK), dtype, tla.arch.zN)
-    )
+    return tla.make_tensor(ptr, tla.make_layout_with_tag((KV_BLOCK, D_CHUNK), dtype, tla.arch.zN))
 
 
 @tla.jit
 def l1_v_d64_tensor(ptr, dtype):
     """64-wide V slice in L1: zN(KV_BLOCK=128, 64), offset d_tile * 8192 el."""
-    return tla.make_tensor(
-        ptr, tla.make_layout_with_tag((KV_BLOCK, 64), dtype, tla.arch.zN)
-    )
+    return tla.make_tensor(ptr, tla.make_layout_with_tag((KV_BLOCK, 64), dtype, tla.arch.zN))
 
 
 @tla.jit
 def l1_p_tensor(ptr, dtype, rows):
     """L1 P 的 zN 视图。行数同样必须与写入侧一致（见 l1_q_tensor 的说明）：
     写入侧按 (m, KV_BLOCK) 声明、两个 AIV 各写 rows=m/2 行；
-    若这里固定成 zN(Q_ROWS=64)，m=32 时 dim-block 步长读写不一致。"""
-    return tla.make_tensor(
-        ptr, tla.make_layout_with_tag((rows, KV_BLOCK), dtype, tla.arch.zN)
-    )
+    若这里固定成 zN(Q_ROWS=64)，m=32 时 dim-block 步长读写不一致。
+    """
+    return tla.make_tensor(ptr, tla.make_layout_with_tag((rows, KV_BLOCK), dtype, tla.arch.zN))
 
 
 @tla.jit
@@ -107,7 +95,6 @@ def load_q(sync, bufs, q_tensor, task, m, dtype, row_base=None, slot_a=0, slot_b
     sparse_flash_mla_csa_block_cube_arch35.h:267-275 的 offsetCalculator
     以 goIdx 定位 G 半区首行）。
     """
-    c0 = 0
     base = task * m if row_base is None else row_base
     with tla.cube():
         if tla.const_expr(sync.opt_q_pre3):
@@ -346,9 +333,7 @@ def load_k_ptr(sync, bufs, src_ptr, n_load, slot, dtype, zero_ptr=None, tail_zer
                         layoutTag=tla.arch.ColumnMajor,
                     ),
                 )
-                k_tile = tla.tile_view(
-                    l1k, tla.make_shape(D_CHUNK, n_load), tla.make_coord(ck, 0)
-                )
+                k_tile = tla.tile_view(l1k, tla.make_shape(D_CHUNK, n_load), tla.make_coord(ck, 0))
                 tla.copy(k_tile, gm_k)
         if tail_zero == 1:
             # F19：尾部行清零（见 `_load_k_ptr_nocredit`）
@@ -373,9 +358,7 @@ def load_k_ptr(sync, bufs, src_ptr, n_load, slot, dtype, zero_ptr=None, tail_zer
 
 
 @tla.jit
-def _load_k_ptr_nocredit(
-    sync, bufs, src_ptr, n_load, slot, dtype, zero_ptr=None, tail_zero=0
-):
+def _load_k_ptr_nocredit(sync, bufs, src_ptr, n_load, slot, dtype, zero_ptr=None, tail_zero=0):
     """稠密路径用的整块拷贝（不涉及 kv_stage 信用，永不等待）。
 
     与 `load_k_ptr` 的整块拷贝形态同构；单独成函数是为了让 `load_k` 的稠密调用
@@ -407,9 +390,7 @@ def _load_k_ptr_nocredit(
                         layoutTag=tla.arch.ColumnMajor,
                     ),
                 )
-                k_tile = tla.tile_view(
-                    l1k, tla.make_shape(D_CHUNK, n_load), tla.make_coord(ck, 0)
-                )
+                k_tile = tla.tile_view(l1k, tla.make_shape(D_CHUNK, n_load), tla.make_coord(ck, 0))
                 tla.copy(k_tile, gm_k)
         if tail_zero == 1:
             n_tail = KV_BLOCK - n_load
@@ -552,9 +533,7 @@ def load_k_pa(
                         layoutTag=tla.arch.ColumnMajor,
                     ),
                 )
-                k_tail = tla.get_tile(
-                    l1k, tla.make_coord(0, n_load), tla.make_shape(HEAD_DIM, n_tail)
-                )
+                k_tail = tla.get_tile(l1k, tla.make_coord(0, n_load), tla.make_shape(HEAD_DIM, n_tail))
                 tla.copy(k_tail, gm_z)
         _k_slot_ready_set(sync, slot)
 
@@ -627,9 +606,9 @@ def iterate_bmm1(
     MatmulKStatic 的 M_MTE1/MTE1_M 同款，L0A/L0B 合并单 bufferId）：MTE1 wait
     ab_free{slot}→copy A/B→set ab_ready{slot}；CUBE wait ab_ready{slot}→mmad→
     set ab_free{slot}。槽 0/1 ping-pong，MTE1 可领先 CUBE 一槽；跨 tile/bmm1↔
-    bmm2 按槽轮转连续衔接（每对每 tile 2 wait/2 set，init 预置各 1 永不枯竭）。"""
+    bmm2 按槽轮转连续衔接（每对每 tile 2 wait/2 set，init 预置各 1 永不枯竭）。
+    """
     c0 = 0
-    c1 = 1
     with tla.cube():
         # R42 / 步 A：kv_ring 实例下 ori 与 cmp 的 KV 槽都由 AIV 直写 L1，
         # AIC 不做任何 KV 搬运；每个 tile 都消费 1 个 intra 槽 free 信用
@@ -664,9 +643,7 @@ def iterate_bmm1(
                 layoutTag=tla.arch.RowMajor,
             ),
         )
-        l0c_s = tla.make_tensor_like(
-            bufs.l0c_s + slot_s * (Q_ROWS * KV_BLOCK), ub_s_full, tla.arch.L0Clayout
-        )
+        l0c_s = tla.make_tensor_like(bufs.l0c_s + slot_s * (Q_ROWS * KV_BLOCK), ub_s_full, tla.arch.L0Clayout)
         if tla.const_expr(not sync.opt_cube64):
             if slot_s == 0:
                 tla.wait_flag(sync.s_fix_done)
@@ -680,15 +657,9 @@ def iterate_bmm1(
                 if tla.const_expr(c == 2 and sync.opt_q_pre3):
                     if first_tile:
                         _q_slot_ready_wait(sync, q_slot_b)
-                l1q = l1_q_tensor(
-                    _q_slot_ptr(bufs, q_slot_a if half == 0 else q_slot_b), dtype, m
-                )
-                q_chunk = tla.tile_view(
-                    l1q, tla.make_shape(m, D_CHUNK), tla.make_coord(c0, d_local)
-                )
-                k_chunk = tla.tile_view(
-                    l1k, tla.make_shape(D_CHUNK, KV_BLOCK), tla.make_coord(c, 0)
-                )
+                l1q = l1_q_tensor(_q_slot_ptr(bufs, q_slot_a if half == 0 else q_slot_b), dtype, m)
+                q_chunk = tla.tile_view(l1q, tla.make_shape(m, D_CHUNK), tla.make_coord(c0, d_local))
+                k_chunk = tla.tile_view(l1k, tla.make_shape(D_CHUNK, KV_BLOCK), tla.make_coord(c, 0))
                 slot_l0 = c % 2
                 l0a_ptr = bufs.l0a0 if slot_l0 == 0 else bufs.l0a1
                 l0b_ptr = bufs.l0b0 if slot_l0 == 0 else bufs.l0b1
@@ -733,33 +704,19 @@ def iterate_bmm1(
                 if tla.const_expr(c == 4 and sync.opt_q_pre3):
                     if first_tile:
                         _q_slot_ready_wait(sync, q_slot_b)
-                l1q = l1_q_tensor(
-                    _q_slot_ptr(bufs, q_slot_a if half == 0 else q_slot_b), dtype, m
-                )
-                q_chunk = tla.tile_view(
-                    l1q, tla.make_shape(m, 64), tla.make_coord(c0, d_local)
-                )
-                k_chunk = tla.tile_view(
-                    l1k, tla.make_shape(64, KV_BLOCK), tla.make_coord(c, 0)
-                )
+                l1q = l1_q_tensor(_q_slot_ptr(bufs, q_slot_a if half == 0 else q_slot_b), dtype, m)
+                q_chunk = tla.tile_view(l1q, tla.make_shape(m, 64), tla.make_coord(c0, d_local))
+                k_chunk = tla.tile_view(l1k, tla.make_shape(64, KV_BLOCK), tla.make_coord(c, 0))
                 slot_l0 = c % 4
                 l0a_ptr = (
                     bufs.l0a0
                     if slot_l0 == 0
-                    else (
-                        bufs.l0a1
-                        if slot_l0 == 1
-                        else (bufs.l0a2 if slot_l0 == 2 else bufs.l0a3)
-                    )
+                    else (bufs.l0a1 if slot_l0 == 1 else (bufs.l0a2 if slot_l0 == 2 else bufs.l0a3))
                 )
                 l0b_ptr = (
                     bufs.l0b0
                     if slot_l0 == 0
-                    else (
-                        bufs.l0b1
-                        if slot_l0 == 1
-                        else (bufs.l0b2 if slot_l0 == 2 else bufs.l0b3)
-                    )
+                    else (bufs.l0b1 if slot_l0 == 1 else (bufs.l0b2 if slot_l0 == 2 else bufs.l0b3))
                 )
                 l0_q = tla.make_tensor_like(l0a_ptr, q_chunk)
                 l0_k = tla.make_tensor_like(l0b_ptr, k_chunk)
@@ -814,33 +771,19 @@ def iterate_bmm1(
             for c in static_range(L0_D_CHUNKS):
                 half = c // (Q_HALF // L0_D)
                 d_local = c % (Q_HALF // L0_D)
-                l1q = l1_q_tensor(
-                    _q_slot_ptr(bufs, q_slot_a if half == 0 else q_slot_b), dtype, m
-                )
-                q_chunk = tla.tile_view(
-                    l1q, tla.make_shape(m, L0_D), tla.make_coord(c0, d_local)
-                )
-                k_chunk = tla.tile_view(
-                    l1k, tla.make_shape(L0_D, KV_BLOCK), tla.make_coord(c, 0)
-                )
+                l1q = l1_q_tensor(_q_slot_ptr(bufs, q_slot_a if half == 0 else q_slot_b), dtype, m)
+                q_chunk = tla.tile_view(l1q, tla.make_shape(m, L0_D), tla.make_coord(c0, d_local))
+                k_chunk = tla.tile_view(l1k, tla.make_shape(L0_D, KV_BLOCK), tla.make_coord(c, 0))
                 slot_l0 = c % L0_AB_SLOTS
                 l0a_ptr = (
                     bufs.l0a0
                     if slot_l0 == 0
-                    else (
-                        bufs.l0a1
-                        if slot_l0 == 1
-                        else (bufs.l0a2 if slot_l0 == 2 else bufs.l0a3)
-                    )
+                    else (bufs.l0a1 if slot_l0 == 1 else (bufs.l0a2 if slot_l0 == 2 else bufs.l0a3))
                 )
                 l0b_ptr = (
                     bufs.l0b0
                     if slot_l0 == 0
-                    else (
-                        bufs.l0b1
-                        if slot_l0 == 1
-                        else (bufs.l0b2 if slot_l0 == 2 else bufs.l0b3)
-                    )
+                    else (bufs.l0b1 if slot_l0 == 1 else (bufs.l0b2 if slot_l0 == 2 else bufs.l0b3))
                 )
                 l0_q = tla.make_tensor_like(l0a_ptr, q_chunk)
                 l0_k = tla.make_tensor_like(l0b_ptr, k_chunk)
@@ -857,15 +800,9 @@ def iterate_bmm1(
             # 原步 A/步二形态（2 槽、4 x 128），IR 与改前逐条一致。
             for c in (0, 1, 2, 3):
                 half = c // 2
-                l1q = l1_q_tensor(
-                    _q_slot_ptr(bufs, q_slot_a if half == 0 else q_slot_b), dtype, m
-                )
-                q_chunk = tla.tile_view(
-                    l1q, tla.make_shape(m, D_CHUNK), tla.make_coord(c0, c % 2)
-                )
-                k_chunk = tla.tile_view(
-                    l1k, tla.make_shape(D_CHUNK, KV_BLOCK), tla.make_coord(c, 0)
-                )
+                l1q = l1_q_tensor(_q_slot_ptr(bufs, q_slot_a if half == 0 else q_slot_b), dtype, m)
+                q_chunk = tla.tile_view(l1q, tla.make_shape(m, D_CHUNK), tla.make_coord(c0, c % 2))
+                k_chunk = tla.tile_view(l1k, tla.make_shape(D_CHUNK, KV_BLOCK), tla.make_coord(c, 0))
                 slot_l0 = c % 2
                 l0a_ptr = bufs.l0a0 if slot_l0 == 0 else bufs.l0a1
                 l0b_ptr = bufs.l0b0 if slot_l0 == 0 else bufs.l0b1
@@ -964,14 +901,13 @@ def iterate_bmm2_seg(sync, bufs, seg, slot_k, m, dtype, slot_p=0):
     1 次 mmad 写（探针 t4/t9/t10 证实；L0C 不随 kernel 清零，n==0 形态会让
     窗口 1-3 累加跨 kernel 残留）。seg0 等 o_fix_done0（上一 tile 的 fixpipe
     释放 l0c_o，init 预置 1 供首 tile）；其余同步（o_mm_ready 闸、o_free 等
-    待、整块 copy、o_fix_done/o_ready 归还）全部挪进 fixpipe。"""
+    待、整块 copy、o_fix_done/o_ready 归还）全部挪进 fixpipe。
+    """
     c0 = 0
     with tla.cube():
         # F6 双槽：连续分配（OT l1PBuffers[2]），槽 stride = Q_ROWS*KV_BLOCK。
         l1p = l1_p_tensor(bufs.l1_p + slot_p * (Q_ROWS * KV_BLOCK), dtype, m)
-        v_seg = l1_v_seg_tensor(
-            _k_slot_ptr(bufs, slot_k) + seg * (KV_BLOCK * D_CHUNK), dtype
-        )
+        v_seg = l1_v_seg_tensor(_k_slot_ptr(bufs, slot_k) + seg * (KV_BLOCK * D_CHUNK), dtype)
         # F17 步骤 B：线性段目标（探针 mode9/10 终判形态；L0C 视图偏移必须
         # 落在 allocate 声明范围内）。
         # L0C 段偏移必须按 n-fract 网格对齐：IR 实证 (64,128) L0Clayout =
@@ -996,22 +932,12 @@ def iterate_bmm2_seg(sync, bufs, seg, slot_k, m, dtype, slot_p=0):
             num_kc = KV_BLOCK // L0_D
             for kc in static_range(num_kc):
                 slot = (seg * num_kc + kc) % L0_AB_SLOTS
-                p_chunk = tla.tile_view(
-                    l1p, tla.make_shape(m, L0_D), tla.make_coord(c0, kc)
-                )
-                v_chunk = tla.tile_view(
-                    v_seg, tla.make_shape(L0_D, KV_BLOCK), tla.make_coord(kc, 0)
-                )
+                p_chunk = tla.tile_view(l1p, tla.make_shape(m, L0_D), tla.make_coord(c0, kc))
+                v_chunk = tla.tile_view(v_seg, tla.make_shape(L0_D, KV_BLOCK), tla.make_coord(kc, 0))
                 l0a_ptr = bufs.l0a0 if kc == 0 else bufs.l0a1
                 load_p = seg == 0
                 l0b_ptr = (
-                    bufs.l0b0
-                    if slot == 0
-                    else (
-                        bufs.l0b1
-                        if slot == 1
-                        else (bufs.l0b2 if slot == 2 else bufs.l0b3)
-                    )
+                    bufs.l0b0 if slot == 0 else (bufs.l0b1 if slot == 1 else (bufs.l0b2 if slot == 2 else bufs.l0b3))
                 )
                 l0_p = tla.make_tensor_like(l0a_ptr, p_chunk)
                 l0_v = tla.make_tensor_like(l0b_ptr, v_chunk)
@@ -1027,9 +953,7 @@ def iterate_bmm2_seg(sync, bufs, seg, slot_k, m, dtype, slot_p=0):
                 tla.set_flag(sync.ab_free0)
         else:
             # 原步 A/步二形态（2 槽、K 不拆），IR 与改前逐条一致。
-            p_tile = tla.tile_view(
-                l1p, tla.make_shape(m, KV_BLOCK), tla.make_coord(c0, c0)
-            )
+            p_tile = tla.tile_view(l1p, tla.make_shape(m, KV_BLOCK), tla.make_coord(c0, c0))
             slot = seg % 2
             l0a_ptr = bufs.l0a0 if slot == 0 else bufs.l0a1
             l0b_ptr = bufs.l0b0 if slot == 0 else bufs.l0b1
@@ -1109,9 +1033,7 @@ def iterate_bmm2_cube64(sync, bufs, slot_k, m, dtype, slot_p=0, dst_is_o=None):
                 l0_v = tla.make_tensor_like(l0b_ptr, v_d128)
                 l0c_d = tla.make_tensor(
                     bufs.l0c_o + d_tile * (m_f * D_CHUNK),
-                    tla.make_layout_with_tag(
-                        (m, D_CHUNK), tla.Float32, tla.arch.L0Clayout
-                    ),
+                    tla.make_layout_with_tag((m, D_CHUNK), tla.Float32, tla.arch.L0Clayout),
                 )
                 if d_tile == 0:
                     tla.wait_flag(sync.ab_p_free)
@@ -1178,18 +1100,12 @@ def iterate_bmm2_cube64(sync, bufs, slot_k, m, dtype, slot_p=0, dst_is_o=None):
                     tla.cross_core_set_flag(sync.o_ready, tla.pipes.FIX, aiv_id=1)
         else:
             for d_tile in static_range(8):
-                v_d64 = l1_v_d64_tensor(
-                    _k_slot_ptr(bufs, slot_k) + d_tile * (KV_BLOCK * 64), dtype
-                )
+                v_d64 = l1_v_d64_tensor(_k_slot_ptr(bufs, slot_k) + d_tile * (KV_BLOCK * 64), dtype)
                 slot_b = d_tile % 4
                 l0b_ptr = (
                     bufs.l0b0
                     if slot_b == 0
-                    else (
-                        bufs.l0b1
-                        if slot_b == 1
-                        else (bufs.l0b2 if slot_b == 2 else bufs.l0b3)
-                    )
+                    else (bufs.l0b1 if slot_b == 1 else (bufs.l0b2 if slot_b == 2 else bufs.l0b3))
                 )
                 l0_v = tla.make_tensor_like(l0b_ptr, v_d64)
                 l0c_d = tla.make_tensor(
@@ -1259,9 +1175,7 @@ def iterate_bmm2_cube64(sync, bufs, slot_k, m, dtype, slot_p=0, dst_is_o=None):
                         m_f,
                     )
                 else:
-                    ub_dst_d = tla.tile_view(
-                        ub_dst_full, tla.make_shape(m, 64), tla.make_coord(c0, d_tile)
-                    )
+                    ub_dst_d = tla.tile_view(ub_dst_full, tla.make_shape(m, 64), tla.make_coord(c0, d_tile))
                     tla.copy(
                         ub_dst_d,
                         l0c_d,
@@ -1290,8 +1204,8 @@ def iterate_bmm2_fixpipe(sync, bufs, m):
       读完（vec2 seg3 归还；init_sync 预置 x2 供首 tile）；
     - copy SPLIT_M 整块（每 AIV 半行 32x512 = 65,536 B = ub_otmp_full 全额）；
     - set o_fix_done0：释放 l0c_o 给下一 tile 的 seg0 mmad（init 预置 1）；
-    - cross_core_set o_ready x2：vec2 seg0 消费。"""
-    c0 = 0
+    - cross_core_set o_ready x2：vec2 seg0 消费。
+    """
     with tla.cube():
         ub_full = tla.make_tensor(
             bufs.ub_otmp_full,

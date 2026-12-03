@@ -32,18 +32,16 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
 
 
 _DTYPES = {
@@ -132,9 +130,7 @@ def basic_matmul_gemv_kernel(
 
             l0_c = tla.make_tensor_like(l0c_ptr, gm_c_by_core)
 
-            k_l1_count = (
-                gm_b_by_core.origin_shape[0] + _tiling.l1_tk - 1
-            ) // _tiling.l1_tk
+            k_l1_count = (gm_b_by_core.origin_shape[0] + _tiling.l1_tk - 1) // _tiling.l1_tk
             k_l1_range = tla.range(c0, k_l1_count, c1)
 
             for k_l1 in k_l1_range:
@@ -165,9 +161,7 @@ def basic_matmul_gemv_kernel(
                 # Read the K extent off the GM-rooted tile: a derived L1
                 # tensor's origin_shape is dynamic and cannot be used in
                 # arithmetic.
-                k_l0_count = (
-                    gm_a_by_l1.origin_shape[0] + _tiling.l0_tk - 1
-                ) // _tiling.l0_tk
+                k_l0_count = (gm_a_by_l1.origin_shape[0] + _tiling.l0_tk - 1) // _tiling.l0_tk
                 k_l0_range = tla.range(c0, k_l0_count, c1)
 
                 for k_l0 in k_l0_range:
@@ -199,11 +193,7 @@ def basic_matmul_gemv_kernel(
                     tla.set_flag(l0_ab_data_ready)
                     tla.wait_flag(l0_ab_data_ready)
 
-                    unit_flag = (
-                        0b11
-                        if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1)
-                        else 0b10
-                    )
+                    unit_flag = 0b11 if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1) else 0b10
                     init_c = k_l1 == 0 and k_l0 == 0
                     tla.mmad(
                         l0_c,
@@ -248,10 +238,7 @@ def run(args: argparse.Namespace) -> int:
     dtype_c = _DTYPES[dtype_c_name]
 
     torch.npu.set_device(args.device)
-    print(
-        f"--- gemv m=1 n={args.n} k={args.k} "
-        f"dtype={args.dtype_ab}/{args.dtype_ab}/{dtype_c_name} ---"
-    )
+    print(f"--- gemv m=1 n={args.n} k={args.k} dtype={args.dtype_ab}/{args.dtype_ab}/{dtype_c_name} ---")
     torch.manual_seed(0)
 
     if args.dtype_ab == "i8":
@@ -296,9 +283,7 @@ def run(args: argparse.Namespace) -> int:
         options="--npu-arch 3510",
     )
     total_blocks = (args.n + tiling.l1_tn - 1) // tiling.l1_tn
-    block_num = min(
-        get_block_num(args.block_num, args.device, kind="cube"), total_blocks
-    )
+    block_num = min(get_block_num(args.block_num, args.device, kind="cube"), total_blocks)
     artifact(a_tensor, b_tensor, c_tensor, block_num=block_num)
     torch.npu.synchronize()
 

@@ -10,7 +10,6 @@
 
 from __future__ import annotations
 
-import sys
 import argparse
 from pathlib import Path
 from typing import Any
@@ -97,25 +96,19 @@ def reduction_op_batch(mem_x: tla.Tensor, mem_z: tla.Tensor) -> None:
             x1 = tla.tile_view(x_ub, tla.make_shape(tile_ele), tla.make_coord(1))
             z1 = tla.tile_view(z_ub, tla.make_shape(1), tla.make_coord(1))
             if block_idx == 0:
-                z0.store(
-                    _batch_reduce_value(x0.load(), reduce_mask, _BATCH_REDUCE_OPS[0])
-                )
+                z0.store(_batch_reduce_value(x0.load(), reduce_mask, _BATCH_REDUCE_OPS[0]))
                 z1.store(
                     _batch_reduce_value(x1.load(), reduce_mask, _BATCH_REDUCE_OPS[0]),
                     params=UnalignStoreParams(),
                 )
             elif block_idx == 1:
-                z0.store(
-                    _batch_reduce_value(x0.load(), reduce_mask, _BATCH_REDUCE_OPS[1])
-                )
+                z0.store(_batch_reduce_value(x0.load(), reduce_mask, _BATCH_REDUCE_OPS[1]))
                 z1.store(
                     _batch_reduce_value(x1.load(), reduce_mask, _BATCH_REDUCE_OPS[1]),
                     params=UnalignStoreParams(),
                 )
             else:
-                z0.store(
-                    _batch_reduce_value(x0.load(), reduce_mask, _BATCH_REDUCE_OPS[2])
-                )
+                z0.store(_batch_reduce_value(x0.load(), reduce_mask, _BATCH_REDUCE_OPS[2]))
                 z1.store(
                     _batch_reduce_value(x1.load(), reduce_mask, _BATCH_REDUCE_OPS[2]),
                     params=UnalignStoreParams(),
@@ -183,9 +176,7 @@ def main() -> int:
 
         torch.npu.set_device(args.device)
         tile_ele = 64
-        base = torch.linspace(
-            -17.0, 46.0, VECTOR_ELE, dtype=torch.float32, device="npu"
-        )
+        base = torch.linspace(-17.0, 46.0, VECTOR_ELE, dtype=torch.float32, device="npu")
         x = torch.cat((base, base, base))
         z = torch.full((6,), -999.0, dtype=torch.float32, device="npu")
         tla_x = _runtime_tensor(x)
@@ -218,7 +209,7 @@ def main() -> int:
         raise SystemExit("pass --run")
 
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(args.device)
 

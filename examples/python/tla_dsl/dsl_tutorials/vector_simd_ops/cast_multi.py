@@ -244,12 +244,8 @@ def cast_multi(
 
                 # With matching slots, both paths recover the small integers.
                 a_i16 = a_i.to(tla.Int16, _TRAIT_INT)
-                chain_f32 = a_i16.to(tla.Int32, _TRAIT_EXACT_WIDEN).to(
-                    tla.Float32, _TRAIT_TO_F32_INT
-                )
-                i2f_f32 = a_i16.to(tla.Float16, _TRAIT_I16_F16).to(
-                    tla.Float32, _TRAIT_EXACT_WIDEN
-                )
+                chain_f32 = a_i16.to(tla.Int32, _TRAIT_EXACT_WIDEN).to(tla.Float32, _TRAIT_TO_F32_INT)
+                i2f_f32 = a_i16.to(tla.Float16, _TRAIT_I16_F16).to(tla.Float32, _TRAIT_EXACT_WIDEN)
                 int_contrib = chain_f32 + i2f_f32
 
                 # Compute *at* i16 and i8 width so the cast results are exercised by
@@ -274,56 +270,30 @@ def cast_multi(
                 # Each Float32 round trip reads the byte slot it wrote.
                 a_f8 = a_v.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP0, full_mask)
                 f8_rt_f32 = a_f8.to(tla.Float32, _TRAIT_FP8_PP0)
-                f8_pp1_f32 = a_v.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP1, full_mask).to(
-                    tla.Float32, _TRAIT_FP8_PP1
-                )
-                f8_pp2_f32 = a_v.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP2, full_mask).to(
-                    tla.Float32, _TRAIT_FP8_PP2
-                )
-                f8_pp3_f32 = a_v.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP3, full_mask).to(
-                    tla.Float32, _TRAIT_FP8_PP3
-                )
+                f8_pp1_f32 = a_v.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP1, full_mask).to(tla.Float32, _TRAIT_FP8_PP1)
+                f8_pp2_f32 = a_v.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP2, full_mask).to(tla.Float32, _TRAIT_FP8_PP2)
+                f8_pp3_f32 = a_v.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP3, full_mask).to(tla.Float32, _TRAIT_FP8_PP3)
 
                 # The c values are exactly representable in E5M2, so these
                 # round trips exercise lane placement with exact inputs.
                 c_e5 = c_v.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP0, full_mask)
                 e5_rt_f32 = c_e5.to(tla.Float32, _TRAIT_FP8_PP0)
-                e5_pp1_f32 = c_v.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP1, full_mask).to(
-                    tla.Float32, _TRAIT_FP8_PP1
-                )
-                e5_pp2_f32 = c_v.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP2, full_mask).to(
-                    tla.Float32, _TRAIT_FP8_PP2
-                )
-                e5_pp3_f32 = c_v.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP3, full_mask).to(
-                    tla.Float32, _TRAIT_FP8_PP3
-                )
+                e5_pp1_f32 = c_v.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP1, full_mask).to(tla.Float32, _TRAIT_FP8_PP1)
+                e5_pp2_f32 = c_v.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP2, full_mask).to(tla.Float32, _TRAIT_FP8_PP2)
+                e5_pp3_f32 = c_v.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP3, full_mask).to(tla.Float32, _TRAIT_FP8_PP3)
                 c_h = c_e5.to(tla.Float16, _TRAIT_EXACT_WIDEN)
                 e5_via16_f32 = c_h.to(tla.Float32, _TRAIT_EXACT_WIDEN)
-                f8_via16_f32 = a_f8.to(tla.Float16, _TRAIT_FP8_PP0).to(
-                    tla.Float32, _TRAIT_EXACT_WIDEN
-                )
-                f8_viabf_f32 = a_f8.to(tla.BFloat16, _TRAIT_FP8_PP0).to(
-                    tla.Float32, _TRAIT_EXACT_WIDEN
-                )
-                e5_viabf_f32 = c_e5.to(tla.BFloat16, _TRAIT_FP8_PP0).to(
-                    tla.Float32, _TRAIT_EXACT_WIDEN
-                )
+                f8_via16_f32 = a_f8.to(tla.Float16, _TRAIT_FP8_PP0).to(tla.Float32, _TRAIT_EXACT_WIDEN)
+                f8_viabf_f32 = a_f8.to(tla.BFloat16, _TRAIT_FP8_PP0).to(tla.Float32, _TRAIT_EXACT_WIDEN)
+                e5_viabf_f32 = c_e5.to(tla.BFloat16, _TRAIT_FP8_PP0).to(tla.Float32, _TRAIT_EXACT_WIDEN)
 
                 # These 16-bit inputs use even (Float16) and odd (BFloat16)
                 # lanes. M3 selects every third source lane before narrowing.
                 mask16 = tla.create_mask(pattern=tla.mask.M3, dtype=tla.Float16)
-                half_e4 = a_h.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP0, mask16).to(
-                    tla.Float32, _TRAIT_FP8_PP0
-                )
-                half_e5 = c_h.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP0, mask16).to(
-                    tla.Float32, _TRAIT_FP8_PP0
-                )
-                bf16_e4 = c_bf_o.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP1, mask16).to(
-                    tla.Float32, _TRAIT_FP8_PP3
-                )
-                bf16_e5 = c_bf_o.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP1, mask16).to(
-                    tla.Float32, _TRAIT_FP8_PP3
-                )
+                half_e4 = a_h.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP0, mask16).to(tla.Float32, _TRAIT_FP8_PP0)
+                half_e5 = c_h.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP0, mask16).to(tla.Float32, _TRAIT_FP8_PP0)
+                bf16_e4 = c_bf_o.to(tla.Float8E4M3FN, _TRAIT_TO_FP8_PP1, mask16).to(tla.Float32, _TRAIT_FP8_PP3)
+                bf16_e5 = c_bf_o.to(tla.Float8E5M2, _TRAIT_TO_FP8_PP1, mask16).to(tla.Float32, _TRAIT_FP8_PP3)
 
                 # Every slot yields the same values. Widening through
                 # Float16 or BFloat16 also preserves these FP8 values.
@@ -349,9 +319,7 @@ def cast_multi(
                 # Use values above 127 to check that both conversions zero-extend.
                 a_shifted_h = (a_v + 200.0).to(tla.Float16, _TRAIT_F16_A)
                 a_u8 = a_shifted_h.to(tla.UInt8, _TRAIT_U)
-                u_via16 = a_u8.to(tla.Float16, _TRAIT_EXACT_WIDEN).to(
-                    tla.Float32, _TRAIT_EXACT_WIDEN
-                )
+                u_via16 = a_u8.to(tla.Float16, _TRAIT_EXACT_WIDEN).to(tla.Float32, _TRAIT_EXACT_WIDEN)
                 u_contrib = a_u8.to(tla.Float32, _TRAIT_EXACT_WIDEN) + u_via16
 
                 # Same-type float casts: the element type survives and only the
@@ -364,15 +332,9 @@ def cast_multi(
                 # mislaned.
                 st_a_f32 = a_v.to(tla.Float32, _TRAIT_SAME_F32)
                 st_c_f32 = c_v.to(tla.Float32, _TRAIT_SAME_F32)
-                f16_leg = a_h.to(tla.Float16, _TRAIT_SAME_F16).to(
-                    tla.Float32, _TRAIT_EXACT_WIDEN
-                )
-                bf16_leg = c_bf_e.to(tla.BFloat16, _TRAIT_SAME_BF16).to(
-                    tla.Float32, _TRAIT_EXACT_WIDEN
-                )
-                same_type_contrib = (
-                    st_a_f32 + st_c_f32 + (f16_leg - st_a_f32) + (bf16_leg - st_c_f32)
-                )
+                f16_leg = a_h.to(tla.Float16, _TRAIT_SAME_F16).to(tla.Float32, _TRAIT_EXACT_WIDEN)
+                bf16_leg = c_bf_e.to(tla.BFloat16, _TRAIT_SAME_BF16).to(tla.Float32, _TRAIT_EXACT_WIDEN)
+                same_type_contrib = st_a_f32 + st_c_f32 + (f16_leg - st_a_f32) + (bf16_leg - st_c_f32)
 
                 out_chunk.store(
                     sum_f32

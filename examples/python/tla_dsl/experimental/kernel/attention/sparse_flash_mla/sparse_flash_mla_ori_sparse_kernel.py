@@ -53,15 +53,12 @@ from smla_csa_block_vector import (
     gather_kv_rows,
     gather_kv_rows_pa_pairwise,
     gather_kv_rows_ring,
-    gather_kv_rows_vec,
-    get_kv_phy_addr_for_kv_type,
     lse_copy_out,
     process_vec1,
     process_vec2_seg,
     vec_init_from_sinks,
 )
 from smla_csa_common import (
-    compute_need_init,
     KV_BLOCK,
     KV_SLOTS,
     P_SLOTS,
@@ -237,8 +234,8 @@ def sparse_flash_mla_ori_sparse_kernel(
     r3_task = tla.as_numeric(0)
     r3_j = tla.as_numeric(0)
     r3_nt = tla.as_numeric(1)
-    r3_nvalid = tla.as_numeric(0)
-    r3_nload = tla.as_numeric(0)
+    tla.as_numeric(0)
+    tla.as_numeric(0)
 
     # 本核已消费的真实 tile 数（O(1) 累加）：进入某 task 时 = 其全局前缀，
     # 任务循环退出后 = 本核 g_total（尾排空的 x 起点）。
@@ -464,9 +461,7 @@ def sparse_flash_mla_ori_sparse_kernel(
                         qa1 = q2n1 - (q2n1 // 3) * 3
                         q2n1b = q2n1 + 1
                         qb1 = q2n1b - (q2n1b // 3) * 3
-                        load_q(
-                            sync, bufs, q, r1_task, m, dtype_in, slot_a=qa1, slot_b=qb1
-                        )
+                        load_q(sync, bufs, q, r1_task, m, dtype_in, slot_a=qa1, slot_b=qb1)
                     # OT :347-348 / :357-358：load 之前一对 MTE2 屏障
                     if g_split == 2:
                         if s2_budget > 0:
@@ -595,9 +590,7 @@ def sparse_flash_mla_ori_sparse_kernel(
                 slot_p3 = xg3 - (xg3 // P_SLOTS) * P_SLOTS
                 wait_p_ready(sync)
                 for seg in (0, 1, 2, 3):
-                    iterate_bmm2_seg(
-                        sync, bufs, seg, slot_k3, m, dtype_in, slot_p=slot_p3
-                    )
+                    iterate_bmm2_seg(sync, bufs, seg, slot_k3, m, dtype_in, slot_p=slot_p3)
                 # F17 步骤 B：4 段 mmad -> 每 tile 一次整块 fixpipe -> 4 段 vec2
                 iterate_bmm2_fixpipe(sync, bufs, m)
                 # fresh 判据（OT smlaIsFirstVec2Base）：任务首 tile。必须是 Bool——
@@ -605,14 +598,10 @@ def sparse_flash_mla_ori_sparse_kernel(
                 # Bool predicate, got i32）
                 fresh_v3 = r3_j == 0
                 for seg in (0, 1, 2, 3):
-                    process_vec2_seg(
-                        sync, bufs, seg, m, rows, dtype_in, fresh_v3, slot_dm=slot_p3
-                    )
+                    process_vec2_seg(sync, bufs, seg, m, rows, dtype_in, fresh_v3, slot_dm=slot_p3)
                 release_k(sync, slot_k3)
                 if r3_j + 1 == r3_nt:
-                    bmm2_data_copy_out(
-                        sync, bufs, out, r3_task, m, rows, dtype_in, slot_sum=slot_p3
-                    )
+                    bmm2_data_copy_out(sync, bufs, out, r3_task, m, rows, dtype_in, slot_sum=slot_p3)
                     if enable_lse == 1:
                         # R37：终态 max/sum 在 slot_p3（= copy_out 归一化读的槽）；
                         # 行基址按 OT goIdx（= half*halfG）而非 task*m。
@@ -636,9 +625,7 @@ def sparse_flash_mla_ori_sparse_kernel(
             rt = r2_nt
             r3_nt = rt
             rt = r2_nvalid
-            r3_nvalid = rt
             rt = r2_nload
-            r3_nload = rt
             r2_task = r1_task
             r2_j = r1_j
             r2_nt = r1_nt

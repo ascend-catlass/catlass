@@ -32,9 +32,7 @@ def _ensure_bisheng_path() -> None:
     if bisheng_bin.is_dir():
         path_entries = os.environ.get("PATH", "").split(os.pathsep)
         if str(bisheng_bin) not in path_entries:
-            os.environ["PATH"] = (
-                str(bisheng_bin) + os.pathsep + os.environ.get("PATH", "")
-            )
+            os.environ["PATH"] = str(bisheng_bin) + os.pathsep + os.environ.get("PATH", "")
 
 
 _ensure_bisheng_path()
@@ -62,12 +60,8 @@ def chunk_local_cumsum_kernel(mem_g: tla.Tensor, mem_o: tla.Tensor) -> None:
         for task_id in tla.range(tla.arch.block_idx(), TASKS, tla.arch.block_num()):
             input_base = task_id * INPUT_TASK_ELEMS
             output_base = task_id * OUTPUT_TASK_ELEMS
-            g_gm = tla.make_tensor(
-                mem_g.ptr + input_base, _flat_layout(INPUT_TASK_ELEMS)
-            )
-            out_gm = tla.make_tensor(
-                mem_o.ptr + output_base, _flat_layout(OUTPUT_TASK_ELEMS)
-            )
+            g_gm = tla.make_tensor(mem_g.ptr + input_base, _flat_layout(INPUT_TASK_ELEMS))
+            out_gm = tla.make_tensor(mem_o.ptr + output_base, _flat_layout(OUTPUT_TASK_ELEMS))
             g_ub = tla.make_tensor_like(g_ptr, g_gm, tla.arch.RowMajor)
             out_ub = tla.make_tensor_like(out_ptr, out_gm, tla.arch.RowMajor)
             acc_gm = tla.make_tensor(mem_o.ptr + output_base, _flat_layout(DIM))
@@ -83,15 +77,9 @@ def chunk_local_cumsum_kernel(mem_g: tla.Tensor, mem_o: tla.Tensor) -> None:
                     if row_base == 0:
                         acc_ub.store(tla.full(0.0, tla.Float32))
                     for row in tla.range_constexpr(row_base, row_base + 64, 1):
-                        g_row = tla.tile_view(
-                            g_ub, tla.make_shape(INPUT_DIM), tla.make_coord(row)
-                        )
-                        out_row = tla.tile_view(
-                            out_ub, tla.make_shape(DIM), tla.make_coord(row)
-                        )
-                        prefix = acc_ub.load() + g_row.load().to(
-                            tla.Float32, _CAST_WIDEN
-                        )
+                        g_row = tla.tile_view(g_ub, tla.make_shape(INPUT_DIM), tla.make_coord(row))
+                        out_row = tla.tile_view(out_ub, tla.make_shape(DIM), tla.make_coord(row))
+                        prefix = acc_ub.load() + g_row.load().to(tla.Float32, _CAST_WIDEN)
                         acc_ub.store(prefix)
                         out_row.store(prefix * SCALE_VALUE if HAS_SCALE else prefix)
             mtx_ub.unlock(pipe=tla.pipes.VECTOR)
@@ -125,9 +113,7 @@ def _allocate_bytes(size_bytes: int, alignment: int, mem_scope: Any) -> Any:
 
 
 def _flat_layout(elements: int):
-    return tla.make_layout(
-        tla.make_shape(elements), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-    )
+    return tla.make_layout(tla.make_shape(elements), tla.make_stride(1), layoutTag=tla.arch.RowMajor)
 
 
 def configure_problem(
@@ -138,15 +124,7 @@ def configure_problem(
     dim: int = 64,
 ) -> None:
     """Configure the one kernel's compile-time specialization."""
-    global \
-        DIM, \
-        INPUT_DIM, \
-        TASKS, \
-        CHUNK, \
-        INPUT_TASK_ELEMS, \
-        OUTPUT_TASK_ELEMS, \
-        INPUT_DTYPE, \
-        INPUT_DTYPE_NAME
+    global DIM, INPUT_DIM, TASKS, CHUNK, INPUT_TASK_ELEMS, OUTPUT_TASK_ELEMS, INPUT_DTYPE, INPUT_DTYPE_NAME
     global HAS_SCALE, SCALE_VALUE
     if num_tasks <= 0:
         raise ValueError(f"num_tasks must be positive, got {num_tasks}")
@@ -305,20 +283,14 @@ def _meta_tensor(elements: int, dtype: Any) -> Any:
 
 
 def _type_args(spec: WorkloadSpec) -> tuple[Any, Any]:
-    configure_problem(
-        spec.num_tasks, spec.chunk_size, spec.input_dtype, spec.scale, spec.dim
-    )
+    configure_problem(spec.num_tasks, spec.chunk_size, spec.input_dtype, spec.scale, spec.dim)
     return (
-        _meta_tensor(
-            spec.num_tasks * spec.chunk_size * INPUT_DIM, _tla_dtype(spec.input_dtype)
-        ),
+        _meta_tensor(spec.num_tasks * spec.chunk_size * INPUT_DIM, _tla_dtype(spec.input_dtype)),
         _meta_tensor(spec.elements, tla.Float32),
     )
 
 
-def _runtime_kwargs(
-    cache_dir: str | Path, force_recompile: bool, cache: bool = True
-) -> dict[str, Any]:
+def _runtime_kwargs(cache_dir: str | Path, force_recompile: bool, cache: bool = True) -> dict[str, Any]:
     os.environ["CATLASS_DSL_CACHE"] = "1" if cache else "0"
     os.environ.pop("CATLASS_DSL_CACHE_DIR", None)
     os.environ["CATLASS_DSL_FORCE_RECOMPILE"] = "1" if force_recompile else "0"
@@ -332,10 +304,7 @@ def _runtime_kwargs(
 
 def _case_cache_dir(base: str | Path, spec: WorkloadSpec) -> Path:
     scale = "noscale" if spec.scale is None else f"scale{spec.scale:g}"
-    return (
-        Path(base)
-        / f"{spec.uuid}-{spec.mode}-{spec.input_dtype}-bt{spec.chunk_size}-{scale}-tasks{spec.num_tasks}"
-    )
+    return Path(base) / f"{spec.uuid}-{spec.mode}-{spec.input_dtype}-bt{spec.chunk_size}-{scale}-tasks{spec.num_tasks}"
 
 
 def _require_torch_npu(device: int) -> Any:
@@ -374,9 +343,7 @@ def _pack_tasks(torch: Any, spec: WorkloadSpec, g: Any) -> Any:
     # CATLASS f16/bf16-to-f32 vector conversion is 128 input lanes to 64
     # fp32 lanes.  Keep values in the even lanes, matching the established
     # KDA vector-kernel packing convention.
-    packed = torch.zeros(
-        dense.shape[:-1] + (2 * spec.dim,), dtype=dense.dtype, device=dense.device
-    )
+    packed = torch.zeros(dense.shape[:-1] + (2 * spec.dim,), dtype=dense.dtype, device=dense.device)
     packed[..., 0::2] = dense
     return packed.contiguous()
 
@@ -433,15 +400,11 @@ def torch_reference(torch: Any, spec: WorkloadSpec, g: Any) -> Any:
                 .cumsum(1)
                 .reshape(sequence_end - sequence_start, spec.heads, spec.dim)
             )
-    return (out if spec.scale is None else out * spec.scale).to(
-        _torch_dtype(torch, spec.output_dtype)
-    )
+    return (out if spec.scale is None else out * spec.scale).to(_torch_dtype(torch, spec.output_dtype))
 
 
 def _to_tla(dev_tensor: Any) -> Any:
-    return tla.from_dlpack(
-        dev_tensor.reshape(-1).contiguous(), layout_tag=tla.arch.RowMajor
-    )
+    return tla.from_dlpack(dev_tensor.reshape(-1).contiguous(), layout_tag=tla.arch.RowMajor)
 
 
 def chunk_local_cumsum(
@@ -463,9 +426,7 @@ def chunk_local_cumsum(
     import torch
 
     if reverse or head_first or chunk_indices is not None:
-        raise ValueError(
-            "reverse, head_first and explicit chunk_indices are unsupported"
-        )
+        raise ValueError("reverse, head_first and explicit chunk_indices are unsupported")
     if g.shape[-1] == 128:
         return torch.cat(
             [
@@ -499,9 +460,7 @@ def chunk_local_cumsum(
         batch = 1
         mode = "tnd"
         cu_values = tuple(int(x) for x in cu_seqlens.detach().cpu().tolist())
-        num_chunks = sum(
-            (end - start) // chunk_size for start, end in zip(cu_values, cu_values[1:])
-        )
+        num_chunks = sum((end - start) // chunk_size for start, end in zip(cu_values, cu_values[1:]))
     spec = WorkloadSpec(
         f"runtime-{mode}",
         mode,
@@ -525,9 +484,7 @@ def chunk_local_cumsum(
         dtype=torch.float32,
         device=g.device,
     )
-    configure_problem(
-        spec.num_tasks, spec.chunk_size, spec.input_dtype, spec.scale, spec.dim
-    )
+    configure_problem(spec.num_tasks, spec.chunk_size, spec.input_dtype, spec.scale, spec.dim)
     artifact = tla.compile(
         KERNEL,
         *_type_args(spec),
@@ -542,9 +499,7 @@ def _compare(torch: Any, spec: WorkloadSpec, actual: Any, expected: Any) -> bool
     diff = (actual.float() - expected.float()).abs()
     atol = rtol = 5e-2 if spec.input_dtype == "bfloat16" else 2e-2
     passed = bool(torch.all(diff <= atol + rtol * expected.float().abs()).item())
-    print(
-        f"accuracy uuid={spec.uuid} pass={passed} max_abs={diff.max().item():.6g} atol={atol} rtol={rtol}"
-    )
+    print(f"accuracy uuid={spec.uuid} pass={passed} max_abs={diff.max().item():.6g} atol={atol} rtol={rtol}")
     return passed
 
 
@@ -558,18 +513,10 @@ def _compare_declared(
     expected_f = expected.float()
     finite = torch.isfinite(actual_f) & torch.isfinite(expected_f)
     diff = (actual_f - expected_f).abs()
-    close = finite & (
-        diff
-        <= float(tolerance["max_atol"])
-        + float(tolerance["max_rtol"]) * expected_f.abs()
-    )
+    close = finite & (diff <= float(tolerance["max_atol"]) + float(tolerance["max_rtol"]) * expected_f.abs())
     matched_ratio = float(close.sum()) / close.numel()
     cap_ok = bool((diff[finite] <= float(tolerance["max_error_cap"])).all())
-    passed = (
-        bool(finite.all())
-        and cap_ok
-        and matched_ratio >= float(tolerance["required_matched_ratio"])
-    )
+    passed = bool(finite.all()) and cap_ok and matched_ratio >= float(tolerance["required_matched_ratio"])
     print(
         f"accuracy pass={passed} max_abs={float(diff.max())} "
         f"matched_ratio={matched_ratio:.9f} cap_ok={cap_ok} "
@@ -578,9 +525,7 @@ def _compare_declared(
     return passed
 
 
-def run_validation(
-    args: argparse.Namespace, uuid: str, manage_runtime: bool = True
-) -> int:
+def run_validation(args: argparse.Namespace, uuid: str, manage_runtime: bool = True) -> int:
     case = getattr(args, "direct_case", None) or load_case(args.workload, uuid)
     spec = _parse_workload(case)
     try:
@@ -591,9 +536,7 @@ def run_validation(
             g,
             spec.chunk_size,
             scale=spec.scale,
-            cu_seqlens=None
-            if spec.cu_seqlens is None
-            else torch.tensor(spec.cu_seqlens, device=g.device),
+            cu_seqlens=None if spec.cu_seqlens is None else torch.tensor(spec.cu_seqlens, device=g.device),
             output_dtype=_torch_dtype(torch, spec.output_dtype),
             cache_dir=args.cache_dir,
             force_recompile=args.force_recompile,
@@ -616,9 +559,7 @@ def run_validation(
         pass
 
 
-def _export_case_reports(
-    profile_dir: Path, cases: list[dict[str, Any]], report_dir: Path
-) -> None:
+def _export_case_reports(profile_dir: Path, cases: list[dict[str, Any]], report_dir: Path) -> None:
     """Split the single msprof trace by ordered kernel invocations.
 
     ``--run-all-workloads`` launches exactly one candidate kernel for each
@@ -629,23 +570,14 @@ def _export_case_reports(
     if not profs:
         raise RuntimeError(f"no PROF_* directory found under {profile_dir}")
     prof_dir = profs[-1]
-    summaries = sorted(
-        (prof_dir / "mindstudio_profiler_output").glob("op_summary_*.csv")
-    )
+    summaries = sorted((prof_dir / "mindstudio_profiler_output").glob("op_summary_*.csv"))
     if not summaries:
         raise RuntimeError(f"no op_summary CSV found in {prof_dir}")
     summary_path = summaries[-1]
     with summary_path.open(newline="", encoding="utf-8-sig") as handle:
-        rows = [
-            row
-            for row in csv.DictReader(handle)
-            if row.get("Op Name") == "chunk_local_cumsum_kernel"
-        ]
+        rows = [row for row in csv.DictReader(handle) if row.get("Op Name") == "chunk_local_cumsum_kernel"]
     if len(rows) < len(cases):
-        raise RuntimeError(
-            f"expected {len(cases)} chunk_local_cumsum_kernel rows in "
-            f"{summary_path}, found {len(rows)}"
-        )
+        raise RuntimeError(f"expected {len(cases)} chunk_local_cumsum_kernel rows in {summary_path}, found {len(rows)}")
     report_dir.mkdir(parents=True, exist_ok=True)
     reports: list[dict[str, str]] = []
     for index, (case, row) in enumerate(zip(cases, rows), start=1):
@@ -694,9 +626,7 @@ def _export_case_reports(
     print(f"case_reports written={len(reports)} dir={report_dir}")
 
 
-def _print_case_performance_table(
-    cases: list[dict[str, Any]], rows: list[dict[str, str]]
-) -> None:
+def _print_case_performance_table(cases: list[dict[str, Any]], rows: list[dict[str, str]]) -> None:
     """Print the same one-row-per-case data persisted in the report files."""
     headers = [
         "#",
@@ -733,10 +663,7 @@ def _print_case_performance_table(
             *(str(row.get(name) or "N/A") for name in metric_names),
         ]
         formatted.append(dict(zip(headers, values)))
-    widths = {
-        header: max(len(header), *(len(row[header]) for row in formatted))
-        for header in headers
-    }
+    widths = {header: max(len(header), *(len(row[header]) for row in formatted)) for header in headers}
     print("\nmsprof chunk_local_cumsum case performance")
     print(" | ".join(header.ljust(widths[header]) for header in headers))
     print("-+-".join("-" * widths[header] for header in headers))
@@ -778,21 +705,13 @@ def profile_workloads(args: argparse.Namespace) -> int:
     env = os.environ.copy()
     tla_root = str(Path(tla.__file__).resolve().parents[2])
     current_pythonpath = env.get("PYTHONPATH")
-    env["PYTHONPATH"] = (
-        f"{tla_root}{os.pathsep}{current_pythonpath}"
-        if current_pythonpath
-        else tla_root
-    )
+    env["PYTHONPATH"] = f"{tla_root}{os.pathsep}{current_pythonpath}" if current_pythonpath else tla_root
     print(f"profile_start cases={len(cases)} output={profile_dir}")
     result = subprocess.run(command, cwd=profile_dir, env=env, check=False)
     if result.returncode:
         print(f"profile_failed returncode={result.returncode}")
         return result.returncode
-    report_dir = (
-        Path(args.report_dir).expanduser().resolve()
-        if args.report_dir
-        else profile_dir / "reports"
-    )
+    report_dir = Path(args.report_dir).expanduser().resolve() if args.report_dir else profile_dir / "reports"
     _export_case_reports(profile_dir, cases, report_dir)
     print(f"profile_summary passed={len(cases)}/{len(cases)} prof_dir={profile_dir}")
     return 0
@@ -801,20 +720,12 @@ def profile_workloads(args: argparse.Namespace) -> int:
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("batch", nargs="?", type=int, help="BSND batch size")
-    parser.add_argument(
-        "sequence_length", nargs="?", type=int, help="sequence length T"
-    )
+    parser.add_argument("sequence_length", nargs="?", type=int, help="sequence length T")
     parser.add_argument("heads", nargs="?", type=int, help="number of heads H")
-    parser.add_argument(
-        "dim", nargs="?", type=int, help="feature dimension D, 64 or 128"
-    )
-    parser.add_argument(
-        "device_pos", nargs="?", type=int, default=0, help="NPU device ID (default: 0)"
-    )
+    parser.add_argument("dim", nargs="?", type=int, help="feature dimension D, 64 or 128")
+    parser.add_argument("device_pos", nargs="?", type=int, default=0, help="NPU device ID (default: 0)")
     parser.add_argument("--workload", default=None, help=argparse.SUPPRESS)
-    parser.add_argument(
-        "--case-uuid", "--uuid", default=DEFAULT_UUID, help=argparse.SUPPRESS
-    )
+    parser.add_argument("--case-uuid", "--uuid", default=DEFAULT_UUID, help=argparse.SUPPRESS)
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--run-all-workloads", action="store_true")
     parser.add_argument("--profile-all-workloads", action="store_true")
@@ -829,9 +740,7 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--mode", choices=("bsnd", "tnd"), default="bsnd")
     parser.add_argument("--chunk-size", type=int, default=64)
     parser.add_argument("--dtype", choices=("float16", "bfloat16"), default="float16")
-    parser.add_argument(
-        "--output-dtype", choices=("float16", "float32"), default="float32"
-    )
+    parser.add_argument("--output-dtype", choices=("float16", "float32"), default="float32")
     parser.add_argument("--scale", type=float)
     parser.add_argument("--cu-seqlens", help="TND cumulative lengths, comma-separated")
     return parser
@@ -874,25 +783,15 @@ def main(argv: list[str] | None = None) -> int:
     direct_case = _direct_case(args)
     if args.profile_all_workloads:
         if direct_case is not None:
-            raise ValueError(
-                "--profile-all-workloads cannot be combined with direct parameters"
-            )
+            raise ValueError("--profile-all-workloads cannot be combined with direct parameters")
         return profile_workloads(args)
     if direct_case is not None:
         if args.run_all_workloads:
-            raise ValueError(
-                "direct mode accepts one workload; remove --run-all-workloads"
-            )
+            raise ValueError("direct mode accepts one workload; remove --run-all-workloads")
         return run_validation(args, direct_case["uuid"], manage_runtime=False)
     if args.workload is None:
-        raise ValueError(
-            "provide B T H D [device], or explicitly pass --workload for legacy mode"
-        )
-    uuids = (
-        [case["uuid"] for case in load_cases(args.workload)]
-        if args.run_all_workloads
-        else [args.case_uuid]
-    )
+        raise ValueError("provide B T H D [device], or explicitly pass --workload for legacy mode")
+    uuids = [case["uuid"] for case in load_cases(args.workload)] if args.run_all_workloads else [args.case_uuid]
     results = [run_validation(args, uuid, manage_runtime=False) for uuid in uuids]
     passed = sum(result == 0 for result in results)
     print(f"all_workloads passed={passed}/{len(results)}")

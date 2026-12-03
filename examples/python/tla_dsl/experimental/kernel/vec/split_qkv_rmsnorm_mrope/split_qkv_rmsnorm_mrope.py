@@ -45,9 +45,7 @@ def round_to_even(value, dtype):
     magic = tla.shift_left(scale_exp, 23).bitcast(tla.Float32)
     absolute = magnitude.bitcast(tla.Float32)
     rounded = (absolute + magic) - magic
-    finite_bits = tla.where(
-        tla.cmp(exponent, 143, "ge"), magnitude, rounded.bitcast(tla.Int32)
-    )
+    finite_bits = tla.where(tla.cmp(exponent, 143, "ge"), magnitude, rounded.bitcast(tla.Int32))
     result = tla.bitwise_or(finite_bits, tla.bitwise_and(bits, zeros + -2147483648))
     return result.bitcast(tla.Float32).to(dtype, cast)
 
@@ -85,32 +83,20 @@ def split_qkv_rmsnorm_mrope_kernel(
     nk = hk // gk
     qstride = 2 if gate else 1
     width = (qstride * hq + 2 * hk) * d
-    layout_d = tla.make_layout(
-        tla.make_shape(d), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-    )
+    layout_d = tla.make_layout(tla.make_shape(d), tla.make_stride(1), layoutTag=tla.arch.RowMajor)
     layout_q = tla.make_layout(
         tla.make_shape(gq * d * qstride),
         tla.make_stride(1),
         layoutTag=tla.arch.RowMajor,
     )
-    layout_yq = tla.make_layout(
-        tla.make_shape(gq * d), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-    )
-    layout_yk = tla.make_layout(
-        tla.make_shape(gk * d), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-    )
-    layout_cs = tla.make_layout(
-        tla.make_shape(r), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-    )
+    layout_yq = tla.make_layout(tla.make_shape(gq * d), tla.make_stride(1), layoutTag=tla.arch.RowMajor)
+    layout_yk = tla.make_layout(tla.make_shape(gk * d), tla.make_stride(1), layoutTag=tla.arch.RowMajor)
+    layout_cs = tla.make_layout(tla.make_shape(r), tla.make_stride(1), layoutTag=tla.arch.RowMajor)
     x_storage = tla.allocate(3 * gq * d * qstride, dtype, tla.AddressSpace.ub, 256)
-    layout_w = tla.make_layout(
-        tla.make_shape(2 * d), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-    )
+    layout_w = tla.make_layout(tla.make_shape(2 * d), tla.make_stride(1), layoutTag=tla.arch.RowMajor)
     w = tla.make_tensor(tla.allocate(2 * d, dtype, tla.AddressSpace.ub, 256), layout_w)
     b = tla.make_tensor(tla.allocate(2 * d, dtype, tla.AddressSpace.ub, 256), layout_w)
-    layout_c = tla.make_layout(
-        tla.make_shape(3 * r), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-    )
+    layout_c = tla.make_layout(tla.make_shape(3 * r), tla.make_stride(1), layoutTag=tla.arch.RowMajor)
     c_storage = tla.allocate(3 * 3 * r, dtype, tla.AddressSpace.ub, 256)
     y_storage = tla.allocate(3 * gq * d, dtype, tla.AddressSpace.ub, 256)
     aux_storage = tla.allocate(3 * gq * d, dtype, tla.AddressSpace.ub, 256)
@@ -160,9 +146,7 @@ def split_qkv_rmsnorm_mrope_kernel(
         weights_mutex.unlock(pipe=tla.pipes.VECTOR)
         buffer = 0
         # O(T*(HQ+HK)*D). Groups own disjoint complete heads, including all D lanes.
-        for task in tla.range(
-            tla.arch.block_idx(), tokens * (nq + nk), tla.arch.block_num()
-        ):
+        for task in tla.range(tla.arch.block_idx(), tokens * (nq + nk), tla.arch.block_num()):
             # The slot is released by its final user (MTE3) and by the vector
             # pipe, so one mutex per slot expresses the whole reuse chain.
             mutex = stage0 if buffer == 0 else (stage1 if buffer == 1 else stage2)
@@ -215,11 +199,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                     freq = tla.bitwise_and(lane, tla.full(31, dtype=tla.Int32))
                     swap_index = tla.bitwise_xor(lane, tla.full(32, dtype=tla.Int32))
                     if tla.const_expr(interleaved):
-                        remainder = (
-                            freq
-                            - tla.shift_right(freq * tla.full(171, dtype=tla.Int32), 9)
-                            * 3
-                        )
+                        remainder = freq - tla.shift_right(freq * tla.full(171, dtype=tla.Int32), 9) * 3
                         mh = tla.bitwise_and(
                             tla.cmp(remainder, 1, "eq"),
                             tla.cmp(freq, 3 * sections[1], "lt"),
@@ -234,21 +214,9 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.cmp(freq, sections[0] + sections[1], "lt"),
                         )
                         mw = tla.cmp(freq, sections[0] + sections[1], "ge")
-                    t_axis = (
-                        tla.tile_view(c, tla.make_shape(64), tla.make_coord(0))
-                        .load(unpack)
-                        .to(tla.Float32, cast)
-                    )
-                    h_axis = (
-                        tla.tile_view(c, tla.make_shape(64), tla.make_coord(1))
-                        .load(unpack)
-                        .to(tla.Float32, cast)
-                    )
-                    w_axis = (
-                        tla.tile_view(c, tla.make_shape(64), tla.make_coord(2))
-                        .load(unpack)
-                        .to(tla.Float32, cast)
-                    )
+                    t_axis = tla.tile_view(c, tla.make_shape(64), tla.make_coord(0)).load(unpack).to(tla.Float32, cast)
+                    h_axis = tla.tile_view(c, tla.make_shape(64), tla.make_coord(1)).load(unpack).to(tla.Float32, cast)
+                    w_axis = tla.tile_view(c, tla.make_shape(64), tla.make_coord(2)).load(unpack).to(tla.Float32, cast)
                     ct = tla.gather(t_axis, freq)
                     ch = tla.gather(h_axis, freq)
                     cw = tla.gather(w_axis, freq)
@@ -257,18 +225,12 @@ def split_qkv_rmsnorm_mrope_kernel(
                     sw = tla.gather(w_axis, freq + 32)
                     cosine0 = tla.where(mh, ch, tla.where(mw, cw, ct))
                     sine0 = tla.where(mh, sh, tla.where(mw, sw, st))
-                    sine_signed0 = tla.where(
-                        tla.cmp(lane, 32, "lt"), tla.neg(sine0), sine0
-                    )
+                    sine_signed0 = tla.where(tla.cmp(lane, 32, "lt"), tla.neg(sine0), sine0)
                 else:
                     for trig_part in tla.range_constexpr((r // 2 + 63) // 64):
                         j = tla.arange(trig_part * 64, dtype=tla.Int32)
                         if tla.const_expr(interleaved):
-                            remainder = (
-                                j
-                                - tla.shift_right(j * tla.full(171, dtype=tla.Int32), 9)
-                                * 3
-                            )
+                            remainder = j - tla.shift_right(j * tla.full(171, dtype=tla.Int32), 9) * 3
                             mh = tla.bitwise_and(
                                 tla.cmp(remainder, 1, "eq"),
                                 tla.cmp(j, 3 * sections[1], "lt"),
@@ -305,9 +267,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 c,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (2 * r + trig_part * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((2 * r + trig_part * 64) // min(64, r // 2)),
                             )
                             .load(unpack)
                             .to(tla.Float32, cast)
@@ -316,9 +276,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 c,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (r // 2 + trig_part * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((r // 2 + trig_part * 64) // min(64, r // 2)),
                             )
                             .load(unpack)
                             .to(tla.Float32, cast)
@@ -327,9 +285,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 c,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (r + r // 2 + trig_part * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((r + r // 2 + trig_part * 64) // min(64, r // 2)),
                             )
                             .load(unpack)
                             .to(tla.Float32, cast)
@@ -338,9 +294,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 c,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (2 * r + r // 2 + trig_part * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((2 * r + r // 2 + trig_part * 64) // min(64, r // 2)),
                             )
                             .load(unpack)
                             .to(tla.Float32, cast)
@@ -381,12 +335,8 @@ def split_qkv_rmsnorm_mrope_kernel(
                         tla.ReductionOp.ADD,
                         mask=tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32),
                     )
-                    q0_variance = (
-                        tla.full(q0_total, dtype=tla.Float32) * (1.0 / d) + epsilon
-                    )
-                    q0_inv = tla.div(
-                        tla.full(1.0, dtype=tla.Float32), tla.sqrt(q0_variance)
-                    )
+                    q0_variance = tla.full(q0_total, dtype=tla.Float32) * (1.0 / d) + epsilon
+                    q0_inv = tla.div(tla.full(1.0, dtype=tla.Float32), tla.sqrt(q0_variance))
                     q1_sums = tla.full(0.0, dtype=tla.Float32)
                     for q1_part in tla.range_constexpr(d // 64):
                         q1_v = (
@@ -411,12 +361,8 @@ def split_qkv_rmsnorm_mrope_kernel(
                         tla.ReductionOp.ADD,
                         mask=tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32),
                     )
-                    q1_variance = (
-                        tla.full(q1_total, dtype=tla.Float32) * (1.0 / d) + epsilon
-                    )
-                    q1_inv = tla.div(
-                        tla.full(1.0, dtype=tla.Float32), tla.sqrt(q1_variance)
-                    )
+                    q1_variance = tla.full(q1_total, dtype=tla.Float32) * (1.0 / d) + epsilon
+                    q1_inv = tla.div(tla.full(1.0, dtype=tla.Float32), tla.sqrt(q1_variance))
                     q2_sums = tla.full(0.0, dtype=tla.Float32)
                     for q2_part in tla.range_constexpr(d // 64):
                         q2_v = (
@@ -441,12 +387,8 @@ def split_qkv_rmsnorm_mrope_kernel(
                         tla.ReductionOp.ADD,
                         mask=tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32),
                     )
-                    q2_variance = (
-                        tla.full(q2_total, dtype=tla.Float32) * (1.0 / d) + epsilon
-                    )
-                    q2_inv = tla.div(
-                        tla.full(1.0, dtype=tla.Float32), tla.sqrt(q2_variance)
-                    )
+                    q2_variance = tla.full(q2_total, dtype=tla.Float32) * (1.0 / d) + epsilon
+                    q2_inv = tla.div(tla.full(1.0, dtype=tla.Float32), tla.sqrt(q2_variance))
                     q3_sums = tla.full(0.0, dtype=tla.Float32)
                     for q3_part in tla.range_constexpr(d // 64):
                         q3_v = (
@@ -471,12 +413,8 @@ def split_qkv_rmsnorm_mrope_kernel(
                         tla.ReductionOp.ADD,
                         mask=tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32),
                     )
-                    q3_variance = (
-                        tla.full(q3_total, dtype=tla.Float32) * (1.0 / d) + epsilon
-                    )
-                    q3_inv = tla.div(
-                        tla.full(1.0, dtype=tla.Float32), tla.sqrt(q3_variance)
-                    )
+                    q3_variance = tla.full(q3_total, dtype=tla.Float32) * (1.0 / d) + epsilon
+                    q3_inv = tla.div(tla.full(1.0, dtype=tla.Float32), tla.sqrt(q3_variance))
                     # Tail is normalized once; the rotary prefix stays in FP32 registers.
                     for q0_part in tla.range_constexpr((d - r) // 64):
                         if tla.const_expr(r // 64 + q0_part == 0):
@@ -519,9 +457,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 q0_raw = tla.tile_view(
                                     x,
                                     tla.make_shape(128),
-                                    tla.make_coord(
-                                        ((q0_h1 * 2 + 1) * d) // 128 + q0_cp
-                                    ),
+                                    tla.make_coord(((q0_h1 * 2 + 1) * d) // 128 + q0_cp),
                                 ).load()
                                 tla.tile_view(
                                     aux,
@@ -530,27 +466,23 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 ).store(q0_raw)
                     if tla.const_expr(r == 64):
                         q0_full_weight = (
-                            tla.tile_view(
-                                w, tla.make_shape(64), tla.make_coord(woff // 64)
-                            )
+                            tla.tile_view(w, tla.make_shape(64), tla.make_coord(woff // 64))
                             .load(unpack)
                             .to(tla.Float32, cast)
                         )
                         q0_full_norm = (q0_x0 * q0_inv) * q0_full_weight
                         if tla.const_expr(bias):
                             q0_full_bias = (
-                                tla.tile_view(
-                                    b, tla.make_shape(64), tla.make_coord(woff // 64)
-                                )
+                                tla.tile_view(b, tla.make_shape(64), tla.make_coord(woff // 64))
                                 .load(unpack)
                                 .to(tla.Float32, cast)
                             )
                             q0_full_norm = q0_full_norm + q0_full_bias
                         q0_partner = tla.gather(q0_full_norm, swap_index)
                         q0_full_out = q0_full_norm * cosine0 + q0_partner * sine_signed0
-                        tla.tile_view(
-                            y, tla.make_shape(64), tla.make_coord(q0_h1 * d // 64)
-                        ).store(narrow(q0_full_out, dtype), pack)
+                        tla.tile_view(y, tla.make_shape(64), tla.make_coord(q0_h1 * d // 64)).store(
+                            narrow(q0_full_out, dtype), pack
+                        )
                     else:
                         for q0_rp in tla.range_constexpr((r // 2 + 63) // 64):
                             if tla.const_expr(q0_rp == 0):
@@ -581,10 +513,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (q0_h1 * stride * d + q0_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((q0_h1 * stride * d + q0_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -593,10 +522,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (q0_h1 * stride * d + r // 2 + q0_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((q0_h1 * stride * d + r // 2 + q0_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -605,10 +531,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + q0_rp * 64 // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + q0_rp * 64 // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -617,10 +540,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + (r // 2 + q0_rp * 64) // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + (r // 2 + q0_rp * 64) // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -632,10 +552,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + q0_rp * 64 // min(64, r // 2)
-                                        ),
+                                        tla.make_coord(woff // min(64, r // 2) + q0_rp * 64 // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -645,8 +562,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
                                         tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + (r // 2 + q0_rp * 64) // min(64, r // 2)
+                                            woff // min(64, r // 2) + (r // 2 + q0_rp * 64) // min(64, r // 2)
                                         ),
                                     )
                                     .load(unpack)
@@ -659,16 +575,12 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (q0_h1 * d + q0_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((q0_h1 * d + q0_rp * 64) // min(64, r // 2)),
                             ).store(narrow(q0_left, dtype), pack)
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (q0_h1 * d + r // 2 + q0_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((q0_h1 * d + r // 2 + q0_rp * 64) // min(64, r // 2)),
                             ).store(narrow(q0_right, dtype), pack)
                     # Tail is normalized once; the rotary prefix stays in FP32 registers.
                     for q1_part in tla.range_constexpr((d - r) // 64):
@@ -712,9 +624,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 q1_raw = tla.tile_view(
                                     x,
                                     tla.make_shape(128),
-                                    tla.make_coord(
-                                        ((q1_h1 * 2 + 1) * d) // 128 + q1_cp
-                                    ),
+                                    tla.make_coord(((q1_h1 * 2 + 1) * d) // 128 + q1_cp),
                                 ).load()
                                 tla.tile_view(
                                     aux,
@@ -723,27 +633,23 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 ).store(q1_raw)
                     if tla.const_expr(r == 64):
                         q1_full_weight = (
-                            tla.tile_view(
-                                w, tla.make_shape(64), tla.make_coord(woff // 64)
-                            )
+                            tla.tile_view(w, tla.make_shape(64), tla.make_coord(woff // 64))
                             .load(unpack)
                             .to(tla.Float32, cast)
                         )
                         q1_full_norm = (q1_x0 * q1_inv) * q1_full_weight
                         if tla.const_expr(bias):
                             q1_full_bias = (
-                                tla.tile_view(
-                                    b, tla.make_shape(64), tla.make_coord(woff // 64)
-                                )
+                                tla.tile_view(b, tla.make_shape(64), tla.make_coord(woff // 64))
                                 .load(unpack)
                                 .to(tla.Float32, cast)
                             )
                             q1_full_norm = q1_full_norm + q1_full_bias
                         q1_partner = tla.gather(q1_full_norm, swap_index)
                         q1_full_out = q1_full_norm * cosine0 + q1_partner * sine_signed0
-                        tla.tile_view(
-                            y, tla.make_shape(64), tla.make_coord(q1_h1 * d // 64)
-                        ).store(narrow(q1_full_out, dtype), pack)
+                        tla.tile_view(y, tla.make_shape(64), tla.make_coord(q1_h1 * d // 64)).store(
+                            narrow(q1_full_out, dtype), pack
+                        )
                     else:
                         for q1_rp in tla.range_constexpr((r // 2 + 63) // 64):
                             if tla.const_expr(q1_rp == 0):
@@ -774,10 +680,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (q1_h1 * stride * d + q1_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((q1_h1 * stride * d + q1_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -786,10 +689,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (q1_h1 * stride * d + r // 2 + q1_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((q1_h1 * stride * d + r // 2 + q1_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -798,10 +698,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + q1_rp * 64 // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + q1_rp * 64 // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -810,10 +707,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + (r // 2 + q1_rp * 64) // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + (r // 2 + q1_rp * 64) // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -825,10 +719,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + q1_rp * 64 // min(64, r // 2)
-                                        ),
+                                        tla.make_coord(woff // min(64, r // 2) + q1_rp * 64 // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -838,8 +729,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
                                         tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + (r // 2 + q1_rp * 64) // min(64, r // 2)
+                                            woff // min(64, r // 2) + (r // 2 + q1_rp * 64) // min(64, r // 2)
                                         ),
                                     )
                                     .load(unpack)
@@ -852,16 +742,12 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (q1_h1 * d + q1_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((q1_h1 * d + q1_rp * 64) // min(64, r // 2)),
                             ).store(narrow(q1_left, dtype), pack)
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (q1_h1 * d + r // 2 + q1_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((q1_h1 * d + r // 2 + q1_rp * 64) // min(64, r // 2)),
                             ).store(narrow(q1_right, dtype), pack)
                     # Tail is normalized once; the rotary prefix stays in FP32 registers.
                     for q2_part in tla.range_constexpr((d - r) // 64):
@@ -905,9 +791,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 q2_raw = tla.tile_view(
                                     x,
                                     tla.make_shape(128),
-                                    tla.make_coord(
-                                        ((q2_h1 * 2 + 1) * d) // 128 + q2_cp
-                                    ),
+                                    tla.make_coord(((q2_h1 * 2 + 1) * d) // 128 + q2_cp),
                                 ).load()
                                 tla.tile_view(
                                     aux,
@@ -916,27 +800,23 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 ).store(q2_raw)
                     if tla.const_expr(r == 64):
                         q2_full_weight = (
-                            tla.tile_view(
-                                w, tla.make_shape(64), tla.make_coord(woff // 64)
-                            )
+                            tla.tile_view(w, tla.make_shape(64), tla.make_coord(woff // 64))
                             .load(unpack)
                             .to(tla.Float32, cast)
                         )
                         q2_full_norm = (q2_x0 * q2_inv) * q2_full_weight
                         if tla.const_expr(bias):
                             q2_full_bias = (
-                                tla.tile_view(
-                                    b, tla.make_shape(64), tla.make_coord(woff // 64)
-                                )
+                                tla.tile_view(b, tla.make_shape(64), tla.make_coord(woff // 64))
                                 .load(unpack)
                                 .to(tla.Float32, cast)
                             )
                             q2_full_norm = q2_full_norm + q2_full_bias
                         q2_partner = tla.gather(q2_full_norm, swap_index)
                         q2_full_out = q2_full_norm * cosine0 + q2_partner * sine_signed0
-                        tla.tile_view(
-                            y, tla.make_shape(64), tla.make_coord(q2_h1 * d // 64)
-                        ).store(narrow(q2_full_out, dtype), pack)
+                        tla.tile_view(y, tla.make_shape(64), tla.make_coord(q2_h1 * d // 64)).store(
+                            narrow(q2_full_out, dtype), pack
+                        )
                     else:
                         for q2_rp in tla.range_constexpr((r // 2 + 63) // 64):
                             if tla.const_expr(q2_rp == 0):
@@ -967,10 +847,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (q2_h1 * stride * d + q2_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((q2_h1 * stride * d + q2_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -979,10 +856,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (q2_h1 * stride * d + r // 2 + q2_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((q2_h1 * stride * d + r // 2 + q2_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -991,10 +865,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + q2_rp * 64 // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + q2_rp * 64 // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -1003,10 +874,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + (r // 2 + q2_rp * 64) // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + (r // 2 + q2_rp * 64) // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -1018,10 +886,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + q2_rp * 64 // min(64, r // 2)
-                                        ),
+                                        tla.make_coord(woff // min(64, r // 2) + q2_rp * 64 // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1031,8 +896,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
                                         tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + (r // 2 + q2_rp * 64) // min(64, r // 2)
+                                            woff // min(64, r // 2) + (r // 2 + q2_rp * 64) // min(64, r // 2)
                                         ),
                                     )
                                     .load(unpack)
@@ -1045,16 +909,12 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (q2_h1 * d + q2_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((q2_h1 * d + q2_rp * 64) // min(64, r // 2)),
                             ).store(narrow(q2_left, dtype), pack)
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (q2_h1 * d + r // 2 + q2_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((q2_h1 * d + r // 2 + q2_rp * 64) // min(64, r // 2)),
                             ).store(narrow(q2_right, dtype), pack)
                     # Tail is normalized once; the rotary prefix stays in FP32 registers.
                     for q3_part in tla.range_constexpr((d - r) // 64):
@@ -1098,9 +958,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 q3_raw = tla.tile_view(
                                     x,
                                     tla.make_shape(128),
-                                    tla.make_coord(
-                                        ((q3_h1 * 2 + 1) * d) // 128 + q3_cp
-                                    ),
+                                    tla.make_coord(((q3_h1 * 2 + 1) * d) // 128 + q3_cp),
                                 ).load()
                                 tla.tile_view(
                                     aux,
@@ -1109,27 +967,23 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 ).store(q3_raw)
                     if tla.const_expr(r == 64):
                         q3_full_weight = (
-                            tla.tile_view(
-                                w, tla.make_shape(64), tla.make_coord(woff // 64)
-                            )
+                            tla.tile_view(w, tla.make_shape(64), tla.make_coord(woff // 64))
                             .load(unpack)
                             .to(tla.Float32, cast)
                         )
                         q3_full_norm = (q3_x0 * q3_inv) * q3_full_weight
                         if tla.const_expr(bias):
                             q3_full_bias = (
-                                tla.tile_view(
-                                    b, tla.make_shape(64), tla.make_coord(woff // 64)
-                                )
+                                tla.tile_view(b, tla.make_shape(64), tla.make_coord(woff // 64))
                                 .load(unpack)
                                 .to(tla.Float32, cast)
                             )
                             q3_full_norm = q3_full_norm + q3_full_bias
                         q3_partner = tla.gather(q3_full_norm, swap_index)
                         q3_full_out = q3_full_norm * cosine0 + q3_partner * sine_signed0
-                        tla.tile_view(
-                            y, tla.make_shape(64), tla.make_coord(q3_h1 * d // 64)
-                        ).store(narrow(q3_full_out, dtype), pack)
+                        tla.tile_view(y, tla.make_shape(64), tla.make_coord(q3_h1 * d // 64)).store(
+                            narrow(q3_full_out, dtype), pack
+                        )
                     else:
                         for q3_rp in tla.range_constexpr((r // 2 + 63) // 64):
                             if tla.const_expr(q3_rp == 0):
@@ -1160,10 +1014,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (q3_h1 * stride * d + q3_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((q3_h1 * stride * d + q3_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1172,10 +1023,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (q3_h1 * stride * d + r // 2 + q3_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((q3_h1 * stride * d + r // 2 + q3_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1184,10 +1032,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + q3_rp * 64 // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + q3_rp * 64 // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -1196,10 +1041,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + (r // 2 + q3_rp * 64) // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + (r // 2 + q3_rp * 64) // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -1211,10 +1053,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + q3_rp * 64 // min(64, r // 2)
-                                        ),
+                                        tla.make_coord(woff // min(64, r // 2) + q3_rp * 64 // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1224,8 +1063,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
                                         tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + (r // 2 + q3_rp * 64) // min(64, r // 2)
+                                            woff // min(64, r // 2) + (r // 2 + q3_rp * 64) // min(64, r // 2)
                                         ),
                                     )
                                     .load(unpack)
@@ -1238,16 +1076,12 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (q3_h1 * d + q3_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((q3_h1 * d + q3_rp * 64) // min(64, r // 2)),
                             ).store(narrow(q3_left, dtype), pack)
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (q3_h1 * d + r // 2 + q3_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((q3_h1 * d + r // 2 + q3_rp * 64) // min(64, r // 2)),
                             ).store(narrow(q3_right, dtype), pack)
                 if heads == 2:
                     p0_h1 = 0
@@ -1276,12 +1110,8 @@ def split_qkv_rmsnorm_mrope_kernel(
                         tla.ReductionOp.ADD,
                         mask=tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32),
                     )
-                    p0_variance = (
-                        tla.full(p0_total, dtype=tla.Float32) * (1.0 / d) + epsilon
-                    )
-                    p0_inv = tla.div(
-                        tla.full(1.0, dtype=tla.Float32), tla.sqrt(p0_variance)
-                    )
+                    p0_variance = tla.full(p0_total, dtype=tla.Float32) * (1.0 / d) + epsilon
+                    p0_inv = tla.div(tla.full(1.0, dtype=tla.Float32), tla.sqrt(p0_variance))
                     p1_sums = tla.full(0.0, dtype=tla.Float32)
                     for p1_part in tla.range_constexpr(d // 64):
                         p1_v = (
@@ -1306,12 +1136,8 @@ def split_qkv_rmsnorm_mrope_kernel(
                         tla.ReductionOp.ADD,
                         mask=tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32),
                     )
-                    p1_variance = (
-                        tla.full(p1_total, dtype=tla.Float32) * (1.0 / d) + epsilon
-                    )
-                    p1_inv = tla.div(
-                        tla.full(1.0, dtype=tla.Float32), tla.sqrt(p1_variance)
-                    )
+                    p1_variance = tla.full(p1_total, dtype=tla.Float32) * (1.0 / d) + epsilon
+                    p1_inv = tla.div(tla.full(1.0, dtype=tla.Float32), tla.sqrt(p1_variance))
                     # Tail is normalized once; the rotary prefix stays in FP32 registers.
                     for p0_part in tla.range_constexpr((d - r) // 64):
                         if tla.const_expr(r // 64 + p0_part == 0):
@@ -1354,9 +1180,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 p0_raw = tla.tile_view(
                                     x,
                                     tla.make_shape(128),
-                                    tla.make_coord(
-                                        ((p0_h1 * 2 + 1) * d) // 128 + p0_cp
-                                    ),
+                                    tla.make_coord(((p0_h1 * 2 + 1) * d) // 128 + p0_cp),
                                 ).load()
                                 tla.tile_view(
                                     aux,
@@ -1365,27 +1189,23 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 ).store(p0_raw)
                     if tla.const_expr(r == 64):
                         p0_full_weight = (
-                            tla.tile_view(
-                                w, tla.make_shape(64), tla.make_coord(woff // 64)
-                            )
+                            tla.tile_view(w, tla.make_shape(64), tla.make_coord(woff // 64))
                             .load(unpack)
                             .to(tla.Float32, cast)
                         )
                         p0_full_norm = (p0_x0 * p0_inv) * p0_full_weight
                         if tla.const_expr(bias):
                             p0_full_bias = (
-                                tla.tile_view(
-                                    b, tla.make_shape(64), tla.make_coord(woff // 64)
-                                )
+                                tla.tile_view(b, tla.make_shape(64), tla.make_coord(woff // 64))
                                 .load(unpack)
                                 .to(tla.Float32, cast)
                             )
                             p0_full_norm = p0_full_norm + p0_full_bias
                         p0_partner = tla.gather(p0_full_norm, swap_index)
                         p0_full_out = p0_full_norm * cosine0 + p0_partner * sine_signed0
-                        tla.tile_view(
-                            y, tla.make_shape(64), tla.make_coord(p0_h1 * d // 64)
-                        ).store(narrow(p0_full_out, dtype), pack)
+                        tla.tile_view(y, tla.make_shape(64), tla.make_coord(p0_h1 * d // 64)).store(
+                            narrow(p0_full_out, dtype), pack
+                        )
                     else:
                         for p0_rp in tla.range_constexpr((r // 2 + 63) // 64):
                             if tla.const_expr(p0_rp == 0):
@@ -1416,10 +1236,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (p0_h1 * stride * d + p0_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((p0_h1 * stride * d + p0_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1428,10 +1245,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (p0_h1 * stride * d + r // 2 + p0_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((p0_h1 * stride * d + r // 2 + p0_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1440,10 +1254,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + p0_rp * 64 // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + p0_rp * 64 // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -1452,10 +1263,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + (r // 2 + p0_rp * 64) // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + (r // 2 + p0_rp * 64) // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -1467,10 +1275,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + p0_rp * 64 // min(64, r // 2)
-                                        ),
+                                        tla.make_coord(woff // min(64, r // 2) + p0_rp * 64 // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1480,8 +1285,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
                                         tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + (r // 2 + p0_rp * 64) // min(64, r // 2)
+                                            woff // min(64, r // 2) + (r // 2 + p0_rp * 64) // min(64, r // 2)
                                         ),
                                     )
                                     .load(unpack)
@@ -1494,16 +1298,12 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (p0_h1 * d + p0_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((p0_h1 * d + p0_rp * 64) // min(64, r // 2)),
                             ).store(narrow(p0_left, dtype), pack)
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (p0_h1 * d + r // 2 + p0_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((p0_h1 * d + r // 2 + p0_rp * 64) // min(64, r // 2)),
                             ).store(narrow(p0_right, dtype), pack)
                     # Tail is normalized once; the rotary prefix stays in FP32 registers.
                     for p1_part in tla.range_constexpr((d - r) // 64):
@@ -1547,9 +1347,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 p1_raw = tla.tile_view(
                                     x,
                                     tla.make_shape(128),
-                                    tla.make_coord(
-                                        ((p1_h1 * 2 + 1) * d) // 128 + p1_cp
-                                    ),
+                                    tla.make_coord(((p1_h1 * 2 + 1) * d) // 128 + p1_cp),
                                 ).load()
                                 tla.tile_view(
                                     aux,
@@ -1558,27 +1356,23 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 ).store(p1_raw)
                     if tla.const_expr(r == 64):
                         p1_full_weight = (
-                            tla.tile_view(
-                                w, tla.make_shape(64), tla.make_coord(woff // 64)
-                            )
+                            tla.tile_view(w, tla.make_shape(64), tla.make_coord(woff // 64))
                             .load(unpack)
                             .to(tla.Float32, cast)
                         )
                         p1_full_norm = (p1_x0 * p1_inv) * p1_full_weight
                         if tla.const_expr(bias):
                             p1_full_bias = (
-                                tla.tile_view(
-                                    b, tla.make_shape(64), tla.make_coord(woff // 64)
-                                )
+                                tla.tile_view(b, tla.make_shape(64), tla.make_coord(woff // 64))
                                 .load(unpack)
                                 .to(tla.Float32, cast)
                             )
                             p1_full_norm = p1_full_norm + p1_full_bias
                         p1_partner = tla.gather(p1_full_norm, swap_index)
                         p1_full_out = p1_full_norm * cosine0 + p1_partner * sine_signed0
-                        tla.tile_view(
-                            y, tla.make_shape(64), tla.make_coord(p1_h1 * d // 64)
-                        ).store(narrow(p1_full_out, dtype), pack)
+                        tla.tile_view(y, tla.make_shape(64), tla.make_coord(p1_h1 * d // 64)).store(
+                            narrow(p1_full_out, dtype), pack
+                        )
                     else:
                         for p1_rp in tla.range_constexpr((r // 2 + 63) // 64):
                             if tla.const_expr(p1_rp == 0):
@@ -1609,10 +1403,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (p1_h1 * stride * d + p1_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((p1_h1 * stride * d + p1_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1621,10 +1412,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (p1_h1 * stride * d + r // 2 + p1_rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((p1_h1 * stride * d + r // 2 + p1_rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1633,10 +1421,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + p1_rp * 64 // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + p1_rp * 64 // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -1645,10 +1430,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + (r // 2 + p1_rp * 64) // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + (r // 2 + p1_rp * 64) // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -1660,10 +1442,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + p1_rp * 64 // min(64, r // 2)
-                                        ),
+                                        tla.make_coord(woff // min(64, r // 2) + p1_rp * 64 // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1673,8 +1452,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
                                         tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + (r // 2 + p1_rp * 64) // min(64, r // 2)
+                                            woff // min(64, r // 2) + (r // 2 + p1_rp * 64) // min(64, r // 2)
                                         ),
                                     )
                                     .load(unpack)
@@ -1687,16 +1465,12 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (p1_h1 * d + p1_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((p1_h1 * d + p1_rp * 64) // min(64, r // 2)),
                             ).store(narrow(p1_left, dtype), pack)
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (p1_h1 * d + r // 2 + p1_rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((p1_h1 * d + r // 2 + p1_rp * 64) // min(64, r // 2)),
                             ).store(narrow(p1_right, dtype), pack)
                 if heads == 1:
                     h1 = 0
@@ -1777,27 +1551,23 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 ).store(raw)
                     if tla.const_expr(r == 64):
                         full_weight = (
-                            tla.tile_view(
-                                w, tla.make_shape(64), tla.make_coord(woff // 64)
-                            )
+                            tla.tile_view(w, tla.make_shape(64), tla.make_coord(woff // 64))
                             .load(unpack)
                             .to(tla.Float32, cast)
                         )
                         full_norm = (x0 * inv) * full_weight
                         if tla.const_expr(bias):
                             full_bias = (
-                                tla.tile_view(
-                                    b, tla.make_shape(64), tla.make_coord(woff // 64)
-                                )
+                                tla.tile_view(b, tla.make_shape(64), tla.make_coord(woff // 64))
                                 .load(unpack)
                                 .to(tla.Float32, cast)
                             )
                             full_norm = full_norm + full_bias
                         partner = tla.gather(full_norm, swap_index)
                         full_out = full_norm * cosine0 + partner * sine_signed0
-                        tla.tile_view(
-                            y, tla.make_shape(64), tla.make_coord(h1 * d // 64)
-                        ).store(narrow(full_out, dtype), pack)
+                        tla.tile_view(y, tla.make_shape(64), tla.make_coord(h1 * d // 64)).store(
+                            narrow(full_out, dtype), pack
+                        )
                     else:
                         for rp in tla.range_constexpr((r // 2 + 63) // 64):
                             if tla.const_expr(rp == 0):
@@ -1828,10 +1598,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (h1 * stride * d + rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((h1 * stride * d + rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1840,10 +1607,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         x,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            (h1 * stride * d + r // 2 + rp * 64)
-                                            // min(64, r // 2)
-                                        ),
+                                        tla.make_coord((h1 * stride * d + r // 2 + rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1852,10 +1616,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + rp * 64 // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + rp * 64 // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -1864,10 +1625,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                 tla.tile_view(
                                     w,
                                     tla.make_shape(min(64, r // 2)),
-                                    tla.make_coord(
-                                        woff // min(64, r // 2)
-                                        + (r // 2 + rp * 64) // min(64, r // 2)
-                                    ),
+                                    tla.make_coord(woff // min(64, r // 2) + (r // 2 + rp * 64) // min(64, r // 2)),
                                 )
                                 .load(unpack)
                                 .to(tla.Float32, cast)
@@ -1879,10 +1637,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + rp * 64 // min(64, r // 2)
-                                        ),
+                                        tla.make_coord(woff // min(64, r // 2) + rp * 64 // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1891,10 +1646,7 @@ def split_qkv_rmsnorm_mrope_kernel(
                                     tla.tile_view(
                                         b,
                                         tla.make_shape(min(64, r // 2)),
-                                        tla.make_coord(
-                                            woff // min(64, r // 2)
-                                            + (r // 2 + rp * 64) // min(64, r // 2)
-                                        ),
+                                        tla.make_coord(woff // min(64, r // 2) + (r // 2 + rp * 64) // min(64, r // 2)),
                                     )
                                     .load(unpack)
                                     .to(tla.Float32, cast)
@@ -1911,16 +1663,12 @@ def split_qkv_rmsnorm_mrope_kernel(
                             tla.tile_view(
                                 y,
                                 tla.make_shape(min(64, r // 2)),
-                                tla.make_coord(
-                                    (h1 * d + r // 2 + rp * 64) // min(64, r // 2)
-                                ),
+                                tla.make_coord((h1 * d + r // 2 + rp * 64) // min(64, r // 2)),
                             ).store(narrow(right, dtype), pack)
             mutex.unlock(pipe=tla.pipes.VECTOR)
             mutex.lock(pipe=tla.pipes.MTE3)
             if slot < nq:
-                tla.copy(
-                    tla.make_tensor(pq.ptr + (token * hq + base) * d, layout_yq), y
-                )
+                tla.copy(tla.make_tensor(pq.ptr + (token * hq + base) * d, layout_yq), y)
                 if tla.const_expr(gate):
                     tla.copy(
                         tla.make_tensor(pg.ptr + (token * hq + base) * d, layout_yq),
@@ -1948,9 +1696,7 @@ def split_qkv_rmsnorm_mrope_kernel(
 
 
 def _tla_tensor(tensor):
-    return from_dlpack(
-        tensor.view(-1), layout_tag=tla.arch.RowMajor
-    ).mark_compact_shape_dynamic(0)
+    return from_dlpack(tensor.view(-1), layout_tag=tla.arch.RowMajor).mark_compact_shape_dynamic(0)
 
 
 @lru_cache(maxsize=128)
@@ -1958,9 +1704,7 @@ def _compiled(dtype_name, config, group, device_index):
     # device_index keeps cached executors separate for each device.
     dtype = tla.Float16 if dtype_name == "float16" else tla.BFloat16
     samples = [
-        tla.make_fake_tensor(
-            dtype, (256,), (1,), layout_tag=tla.arch.RowMajor
-        ).mark_compact_shape_dynamic(0)
+        tla.make_fake_tensor(dtype, (256,), (1,), layout_tag=tla.arch.RowMajor).mark_compact_shape_dynamic(0)
         for _ in range(10)
     ]
     return tla.compile(
@@ -2005,12 +1749,7 @@ def _check(
     if not isinstance(eps, (float, int)) or not math.isfinite(eps) or eps <= 0:
         raise ValueError("eps must be finite and positive")
     r = head_size if rope_dim is None else rope_dim
-    if (
-        not isinstance(r, int)
-        or isinstance(r, bool)
-        or not 2 <= r <= head_size
-        or r & (r - 1)
-    ):
+    if not isinstance(r, int) or isinstance(r, bool) or not 2 <= r <= head_size or r & (r - 1):
         raise ValueError("rope_dim must be a power of two in [2, head_size]")
     # SIMD implementation explicitly supports the README workload domain.
     if head_size not in (128, 256) or r not in (64, 128, 256):
@@ -2018,23 +1757,16 @@ def _check(
     if (
         not isinstance(mrope_section, (list, tuple))
         or len(mrope_section) != 3
-        or any(
-            not isinstance(s, int) or isinstance(s, bool) or s < 0
-            for s in mrope_section
-        )
+        or any(not isinstance(s, int) or isinstance(s, bool) or s < 0 for s in mrope_section)
         or 2 * sum(mrope_section) != r
     ):
-        raise ValueError(
-            "mrope_section must be three nonnegative ints summing to rope_dim/2"
-        )
+        raise ValueError("mrope_section must be three nonnegative ints summing to rope_dim/2")
     if not isinstance(qkv, torch.Tensor) or qkv.ndim != 2 or qkv.shape[0] <= 0:
         raise ValueError("qkv must have shape [T>0, packed_size]")
     if qkv.device.type != "npu" or qkv.dtype not in (torch.float16, torch.bfloat16):
         raise ValueError("qkv must be an f16/bf16 Ascend NPU tensor")
     if qkv.device.index != torch.npu.current_device():
-        raise ValueError(
-            "qkv must be on the current Ascend NPU; call torch.npu.set_device first"
-        )
+        raise ValueError("qkv must be on the current Ascend NPU; call torch.npu.set_device first")
     packed = ((2 if has_gate else 1) * num_q_heads + 2 * num_kv_heads) * head_size
     if qkv.shape[1] != packed:
         raise ValueError("qkv packed width does not match configuration")
@@ -2141,10 +1873,7 @@ def run(
         v,
         g if has_gate else q,
     )
-    tasks = t * (
-        num_q_heads // min(num_q_heads, group)
-        + num_kv_heads // min(num_kv_heads, group)
-    )
+    tasks = t * (num_q_heads // min(num_q_heads, group) + num_kv_heads // min(num_kv_heads, group))
     blocks = min(_vector_cores(qkv.device.index), tasks)
     views = tuple(_tla_tensor(tensor) for tensor in tensors)
     artifact(*views, tla.Int32(t), block_num=blocks)

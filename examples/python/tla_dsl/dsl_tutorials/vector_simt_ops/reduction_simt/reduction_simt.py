@@ -22,7 +22,6 @@ function as a second buffer parameter, alongside the GM ones.
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 
 import catlass.tla as tla
 
@@ -40,9 +39,7 @@ _KERNEL_DTYPE = tla.Float32
 def reduction_simt(gm_in: tla.Tensor, gm_out: tla.Tensor) -> None:
     # Shared scratch: one f32 partial per thread, in UB.
     ub_ptr = tla.allocate(THREADS, _KERNEL_DTYPE, tla.AddressSpace.ub, 256)
-    ub_partial = tla.make_tensor(
-        ub_ptr, tla.make_layout(tla.make_shape(THREADS), tla.make_stride(1))
-    )
+    ub_partial = tla.make_tensor(ub_ptr, tla.make_layout(tla.make_shape(THREADS), tla.make_stride(1)))
 
     with tla.vector():
         with tla.vec.func(mode="simt", thread_block_dim=THREADS):
@@ -121,9 +118,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Compile and run the SIMT block reduction."
-    )
+    parser = argparse.ArgumentParser(description="Compile and run the SIMT block reduction.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--atol", type=float, default=1e-3)
     parser.add_argument("--cache-dir", default=None)

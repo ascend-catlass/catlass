@@ -86,9 +86,7 @@ class DirectVectorOpConfig:
     kernel: Any
     all_dtypes: tuple[str, ...]
     operator_specs: Callable[[], dict[str, dict[str, Any]]]
-    set_kernel_config: Callable[
-        [str, str, tuple[int, ...] | None], tuple[type[Any], Any, float | int]
-    ]
+    set_kernel_config: Callable[[str, str, tuple[int, ...] | None], tuple[type[Any], Any, float | int]]
     get_vector_elements: Callable[[], int]
     get_kernel_shape: Callable[[], tuple[int, ...]]
     make_inputs: Callable[[argparse.Namespace, str, Any], tuple[Any, ...]]
@@ -123,9 +121,7 @@ def shape_label(shape: tuple[int, ...]) -> str:
 
 def dtype_config(dtype_name: str, all_dtypes: tuple[str, ...]) -> DTypeSpec:
     if dtype_name not in all_dtypes or dtype_name not in DTYPES:
-        raise SystemExit(
-            f"unsupported dtype={dtype_name!r}; expected one of: {', '.join(all_dtypes)}"
-        )
+        raise SystemExit(f"unsupported dtype={dtype_name!r}; expected one of: {', '.join(all_dtypes)}")
     return DTYPES[dtype_name]
 
 
@@ -163,17 +159,11 @@ def parse_shape(value: str, *, script_name: str) -> tuple[int, ...]:
     try:
         dims = tuple(int(part) for part in text.split("x"))
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            f"invalid shape {value!r}; expected N or AxB"
-        ) from exc
+        raise argparse.ArgumentTypeError(f"invalid shape {value!r}; expected N or AxB") from exc
     if not dims or any(dim <= 0 for dim in dims):
-        raise argparse.ArgumentTypeError(
-            f"shape dimensions must be positive: {value!r}"
-        )
+        raise argparse.ArgumentTypeError(f"shape dimensions must be positive: {value!r}")
     if len(dims) != 1:
-        raise argparse.ArgumentTypeError(
-            f"{script_name} currently supports flat 1D vector shapes only"
-        )
+        raise argparse.ArgumentTypeError(f"{script_name} currently supports flat 1D vector shapes only")
     return dims
 
 
@@ -181,32 +171,23 @@ def _parse_batch_size(value: str) -> int:
     try:
         size = int(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(
-            "batch size must be an integer from 1 to 4"
-        ) from exc
+        raise argparse.ArgumentTypeError("batch size must be an integer from 1 to 4") from exc
     if not 1 <= size <= 4:
         raise argparse.ArgumentTypeError("batch size must be an integer from 1 to 4")
     return size
 
 
-def operation_batches(
-    operations: tuple[str, ...], batch_size: int
-) -> tuple[tuple[str, ...], ...]:
+def operation_batches(operations: tuple[str, ...], batch_size: int) -> tuple[tuple[str, ...], ...]:
     if not 1 <= batch_size <= 4:
         raise ValueError("batch_size must be between 1 and 4")
-    return tuple(
-        operations[start : start + batch_size]
-        for start in range(0, len(operations), batch_size)
-    )
+    return tuple(operations[start : start + batch_size] for start in range(0, len(operations), batch_size))
 
 
 def runtime_kwargs(args: argparse.Namespace) -> dict[str, Any]:
     return {"options": "--npu-arch 3510"}
 
 
-def make_tla_tensor(
-    dev_buf: Any, tla_dtype: type[Any], kernel_shape: tuple[int, ...]
-) -> Any:
+def make_tla_tensor(dev_buf: Any, tla_dtype: type[Any], kernel_shape: tuple[int, ...]) -> Any:
     from catlass.tla.runtime import from_dlpack
 
     kwargs: dict[str, Any] = {
@@ -224,7 +205,7 @@ def require_torch_npu(device_id: int, script_name: str) -> Any:
     except ImportError as exc:
         raise SystemExit(f"{script_name} requires PyTorch.") from exc
     try:
-        import torch_npu
+        import torch_npu  # noqa: F401
     except ImportError as exc:
         raise SystemExit(f"{script_name} requires torch_npu.") from exc
     torch.npu.set_device(device_id)
@@ -239,23 +220,17 @@ class DirectVectorOpHarness:
     def _runtime_kwargs(self, args: argparse.Namespace) -> dict[str, Any]:
         return runtime_kwargs(args)
 
-    def _case_args(
-        self, args: argparse.Namespace, dtype_name: str, shape: tuple[int, ...]
-    ) -> argparse.Namespace:
+    def _case_args(self, args: argparse.Namespace, dtype_name: str, shape: tuple[int, ...]) -> argparse.Namespace:
         case_args = argparse.Namespace(**vars(args))
         case_args.dtype = dtype_name
         case_args.shape = shape
         return case_args
 
-    def _run_single_case(
-        self, args: argparse.Namespace, dtype_name: str, torch: Any
-    ) -> int:
+    def _run_single_case(self, args: argparse.Namespace, dtype_name: str, torch: Any) -> int:
         if self.config.unsupported_case(args.op, dtype_name):
             self.config.print_skip(args.op, dtype_name, args.shape)
             return 0
-        tla_dtype, torch_dt, default_sentinel = self.config.set_kernel_config(
-            args.op, dtype_name, args.shape
-        )
+        tla_dtype, torch_dt, default_sentinel = self.config.set_kernel_config(args.op, dtype_name, args.shape)
         inputs = self.config.make_inputs(args, dtype_name, torch)
         device = "npu"
         sentinel = args.sentinel if args.sentinel is not None else default_sentinel
@@ -272,21 +247,16 @@ class DirectVectorOpHarness:
         expected_outputs = expected if isinstance(expected, tuple) else (expected,)
         if len(expected_outputs) != self.config.output_count:
             raise SystemExit(
-                f"expected() returned {len(expected_outputs)} outputs, "
-                f"but output_count={self.config.output_count}"
+                f"expected() returned {len(expected_outputs)} outputs, but output_count={self.config.output_count}"
             )
 
         # Bind each input with its true buffer extent: kernels whose source is
         # larger than the kernel shape (e.g. stride gather) rely on the origin
         # shape to size the GM->UB copy; tile_view crops views to this extent.
         tla_inputs = tuple(
-            make_tla_tensor(input_tensor, tla_dtype, tuple(input_tensor.shape))
-            for input_tensor in inputs
+            make_tla_tensor(input_tensor, tla_dtype, tuple(input_tensor.shape)) for input_tensor in inputs
         )
-        tla_outputs = tuple(
-            make_tla_tensor(output, tla_dtype, self.config.get_kernel_shape())
-            for output in outputs
-        )
+        tla_outputs = tuple(make_tla_tensor(output, tla_dtype, self.config.get_kernel_shape()) for output in outputs)
 
         artifact = tla.compile(
             self.config.kernel,
@@ -299,9 +269,7 @@ class DirectVectorOpHarness:
         torch.npu.synchronize()
         first_mismatch: dict[str, Any] | None = None
         output_matches = []
-        for output_index, (actual, expected_output) in enumerate(
-            zip(outputs, expected_outputs, strict=True)
-        ):
+        for output_index, (actual, expected_output) in enumerate(zip(outputs, expected_outputs, strict=True)):
             # Compare on CPU: NPU eq lacks u16/u32 (and some other integer dtypes).
             act_c, exp_c = actual.cpu(), expected_output.cpu()
             if dtype_name in self.config.float_dtypes:
@@ -312,9 +280,7 @@ class DirectVectorOpHarness:
             mismatch = expected_match.logical_not().nonzero(as_tuple=False)
             bad = [int(v) for v in mismatch.flatten().tolist()]
             if bad:
-                print(
-                    f"[ALL-MISMATCH] output={output_index} count={len(bad)} indices={bad}"
-                )
+                print(f"[ALL-MISMATCH] output={output_index} count={len(bad)} indices={bad}")
             if first_mismatch is None and mismatch.numel():
                 index = int(mismatch[0].item())
                 first_mismatch = {
@@ -325,8 +291,7 @@ class DirectVectorOpHarness:
                 }
 
         print(
-            f"compile_ok=True host=torch_npu op={args.op} dtype={dtype_name} "
-            f"shape={shape_label(args.shape)} layout=row"
+            f"compile_ok=True host=torch_npu op={args.op} dtype={dtype_name} shape={shape_label(args.shape)} layout=row"
         )
         print(f"kernel.o path={artifact.kernel_binary_path}")
         print("launch_ok=True")
@@ -346,9 +311,7 @@ class DirectVectorOpHarness:
         atol = self.config.operator_specs()[op_name]["default_atol"]
         first_mismatch: dict[str, Any] | None = None
         output_matches = []
-        for output_index, (actual, expected) in enumerate(
-            zip(actual_outputs, expected_outputs, strict=True)
-        ):
+        for output_index, (actual, expected) in enumerate(zip(actual_outputs, expected_outputs, strict=True)):
             # Compare on CPU: NPU eq lacks u16/u32 (and some other integer dtypes).
             act_c, exp_c = actual.cpu(), expected.cpu()
             if dtype_name in self.config.float_dtypes:
@@ -366,8 +329,7 @@ class DirectVectorOpHarness:
                     "expected": exp_c[index].item(),
                 }
         print(
-            f"batch_case op={op_name} dtype={dtype_name} "
-            f"passed={all(output_matches)} first_mismatch={first_mismatch}"
+            f"batch_case op={op_name} dtype={dtype_name} passed={all(output_matches)} first_mismatch={first_mismatch}"
         )
         return first_mismatch is None
 
@@ -412,8 +374,7 @@ class DirectVectorOpHarness:
         tla_dtype, batch_torch_dtype, _ = configure_batch(ops, dtype_name, shape)
         packed_shape = (len(ops) * shape_num_elements(shape),)
         packed_inputs = tuple(
-            torch.cat([inputs[index] for inputs in case_inputs])
-            for index in range(self.config.input_count)
+            torch.cat([inputs[index] for inputs in case_inputs]) for index in range(self.config.input_count)
         )
         # Build on CPU then .to(npu): NPU fill rejects uint fill_value promotion.
         packed_outputs = tuple(
@@ -429,12 +390,8 @@ class DirectVectorOpHarness:
             ).to("npu")
             for _ in range(self.config.output_count)
         )
-        tla_inputs = tuple(
-            make_tla_tensor(value, tla_dtype, packed_shape) for value in packed_inputs
-        )
-        tla_outputs = tuple(
-            make_tla_tensor(value, tla_dtype, packed_shape) for value in packed_outputs
-        )
+        tla_inputs = tuple(make_tla_tensor(value, tla_dtype, packed_shape) for value in packed_inputs)
+        tla_outputs = tuple(make_tla_tensor(value, tla_dtype, packed_shape) for value in packed_outputs)
         artifact = tla.compile(
             batch_kernel,
             *tla_inputs,
@@ -446,20 +403,13 @@ class DirectVectorOpHarness:
 
         extent = shape_num_elements(shape)
         failed = 0
-        for case_index, (op_name, expected_outputs) in enumerate(
-            zip(ops, case_expected, strict=True)
-        ):
+        for case_index, (op_name, expected_outputs) in enumerate(zip(ops, case_expected, strict=True)):
             start = case_index * extent
             end = start + extent
             actual_outputs = tuple(output[start:end] for output in packed_outputs)
-            if not self._verify_batch_case(
-                op_name, dtype_name, actual_outputs, expected_outputs
-            ):
+            if not self._verify_batch_case(op_name, dtype_name, actual_outputs, expected_outputs):
                 failed += 1
-        print(
-            f"batch_kernel_ok={failed == 0} dtype={dtype_name} "
-            f"ops={','.join(ops)} blocks={len(ops)}"
-        )
+        print(f"batch_kernel_ok={failed == 0} dtype={dtype_name} ops={','.join(ops)} blocks={len(ops)}")
         print(f"kernel.o path={artifact.kernel_binary_path}")
         return failed
 
@@ -478,10 +428,7 @@ class DirectVectorOpHarness:
                     self.config.print_skip(op_name, dtype_name, args.shape)
                 else:
                     supported.append(op_name)
-            batches.extend(
-                (dtype_name, ops)
-                for ops in operation_batches(tuple(supported), args.batch_size)
-            )
+            batches.extend((dtype_name, ops) for ops in operation_batches(tuple(supported), args.batch_size))
         if not batches:
             print(f"batch summary: passed=0 failed=0 skipped={skipped} batches=0")
             return 0
@@ -518,37 +465,22 @@ class DirectVectorOpHarness:
                 case_args = self._case_args(args, dtype_name, shape)
                 if self.config.unsupported_case(args.op, dtype_name):
                     skipped += 1
-                    print(
-                        f"===== SKIP {args.op} dtype={dtype_name} "
-                        f"shape={shape_label(shape)} ====="
-                    )
+                    print(f"===== SKIP {args.op} dtype={dtype_name} shape={shape_label(shape)} =====")
                     self.config.print_skip(args.op, dtype_name, shape)
                     continue
-                print(
-                    f"===== START {args.op} dtype={dtype_name} "
-                    f"shape={shape_label(shape)} ====="
-                )
+                print(f"===== START {args.op} dtype={dtype_name} shape={shape_label(shape)} =====")
                 rc = self._run_single_case(case_args, dtype_name, torch)
                 if rc == 0:
                     passed += 1
-                    print(
-                        f"===== PASS {args.op} dtype={dtype_name} "
-                        f"shape={shape_label(shape)} ====="
-                    )
+                    print(f"===== PASS {args.op} dtype={dtype_name} shape={shape_label(shape)} =====")
                 else:
                     failed += 1
-                    print(
-                        f"===== FAIL {args.op} dtype={dtype_name} "
-                        f"shape={shape_label(shape)} rc={rc} ====="
-                    )
+                    print(f"===== FAIL {args.op} dtype={dtype_name} shape={shape_label(shape)} rc={rc} =====")
                     if args.fail_fast:
                         break
             if failed and args.fail_fast:
                 break
-        print(
-            f"{args.op} summary: passed={passed} failed={failed} "
-            f"skipped={skipped} total={total}"
-        )
+        print(f"{args.op} summary: passed={passed} failed={failed} skipped={skipped} total={total}")
         print(f"timing.sweep_total_seconds={time.perf_counter() - start:.6f}")
         return 0 if failed == 0 else 1
 
@@ -578,12 +510,8 @@ class DirectVectorOpHarness:
         )
         parser.add_argument("--device", type=int, default=2)
         parser.add_argument("--block-num", type=int, default=None)
-        default_dtype = (
-            "f32" if "f32" in self.config.all_dtypes else self.config.all_dtypes[0]
-        )
-        parser.add_argument(
-            "--dtype", choices=self.config.all_dtypes, default=default_dtype
-        )
+        default_dtype = "f32" if "f32" in self.config.all_dtypes else self.config.all_dtypes[0]
+        parser.add_argument("--dtype", choices=self.config.all_dtypes, default=default_dtype)
         parser.add_argument(
             "--shape",
             type=lambda value: parse_shape(value, script_name=self.script_name),

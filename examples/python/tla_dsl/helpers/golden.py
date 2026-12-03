@@ -57,14 +57,9 @@ def _compare_hf32(
     matched = diff <= _HF32_ATOL + _HF32_RTOL * expected.abs()
     matched_ratio = matched.float().mean().item()
     max_abs_error = diff.max().item()
-    ulp = torch.finfo(expected.dtype).eps * (
-        2.0 ** torch.floor(torch.log2(expected.abs().max()))
-    )
+    ulp = torch.finfo(expected.dtype).eps * (2.0 ** torch.floor(torch.log2(expected.abs().max())))
     max_abs_error_limit = max(_HF32_MAX_ABS_ERROR_LIMIT, 32.0 * ulp.item())
-    return bool(
-        matched_ratio >= _HF32_REQUIRED_MATCHED_RATIO
-        and max_abs_error <= max_abs_error_limit
-    )
+    return bool(matched_ratio >= _HF32_REQUIRED_MATCHED_RATIO and max_abs_error <= max_abs_error_limit)
 
 
 @overload
@@ -114,12 +109,7 @@ def compare(
         # Single precision standard.
         is_bf16 = result.dtype == torch.bfloat16
         result, expected = result.float(), expected.float()
-        return bool(
-            (
-                (result - expected).abs()
-                <= tolerance(expected, k, bf16=is_bf16, rtol=rtol, floor=floor)
-            ).all()
-        )
+        return bool(((result - expected).abs() <= tolerance(expected, k, bf16=is_bf16, rtol=rtol, floor=floor)).all())
     if result.dtype != expected.dtype:
         raise TypeError("the data type between the golden and the result do not match")
     if result.dtype in (torch.float32, torch.float16, torch.bfloat16):
@@ -173,9 +163,7 @@ class ErrorMetrics:
     small_cnt_ratio: float
 
 
-def _relative_error_stats(
-    value: torch.Tensor, golden: torch.Tensor, eps: float
-) -> tuple[float, float, float]:
+def _relative_error_stats(value: torch.Tensor, golden: torch.Tensor, eps: float) -> tuple[float, float, float]:
     """Return (mare, mere, rmse) of ``value`` against ``golden`` (f64)."""
     if value.numel() == 0:
         # Every sample landed in the other value range. Zeros keep a subset
@@ -191,9 +179,7 @@ def _relative_error_stats(
     )
 
 
-def _metric_ratios(
-    npu: torch.Tensor, cpu: torch.Tensor, ref: torch.Tensor, eps: float
-) -> tuple[float, float, float]:
+def _metric_ratios(npu: torch.Tensor, cpu: torch.Tensor, ref: torch.Tensor, eps: float) -> tuple[float, float, float]:
     """Return the (mare, mere, rmse) ``npu / cpu`` ratios over one subset."""
     mare_c, mere_c, rmse_c = _relative_error_stats(npu, ref, eps)
     mare_cpu, mere_cpu, rmse_cpu = _relative_error_stats(cpu, ref, eps)
@@ -313,15 +299,9 @@ def compute_error_metrics(
 
     # Primary judgement: every sample, all three ratios.
     mare_ratio, mere_ratio, rmse_ratio = _metric_ratios(npu, cpu, ref, eps)
-    ratios_pass = bool(
-        mare_ratio <= mare_threshold
-        and mere_ratio <= mere_threshold
-        and rmse_ratio <= rmse_threshold
-    )
+    ratios_pass = bool(mare_ratio <= mare_threshold and mere_ratio <= mere_threshold and rmse_ratio <= rmse_threshold)
 
-    standard = _small_value_standard(
-        npu_tensor.dtype, small_val_threshold, small_val_error
-    )
+    standard = _small_value_standard(npu_tensor.dtype, small_val_threshold, small_val_error)
     if standard is None:
         # No small-value criterion for this dtype: the ratios decide alone.
         small_cnt_ratio = 0.0
@@ -342,9 +322,7 @@ def compute_error_metrics(
             # returned ratios stay full-sample: overwriting them with the
             # subset's would make a triggered review read as a clean pass.
             large = ref.abs() >= threshold
-            large_mare, large_mere, large_rmse = _metric_ratios(
-                npu[large], cpu[large], ref[large], eps
-            )
+            large_mare, large_mere, large_rmse = _metric_ratios(npu[large], cpu[large], ref[large], eps)
             passed = bool(
                 large_mare <= mare_threshold
                 and large_mere <= mere_threshold

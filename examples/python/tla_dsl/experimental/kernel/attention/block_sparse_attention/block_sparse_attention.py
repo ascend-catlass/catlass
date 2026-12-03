@@ -90,60 +90,54 @@ def block_sparse_attention_kernel(
     pv_ready_0 = tla.cross_flag("pv_ready_0")
     pv_ready_1 = tla.cross_flag("pv_ready_1")
 
-    q_l0a_ready_l1 = tla.flag("q_l0a_ready_l1", tla.pipes.MTE1, tla.pipes.MTE2)
-    q_l1_ready_l0 = tla.flag("q_l1_ready_l0", tla.pipes.MTE2, tla.pipes.MTE1)
+    tla.flag("q_l0a_ready_l1", tla.pipes.MTE1, tla.pipes.MTE2)
+    tla.flag("q_l1_ready_l0", tla.pipes.MTE2, tla.pipes.MTE1)
 
-    k_l0b_ready_l1_0 = tla.flag("k_l0b_ready_l1_0", tla.pipes.MTE1, tla.pipes.MTE2)
-    k_l0b_ready_l1_1 = tla.flag("k_l0b_ready_l1_1", tla.pipes.MTE1, tla.pipes.MTE2)
-    k_l1_ready_l0_0 = tla.flag("k_l1_ready_l0_0", tla.pipes.MTE2, tla.pipes.MTE1)
-    k_l1_ready_l0_1 = tla.flag("k_l1_ready_l0_1", tla.pipes.MTE2, tla.pipes.MTE1)
+    tla.flag("k_l0b_ready_l1_0", tla.pipes.MTE1, tla.pipes.MTE2)
+    tla.flag("k_l0b_ready_l1_1", tla.pipes.MTE1, tla.pipes.MTE2)
+    tla.flag("k_l1_ready_l0_0", tla.pipes.MTE2, tla.pipes.MTE1)
+    tla.flag("k_l1_ready_l0_1", tla.pipes.MTE2, tla.pipes.MTE1)
 
-    mmad_ready_l0a_0 = tla.flag("mmad_ready_l0a_0", tla.pipes.CUBE, tla.pipes.MTE1)
-    mmad_ready_l0a_1 = tla.flag("mmad_ready_l0a_1", tla.pipes.CUBE, tla.pipes.MTE1)
-    l0a_ready_mmad_0 = tla.flag("l0a_ready_mmad_0", tla.pipes.MTE1, tla.pipes.CUBE)
-    l0a_ready_mmad_1 = tla.flag("l0a_ready_mmad_1", tla.pipes.MTE1, tla.pipes.CUBE)
+    tla.flag("mmad_ready_l0a_0", tla.pipes.CUBE, tla.pipes.MTE1)
+    tla.flag("mmad_ready_l0a_1", tla.pipes.CUBE, tla.pipes.MTE1)
+    tla.flag("l0a_ready_mmad_0", tla.pipes.MTE1, tla.pipes.CUBE)
+    tla.flag("l0a_ready_mmad_1", tla.pipes.MTE1, tla.pipes.CUBE)
 
-    mmad_ready_l0b_0 = tla.flag("mmad_ready_l0b_0", tla.pipes.CUBE, tla.pipes.MTE1)
-    mmad_ready_l0b_1 = tla.flag("mmad_ready_l0b_1", tla.pipes.CUBE, tla.pipes.MTE1)
-    l0b_ready_mmad_0 = tla.flag("l0b_ready_mmad_0", tla.pipes.MTE1, tla.pipes.CUBE)
-    l0b_ready_mmad_1 = tla.flag("l0b_ready_mmad_1", tla.pipes.MTE1, tla.pipes.CUBE)
+    tla.flag("mmad_ready_l0b_0", tla.pipes.CUBE, tla.pipes.MTE1)
+    tla.flag("mmad_ready_l0b_1", tla.pipes.CUBE, tla.pipes.MTE1)
+    tla.flag("l0b_ready_mmad_0", tla.pipes.MTE1, tla.pipes.CUBE)
+    tla.flag("l0b_ready_mmad_1", tla.pipes.MTE1, tla.pipes.CUBE)
 
-    fix_ready_mmad_qk_0 = tla.flag("fix_ready_mmad_qk_0", tla.pipes.FIX, tla.pipes.CUBE)
-    fix_ready_mmad_qk_1 = tla.flag("fix_ready_mmad_qk_1", tla.pipes.FIX, tla.pipes.CUBE)
-    mmad_ready_fix_qk_0 = tla.flag("mmad_ready_fix_qk_0", tla.pipes.CUBE, tla.pipes.FIX)
-    mmad_ready_fix_qk_1 = tla.flag("mmad_ready_fix_qk_1", tla.pipes.CUBE, tla.pipes.FIX)
+    tla.flag("fix_ready_mmad_qk_0", tla.pipes.FIX, tla.pipes.CUBE)
+    tla.flag("fix_ready_mmad_qk_1", tla.pipes.FIX, tla.pipes.CUBE)
+    tla.flag("mmad_ready_fix_qk_0", tla.pipes.CUBE, tla.pipes.FIX)
+    tla.flag("mmad_ready_fix_qk_1", tla.pipes.CUBE, tla.pipes.FIX)
 
-    fix_ready_mmad_pv_0 = tla.flag("fix_ready_mmad_pv_0", tla.pipes.FIX, tla.pipes.CUBE)
-    fix_ready_mmad_pv_1 = tla.flag("fix_ready_mmad_pv_1", tla.pipes.FIX, tla.pipes.CUBE)
-    mmad_ready_fix_pv_0 = tla.flag("mmad_ready_fix_pv_0", tla.pipes.CUBE, tla.pipes.FIX)
-    mmad_ready_fix_pv_1 = tla.flag("mmad_ready_fix_pv_1", tla.pipes.CUBE, tla.pipes.FIX)
+    tla.flag("fix_ready_mmad_pv_0", tla.pipes.FIX, tla.pipes.CUBE)
+    tla.flag("fix_ready_mmad_pv_1", tla.pipes.FIX, tla.pipes.CUBE)
+    tla.flag("mmad_ready_fix_pv_0", tla.pipes.CUBE, tla.pipes.FIX)
+    tla.flag("mmad_ready_fix_pv_1", tla.pipes.CUBE, tla.pipes.FIX)
 
-    v_l0b_ready_l1_0 = tla.flag("v_l0b_ready_l1_0", tla.pipes.MTE1, tla.pipes.MTE2)
-    v_l0b_ready_l1_1 = tla.flag("v_l0b_ready_l1_1", tla.pipes.MTE1, tla.pipes.MTE2)
-    v_l1_ready_l0_0 = tla.flag("v_l1_ready_l0_0", tla.pipes.MTE2, tla.pipes.MTE1)
-    v_l1_ready_l0_1 = tla.flag("v_l1_ready_l0_1", tla.pipes.MTE2, tla.pipes.MTE1)
+    tla.flag("v_l0b_ready_l1_0", tla.pipes.MTE1, tla.pipes.MTE2)
+    tla.flag("v_l0b_ready_l1_1", tla.pipes.MTE1, tla.pipes.MTE2)
+    tla.flag("v_l1_ready_l0_0", tla.pipes.MTE2, tla.pipes.MTE1)
+    tla.flag("v_l1_ready_l0_1", tla.pipes.MTE2, tla.pipes.MTE1)
 
     #   V_MTE3(ubSBufId)         EVENT_ID0/1 — softmax V 完 -> 触发 P->L1 MTE3
     #   MTE3_V(ubSBufId + 2)     EVENT_ID2/3 — 上一轮 P->L1 MTE3 完成 -> 本轮 softmax 可动
-    mte3_ready_softmax_0 = tla.flag(
-        "mte3_ready_softmax_0", tla.pipes.MTE3, tla.pipes.VECTOR
-    )
-    mte3_ready_softmax_1 = tla.flag(
-        "mte3_ready_softmax_1", tla.pipes.MTE3, tla.pipes.VECTOR
-    )
-    v_mte3_0 = tla.flag("v_mte3_0", tla.pipes.VECTOR, tla.pipes.MTE3)
-    v_mte3_1 = tla.flag("v_mte3_1", tla.pipes.VECTOR, tla.pipes.MTE3)
+    tla.flag("mte3_ready_softmax_0", tla.pipes.MTE3, tla.pipes.VECTOR)
+    tla.flag("mte3_ready_softmax_1", tla.pipes.MTE3, tla.pipes.VECTOR)
+    tla.flag("v_mte3_0", tla.pipes.VECTOR, tla.pipes.MTE3)
+    tla.flag("v_mte3_1", tla.pipes.VECTOR, tla.pipes.MTE3)
     # mask copy (MTE2->V)
-    mask_copy_end = tla.flag("mask_copy_end", tla.pipes.MTE2, tla.pipes.VECTOR)
+    tla.flag("mask_copy_end", tla.pipes.MTE2, tla.pipes.VECTOR)
     # rescale MTE3→V : 上一轮 O->GM MTE3 完成后本轮 rescale 可动
-    mte3_ready_rescale = tla.flag(
-        "mte3_ready_rescale", tla.pipes.MTE3, tla.pipes.VECTOR
-    )
+    tla.flag("mte3_ready_rescale", tla.pipes.MTE3, tla.pipes.VECTOR)
     # rescale V→MTE3 : cast 写完 ub_out_f16 后才 O->GM MTE3
-    rescale_v_mte3 = tla.flag("rescale_v_mte3", tla.pipes.VECTOR, tla.pipes.MTE3)
+    tla.flag("rescale_v_mte3", tla.pipes.VECTOR, tla.pipes.MTE3)
     if tla.const_expr(return_lse):
-        lse_free = tla.flag("lse_free", tla.pipes.MTE3, tla.pipes.VECTOR)
-        lse_ready = tla.flag("lse_ready", tla.pipes.VECTOR, tla.pipes.MTE3)
+        tla.flag("lse_free", tla.pipes.MTE3, tla.pipes.VECTOR)
+        tla.flag("lse_ready", tla.pipes.VECTOR, tla.pipes.MTE3)
 
     mutex_q_l1 = tla.mutex("bsa_q_l1", id=0)
     mutex_k_l1_0 = tla.mutex("bsa_k_l1_0", id=1)
@@ -169,125 +163,51 @@ def block_sparse_attention_kernel(
     # Q/K/V/O 均为 b16（f16/bf16），中间 S/PV/acc 为 f32
     io_dtype = mem_q.ptr.dtype
 
-    l1_q_ptr = tla.allocate(
-        q_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_k_ping_ptr = tla.allocate(
-        head_dim * kv_block, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_k_pong_ptr = tla.allocate(
-        head_dim * kv_block, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_v_ping_ptr = tla.allocate(
-        kv_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_v_pong_ptr = tla.allocate(
-        kv_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_p_0_ptr = tla.allocate(
-        q_block * kv_block, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_p_1_ptr = tla.allocate(
-        q_block * kv_block, io_dtype, tla.AddressSpace.l1, alignment
-    )
-    l1_p_2_ptr = tla.allocate(
-        q_block * kv_block, io_dtype, tla.AddressSpace.l1, alignment
-    )
+    l1_q_ptr = tla.allocate(q_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_k_ping_ptr = tla.allocate(head_dim * kv_block, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_k_pong_ptr = tla.allocate(head_dim * kv_block, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_v_ping_ptr = tla.allocate(kv_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_v_pong_ptr = tla.allocate(kv_block * head_dim, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_p_0_ptr = tla.allocate(q_block * kv_block, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_p_1_ptr = tla.allocate(q_block * kv_block, io_dtype, tla.AddressSpace.l1, alignment)
+    l1_p_2_ptr = tla.allocate(q_block * kv_block, io_dtype, tla.AddressSpace.l1, alignment)
 
-    l0a_ping_ptr = tla.allocate(
-        l0_half_size // 2, io_dtype, tla.AddressSpace.l0a, alignment
-    )
-    l0a_pong_ptr = tla.allocate(
-        l0_half_size // 2, io_dtype, tla.AddressSpace.l0a, alignment
-    )
-    l0b_ping_ptr = tla.allocate(
-        l0_half_size // 2, io_dtype, tla.AddressSpace.l0b, alignment
-    )
-    l0b_pong_ptr = tla.allocate(
-        l0_half_size // 2, io_dtype, tla.AddressSpace.l0b, alignment
-    )
+    l0a_ping_ptr = tla.allocate(l0_half_size // 2, io_dtype, tla.AddressSpace.l0a, alignment)
+    l0a_pong_ptr = tla.allocate(l0_half_size // 2, io_dtype, tla.AddressSpace.l0a, alignment)
+    l0b_ping_ptr = tla.allocate(l0_half_size // 2, io_dtype, tla.AddressSpace.l0b, alignment)
+    l0b_pong_ptr = tla.allocate(l0_half_size // 2, io_dtype, tla.AddressSpace.l0b, alignment)
 
-    l0_s_ping_ptr = tla.allocate(
-        q_block * kv_block, tla.Float32, tla.AddressSpace.l0c, l0c_alignment
-    )
-    l0_s_pong_ptr = tla.allocate(
-        q_block * kv_block, tla.Float32, tla.AddressSpace.l0c, l0c_alignment
-    )
-    l0_pv_ping_ptr = tla.allocate(
-        q_block * head_dim, tla.Float32, tla.AddressSpace.l0c, l0c_alignment
-    )
-    l0_pv_pong_ptr = tla.allocate(
-        q_block * head_dim, tla.Float32, tla.AddressSpace.l0c, l0c_alignment
-    )
+    l0_s_ping_ptr = tla.allocate(q_block * kv_block, tla.Float32, tla.AddressSpace.l0c, l0c_alignment)
+    l0_s_pong_ptr = tla.allocate(q_block * kv_block, tla.Float32, tla.AddressSpace.l0c, l0c_alignment)
+    l0_pv_ping_ptr = tla.allocate(q_block * head_dim, tla.Float32, tla.AddressSpace.l0c, l0c_alignment)
+    l0_pv_pong_ptr = tla.allocate(q_block * head_dim, tla.Float32, tla.AddressSpace.l0c, l0c_alignment)
 
-    ub_s_ping_ptr = tla.allocate(
-        q_block_sub * kv_block, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_s_pong_ptr = tla.allocate(
-        q_block_sub * kv_block, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_p_f16_ping_ptr = tla.allocate(
-        (q_block_sub + 1) * kv_block, io_dtype, tla.AddressSpace.ub, alignment
-    )
-    ub_p_f16_pong_ptr = tla.allocate(
-        (q_block_sub + 1) * kv_block, io_dtype, tla.AddressSpace.ub, alignment
-    )
-    ub_pv_ping_ptr = tla.allocate(
-        q_block_sub * head_dim, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_pv_pong_ptr = tla.allocate(
-        q_block_sub * head_dim, tla.Float32, tla.AddressSpace.ub, alignment
-    )
+    ub_s_ping_ptr = tla.allocate(q_block_sub * kv_block, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_s_pong_ptr = tla.allocate(q_block_sub * kv_block, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_p_f16_ping_ptr = tla.allocate((q_block_sub + 1) * kv_block, io_dtype, tla.AddressSpace.ub, alignment)
+    ub_p_f16_pong_ptr = tla.allocate((q_block_sub + 1) * kv_block, io_dtype, tla.AddressSpace.ub, alignment)
+    ub_pv_ping_ptr = tla.allocate(q_block_sub * head_dim, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_pv_pong_ptr = tla.allocate(q_block_sub * head_dim, tla.Float32, tla.AddressSpace.ub, alignment)
 
-    ub_acc_ptr = tla.allocate(
-        q_block_sub * head_dim, tla.Float32, tla.AddressSpace.ub, alignment
-    )
+    ub_acc_ptr = tla.allocate(q_block_sub * head_dim, tla.Float32, tla.AddressSpace.ub, alignment)
     ub_out_f16_ptr = tla.recast_ptr(ub_acc_ptr, dtype=io_dtype)
 
-    ub_now_max_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
+    ub_now_max_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
     if tla.const_expr(return_lse):
         # Packed TND needs one 32-byte-aligned UB row for each scalar DMA block.
-        ub_lse_ptr = tla.allocate(
-            q_block_sub * 9, tla.Float32, tla.AddressSpace.ub, alignment
-        )
-    ub_last_max_0_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_last_max_1_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_last_max_2_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_sum_0_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_sum_1_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_sum_2_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_tmp_ptr = tla.allocate(
-        2 * vl_float_ele, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_mask_ptr = tla.allocate(
-        q_block_sub * kv_block, tla.Int8, tla.AddressSpace.ub, alignment
-    )
-    ub_exp_sum_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_exp_max_0_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_exp_max_1_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_exp_max_2_ptr = tla.allocate(
-        q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment
-    )
+        ub_lse_ptr = tla.allocate(q_block_sub * 9, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_last_max_0_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_last_max_1_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_last_max_2_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_sum_0_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_sum_1_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_sum_2_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_tmp_ptr = tla.allocate(2 * vl_float_ele, tla.Float32, tla.AddressSpace.ub, alignment)
+    tla.allocate(q_block_sub * kv_block, tla.Int8, tla.AddressSpace.ub, alignment)
+    ub_exp_sum_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_exp_max_0_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_exp_max_1_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_exp_max_2_ptr = tla.allocate(q_block_sub, tla.Float32, tla.AddressSpace.ub, alignment)
 
     cast_trait_zero = tla.params.CastParams(
         reg_slot=tla.params.RegSlot.ZERO,
@@ -306,11 +226,7 @@ def block_sparse_attention_kernel(
         tla.cross_core_set_flag(sm_ready_mm2_2, tla.pipes.MTE1)
 
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         tla.cross_core_set_flag(qk_ready_0, tla.pipes.VECTOR)
         tla.cross_core_set_flag(qk_ready_1, tla.pipes.VECTOR)
 
@@ -390,9 +306,7 @@ def block_sparse_attention_kernel(
         mask_head_idx = c0
         if mask_heads != 1:
             mask_head_idx = head_idx
-        mask_row = (
-            batch_idx * mask_heads + mask_head_idx
-        ) * q_block_count + q_block_idx
+        mask_row = (batch_idx * mask_heads + mask_head_idx) * q_block_count + q_block_idx
 
         q_tile_size = tla.as_numeric(q_block)
         q_remaining = q_length - q_block_idx * q_block
@@ -409,14 +323,14 @@ def block_sparse_attention_kernel(
             q_base = q_sequence_start * q_token_stride + head_idx * head_dim
             k_base = kv_sequence_start * kv_token_stride + kv_head_idx * head_dim
 
-        mem_q_block = tla.make_tensor(
+        tla.make_tensor(
             mem_q.ptr + q_base,
             tla.make_layout(
                 tla.make_shape(q_length, head_dim),
                 tla.make_stride(q_token_stride, 1),
             ),
         )
-        mem_k_block = tla.make_tensor(
+        tla.make_tensor(
             mem_k.ptr + k_base,
             tla.make_layout(
                 tla.make_shape(head_dim, kv_length),
@@ -451,9 +365,7 @@ def block_sparse_attention_kernel(
             mutex_q_l1.unlock(pipe=tla.pipes.MTE2)
             mutex_q_l1.lock(pipe=tla.pipes.MTE1)
 
-        pipeline_drain = (
-            pre_launch if task + tla.arch.block_num() >= total_tasks else c0
-        )
+        pipeline_drain = pre_launch if task + tla.arch.block_num() >= total_tasks else c0
         for kv_iter in tla.range(c0, selected_block_count + pipeline_drain, c1):
             pipeline_iter = pipeline_iter + c1
             stage_2_sparse_block = stage_1_sparse_block
@@ -494,14 +406,8 @@ def block_sparse_attention_kernel(
                 stage_0_kv_tile_size = kv_tile_size
 
                 # L0A/L0B ping/pong flag
-                prefixSumL0AStages = (
-                    qk_stage_count * mm1_l0a_total_stages
-                    + pv_stage_count * mm2_l0a_total_stages
-                )
-                prefixSumL0BStages = (
-                    qk_stage_count * mm1_l0b_total_stages
-                    + pv_stage_count * mm2_l0b_total_stages
-                )
+                prefixSumL0AStages = qk_stage_count * mm1_l0a_total_stages + pv_stage_count * mm2_l0a_total_stages
+                prefixSumL0BStages = qk_stage_count * mm1_l0b_total_stages + pv_stage_count * mm2_l0b_total_stages
 
                 with tla.cube():
                     l1_k_ptr = l1_k_ping_ptr if l1BBufId == c0 else l1_k_pong_ptr
@@ -509,9 +415,7 @@ def block_sparse_attention_kernel(
                     ub_s_ptr = ub_s_ping_ptr if ubSBufId == c0 else ub_s_pong_ptr
 
                     k_gm = tla.make_tensor(
-                        mem_k.ptr
-                        + k_base
-                        + sparse_kv_block * kv_block * kv_token_stride,
+                        mem_k.ptr + k_base + sparse_kv_block * kv_block * kv_token_stride,
                         tla.make_layout(
                             tla.make_shape(head_dim, kv_tile_size),
                             tla.make_stride(1, kv_token_stride),
@@ -541,9 +445,7 @@ def block_sparse_attention_kernel(
                             layoutTag=tla.arch.ColumnMajor,
                         ),
                     )
-                    l1_k = tla.make_tensor_like(
-                        l1_k_ptr, l1_k_ref, layoutTag=tla.arch.nZ
-                    )
+                    l1_k = tla.make_tensor_like(l1_k_ptr, l1_k_ref, layoutTag=tla.arch.nZ)
                     l1_k_valid = tla.tile_view(
                         l1_k,
                         tla.make_shape(head_dim, kv_tile_size),
@@ -558,9 +460,7 @@ def block_sparse_attention_kernel(
                             tla.make_stride(kv_block, 1),
                         ),
                     )
-                    l0c_s = tla.make_tensor_like(
-                        l0_s_ptr, l0c_s_ref, tla.arch.L0Clayout
-                    )
+                    l0c_s = tla.make_tensor_like(l0_s_ptr, l0c_s_ref, tla.arch.L0Clayout)
                     s_ub = tla.make_tensor(
                         ub_s_ptr,
                         tla.make_layout(
@@ -652,9 +552,7 @@ def block_sparse_attention_kernel(
                     tla.copy(
                         ub_s_fix,
                         l0c_s,
-                        tla.params.CopyL0C2DstParams(
-                            l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                        ),
+                        tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                     )
                     if l0CBufId == c0:
                         mutex_l0c_qk_0.unlock(pipe=tla.pipes.FIX)
@@ -678,7 +576,6 @@ def block_sparse_attention_kernel(
                         mutex_s_ub_1.lock(pipe=tla.pipes.VECTOR)
 
                     vec_idx = tla.arch.sub_block_idx()
-                    update = kv_iter != c0
 
                     # SPLIT_M transfers the fixed 128-row tile in 64-row halves,
                     # even when the logical query tail contains fewer rows.
@@ -690,9 +587,7 @@ def block_sparse_attention_kernel(
                         q_tile_size_sub = tla.as_numeric(c0)
 
                     ub_s_ptr = ub_s_ping_ptr if ubSBufId == c0 else ub_s_pong_ptr
-                    ub_p_f16_ptr = (
-                        ub_p_f16_ping_ptr if ubSBufId == c0 else ub_p_f16_pong_ptr
-                    )
+                    ub_p_f16_ptr = ub_p_f16_ping_ptr if ubSBufId == c0 else ub_p_f16_pong_ptr
                     l1_p_ptr_qk = l1_p_0_ptr
                     if l1PBufId_qk == c0:
                         l1_p_ptr_qk = l1_p_0_ptr
@@ -718,33 +613,23 @@ def block_sparse_attention_kernel(
 
                     ub_now_max = tla.make_tensor(
                         ub_now_max_ptr,
-                        tla.make_layout(
-                            tla.make_shape(q_tile_size_sub), tla.make_stride(1)
-                        ),
+                        tla.make_layout(tla.make_shape(q_tile_size_sub), tla.make_stride(1)),
                     )
                     ub_last_max = tla.make_tensor(
                         ub_last_max_ptr,
-                        tla.make_layout(
-                            tla.make_shape(q_tile_size_sub), tla.make_stride(1)
-                        ),
+                        tla.make_layout(tla.make_shape(q_tile_size_sub), tla.make_stride(1)),
                     )
                     ub_sum = tla.make_tensor(
                         ub_sum_ptr,
-                        tla.make_layout(
-                            tla.make_shape(q_tile_size_sub), tla.make_stride(1)
-                        ),
+                        tla.make_layout(tla.make_shape(q_tile_size_sub), tla.make_stride(1)),
                     )
                     ub_exp_sum = tla.make_tensor(
                         ub_exp_sum_ptr,
-                        tla.make_layout(
-                            tla.make_shape(q_tile_size_sub), tla.make_stride(1)
-                        ),
+                        tla.make_layout(tla.make_shape(q_tile_size_sub), tla.make_stride(1)),
                     )
                     ub_exp_max_qk = tla.make_tensor(
                         ub_exp_max_ptr_qk,
-                        tla.make_layout(
-                            tla.make_shape(q_tile_size_sub), tla.make_stride(1)
-                        ),
+                        tla.make_layout(tla.make_shape(q_tile_size_sub), tla.make_stride(1)),
                     )
                     # P UB layout: RowMajor (65, 128), zN
                     ub_p_f16 = tla.make_tensor(
@@ -754,35 +639,25 @@ def block_sparse_attention_kernel(
                             tla.make_stride(kv_block, 1),
                         ),
                     )
-                    ub_p_zN_full = tla.make_tensor_like(
-                        ub_p_f16_ptr, ub_p_f16, tla.arch.zNUnAlign
-                    )
+                    ub_p_zN_full = tla.make_tensor_like(ub_p_f16_ptr, ub_p_f16, tla.arch.zNUnAlign)
                     ub_p_zN = tla.tile_view(
                         ub_p_zN_full,
                         tla.make_shape(q_tile_size_sub, kv_tile_size),
                         tla.make_coord(c0, c0),
                     )
-                    ub_tmp = tla.make_tensor(
+                    tla.make_tensor(
                         ub_tmp_ptr,
-                        tla.make_layout(
-                            tla.make_shape(2 * vl_float_ele), tla.make_stride(1)
-                        ),
+                        tla.make_layout(tla.make_shape(2 * vl_float_ele), tla.make_stride(1)),
                     )
 
                     tailN = (kv_tile_size - 1) % vl_float_ele + 1
                     if kv_iter == c0:
                         if kv_tile_size > vl_float_ele:
                             with tla.vec.func(mode="simd"):
-                                pregFull = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=tla.Float32
-                                )
-                                preg_all_b16 = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=io_dtype
-                                )
-                                one_mask = tla.update_mask(1, dtype=tla.Float32)[0]
-                                mask_tail_n = tla.update_mask(tailN, dtype=tla.Float32)[
-                                    0
-                                ]
+                                pregFull = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                                preg_all_b16 = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
+                                tla.update_mask(1, dtype=tla.Float32)[0]
+                                mask_tail_n = tla.update_mask(tailN, dtype=tla.Float32)[0]
                                 min_reg = tla.full(min_value, dtype=tla.Float32)
                                 for i0 in tla.range(q_tile_size_sub):
                                     ub_s_i0_p1 = tla.tile_view(
@@ -797,23 +672,13 @@ def block_sparse_attention_kernel(
                                     )
                                     ub_s_reg0_p1 = ub_s_i0_p1.load()
                                     ub_s_reg1_p1 = ub_s_i1_p1.load()
-                                    ub_s_reg0_p1 = tla.mul(
-                                        ub_s_reg0_p1, softmax_scale, mask=pregFull
-                                    )
-                                    ub_s_reg1_p1 = tla.mul(
-                                        ub_s_reg1_p1, softmax_scale, mask=pregFull
-                                    )
-                                    ub_s_reg1_p1 = tla.where(
-                                        mask_tail_n, ub_s_reg1_p1, min_reg
-                                    )
+                                    ub_s_reg0_p1 = tla.mul(ub_s_reg0_p1, softmax_scale, mask=pregFull)
+                                    ub_s_reg1_p1 = tla.mul(ub_s_reg1_p1, softmax_scale, mask=pregFull)
+                                    ub_s_reg1_p1 = tla.where(mask_tail_n, ub_s_reg1_p1, min_reg)
                                     ub_s_i0_p1.store(ub_s_reg0_p1, mask=pregFull)
                                     ub_s_i1_p1.store(ub_s_reg1_p1, mask=pregFull)
-                                    tmp_reg_p1 = tla.max(
-                                        ub_s_reg0_p1, ub_s_reg1_p1, mask=pregFull
-                                    )
-                                    max_reg_p1 = tmp_reg_p1.reduce(
-                                        tla.ReductionOp.MAX, mask=pregFull
-                                    )
+                                    tmp_reg_p1 = tla.max(ub_s_reg0_p1, ub_s_reg1_p1, mask=pregFull)
+                                    max_reg_p1 = tmp_reg_p1.reduce(tla.ReductionOp.MAX, mask=pregFull)
                                     ub_max_dst_p1 = tla.tile_view(
                                         ub_now_max,
                                         tla.make_shape(1),
@@ -834,9 +699,7 @@ def block_sparse_attention_kernel(
                                         tla.make_coord(i2),
                                     )
                                     max_reg_p2 = ub_now_max_i_p2.load(
-                                        params=tla.params.NormalLoadParams(
-                                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                        )
+                                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                     )
                                     ub_s_row_p2 = tla.tile_view(
                                         ub_s,
@@ -856,28 +719,16 @@ def block_sparse_attention_kernel(
                                         tla.sub(s_even_p2, max_reg_p2, mask=pregFull),
                                         mask=pregFull,
                                     )
-                                    tmp_reg_p2 = tla.add(
-                                        exp_odd_p2, exp_even_p2, mask=pregFull
-                                    )
-                                    block_sum_p2 = tmp_reg_p2.reduce(
-                                        tla.ReductionOp.ADD, mask=pregFull
-                                    )
-                                    ub_sum_i_p2 = tla.tile_view(
-                                        ub_sum, tla.make_shape(1), tla.make_coord(i2)
-                                    )
+                                    tmp_reg_p2 = tla.add(exp_odd_p2, exp_even_p2, mask=pregFull)
+                                    block_sum_p2 = tmp_reg_p2.reduce(tla.ReductionOp.ADD, mask=pregFull)
+                                    ub_sum_i_p2 = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(i2))
                                     ub_sum_i_p2.store(
                                         block_sum_p2,
                                         params=tla.params.UnalignStoreParams(),
                                     )
-                                    p_even_p2 = exp_even_p2.to(
-                                        io_dtype, cast_trait_one, mask=pregFull
-                                    )
-                                    p_odd_p2 = exp_odd_p2.to(
-                                        io_dtype, cast_trait_zero, mask=pregFull
-                                    )
-                                    p_zn_p2 = tla.bitwise_or(
-                                        p_even_p2, p_odd_p2, mask=preg_all_b16
-                                    )
+                                    p_even_p2 = exp_even_p2.to(io_dtype, cast_trait_one, mask=pregFull)
+                                    p_odd_p2 = exp_odd_p2.to(io_dtype, cast_trait_zero, mask=pregFull)
+                                    p_zn_p2 = tla.bitwise_or(p_even_p2, p_odd_p2, mask=preg_all_b16)
                                     ub_p_zn_i0_p2 = tla.tile_view(
                                         ub_p_zN,
                                         tla.make_shape(1, 2 * vl_float_ele),
@@ -885,23 +736,15 @@ def block_sparse_attention_kernel(
                                     )
                                     ub_p_zn_i0_p2.store(
                                         p_zn_p2,
-                                        params=tla.params.BlockStoreParams(
-                                            block_stride=q_block_sub + 1
-                                        ),
+                                        params=tla.params.BlockStoreParams(block_stride=q_block_sub + 1),
                                         mask=preg_all_b16,
                                     )
                         else:
                             with tla.vec.func(mode="simd"):
-                                pregFull = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=tla.Float32
-                                )
-                                preg_all_b16 = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=io_dtype
-                                )
-                                one_mask = tla.update_mask(1, dtype=tla.Float32)[0]
-                                mask_tail_n = tla.update_mask(tailN, dtype=tla.Float32)[
-                                    0
-                                ]
+                                pregFull = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                                preg_all_b16 = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
+                                tla.update_mask(1, dtype=tla.Float32)[0]
+                                mask_tail_n = tla.update_mask(tailN, dtype=tla.Float32)[0]
                                 min_reg = tla.full(min_value, dtype=tla.Float32)
                                 for i0 in tla.range(q_tile_size_sub):
                                     ub_s_i0_p1 = tla.tile_view(
@@ -910,16 +753,10 @@ def block_sparse_attention_kernel(
                                         tla.make_coord(i0, c0),
                                     )
                                     ub_s_reg0_p1 = ub_s_i0_p1.load()
-                                    ub_s_reg0_p1 = tla.mul(
-                                        ub_s_reg0_p1, softmax_scale, mask=pregFull
-                                    )
-                                    ub_s_reg0_p1 = tla.where(
-                                        mask_tail_n, ub_s_reg0_p1, min_reg
-                                    )
+                                    ub_s_reg0_p1 = tla.mul(ub_s_reg0_p1, softmax_scale, mask=pregFull)
+                                    ub_s_reg0_p1 = tla.where(mask_tail_n, ub_s_reg0_p1, min_reg)
                                     ub_s_i0_p1.store(ub_s_reg0_p1, mask=pregFull)
-                                    max_reg_p1 = ub_s_reg0_p1.reduce(
-                                        tla.ReductionOp.MAX, mask=pregFull
-                                    )
+                                    max_reg_p1 = ub_s_reg0_p1.reduce(tla.ReductionOp.MAX, mask=pregFull)
                                     ub_max_dst_p1 = tla.tile_view(
                                         ub_now_max,
                                         tla.make_shape(1),
@@ -940,9 +777,7 @@ def block_sparse_attention_kernel(
                                         tla.make_coord(i2),
                                     )
                                     max_reg_p2 = ub_now_max_i_p2.load(
-                                        params=tla.params.NormalLoadParams(
-                                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                        )
+                                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                     )
                                     ub_s_i0_p2 = tla.tile_view(
                                         ub_s,
@@ -951,28 +786,18 @@ def block_sparse_attention_kernel(
                                     )
                                     ub_s_reg0_p2 = ub_s_i0_p2.load()
                                     exp_reg0_p2 = tla.exp(
-                                        tla.sub(
-                                            ub_s_reg0_p2, max_reg_p2, mask=pregFull
-                                        ),
+                                        tla.sub(ub_s_reg0_p2, max_reg_p2, mask=pregFull),
                                         mask=pregFull,
                                     )
-                                    block_sum_p2 = exp_reg0_p2.reduce(
-                                        tla.ReductionOp.ADD, mask=pregFull
-                                    )
-                                    ub_sum_i_p2 = tla.tile_view(
-                                        ub_sum, tla.make_shape(1), tla.make_coord(i2)
-                                    )
+                                    block_sum_p2 = exp_reg0_p2.reduce(tla.ReductionOp.ADD, mask=pregFull)
+                                    ub_sum_i_p2 = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(i2))
                                     ub_sum_i_p2.store(
                                         block_sum_p2,
                                         params=tla.params.UnalignStoreParams(),
                                     )
-                                    p_reg0_p2 = exp_reg0_p2.to(
-                                        io_dtype, cast_trait_zero, mask=pregFull
-                                    )
+                                    p_reg0_p2 = exp_reg0_p2.to(io_dtype, cast_trait_zero, mask=pregFull)
                                     # PV consumes all 128 lanes; the upper 64 are padding.
-                                    r0_qk_p2, _ = tla.deinterleave(
-                                        p_reg0_p2, tla.full(0, dtype=io_dtype)
-                                    )
+                                    r0_qk_p2, _ = tla.deinterleave(p_reg0_p2, tla.full(0, dtype=io_dtype))
                                     ub_p_zn_i0_p2 = tla.tile_view(
                                         ub_p_zN,
                                         tla.make_shape(1, 2 * vl_float_ele),
@@ -980,24 +805,16 @@ def block_sparse_attention_kernel(
                                     )
                                     ub_p_zn_i0_p2.store(
                                         r0_qk_p2,
-                                        params=tla.params.BlockStoreParams(
-                                            block_stride=q_block_sub + 1
-                                        ),
+                                        params=tla.params.BlockStoreParams(block_stride=q_block_sub + 1),
                                         mask=preg_all_b16,
                                     )
                     else:
                         if kv_tile_size > vl_float_ele:
                             with tla.vec.func(mode="simd"):
-                                pregFull = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=tla.Float32
-                                )
-                                preg_all_b16 = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=io_dtype
-                                )
-                                one_mask = tla.update_mask(1, dtype=tla.Float32)[0]
-                                mask_tail_n = tla.update_mask(tailN, dtype=tla.Float32)[
-                                    0
-                                ]
+                                pregFull = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                                preg_all_b16 = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
+                                tla.update_mask(1, dtype=tla.Float32)[0]
+                                mask_tail_n = tla.update_mask(tailN, dtype=tla.Float32)[0]
                                 min_reg = tla.full(min_value, dtype=tla.Float32)
                                 for i0 in tla.range(q_tile_size_sub):
                                     ub_s_i0_p1 = tla.tile_view(
@@ -1012,23 +829,13 @@ def block_sparse_attention_kernel(
                                     )
                                     ub_s_reg0_p1 = ub_s_i0_p1.load()
                                     ub_s_reg1_p1 = ub_s_i1_p1.load()
-                                    ub_s_reg0_p1 = tla.mul(
-                                        ub_s_reg0_p1, softmax_scale, mask=pregFull
-                                    )
-                                    ub_s_reg1_p1 = tla.mul(
-                                        ub_s_reg1_p1, softmax_scale, mask=pregFull
-                                    )
-                                    ub_s_reg1_p1 = tla.where(
-                                        mask_tail_n, ub_s_reg1_p1, min_reg
-                                    )
+                                    ub_s_reg0_p1 = tla.mul(ub_s_reg0_p1, softmax_scale, mask=pregFull)
+                                    ub_s_reg1_p1 = tla.mul(ub_s_reg1_p1, softmax_scale, mask=pregFull)
+                                    ub_s_reg1_p1 = tla.where(mask_tail_n, ub_s_reg1_p1, min_reg)
                                     ub_s_i0_p1.store(ub_s_reg0_p1, mask=pregFull)
                                     ub_s_i1_p1.store(ub_s_reg1_p1, mask=pregFull)
-                                    tmp_reg_p1 = tla.max(
-                                        ub_s_reg0_p1, ub_s_reg1_p1, mask=pregFull
-                                    )
-                                    max_reg_p1 = tmp_reg_p1.reduce(
-                                        tla.ReductionOp.MAX, mask=pregFull
-                                    )
+                                    tmp_reg_p1 = tla.max(ub_s_reg0_p1, ub_s_reg1_p1, mask=pregFull)
+                                    max_reg_p1 = tmp_reg_p1.reduce(tla.ReductionOp.MAX, mask=pregFull)
                                     ub_max_dst_p1 = tla.tile_view(
                                         ub_last_max,
                                         tla.make_shape(1),
@@ -1062,15 +869,9 @@ def block_sparse_attention_kernel(
                                     tla.make_shape(vl_float_ele),
                                     tla.make_coord(0),
                                 )
-                                now_max_vu = (
-                                    ub_now_max_vu.load()
-                                )  # 旧 global max（上一轮存入）
-                                blk_max_vu = (
-                                    ub_last_max_vu.load()
-                                )  # 本块 max（i0 存入）
-                                global_max_vu = tla.max(
-                                    now_max_vu, blk_max_vu, mask=pregFull
-                                )
+                                now_max_vu = ub_now_max_vu.load()  # 旧 global max（上一轮存入）
+                                blk_max_vu = ub_last_max_vu.load()  # 本块 max（i0 存入）
+                                global_max_vu = tla.max(now_max_vu, blk_max_vu, mask=pregFull)
                                 dm_vu = tla.exp(
                                     tla.sub(now_max_vu, global_max_vu, mask=pregFull),
                                     mask=pregFull,
@@ -1090,9 +891,7 @@ def block_sparse_attention_kernel(
                                         tla.make_coord(i2),
                                     )
                                     max_reg_p2 = ub_now_max_i_p2.load(
-                                        params=tla.params.NormalLoadParams(
-                                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                        )
+                                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                     )
                                     ub_s_row_p2 = tla.tile_view(
                                         ub_s,
@@ -1112,12 +911,8 @@ def block_sparse_attention_kernel(
                                         tla.sub(s_even_p2, max_reg_p2, mask=pregFull),
                                         mask=pregFull,
                                     )
-                                    tmp_reg_p2 = tla.add(
-                                        exp_odd_p2, exp_even_p2, mask=pregFull
-                                    )
-                                    block_sum_p2 = tmp_reg_p2.reduce(
-                                        tla.ReductionOp.ADD, mask=pregFull
-                                    )
+                                    tmp_reg_p2 = tla.add(exp_odd_p2, exp_even_p2, mask=pregFull)
+                                    block_sum_p2 = tmp_reg_p2.reduce(tla.ReductionOp.ADD, mask=pregFull)
                                     ub_exp_sum_i_p2 = tla.tile_view(
                                         ub_exp_sum,
                                         tla.make_shape(1),
@@ -1127,15 +922,9 @@ def block_sparse_attention_kernel(
                                         block_sum_p2,
                                         params=tla.params.UnalignStoreParams(),
                                     )
-                                    p_even_p2 = exp_even_p2.to(
-                                        io_dtype, cast_trait_one, mask=pregFull
-                                    )
-                                    p_odd_p2 = exp_odd_p2.to(
-                                        io_dtype, cast_trait_zero, mask=pregFull
-                                    )
-                                    p_zn_p2 = tla.bitwise_or(
-                                        p_even_p2, p_odd_p2, mask=preg_all_b16
-                                    )
+                                    p_even_p2 = exp_even_p2.to(io_dtype, cast_trait_one, mask=pregFull)
+                                    p_odd_p2 = exp_odd_p2.to(io_dtype, cast_trait_zero, mask=pregFull)
+                                    p_zn_p2 = tla.bitwise_or(p_even_p2, p_odd_p2, mask=preg_all_b16)
                                     ub_p_zn_i0_p2 = tla.tile_view(
                                         ub_p_zN,
                                         tla.make_shape(1, 2 * vl_float_ele),
@@ -1143,9 +932,7 @@ def block_sparse_attention_kernel(
                                     )
                                     ub_p_zn_i0_p2.store(
                                         p_zn_p2,
-                                        params=tla.params.BlockStoreParams(
-                                            block_stride=q_block_sub + 1
-                                        ),
+                                        params=tla.params.BlockStoreParams(block_stride=q_block_sub + 1),
                                         mask=preg_all_b16,
                                     )
                                 # 向量化 final add（替代 i3 逐行 sum-merge；update_vu + 本块 sum → 新 global sum）
@@ -1159,9 +946,7 @@ def block_sparse_attention_kernel(
                                     tla.make_coord(0),
                                 )
                                 blk_sum_vf = ub_exp_sum_vf.load()
-                                new_sum_vf = tla.add(
-                                    update_vu, blk_sum_vf, mask=pregFull
-                                )
+                                new_sum_vf = tla.add(update_vu, blk_sum_vf, mask=pregFull)
                                 ub_sum_vf = tla.tile_view(
                                     ub_sum,
                                     tla.make_shape(vl_float_ele),
@@ -1170,16 +955,10 @@ def block_sparse_attention_kernel(
                                 ub_sum_vf.store(new_sum_vf, mask=pregFull)
                         else:
                             with tla.vec.func(mode="simd"):
-                                pregFull = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=tla.Float32
-                                )
-                                preg_all_b16 = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=io_dtype
-                                )
-                                one_mask = tla.update_mask(1, dtype=tla.Float32)[0]
-                                mask_tail_n = tla.update_mask(tailN, dtype=tla.Float32)[
-                                    0
-                                ]
+                                pregFull = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                                preg_all_b16 = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
+                                tla.update_mask(1, dtype=tla.Float32)[0]
+                                mask_tail_n = tla.update_mask(tailN, dtype=tla.Float32)[0]
                                 min_reg = tla.full(min_value, dtype=tla.Float32)
                                 for i0 in tla.range(q_tile_size_sub):
                                     ub_s_i0_p1 = tla.tile_view(
@@ -1188,16 +967,10 @@ def block_sparse_attention_kernel(
                                         tla.make_coord(i0, c0),
                                     )
                                     ub_s_reg0_p1 = ub_s_i0_p1.load()
-                                    ub_s_reg0_p1 = tla.mul(
-                                        ub_s_reg0_p1, softmax_scale, mask=pregFull
-                                    )
-                                    ub_s_reg0_p1 = tla.where(
-                                        mask_tail_n, ub_s_reg0_p1, min_reg
-                                    )
+                                    ub_s_reg0_p1 = tla.mul(ub_s_reg0_p1, softmax_scale, mask=pregFull)
+                                    ub_s_reg0_p1 = tla.where(mask_tail_n, ub_s_reg0_p1, min_reg)
                                     ub_s_i0_p1.store(ub_s_reg0_p1, mask=pregFull)
-                                    max_reg_p1 = ub_s_reg0_p1.reduce(
-                                        tla.ReductionOp.MAX, mask=pregFull
-                                    )
+                                    max_reg_p1 = ub_s_reg0_p1.reduce(tla.ReductionOp.MAX, mask=pregFull)
                                     ub_max_dst_p1 = tla.tile_view(
                                         ub_last_max,
                                         tla.make_shape(1),
@@ -1231,15 +1004,9 @@ def block_sparse_attention_kernel(
                                     tla.make_shape(vl_float_ele),
                                     tla.make_coord(0),
                                 )
-                                now_max_vu = (
-                                    ub_now_max_vu.load()
-                                )  # 旧 global max（上一轮存入）
-                                blk_max_vu = (
-                                    ub_last_max_vu.load()
-                                )  # 本块 max（i0 存入）
-                                global_max_vu = tla.max(
-                                    now_max_vu, blk_max_vu, mask=pregFull
-                                )
+                                now_max_vu = ub_now_max_vu.load()  # 旧 global max（上一轮存入）
+                                blk_max_vu = ub_last_max_vu.load()  # 本块 max（i0 存入）
+                                global_max_vu = tla.max(now_max_vu, blk_max_vu, mask=pregFull)
                                 dm_vu = tla.exp(
                                     tla.sub(now_max_vu, global_max_vu, mask=pregFull),
                                     mask=pregFull,
@@ -1259,9 +1026,7 @@ def block_sparse_attention_kernel(
                                         tla.make_coord(i2),
                                     )
                                     max_reg_p2 = ub_now_max_i_p2.load(
-                                        params=tla.params.NormalLoadParams(
-                                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                        )
+                                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                     )
                                     ub_s_i0_p2 = tla.tile_view(
                                         ub_s,
@@ -1270,14 +1035,10 @@ def block_sparse_attention_kernel(
                                     )
                                     ub_s_reg0_p2 = ub_s_i0_p2.load()
                                     exp_reg0_p2 = tla.exp(
-                                        tla.sub(
-                                            ub_s_reg0_p2, max_reg_p2, mask=pregFull
-                                        ),
+                                        tla.sub(ub_s_reg0_p2, max_reg_p2, mask=pregFull),
                                         mask=pregFull,
                                     )
-                                    block_sum_p2 = exp_reg0_p2.reduce(
-                                        tla.ReductionOp.ADD, mask=pregFull
-                                    )
+                                    block_sum_p2 = exp_reg0_p2.reduce(tla.ReductionOp.ADD, mask=pregFull)
                                     ub_exp_sum_i_p2 = tla.tile_view(
                                         ub_exp_sum,
                                         tla.make_shape(1),
@@ -1287,13 +1048,9 @@ def block_sparse_attention_kernel(
                                         block_sum_p2,
                                         params=tla.params.UnalignStoreParams(),
                                     )
-                                    p_reg0_p2 = exp_reg0_p2.to(
-                                        io_dtype, cast_trait_zero, mask=pregFull
-                                    )
+                                    p_reg0_p2 = exp_reg0_p2.to(io_dtype, cast_trait_zero, mask=pregFull)
                                     # PV consumes all 128 lanes; the upper 64 are padding.
-                                    r0_qk_p2, _ = tla.deinterleave(
-                                        p_reg0_p2, tla.full(0, dtype=io_dtype)
-                                    )
+                                    r0_qk_p2, _ = tla.deinterleave(p_reg0_p2, tla.full(0, dtype=io_dtype))
                                     ub_p_zn_i0_p2 = tla.tile_view(
                                         ub_p_zN,
                                         tla.make_shape(1, 2 * vl_float_ele),
@@ -1301,9 +1058,7 @@ def block_sparse_attention_kernel(
                                     )
                                     ub_p_zn_i0_p2.store(
                                         r0_qk_p2,
-                                        params=tla.params.BlockStoreParams(
-                                            block_stride=q_block_sub + 1
-                                        ),
+                                        params=tla.params.BlockStoreParams(block_stride=q_block_sub + 1),
                                         mask=preg_all_b16,
                                     )
                                 # 向量化 final add（替代 i3 逐行 sum-merge；update_vu + 本块 sum → 新 global sum）
@@ -1317,9 +1072,7 @@ def block_sparse_attention_kernel(
                                     tla.make_coord(0),
                                 )
                                 blk_sum_vf = ub_exp_sum_vf.load()
-                                new_sum_vf = tla.add(
-                                    update_vu, blk_sum_vf, mask=pregFull
-                                )
+                                new_sum_vf = tla.add(update_vu, blk_sum_vf, mask=pregFull)
                                 ub_sum_vf = tla.tile_view(
                                     ub_sum,
                                     tla.make_shape(vl_float_ele),
@@ -1334,24 +1087,18 @@ def block_sparse_attention_kernel(
                             mutex_lse_ub.lock(pipe=tla.pipes.VECTOR)
                             ub_lse = tla.make_tensor(
                                 ub_lse_ptr,
-                                tla.make_layout(
-                                    tla.make_shape(q_block_sub * 8), tla.make_stride(1)
-                                ),
+                                tla.make_layout(tla.make_shape(q_block_sub * 8), tla.make_stride(1)),
                             )
                             ub_lse_compact = tla.make_tensor(
                                 ub_lse_ptr + q_block_sub * 8,
-                                tla.make_layout(
-                                    tla.make_shape(vl_float_ele), tla.make_stride(1)
-                                ),
+                                tla.make_layout(tla.make_shape(vl_float_ele), tla.make_stride(1)),
                             )
                             with tla.vec.func(mode="simd"):
                                 tla.local_mem_bar(
                                     tla.params.MemType.VEC_STORE,
                                     tla.params.MemType.VEC_LOAD,
                                 )
-                                lse_mask = tla.update_mask(
-                                    q_tile_size_sub, dtype=tla.Float32
-                                )[0]
+                                lse_mask = tla.update_mask(q_tile_size_sub, dtype=tla.Float32)[0]
                                 lse_max = tla.tile_view(
                                     ub_now_max,
                                     tla.make_shape(vl_float_ele),
@@ -1398,9 +1145,7 @@ def block_sparse_attention_kernel(
                             lse_row = q_block_idx * q_block + vec_idx * q_tile_size_half
                             if use_varlen != 0:
                                 lse_gm = tla.make_tensor(
-                                    mem_lse.ptr
-                                    + (q_sequence_start + lse_row) * q_heads
-                                    + head_idx,
+                                    mem_lse.ptr + (q_sequence_start + lse_row) * q_heads + head_idx,
                                     tla.make_layout(
                                         tla.make_shape(q_tile_size_sub, 1),
                                         tla.make_stride(q_heads, 1),
@@ -1416,10 +1161,7 @@ def block_sparse_attention_kernel(
                                 tla.copy(lse_gm, lse_src)
                             else:
                                 lse_gm = tla.make_tensor(
-                                    mem_lse.ptr
-                                    + (batch_idx * q_heads + head_idx)
-                                    * q_sequence_length
-                                    + lse_row,
+                                    mem_lse.ptr + (batch_idx * q_heads + head_idx) * q_sequence_length + lse_row,
                                     tla.make_layout(
                                         tla.make_shape(q_tile_size_sub),
                                         tla.make_stride(1),
@@ -1508,14 +1250,8 @@ def block_sparse_attention_kernel(
                 l1BBufId_pv = pv_stage_count % v_l1_buf
                 l0CBufId_pv = pv_stage_count % l0_stages
 
-                prefixSumL0AStages_pv = (
-                    qk_stage_count * mm1_l0a_total_stages
-                    + pv_stage_count * mm2_l0a_total_stages
-                )
-                prefixSumL0BStages_pv = (
-                    qk_stage_count * mm1_l0b_total_stages
-                    + pv_stage_count * mm2_l0b_total_stages
-                )
+                prefixSumL0AStages_pv = qk_stage_count * mm1_l0a_total_stages + pv_stage_count * mm2_l0a_total_stages
+                prefixSumL0BStages_pv = qk_stage_count * mm1_l0b_total_stages + pv_stage_count * mm2_l0b_total_stages
 
                 q_sequence_start_pv = tla.as_numeric(0)
                 kv_sequence_start_pv = tla.as_numeric(0)
@@ -1523,16 +1259,8 @@ def block_sparse_attention_kernel(
                 kv_length_pv = kv_sequence_length
                 q_token_stride_pv = head_dim
                 kv_token_stride_pv = head_dim
-                v_base_pv = (
-                    (batch_idx_pv * kv_heads + kv_head_idx_pv)
-                    * kv_sequence_length
-                    * head_dim
-                )
-                o_base_pv = (
-                    (batch_idx_pv * q_heads + head_idx_pv)
-                    * q_sequence_length
-                    * head_dim
-                )
+                v_base_pv = (batch_idx_pv * kv_heads + kv_head_idx_pv) * kv_sequence_length * head_dim
+                o_base_pv = (batch_idx_pv * q_heads + head_idx_pv) * q_sequence_length * head_dim
                 if use_varlen != 0:
                     q_sequence_start_pv = cu_seqlens_q[batch_idx_pv]
                     q_length_pv = cu_seqlens_q[batch_idx_pv + 1] - q_sequence_start_pv
@@ -1540,22 +1268,17 @@ def block_sparse_attention_kernel(
                     kv_length_pv = cu_seqlens_k[batch_idx_pv + 1] - kv_sequence_start_pv
                     q_token_stride_pv = q_heads * head_dim
                     kv_token_stride_pv = kv_heads * head_dim
-                    v_base_pv = (
-                        kv_sequence_start_pv * kv_token_stride_pv
-                        + kv_head_idx_pv * head_dim
-                    )
-                    o_base_pv = (
-                        q_sequence_start_pv * q_token_stride_pv + head_idx_pv * head_dim
-                    )
+                    v_base_pv = kv_sequence_start_pv * kv_token_stride_pv + kv_head_idx_pv * head_dim
+                    o_base_pv = q_sequence_start_pv * q_token_stride_pv + head_idx_pv * head_dim
 
-                mem_v_block_pv = tla.make_tensor(
+                tla.make_tensor(
                     mem_v.ptr + v_base_pv,
                     tla.make_layout(
                         tla.make_shape(kv_length_pv, head_dim),
                         tla.make_stride(kv_token_stride_pv, 1),
                     ),
                 )
-                mem_o_block_pv = tla.make_tensor(
+                tla.make_tensor(
                     mem_o.ptr + o_base_pv,
                     tla.make_layout(
                         tla.make_shape(q_length_pv, head_dim),
@@ -1568,9 +1291,7 @@ def block_sparse_attention_kernel(
                     l0_pv_ptr = l0_pv_ping_ptr if l0CBufId_pv == c0 else l0_pv_pong_ptr
 
                     v_gm = tla.make_tensor(
-                        mem_v.ptr
-                        + v_base_pv
-                        + sparse_v_block * kv_block * kv_token_stride_pv,
+                        mem_v.ptr + v_base_pv + sparse_v_block * kv_block * kv_token_stride_pv,
                         tla.make_layout(
                             tla.make_shape(kv_tile_size_pv, head_dim),
                             tla.make_stride(kv_token_stride_pv, 1),
@@ -1623,9 +1344,7 @@ def block_sparse_attention_kernel(
                             tla.make_stride(kv_block, 1),
                         ),
                     )
-                    l1_p_pv = tla.make_tensor_like(
-                        l1_p_ptr_pv, ub_p_full_pv, tla.arch.zN
-                    )
+                    l1_p_pv = tla.make_tensor_like(l1_p_ptr_pv, ub_p_full_pv, tla.arch.zN)
 
                     # PV L0: 扁平化（PV_NL0_LOOP_NUM=PV_ML0_LOOP_NUM=PV_KL0_LOOP_NUM=1）
                     l0c_pv_ref = tla.make_tensor(
@@ -1635,9 +1354,7 @@ def block_sparse_attention_kernel(
                             tla.make_stride(head_dim, 1),
                         ),
                     )
-                    l0c_pv = tla.make_tensor_like(
-                        l0_pv_ptr, l0c_pv_ref, tla.arch.L0Clayout
-                    )
+                    l0c_pv = tla.make_tensor_like(l0_pv_ptr, l0c_pv_ref, tla.arch.L0Clayout)
 
                     l0ABufId_pv = prefixSumL0AStages_pv % l0_stages
                     l0BBufId_pv = prefixSumL0BStages_pv % l0_stages
@@ -1708,9 +1425,7 @@ def block_sparse_attention_kernel(
                     else:
                         mutex_l0c_pv_1.unlock(pipe=tla.pipes.CUBE)
                         mutex_l0c_pv_1.lock(pipe=tla.pipes.FIX)
-                    ub_pv_ptr_pv = (
-                        ub_pv_ping_ptr if ubOTmpBufId == c0 else ub_pv_pong_ptr
-                    )
+                    ub_pv_ptr_pv = ub_pv_ping_ptr if ubOTmpBufId == c0 else ub_pv_pong_ptr
                     ub_pv_fix = tla.make_tensor(
                         ub_pv_ptr_pv,
                         tla.make_layout(
@@ -1722,9 +1437,7 @@ def block_sparse_attention_kernel(
                     tla.copy(
                         ub_pv_fix,
                         l0c_pv,
-                        tla.params.CopyL0C2DstParams(
-                            l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                        ),
+                        tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                     )
                     if l0CBufId_pv == c0:
                         mutex_l0c_pv_0.unlock(pipe=tla.pipes.FIX)
@@ -1742,9 +1455,7 @@ def block_sparse_attention_kernel(
                         tla.cross_core_wait_flag(pv_ready_1, tla.pipes.VECTOR)
                     mutex_o_ub.lock(pipe=tla.pipes.VECTOR)
 
-                    ub_pv_ptr_re = (
-                        ub_pv_ping_ptr if ubOTmpBufId == c0 else ub_pv_pong_ptr
-                    )
+                    ub_pv_ptr_re = ub_pv_ping_ptr if ubOTmpBufId == c0 else ub_pv_pong_ptr
                     ub_exp_max_ptr_re = ub_exp_max_0_ptr
                     if l1PBufId_pv == c0:
                         ub_exp_max_ptr_re = ub_exp_max_0_ptr
@@ -1787,47 +1498,31 @@ def block_sparse_attention_kernel(
                     )
                     ub_sum_re = tla.make_tensor(
                         ub_sum_ptr_pv,
-                        tla.make_layout(
-                            tla.make_shape(q_tile_size_sub_re), tla.make_stride(1)
-                        ),
+                        tla.make_layout(tla.make_shape(q_tile_size_sub_re), tla.make_stride(1)),
                     )
                     ub_exp_max_re = tla.make_tensor(
                         ub_exp_max_ptr_re,
-                        tla.make_layout(
-                            tla.make_shape(q_tile_size_sub_re), tla.make_stride(1)
-                        ),
+                        tla.make_layout(tla.make_shape(q_tile_size_sub_re), tla.make_stride(1)),
                     )
 
                     if is_first_pv and is_last_pv:
                         # Single block: O = PV / sum → cast → GM (1 个 vec.func + local_mem_bar)
                         with tla.vec.func(mode="simd"):
-                            pregFull_re0 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
-                            preg_all_b16_re0 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=io_dtype
-                            )
+                            pregFull_re0 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                            preg_all_b16_re0 = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
                             for i_re0 in tla.range(q_tile_size_sub_re):
-                                ub_sum_i_re0 = tla.tile_view(
-                                    ub_sum_re, tla.make_shape(1), tla.make_coord(i_re0)
-                                )
+                                ub_sum_i_re0 = tla.tile_view(ub_sum_re, tla.make_shape(1), tla.make_coord(i_re0))
                                 sum_reg_re0 = ub_sum_i_re0.load(
-                                    params=tla.params.NormalLoadParams(
-                                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                    )
+                                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                 )
-                                for j_re0 in tla.range(
-                                    c0, head_dim // vl_float_ele, c1
-                                ):
+                                for j_re0 in tla.range(c0, head_dim // vl_float_ele, c1):
                                     cur_tile_re0 = tla.tile_view(
                                         ub_pv_re,
                                         tla.make_shape(1, vl_float_ele),
                                         tla.make_coord(i_re0, j_re0),
                                     )
                                     cur_reg_re0 = cur_tile_re0.load()
-                                    div_reg_re0 = tla.div(
-                                        cur_reg_re0, sum_reg_re0, mask=pregFull_re0
-                                    )
+                                    div_reg_re0 = tla.div(cur_reg_re0, sum_reg_re0, mask=pregFull_re0)
                                     acc_tile_re0 = tla.tile_view(
                                         ub_acc_re,
                                         tla.make_shape(1, vl_float_ele),
@@ -1839,9 +1534,7 @@ def block_sparse_attention_kernel(
                                 tla.params.MemType.VEC_LOAD,
                             )
                             for i_re1 in tla.range(q_tile_size_sub_re):
-                                for j_re1 in tla.range(
-                                    c0, head_dim // (2 * vl_float_ele), c1
-                                ):
+                                for j_re1 in tla.range(c0, head_dim // (2 * vl_float_ele), c1):
                                     acc_tile_re1_0 = tla.tile_view(
                                         ub_acc_re,
                                         tla.make_shape(1, vl_float_ele),
@@ -1859,21 +1552,13 @@ def block_sparse_attention_kernel(
                                     )
                                     acc_reg_re1_0 = acc_tile_re1_0.load()
                                     acc_reg_re1_1 = acc_tile_re1_1.load()
-                                    out_reg_re1_0 = acc_reg_re1_0.to(
-                                        io_dtype, cast_trait_zero, mask=pregFull_re0
-                                    )
-                                    out_reg_re1_1 = acc_reg_re1_1.to(
-                                        io_dtype, cast_trait_zero, mask=pregFull_re0
-                                    )
-                                    r0_re1, _ = tla.deinterleave(
-                                        out_reg_re1_0, out_reg_re1_1
-                                    )
+                                    out_reg_re1_0 = acc_reg_re1_0.to(io_dtype, cast_trait_zero, mask=pregFull_re0)
+                                    out_reg_re1_1 = acc_reg_re1_1.to(io_dtype, cast_trait_zero, mask=pregFull_re0)
+                                    r0_re1, _ = tla.deinterleave(out_reg_re1_0, out_reg_re1_1)
                                     out_tile_re1.store(r0_re1, mask=preg_all_b16_re0)
                         mutex_o_ub.unlock(pipe=tla.pipes.VECTOR)
                         mutex_o_ub.lock(pipe=tla.pipes.MTE3)
-                        o_row_start_re0 = (
-                            q_block_idx_pv * q_block + vec_idx_re * q_tile_size_half_re
-                        )
+                        o_row_start_re0 = q_block_idx_pv * q_block + vec_idx_re * q_tile_size_half_re
                         o_sub_gm_re0 = tla.make_tensor(
                             mem_o.ptr + o_base_pv + o_row_start_re0 * q_token_stride_pv,
                             tla.make_layout(
@@ -1888,13 +1573,9 @@ def block_sparse_attention_kernel(
                     elif is_first_pv and (not is_last_pv):
                         # First block: copy PV to acc
                         with tla.vec.func(mode="simd"):
-                            pregFull_re2 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
+                            pregFull_re2 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                             for i_re2 in tla.range(q_tile_size_sub_re):
-                                for j_re2 in tla.range(
-                                    c0, head_dim // vl_float_ele, c1
-                                ):
+                                for j_re2 in tla.range(c0, head_dim // vl_float_ele, c1):
                                     cur_tile_re2 = tla.tile_view(
                                         ub_pv_re,
                                         tla.make_shape(1, vl_float_ele),
@@ -1911,9 +1592,7 @@ def block_sparse_attention_kernel(
 
                     elif (not is_first_pv) and (not is_last_pv):
                         with tla.vec.func(mode="simd"):
-                            pregFull_re3 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
+                            pregFull_re3 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                             for i_re3 in tla.range(q_tile_size_sub_re):
                                 ub_exp_max_i_re3 = tla.tile_view(
                                     ub_exp_max_re,
@@ -1921,13 +1600,9 @@ def block_sparse_attention_kernel(
                                     tla.make_coord(i_re3),
                                 )
                                 exp_max_reg_re3 = ub_exp_max_i_re3.load(
-                                    params=tla.params.NormalLoadParams(
-                                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                    )
+                                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                 )
-                                for j_re3 in tla.range(
-                                    c0, head_dim // vl_float_ele, c1
-                                ):
+                                for j_re3 in tla.range(c0, head_dim // vl_float_ele, c1):
                                     pre_tile_re3 = tla.tile_view(
                                         ub_acc_re,
                                         tla.make_shape(1, vl_float_ele),
@@ -1940,24 +1615,16 @@ def block_sparse_attention_kernel(
                                     )
                                     pre_reg_re3 = pre_tile_re3.load()
                                     cur_reg_re3 = cur_tile_re3.load()
-                                    mul_reg_re3 = tla.mul(
-                                        exp_max_reg_re3, pre_reg_re3, mask=pregFull_re3
-                                    )
-                                    add_reg_re3 = tla.add(
-                                        mul_reg_re3, cur_reg_re3, mask=pregFull_re3
-                                    )
+                                    mul_reg_re3 = tla.mul(exp_max_reg_re3, pre_reg_re3, mask=pregFull_re3)
+                                    add_reg_re3 = tla.add(mul_reg_re3, cur_reg_re3, mask=pregFull_re3)
                                     pre_tile_re3.store(add_reg_re3, mask=pregFull_re3)
                         mutex_o_ub.unlock(pipe=tla.pipes.VECTOR)
 
                     else:
                         # Last block: O = (O*expMax + PV) / sum → cast → GM (1 个 vec.func + local_mem_bar)
                         with tla.vec.func(mode="simd"):
-                            pregFull_re4 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
-                            preg_all_b16_re4 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=io_dtype
-                            )
+                            pregFull_re4 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                            preg_all_b16_re4 = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
                             for i_re4 in tla.range(q_tile_size_sub_re):
                                 ub_exp_max_i_re4 = tla.tile_view(
                                     ub_exp_max_re,
@@ -1965,21 +1632,13 @@ def block_sparse_attention_kernel(
                                     tla.make_coord(i_re4),
                                 )
                                 exp_max_reg_re4 = ub_exp_max_i_re4.load(
-                                    params=tla.params.NormalLoadParams(
-                                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                    )
+                                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                 )
-                                ub_sum_i_re4 = tla.tile_view(
-                                    ub_sum_re, tla.make_shape(1), tla.make_coord(i_re4)
-                                )
+                                ub_sum_i_re4 = tla.tile_view(ub_sum_re, tla.make_shape(1), tla.make_coord(i_re4))
                                 sum_reg_re4 = ub_sum_i_re4.load(
-                                    params=tla.params.NormalLoadParams(
-                                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                    )
+                                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                 )
-                                for j_re4 in tla.range(
-                                    c0, head_dim // vl_float_ele, c1
-                                ):
+                                for j_re4 in tla.range(c0, head_dim // vl_float_ele, c1):
                                     pre_tile_re4 = tla.tile_view(
                                         ub_acc_re,
                                         tla.make_shape(1, vl_float_ele),
@@ -1992,24 +1651,16 @@ def block_sparse_attention_kernel(
                                     )
                                     pre_reg_re4 = pre_tile_re4.load()
                                     cur_reg_re4 = cur_tile_re4.load()
-                                    mul_reg_re4 = tla.mul(
-                                        exp_max_reg_re4, pre_reg_re4, mask=pregFull_re4
-                                    )
-                                    add_reg_re4 = tla.add(
-                                        mul_reg_re4, cur_reg_re4, mask=pregFull_re4
-                                    )
-                                    div_reg_re4 = tla.div(
-                                        add_reg_re4, sum_reg_re4, mask=pregFull_re4
-                                    )
+                                    mul_reg_re4 = tla.mul(exp_max_reg_re4, pre_reg_re4, mask=pregFull_re4)
+                                    add_reg_re4 = tla.add(mul_reg_re4, cur_reg_re4, mask=pregFull_re4)
+                                    div_reg_re4 = tla.div(add_reg_re4, sum_reg_re4, mask=pregFull_re4)
                                     pre_tile_re4.store(div_reg_re4, mask=pregFull_re4)
                             tla.local_mem_bar(
                                 tla.params.MemType.VEC_STORE,
                                 tla.params.MemType.VEC_LOAD,
                             )
                             for i_re5 in tla.range(q_tile_size_sub_re):
-                                for j_re5 in tla.range(
-                                    c0, head_dim // (2 * vl_float_ele), c1
-                                ):
+                                for j_re5 in tla.range(c0, head_dim // (2 * vl_float_ele), c1):
                                     acc_tile_re5_0 = tla.tile_view(
                                         ub_acc_re,
                                         tla.make_shape(1, vl_float_ele),
@@ -2027,21 +1678,13 @@ def block_sparse_attention_kernel(
                                     )
                                     acc_reg_re5_0 = acc_tile_re5_0.load()
                                     acc_reg_re5_1 = acc_tile_re5_1.load()
-                                    out_reg_re5_0 = acc_reg_re5_0.to(
-                                        io_dtype, cast_trait_zero, mask=pregFull_re4
-                                    )
-                                    out_reg_re5_1 = acc_reg_re5_1.to(
-                                        io_dtype, cast_trait_zero, mask=pregFull_re4
-                                    )
-                                    r0_re5, _ = tla.deinterleave(
-                                        out_reg_re5_0, out_reg_re5_1
-                                    )
+                                    out_reg_re5_0 = acc_reg_re5_0.to(io_dtype, cast_trait_zero, mask=pregFull_re4)
+                                    out_reg_re5_1 = acc_reg_re5_1.to(io_dtype, cast_trait_zero, mask=pregFull_re4)
+                                    r0_re5, _ = tla.deinterleave(out_reg_re5_0, out_reg_re5_1)
                                     out_tile_re5.store(r0_re5, mask=preg_all_b16_re4)
                         mutex_o_ub.unlock(pipe=tla.pipes.VECTOR)
                         mutex_o_ub.lock(pipe=tla.pipes.MTE3)
-                        o_row_start_re5 = (
-                            q_block_idx_pv * q_block + vec_idx_re * q_tile_size_half_re
-                        )
+                        o_row_start_re5 = q_block_idx_pv * q_block + vec_idx_re * q_tile_size_half_re
                         o_sub_gm_re5 = tla.make_tensor(
                             mem_o.ptr + o_base_pv + o_row_start_re5 * q_token_stride_pv,
                             tla.make_layout(
@@ -2134,9 +1777,7 @@ def block_sparse_attention(
             or not cu_seqlens_q.is_contiguous()
             or not cu_seqlens_k.is_contiguous()
         ):
-            raise ValueError(
-                "cu_seqlens_q and cu_seqlens_k must be contiguous on q's NPU device"
-            )
+            raise ValueError("cu_seqlens_q and cu_seqlens_k must be contiguous on q's NPU device")
         if cu_seqlens_q.numel() != cu_seqlens_k.numel() or cu_seqlens_q.numel() < 2:
             raise ValueError("cu_seqlens_q and cu_seqlens_k must define the same batch")
         batch_size = int(cu_seqlens_q.numel()) - 1
@@ -2166,9 +1807,7 @@ def block_sparse_attention(
         cu_seqlens_k = torch.empty((1,), dtype=torch.int32, device=q.device)
 
     if batch_size < 1 or q_heads < 1 or q_sequence_length < 1:
-        raise ValueError(
-            "batch, query-head count, and maximum query length must be positive"
-        )
+        raise ValueError("batch, query-head count, and maximum query length must be positive")
     if kv_sequence_length < 1:
         raise ValueError("maximum KV sequence length must be positive")
     if head_dim != 128:
@@ -2179,9 +1818,7 @@ def block_sparse_attention(
     if block_shape.dim() != 1 or block_shape.numel() != 2:
         raise ValueError("block_shape must be a one-dimensional [128, 128] tensor")
     if block_shape.dtype != torch.int64:
-        raise ValueError(
-            "block_shape must use int64 and the supported value [128, 128]"
-        )
+        raise ValueError("block_shape must use int64 and the supported value [128, 128]")
     # Reading an NPU Tensor value in the host wrapper would launch an extra
     # Torch operation. The public contract fixes both entries to 128, and the
     # kernel receives those supported block sizes explicitly as constexprs.
@@ -2215,20 +1852,10 @@ def block_sparse_attention(
         scale_value = head_dim**-0.5
     scale_t = tla.Float32(scale_value)
     output = torch.empty_like(q)
-    softmax_lse = (
-        torch.empty((*q.shape[:-1], 1), dtype=torch.float32, device=q.device)
-        if return_lse
-        else None
-    )
-    q_t = tla.from_dlpack(
-        q, layout_tag=tla.arch.RowMajor, origin_shape=(q.numel(),)
-    ).mark_layout_dynamic()
-    k_t = tla.from_dlpack(
-        k, layout_tag=tla.arch.RowMajor, origin_shape=(k.numel(),)
-    ).mark_layout_dynamic()
-    v_t = tla.from_dlpack(
-        v, layout_tag=tla.arch.RowMajor, origin_shape=(v.numel(),)
-    ).mark_layout_dynamic()
+    softmax_lse = torch.empty((*q.shape[:-1], 1), dtype=torch.float32, device=q.device) if return_lse else None
+    q_t = tla.from_dlpack(q, layout_tag=tla.arch.RowMajor, origin_shape=(q.numel(),)).mark_layout_dynamic()
+    k_t = tla.from_dlpack(k, layout_tag=tla.arch.RowMajor, origin_shape=(k.numel(),)).mark_layout_dynamic()
+    v_t = tla.from_dlpack(v, layout_tag=tla.arch.RowMajor, origin_shape=(v.numel(),)).mark_layout_dynamic()
     output_t = tla.from_dlpack(
         output, layout_tag=tla.arch.RowMajor, origin_shape=(output.numel(),)
     ).mark_layout_dynamic()

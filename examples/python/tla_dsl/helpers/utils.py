@@ -141,9 +141,7 @@ def create_tla_tensor(buf, layout: str, element_type=None, origin_shape=None):
     tag = _LAYOUT_TAG_BY_NAME.get(layout)
     if tag is None:
         raise ValueError(
-            "create_tla_tensor layout must be one of "
-            + ", ".join(sorted(_LAYOUT_TAG_BY_NAME))
-            + f"; got {layout!r}"
+            "create_tla_tensor layout must be one of " + ", ".join(sorted(_LAYOUT_TAG_BY_NAME)) + f"; got {layout!r}"
         )
     if element_type is not None:
         # Derive the view from the override's own width rather than assuming one
@@ -151,9 +149,7 @@ def create_tla_tensor(buf, layout: str, element_type=None, origin_shape=None):
         # the wrong width silently reshapes the buffer.
         width = element_type.width
         if width not in _STORAGE_VIEW_BY_WIDTH:
-            raise ValueError(
-                f"no storage view for a {width}-bit element type {element_type.__name__}"
-            )
+            raise ValueError(f"no storage view for a {width}-bit element type {element_type.__name__}")
         buf = buf.view(_STORAGE_VIEW_BY_WIDTH[width])
     if layout in _FRACTAL_LAYOUTS:
         if origin_shape is None:
@@ -187,9 +183,7 @@ def create_tla_tensor(buf, layout: str, element_type=None, origin_shape=None):
             origin_shape=logical,
             element_type=element_type,
         ).mark_layout_dynamic()
-    return from_dlpack(
-        buf.contiguous(), layout_tag=tag, element_type=element_type
-    ).mark_layout_dynamic()
+    return from_dlpack(buf.contiguous(), layout_tag=tag, element_type=element_type).mark_layout_dynamic()
 
 
 def to_hf32(
@@ -205,9 +199,7 @@ def to_hf32(
     - ``HF32_NEAREST_EVEN`` rounds them to nearest-even.
     """
     if not isinstance(hf32_mode, tla.params.HF32Mode):
-        raise TypeError(
-            f"hf32_mode must be a tla.params.HF32Mode, got {type(hf32_mode).__name__}"
-        )
+        raise TypeError(f"hf32_mode must be a tla.params.HF32Mode, got {type(hf32_mode).__name__}")
     x = x.float()
     if hf32_mode == tla.params.HF32Mode.HF32_DISABLE:
         return x
@@ -231,9 +223,7 @@ def _host_ND_2_zN_impl(x: torch.Tensor):
     row_aligned = _round_up(row, C0_NUM_PER_FRACTAL)
     col_aligned = _round_up(col, ELE_NUM_PER_BLK)
     # pad a 2-D tensor (left, right, top, bottom)
-    x_pad = torch.nn.functional.pad(
-        x, (0, col_aligned - col, 0, row_aligned - row), mode="constant", value=0
-    )
+    x_pad = torch.nn.functional.pad(x, (0, col_aligned - col, 0, row_aligned - row), mode="constant", value=0)
 
     col_blocks = col_aligned // ELE_NUM_PER_BLK
     out = x_pad.view(row_aligned, col_blocks, ELE_NUM_PER_BLK)

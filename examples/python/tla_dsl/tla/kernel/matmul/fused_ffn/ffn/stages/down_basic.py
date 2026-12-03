@@ -77,37 +77,17 @@ def stage_down_basic(
     # SoftFlags: same HardEvent IDs as Up / CPP BlockMmad WithoutQue.
     # CPP ctor: MTE1_MTE2 0..3, M_MTE1 6/7, FIX_M 0/1. Up ~drain before
     # SyncAll frees them for Down (sequential BlockMmad lifetimes).
-    l0_0_available = tla.flag(
-        "down_l0_0_available", tla.pipes.CUBE, tla.pipes.MTE1, id=6
-    )
-    l0_1_available = tla.flag(
-        "down_l0_1_available", tla.pipes.CUBE, tla.pipes.MTE1, id=7
-    )
-    l0_0_data_ready = tla.flag(
-        "down_l0_0_data_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=6
-    )
-    l0_1_data_ready = tla.flag(
-        "down_l0_1_data_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=7
-    )
+    l0_0_available = tla.flag("down_l0_0_available", tla.pipes.CUBE, tla.pipes.MTE1, id=6)
+    l0_1_available = tla.flag("down_l0_1_available", tla.pipes.CUBE, tla.pipes.MTE1, id=7)
+    l0_0_data_ready = tla.flag("down_l0_0_data_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=6)
+    l0_1_data_ready = tla.flag("down_l0_1_data_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=7)
     # A∥B L1: one ID per buf covers A+B; IDs 2/3 credit-only (CPP SECOND/THIRD).
-    l1_0_data_ready = tla.flag(
-        "down_l1_0_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=0
-    )
-    l1_1_data_ready = tla.flag(
-        "down_l1_1_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=1
-    )
-    l1_0_available = tla.flag(
-        "down_l1_0_available", tla.pipes.MTE1, tla.pipes.MTE2, id=0
-    )
-    l1_1_available = tla.flag(
-        "down_l1_1_available", tla.pipes.MTE1, tla.pipes.MTE2, id=1
-    )
-    l1_2_available = tla.flag(
-        "down_l1_2_available", tla.pipes.MTE1, tla.pipes.MTE2, id=2
-    )
-    l1_3_available = tla.flag(
-        "down_l1_3_available", tla.pipes.MTE1, tla.pipes.MTE2, id=3
-    )
+    l1_0_data_ready = tla.flag("down_l1_0_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=0)
+    l1_1_data_ready = tla.flag("down_l1_1_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=1)
+    l1_0_available = tla.flag("down_l1_0_available", tla.pipes.MTE1, tla.pipes.MTE2, id=0)
+    l1_1_available = tla.flag("down_l1_1_available", tla.pipes.MTE1, tla.pipes.MTE2, id=1)
+    l1_2_available = tla.flag("down_l1_2_available", tla.pipes.MTE1, tla.pipes.MTE2, id=2)
+    l1_3_available = tla.flag("down_l1_3_available", tla.pipes.MTE1, tla.pipes.MTE2, id=3)
     # CPP ctor always Sets FIX_M(0) and FIX_M(1).
     _l0c_db = tla.const_expr(_tiling.l0c_db > 1)
     # CPP: unitFlag = l0cDB ? 0 : (last ? 3 : 2); FixPipe unitFlag = l0cDB ? 0 : 3.
@@ -118,36 +98,18 @@ def stage_down_basic(
         _uf_nf = 0
         _uf_fin = 0
     _l0c_slot_elems = _tiling.l0_tm * _tiling.l0_tn
-    l0c0_data_ready = tla.flag(
-        "down_l0c0_data_ready", tla.pipes.CUBE, tla.pipes.FIX, id=0
-    )
-    l0c0_available = tla.flag(
-        "down_l0c0_available", tla.pipes.FIX, tla.pipes.CUBE, id=0
-    )
-    l0c1_data_ready = tla.flag(
-        "down_l0c1_data_ready", tla.pipes.CUBE, tla.pipes.FIX, id=1
-    )
-    l0c1_available = tla.flag(
-        "down_l0c1_available", tla.pipes.FIX, tla.pipes.CUBE, id=1
-    )
+    l0c0_data_ready = tla.flag("down_l0c0_data_ready", tla.pipes.CUBE, tla.pipes.FIX, id=0)
+    l0c0_available = tla.flag("down_l0c0_available", tla.pipes.FIX, tla.pipes.CUBE, id=0)
+    l0c1_data_ready = tla.flag("down_l0c1_data_ready", tla.pipes.CUBE, tla.pipes.FIX, id=1)
+    l0c1_available = tla.flag("down_l0c1_available", tla.pipes.FIX, tla.pipes.CUBE, id=1)
     # CPP WithoutQue: one SoftFlag ID per L1 buf covers A+B (no separate A/B
     # HardEvents). Always alias l1a/l1b → l1_0/l1_1.
-    l1a0_data_ready = l1_0_data_ready
-    l1a1_data_ready = l1_1_data_ready
-    l1b0_data_ready = l1_0_data_ready
-    l1b1_data_ready = l1_1_data_ready
-    l1a0_available = l1_0_available
-    l1a1_available = l1_1_available
-    l1b0_available = l1_0_available
-    l1b1_available = l1_1_available
 
     grid_m = (m + _tiling.l1_tm - 1) // _tiling.l1_tm
     grid_n = (n + _tiling.l1_tn - 1) // _tiling.l1_tn
     total_blocks = grid_m * grid_n
     # CPP ASWT: always M-window (``choose_swizzle_*`` sets DIRECTION=0).
-    swizzle_tile_count = (
-        grid_m + _swizzle.SWIZZLE_OFFSET - 1
-    ) // _swizzle.SWIZZLE_OFFSET
+    swizzle_tile_count = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
     m_tail = _swizzle.M_TAIL_CNT
     n_tail = _swizzle.N_TAIL_CNT
     tail_cnt = m_tail * n_tail
@@ -173,17 +135,11 @@ def stage_down_basic(
         L1_SINGLE
         and (
             (buf_unified and (2 * (stage_a + stage_b) <= BUF_L1_TM))
-            or (
-                (not buf_unified)
-                and (2 * stage_a <= buf_tm * buf_tk)
-                and (2 * stage_b <= buf_tk * buf_tn)
-            )
+            or ((not buf_unified) and (2 * stage_a <= buf_tm * buf_tk) and (2 * stage_b <= buf_tk * buf_tn))
         )
     )
     slot_pad = 0
-    use_half_l1 = tla.const_expr(
-        buf_unified and can_split and (HALF_L1_ELEMS + stage_a + stage_b <= BUF_L1_TM)
-    )
+    use_half_l1 = tla.const_expr(buf_unified and can_split and (HALF_L1_ELEMS + stage_a + stage_b <= BUF_L1_TM))
     if tla.const_expr(
         buf_unified
         and can_split
@@ -247,25 +203,16 @@ def stage_down_basic(
         and (PROB_N > 0)
         and (_dn_tiles > 0)
         and (not use_mtail)
-        and (
-            (_dn_tiles <= _L0C_SLOT0_TASK_MAX)
-            or ((BLOCK_DIM > 0) and (_dn_tiles <= BLOCK_DIM))
-        )
+        and ((_dn_tiles <= _L0C_SLOT0_TASK_MAX) or ((BLOCK_DIM > 0) and (_dn_tiles <= BLOCK_DIM)))
     )
     # Host grid in one swizzle group → kill last-tile rem + zigzag SSA.
-    _dn_swizzle_count = (
-        _dn_grid_m + _swizzle.SWIZZLE_OFFSET - 1
-    ) // _swizzle.SWIZZLE_OFFSET
-    _swizzle_one = tla.const_expr(
-        (PROB_M > 0) and (PROB_N > 0) and (_dn_swizzle_count == 1)
-    )
+    _dn_swizzle_count = (_dn_grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
+    _swizzle_one = tla.const_expr((PROB_M > 0) and (PROB_N > 0) and (_dn_swizzle_count == 1))
     # FH covers the only kL1 when work ≥ problem K (SwiGLU publishes K).
     # Skip the empty k_l1 for that follows (removes fh_done/k_l1==0 tax).
     # GELU/SiLU leave PROB_K=0; the second half still has to be FINAL when
     # k_l1_count==1 (runtime, below) or FixPipe unitFlag=3 waits forever.
-    _fh_covers_all = tla.const_expr(
-        _fh_l0_one and (PROB_K > 0) and (_work_tk >= PROB_K)
-    )
+    _fh_covers_all = tla.const_expr(_fh_l0_one and (PROB_K > 0) and (_work_tk >= PROB_K))
     with tla.cube():
         # CPP BlockMmad ctor: Set MTE1_MTE2(0..3), M_MTE1(6/7), FIX_M(0/1).
         tla.set_flag(l1_0_available)
@@ -328,22 +275,11 @@ def stage_down_basic(
                     if swizzle_tile_idx != (swizzle_tile_count - 1)
                     else (grid_m - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
-                block_row = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_rows
-                )
+                block_row = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_rows
                 block_col = in_tile_idx // swizzle_n_rows
-                block_col = (
-                    (grid_n - block_col - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_col
-                )
-            gm_a_full = tla.tile_view(
-                gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0)
-            )
-            gm_b_full = tla.tile_view(
-                gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col)
-            )
+                block_col = (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
+            gm_a_full = tla.tile_view(gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0))
+            gm_b_full = tla.tile_view(gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col))
             gm_c_full = tla.tile_view(
                 gm_c,
                 tla.make_shape(_tiling.l1_tm, _tiling.l1_tn),
@@ -375,12 +311,8 @@ def stage_down_basic(
             # Without tail splitting this is a compile-time True branch.
             if split_valid:
                 if tla.const_expr(use_mtail):
-                    gm_a_by_core = tla.tile_view(
-                        gm_a_full, tla.make_shape(cur_tm, k), tla.make_coord(m_idx, c0)
-                    )
-                    gm_b_by_core = tla.tile_view(
-                        gm_b_full, tla.make_shape(k, cur_tn), tla.make_coord(c0, n_idx)
-                    )
+                    gm_a_by_core = tla.tile_view(gm_a_full, tla.make_shape(cur_tm, k), tla.make_coord(m_idx, c0))
+                    gm_b_by_core = tla.tile_view(gm_b_full, tla.make_shape(k, cur_tn), tla.make_coord(c0, n_idx))
                     gm_c_by_core = tla.tile_view(
                         gm_c_full,
                         tla.make_shape(cur_tm, cur_tn),
@@ -422,23 +354,13 @@ def stage_down_basic(
                     # Slot = abL1LoopCnt&1 (bias_buf_idx); stride = baseN (=l1_tn).
                     _bias_col0 = block_col * _tiling.l1_tn
                     if tla.const_expr(use_mtail):
-                        gm_bias_by_core = gm_l1_abs_1d(
-                            gm_bias, cur_tn, _bias_col0 + n_idx * cur_tn
-                        )
+                        gm_bias_by_core = gm_l1_abs_1d(gm_bias, cur_tn, _bias_col0 + n_idx * cur_tn)
                     else:
                         gm_bias_by_core = gm_l1_abs_1d(gm_bias, work_tn, _bias_col0)
-                    cur_l1_bias_ptr = (
-                        l1_bias_ptr if bias_buf_idx == c0 else l1_bias_ptr1
-                    )
-                    cur_l0_bias_ptr = (
-                        l0_bias_ptr if bias_buf_idx == c0 else l0_bias_ptr1
-                    )
-                    l1_bias = tla.make_tensor_like(
-                        cur_l1_bias_ptr, gm_bias_by_core, tla.arch.VectorLayout
-                    )
-                    l0_bias = tla.make_tensor_like(
-                        cur_l0_bias_ptr, l1_bias, tla.arch.VectorLayout
-                    )
+                    cur_l1_bias_ptr = l1_bias_ptr if bias_buf_idx == c0 else l1_bias_ptr1
+                    cur_l0_bias_ptr = l0_bias_ptr if bias_buf_idx == c0 else l0_bias_ptr1
+                    l1_bias = tla.make_tensor_like(cur_l1_bias_ptr, gm_bias_by_core, tla.arch.VectorLayout)
+                    l0_bias = tla.make_tensor_like(cur_l0_bias_ptr, l1_bias, tla.arch.VectorLayout)
 
                 # A∥B L1 ping-pong (CPP DoBFullLoadOrAswt): MTE2 copy → eager MTE2_MTE1
                 # drain → L0 mmad loop; skinny-M may prefetch next K during L0.
@@ -555,18 +477,10 @@ def stage_down_basic(
                         if fh_done == c1 and k_l1 == c0:
                             pass
                         else:
-                            gm_a_by_l1 = gm_l1_tile(
-                                gm_a_by_core, work_tm, l1_tk_step, c0, k_l1
-                            )
-                            gm_b_by_l1 = gm_l1_tile(
-                                gm_b_by_core, l1_tk_step, work_tn, k_l1, c0
-                            )
-                            l1_a = tla.make_tensor_like(
-                                l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1
-                            )
-                            l1_b = tla.make_tensor_like(
-                                l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1
-                            )
+                            gm_a_by_l1 = gm_l1_tile(gm_a_by_core, work_tm, l1_tk_step, c0, k_l1)
+                            gm_b_by_l1 = gm_l1_tile(gm_b_by_core, l1_tk_step, work_tn, k_l1, c0)
+                            l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1)
+                            l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1)
                             if next_prefetched == c0:
                                 if l1_buf_idx == c0:
                                     tla.wait_flag(l1_0_available)
@@ -595,19 +509,13 @@ def stage_down_basic(
                                     tla.wait_flag(l1_1_data_ready)
                                 next_prefetched = runtime_zero
 
-                            k_l0_count = (
-                                l1_a.origin_shape[1] + _tiling.l0_tk - 1
-                            ) // _tiling.l0_tk
+                            k_l0_count = (l1_a.origin_shape[1] + _tiling.l0_tk - 1) // _tiling.l0_tk
                             k_l0_range = tla.range(c0, k_l0_count, c1)
 
                             for k_l0 in k_l0_range:
                                 # CPP: curK = Min(baseK, remainK). get_tile crops.
-                                l1_a_by_l0 = gm_l1_tile(
-                                    l1_a, work_tm, _tiling.l0_tk, c0, k_l0
-                                )
-                                l1_b_by_l0 = gm_l1_tile(
-                                    l1_b, _tiling.l0_tk, work_tn, k_l0, c0
-                                )
+                                l1_a_by_l0 = gm_l1_tile(l1_a, work_tm, _tiling.l0_tk, c0, k_l0)
+                                l1_b_by_l0 = gm_l1_tile(l1_b, _tiling.l0_tk, work_tn, k_l0, c0)
 
                                 l0_a = tla.make_tensor_like(
                                     l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr,
@@ -638,9 +546,7 @@ def stage_down_basic(
                                     tla.set_flag(l0_1_data_ready)
                                     tla.wait_flag(l0_1_data_ready)
                                 uf = _uf_nf
-                                if (k_l1 + c1) >= k_l1_count and (
-                                    k_l0 + c1
-                                ) >= k_l0_count:
+                                if (k_l1 + c1) >= k_l1_count and (k_l0 + c1) >= k_l0_count:
                                     uf = _uf_fin
                                 if tla.const_expr(USE_BIAS):
                                     if init_c:
@@ -661,9 +567,7 @@ def stage_down_basic(
                                             unit_flag=uf,
                                         )
                                 else:
-                                    tla.mmad(
-                                        l0_c, l0_a, l0_b, init_c=init_c, unit_flag=uf
-                                    )
+                                    tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=uf)
                                 if l0_buf_idx == c0:
                                     tla.set_flag(l0_0_available)
                                 else:
@@ -672,19 +576,11 @@ def stage_down_basic(
                                     l0_buf_idx = c1 - l0_buf_idx
 
                                 # Non-CPP opt-in: prefetch K+1 during first L0 of K.
-                                if (
-                                    tla.const_expr(do_k_prefetch)
-                                    and k_l0 == c0
-                                    and (k_l1 + c1) < k_l1_count
-                                ):
+                                if tla.const_expr(do_k_prefetch) and k_l0 == c0 and (k_l1 + c1) < k_l1_count:
                                     k_next = k_l1 + c1
                                     other = c1 - l1_buf_idx
-                                    gm_a_next = gm_l1_tile(
-                                        gm_a_by_core, work_tm, l1_tk_step, c0, k_next
-                                    )
-                                    gm_b_next = gm_l1_tile(
-                                        gm_b_by_core, l1_tk_step, work_tn, k_next, c0
-                                    )
+                                    gm_a_next = gm_l1_tile(gm_a_by_core, work_tm, l1_tk_step, c0, k_next)
+                                    gm_b_next = gm_l1_tile(gm_b_by_core, l1_tk_step, work_tn, k_next, c0)
                                     l1_a_next = tla.make_tensor_like(
                                         l1a0_ptr if (other == c0) else l1a1_ptr,
                                         gm_a_next,

@@ -48,16 +48,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
+import catlass.tla as tla  # noqa: E402
 
 M_DIM = 50
 N_DIM = 60
@@ -115,9 +113,7 @@ def prepare_quant_scale(x: float) -> float:
     return float(bits.view(torch.float32).item())
 
 
-def per_tensor_quant_golden(
-    acc, quant_dtype: str, quant_scale: float, quant_offset: int = 0, relu: bool = False
-):
+def per_tensor_quant_golden(acc, quant_dtype: str, quant_scale: float, quant_offset: int = 0, relu: bool = False):
     """Mirror the fixpipe order: scale (with the optional relu), 8-bit clamp,
     offset, destination clamp.
 
@@ -144,9 +140,7 @@ def per_tensor_quant_golden(
     return torch.round(torch.clamp(quantized, lo, hi)).to(dst)
 
 
-def golden(
-    a, b, d, quant_dtype: str, quant_scale: float, quant_offset: int, relu: bool = False
-):
+def golden(a, b, d, quant_dtype: str, quant_scale: float, quant_offset: int, relu: bool = False):
     """C = A@B in the first accumulator's precision, then quantize (optionally
     with relu), then C@D.
 
@@ -299,9 +293,7 @@ def basic_matmul_l0c2l1_fixpipe_per_tensor(
         tla.set_flag(l0_loaded)
         tla.wait_flag(l0_loaded)
 
-        l0c_e = tla.make_tensor_like(
-            l0c2_ptr, l0c_c, tla.arch.L0Clayout
-        )  # the two mmads produce the same tile shape
+        l0c_e = tla.make_tensor_like(l0c2_ptr, l0c_c, tla.arch.L0Clayout)  # the two mmads produce the same tile shape
         # No unit_flag: the CUBE -> MTE3 dependency for the GM store is the
         # explicit mmad_done flag, so nothing consumes the accumulate-last hint.
         tla.mmad(l0c_e, l0a_c, l0b_d, init_c=True)
@@ -346,9 +338,7 @@ def build_inputs(args):
     if quant_dtype == torch.int8:
         d = torch.randint(-8, 9, (N_DIM, N_DIM), dtype=torch.int8)
     else:
-        d = (torch.rand((N_DIM, N_DIM), dtype=torch.float32) * 10.0 - 5.0).to(
-            quant_dtype
-        )
+        d = (torch.rand((N_DIM, N_DIM), dtype=torch.float32) * 10.0 - 5.0).to(quant_dtype)
 
     e = torch.zeros((M_DIM, N_DIM), dtype=e_dtype)
     return a, b, d, e
@@ -356,7 +346,7 @@ def build_inputs(args):
 
 def run(args: argparse.Namespace) -> int:
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     from helpers import (
         create_tla_tensor,
@@ -419,10 +409,7 @@ def run(args: argparse.Namespace) -> int:
         delta = (got - ref).abs()
         max_delta = int(delta.max().item())
         passed = max_delta <= 1
-        detail = (
-            f"max_abs_delta={max_delta} "
-            f"mismatched={int((delta != 0).sum())}/{delta.numel()}"
-        )
+        detail = f"max_abs_delta={max_delta} mismatched={int((delta != 0).sum())}/{delta.numel()}"
     else:
         passed = compare(got, ref, max(K_DIM, N_DIM))
         detail = ""
@@ -458,9 +445,7 @@ def main() -> int:
         help="fixpipe offset added after the 8-bit clamp; int8 destination only, "
         "9-bit signed range [-256, 255], default randint[-5, 5)",
     )
-    parser.add_argument(
-        "--relu-enable", type=int, choices=(0, 1), default=0, help="default 0"
-    )
+    parser.add_argument("--relu-enable", type=int, choices=(0, 1), default=0, help="default 0")
     return run(parser.parse_args())
 
 

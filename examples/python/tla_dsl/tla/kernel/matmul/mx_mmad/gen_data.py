@@ -92,9 +92,7 @@ def e8m0_exp(max_abs: torch.Tensor, emax: int) -> torch.Tensor:
 
 def scale_bytes(scale: torch.Tensor, rows: int, nb: int) -> torch.Tensor:
     """e8m0 storage bytes: torch encodes exp2(e) as the biased exponent 127+e."""
-    return torch.tensor(
-        scale.to(torch.float8_e8m0fnu).flatten().untyped_storage(), dtype=torch.uint8
-    ).reshape(rows, nb)
+    return torch.tensor(scale.to(torch.float8_e8m0fnu).flatten().untyped_storage(), dtype=torch.uint8).reshape(rows, nb)
 
 
 def pad_scale_to_even_groups(scale: torch.Tensor, nb: int) -> torch.Tensor:
@@ -347,16 +345,12 @@ def gen_mx_matmul_inputs(
             raise ValueError(f"unknown fp4 encoding: {fp4_format!r}")
         if dtype_a is not None or dtype_b is not None:
             raise ValueError(
-                "an fp4 case takes no fp8 dtypes: "
-                f"fp4_format={fp4_format!r} dtype_a={dtype_a!r} dtype_b={dtype_b!r}"
+                f"an fp4 case takes no fp8 dtypes: fp4_format={fp4_format!r} dtype_a={dtype_a!r} dtype_b={dtype_b!r}"
             )
     else:
         for side, name in (("a", dtype_a), ("b", dtype_b)):
             if name not in FP8_DTYPES:
-                raise ValueError(
-                    f"dtype_{side} must be one of {', '.join(sorted(FP8_DTYPES))}, "
-                    f"got {name!r}"
-                )
+                raise ValueError(f"dtype_{side} must be one of {', '.join(sorted(FP8_DTYPES))}, got {name!r}")
 
     torch.manual_seed(seed)
 

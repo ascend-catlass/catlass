@@ -38,17 +38,15 @@ import sys
 import threading
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import torch
+import torch  # noqa: E402
 
-import catlass.tla as tla
-from catlass.tla.runtime import _Tensor, from_dlpack
+import catlass.tla as tla  # noqa: E402
+from catlass.tla.runtime import _Tensor, from_dlpack  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Device
@@ -67,12 +65,8 @@ _CAST_ODD = tla.params.CastParams(
 )
 _CAST_WIDEN_EVEN = tla.params.CastParams()
 _CAST_WIDEN_ODD = tla.params.CastParams(reg_slot=tla.params.RegSlot.ONE)
-_LOAD_UNPACK16 = tla.params.NormalLoadParams(
-    load_dist=tla.params.LoadDist.DIST_UNPACK_B16
-)
-_STORE_PACK32 = tla.params.NormalStoreParams(
-    store_dist=tla.params.StoreDist.DIST_PACK_B32
-)
+_LOAD_UNPACK16 = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_UNPACK_B16)
+_STORE_PACK32 = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
 
 # Total staging budget shared by the pingpong slots.
 _DEFAULT_GROUP_UB_BUDGET = 236 * 1024
@@ -89,11 +83,7 @@ _UB_ALIGN_BYTES = 256
 
 
 def _group_ub_budget(row_bytes):
-    return (
-        _WIDE_ROW_UB_BUDGET
-        if row_bytes >= _WIDE_ROW_BYTES
-        else _DEFAULT_GROUP_UB_BUDGET
-    )
+    return _WIDE_ROW_UB_BUDGET if row_bytes >= _WIDE_ROW_BYTES else _DEFAULT_GROUP_UB_BUDGET
 
 
 def default_slots(q_hidden, kv_hidden):
@@ -133,9 +123,7 @@ def _norm_head(
     x_odd = x.to(tla.Float32, _CAST_WIDEN_ODD)
 
     squares = tla.add(tla.mul(x_even, x_even), tla.mul(x_odd, x_odd))
-    square_sum = tla.full(
-        squares.reduce(tla.ReductionOp.ADD, mask=all_lanes), dtype=tla.Float32
-    )
+    square_sum = tla.full(squares.reduce(tla.ReductionOp.ADD, mask=all_lanes), dtype=tla.Float32)
     variance = tla.add(tla.mul(square_sum, 1.0 / head_dim), eps)
     inv_rms = tla.div(one_vec, tla.sqrt(variance))
 
@@ -149,9 +137,7 @@ def _norm_head(
         norm_even.to(tla.BFloat16, _CAST_EVEN),
         norm_odd.to(tla.BFloat16, _CAST_ODD),
     )
-    tla.tile_view(dst, tla.make_shape(head_dim), tla.make_coord(out_head)).store(
-        normalized
-    )
+    tla.tile_view(dst, tla.make_shape(head_dim), tla.make_coord(out_head)).store(normalized)
 
 
 def _norm_rope_full(
@@ -192,9 +178,7 @@ def _norm_rope_full(
     )
 
     squares = tla.add(tla.mul(x0, x0), tla.mul(x1, x1))
-    square_sum = tla.full(
-        squares.reduce(tla.ReductionOp.ADD, mask=all_lanes), dtype=tla.Float32
-    )
+    square_sum = tla.full(squares.reduce(tla.ReductionOp.ADD, mask=all_lanes), dtype=tla.Float32)
     variance = tla.add(tla.mul(square_sum, 1.0 / head_dim), eps)
     inv_rms = tla.div(one_vec, tla.sqrt(variance))
 
@@ -241,12 +225,8 @@ def _rope_head(dst, head, head_dim, half, cos_even, cos_odd, sin_even, sin_odd):
     high_even = tla.add(tla.mul(x2_even, cos_even), tla.mul(x1_even, sin_even))
     high_odd = tla.add(tla.mul(x2_odd, cos_odd), tla.mul(x1_odd, sin_odd))
 
-    low = tla.add(
-        low_even.to(tla.BFloat16, _CAST_EVEN), low_odd.to(tla.BFloat16, _CAST_ODD)
-    )
-    high = tla.add(
-        high_even.to(tla.BFloat16, _CAST_EVEN), high_odd.to(tla.BFloat16, _CAST_ODD)
-    )
+    low = tla.add(low_even.to(tla.BFloat16, _CAST_EVEN), low_odd.to(tla.BFloat16, _CAST_ODD))
+    high = tla.add(high_even.to(tla.BFloat16, _CAST_EVEN), high_odd.to(tla.BFloat16, _CAST_ODD))
 
     tla.tile_view(dst, tla.make_shape(half), tla.make_coord(first)).store(low)
     tla.tile_view(dst, tla.make_shape(half), tla.make_coord(first + 1)).store(high)
@@ -426,13 +406,9 @@ def split_qkv_rmsnorm_rope_kernel(
                         tla.tile_view(gm_input, group_in_shape, tla.make_coord(group)),
                     )
                     for pos_iter in tla.range(rows_per_group):
-                        pos = gm_positions[group * rows_per_group + pos_iter].to(
-                            tla.Int32
-                        )
+                        pos = gm_positions[group * rows_per_group + pos_iter].to(tla.Int32)
                         tla.copy(
-                            tla.tile_view(
-                                cs_ub, row_cs_shape, tla.make_coord(pos_iter)
-                            ),
+                            tla.tile_view(cs_ub, row_cs_shape, tla.make_coord(pos_iter)),
                             tla.tile_view(gm_cache, row_cs_shape, tla.make_coord(pos)),
                         )
                     m_row[slot].unlock(pipe=tla.pipes.MTE2)
@@ -442,23 +418,15 @@ def split_qkv_rmsnorm_rope_kernel(
                     m_q[slot].lock(pipe=tla.pipes.VECTOR)
                     m_k[slot].lock(pipe=tla.pipes.VECTOR)
                     with tla.vec.func(mode="simd"):
-                        qw_even, qw_odd, qb_even, qb_odd = _weight_parity(
-                            ub_q_weight, ub_q_bias, head_shape
-                        )
-                        kw_even, kw_odd, kb_even, kb_odd = _weight_parity(
-                            ub_k_weight, ub_k_bias, head_shape
-                        )
-                        all_lanes = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        qw_even, qw_odd, qb_even, qb_odd = _weight_parity(ub_q_weight, ub_q_bias, head_shape)
+                        kw_even, kw_odd, kb_even, kb_odd = _weight_parity(ub_k_weight, ub_k_bias, head_shape)
+                        all_lanes = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         one_vec = tla.full(1.0, dtype=tla.Float32)
                         for proc_row in tla.range(rows_per_group):
                             p_in_base = proc_row * staged_heads
                             p_out_base = proc_row * q_heads
                             p_k_base = proc_row * kv_heads
-                            cos_even, cos_odd, sin_even, sin_odd = _cos_sin_parity(
-                                cs_ub, proc_row, half_shape
-                            )
+                            cos_even, cos_odd, sin_even, sin_odd = _cos_sin_parity(cs_ub, proc_row, half_shape)
                             if tla.const_expr(fuse_rope):
                                 fqw0 = (
                                     tla.tile_view(
@@ -656,14 +624,10 @@ def split_qkv_rmsnorm_rope_kernel(
 
                     # --- MTE3: write Q / K / V back -------------------------
                     m_q[slot].lock(pipe=tla.pipes.MTE3)
-                    tla.copy(
-                        tla.tile_view(gm_q, group_q_shape, tla.make_coord(group)), q_ub
-                    )
+                    tla.copy(tla.tile_view(gm_q, group_q_shape, tla.make_coord(group)), q_ub)
                     m_q[slot].unlock(pipe=tla.pipes.MTE3)
                     m_k[slot].lock(pipe=tla.pipes.MTE3)
-                    tla.copy(
-                        tla.tile_view(gm_k, group_kv_shape, tla.make_coord(group)), k_ub
-                    )
+                    tla.copy(tla.tile_view(gm_k, group_kv_shape, tla.make_coord(group)), k_ub)
                     m_k[slot].unlock(pipe=tla.pipes.MTE3)
                     m_row[slot].lock(pipe=tla.pipes.MTE3)
                     for v_row in tla.range(rows_per_group):
@@ -701,45 +665,29 @@ def split_qkv_rmsnorm_rope_kernel(
                     tla.pipe_barrier(tla.pipes.ALL)
 
                     with tla.vec.func(mode="simd"):
-                        t_all_lanes = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        t_all_lanes = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         t_one_vec = tla.full(1.0, dtype=tla.Float32)
-                        t_qw_even, t_qw_odd, t_qb_even, t_qb_odd = _weight_parity(
-                            ub_q_weight, ub_q_bias, head_shape
-                        )
-                        t_kw_even, t_kw_odd, t_kb_even, t_kb_odd = _weight_parity(
-                            ub_k_weight, ub_k_bias, head_shape
-                        )
-                        t_cos_even, t_cos_odd, t_sin_even, t_sin_odd = _cos_sin_parity(
-                            cs_bufs[0], 0, half_shape
-                        )
+                        t_qw_even, t_qw_odd, t_qb_even, t_qb_odd = _weight_parity(ub_q_weight, ub_q_bias, head_shape)
+                        t_kw_even, t_kw_odd, t_kb_even, t_kb_odd = _weight_parity(ub_k_weight, ub_k_bias, head_shape)
+                        t_cos_even, t_cos_odd, t_sin_even, t_sin_odd = _cos_sin_parity(cs_bufs[0], 0, half_shape)
                         if tla.const_expr(fuse_rope):
                             tfqw0 = (
-                                tla.tile_view(
-                                    ub_q_weight, tla.make_shape(64), tla.make_coord(0)
-                                )
+                                tla.tile_view(ub_q_weight, tla.make_shape(64), tla.make_coord(0))
                                 .load(_LOAD_UNPACK16)
                                 .to(tla.Float32, _CAST_WIDEN_EVEN)
                             )
                             tfqw1 = (
-                                tla.tile_view(
-                                    ub_q_weight, tla.make_shape(64), tla.make_coord(1)
-                                )
+                                tla.tile_view(ub_q_weight, tla.make_shape(64), tla.make_coord(1))
                                 .load(_LOAD_UNPACK16)
                                 .to(tla.Float32, _CAST_WIDEN_EVEN)
                             )
                             tfkw0 = (
-                                tla.tile_view(
-                                    ub_k_weight, tla.make_shape(64), tla.make_coord(0)
-                                )
+                                tla.tile_view(ub_k_weight, tla.make_shape(64), tla.make_coord(0))
                                 .load(_LOAD_UNPACK16)
                                 .to(tla.Float32, _CAST_WIDEN_EVEN)
                             )
                             tfkw1 = (
-                                tla.tile_view(
-                                    ub_k_weight, tla.make_shape(64), tla.make_coord(1)
-                                )
+                                tla.tile_view(ub_k_weight, tla.make_shape(64), tla.make_coord(1))
                                 .load(_LOAD_UNPACK16)
                                 .to(tla.Float32, _CAST_WIDEN_EVEN)
                             )
@@ -909,9 +857,7 @@ def split_qkv_rmsnorm_rope_kernel(
                     )
                     tla.copy(
                         tla.tile_view(gm_v, row_kv_shape, tla.make_coord(t_row)),
-                        tla.tile_view(
-                            row_bufs[0], row_kv_shape, tla.make_coord(v_tile)
-                        ),
+                        tla.tile_view(row_bufs[0], row_kv_shape, tla.make_coord(v_tile)),
                     )
                     tla.pipe_barrier(tla.pipes.ALL)
 
@@ -1028,9 +974,7 @@ def _resolve_launcher(artifact):
 
         executor = artifact._get_executor()
         module = executor.jit_module
-        if getattr(module, "uses_scalar_print", False) or getattr(
-            module, "uses_tensor_print", False
-        ):
+        if getattr(module, "uses_scalar_print", False) or getattr(module, "uses_tensor_print", False):
             return None
         return (
             execution_mod,
@@ -1071,9 +1015,7 @@ def _launch(artifact, tensors, sigs, block_num, stream):
     if key is not None:
         plumbing = _resolve_launcher(artifact)
         if plumbing is not None:
-            execution_mod, executor, execution_args, dyn_ub, function_handle, module = (
-                plumbing
-            )
+            execution_mod, executor, execution_args, dyn_ub, function_handle, module = plumbing
             try:
                 payload = execution_args.generate_launch_payload(tensors)
             except Exception:
@@ -1249,15 +1191,9 @@ def split_qkv_rmsnorm_rope(
     num_rows = input.shape[0]
     has_bias = q_bias is not None
 
-    q_output = torch.empty(
-        num_rows, q_hidden_size, dtype=input.dtype, device=input.device
-    )
-    k_output = torch.empty(
-        num_rows, kv_hidden_size, dtype=input.dtype, device=input.device
-    )
-    v_output = torch.empty(
-        num_rows, kv_hidden_size, dtype=input.dtype, device=input.device
-    )
+    q_output = torch.empty(num_rows, q_hidden_size, dtype=input.dtype, device=input.device)
+    k_output = torch.empty(num_rows, kv_hidden_size, dtype=input.dtype, device=input.device)
+    v_output = torch.empty(num_rows, kv_hidden_size, dtype=input.dtype, device=input.device)
     if num_rows == 0:
         return q_output, k_output, v_output
 
@@ -1345,9 +1281,7 @@ def golden(
 
     x = input.float()
     q_in = x[:, :q_hidden_size].reshape(tokens, q_heads, head_dim)
-    k_in = x[:, q_hidden_size : q_hidden_size + kv_hidden_size].reshape(
-        tokens, kv_heads, head_dim
-    )
+    k_in = x[:, q_hidden_size : q_hidden_size + kv_hidden_size].reshape(tokens, kv_heads, head_dim)
     v_out = input[:, q_hidden_size + kv_hidden_size :]
 
     def rmsnorm(part, weight, bias):
@@ -1381,9 +1315,7 @@ def _make_inputs(args):
 
     inputs = {
         "input": torch.randn(args.tokens, total, dtype=torch.float32).to(dtype).npu(),
-        "positions": torch.randint(
-            0, args.cache_rows, (args.tokens,), dtype=torch.int64, device="npu"
-        ),
+        "positions": torch.randint(0, args.cache_rows, (args.tokens,), dtype=torch.int64, device="npu"),
         "q_weight": torch.randn(args.head_dim, dtype=torch.float32).to(dtype).npu(),
         "k_weight": torch.randn(args.head_dim, dtype=torch.float32).to(dtype).npu(),
         "q_hidden_size": q_hidden,
@@ -1391,20 +1323,12 @@ def _make_inputs(args):
         "head_dim": args.head_dim,
         "eps": args.eps,
     }
-    inv_freq = 1.0 / (
-        1e6 ** (torch.arange(0, args.rope_dim, 2, dtype=torch.float32) / args.rope_dim)
-    )
+    inv_freq = 1.0 / (1e6 ** (torch.arange(0, args.rope_dim, 2, dtype=torch.float32) / args.rope_dim))
     angles = torch.outer(torch.arange(args.cache_rows, dtype=torch.float32), inv_freq)
-    inputs["cos_sin_cache"] = (
-        torch.cat((angles.cos(), angles.sin()), -1).to(dtype).npu()
-    )
+    inputs["cos_sin_cache"] = torch.cat((angles.cos(), angles.sin()), -1).to(dtype).npu()
     if args.bias:
-        inputs["q_bias"] = (
-            torch.randn(args.head_dim, dtype=torch.float32).to(dtype).npu()
-        )
-        inputs["k_bias"] = (
-            torch.randn(args.head_dim, dtype=torch.float32).to(dtype).npu()
-        )
+        inputs["q_bias"] = torch.randn(args.head_dim, dtype=torch.float32).to(dtype).npu()
+        inputs["k_bias"] = torch.randn(args.head_dim, dtype=torch.float32).to(dtype).npu()
     return inputs
 
 
@@ -1437,10 +1361,7 @@ def run(args: argparse.Namespace) -> int:
         within = diff <= 1e-3 + 2.0**-7 * want.float().abs()
         ratio = float(within.float().mean())
         passed = passed and ratio >= 0.999
-        print(
-            f"accuracy out={name} pass={ratio >= 0.999} matched={ratio:.6f} "
-            f"max_abs={float(diff.max()):.6f}"
-        )
+        print(f"accuracy out={name} pass={ratio >= 0.999} matched={ratio:.6f} max_abs={float(diff.max()):.6f}")
     slots = default_slots(q_hidden, kv_hidden)
     rows_per_group = default_rows_per_group(q_hidden, kv_hidden, slots)
     print(
@@ -1452,17 +1373,13 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Fused QKV split + RMSNorm + RoPE (pure AIV)."
-    )
+    parser = argparse.ArgumentParser(description="Fused QKV split + RMSNorm + RoPE (pure AIV).")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--tokens", type=int, default=128)
     parser.add_argument("--q-heads", type=int, default=32)
     parser.add_argument("--kv-heads", type=int, default=8)
     parser.add_argument("--head-dim", type=int, default=128)
-    parser.add_argument(
-        "--rope-dim", type=int, default=128, help="rotary width, even and <= head_dim"
-    )
+    parser.add_argument("--rope-dim", type=int, default=128, help="rotary width, even and <= head_dim")
     parser.add_argument("--eps", type=float, default=1e-6)
     parser.add_argument("--bias", action="store_true", help="apply q_bias / k_bias")
     parser.add_argument("--cache-rows", type=int, default=16384)

@@ -18,17 +18,17 @@ _DSL_EXAMPLE_PATH = str(Path(__file__).resolve().parents[2])
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
-from dataclasses import dataclass
+import argparse  # noqa: E402
+from dataclasses import dataclass  # noqa: E402
 
-import catlass.tla as tla
-from catlass.tla.runtime import from_dlpack
-from matrix_add_v0 import matrix_add_v0
-from matrix_add_v1 import matrix_add_v1
-from matrix_add_v2 import matrix_add_v2
-from matrix_add_v3 import matrix_add_v3
-from scripts.gen_data import gen_golden_data_simple
-from scripts.verify_result import verify_result
+import catlass.tla as tla  # noqa: E402
+from catlass.tla.runtime import from_dlpack  # noqa: E402
+from matrix_add_v0 import matrix_add_v0  # noqa: E402
+from matrix_add_v1 import matrix_add_v1  # noqa: E402
+from matrix_add_v2 import matrix_add_v2  # noqa: E402
+from matrix_add_v3 import matrix_add_v3  # noqa: E402
+from scripts.gen_data import gen_golden_data_simple  # noqa: E402
+from scripts.verify_result import verify_result  # noqa: E402
 
 # 添加新版本时，在此注册对应的matrix_add kernel
 KERNELS = {
@@ -79,11 +79,7 @@ def validate_config(config: VaddConfig, version: str, block_num: int) -> None:
 
     buffer_count = 3 if version in ("v0", "v1") else 3 * config.buffer_num
     alignment = 128 if version == "v3" else 256
-    buffer_bytes = (
-        config.BANK_CONFLICT_DATA_COPY_BYTES
-        if version == "v3"
-        else config.UB_STAGE_BYTES
-    )
+    buffer_bytes = config.BANK_CONFLICT_DATA_COPY_BYTES if version == "v3" else config.UB_STAGE_BYTES
     # Include the alignment gap before each allocation, but no trailing gap
     aligned_bytes = (buffer_bytes + alignment - 1) // alignment * alignment
     required_bytes = (buffer_count - 1) * aligned_bytes + buffer_bytes
@@ -95,22 +91,18 @@ def validate_config(config: VaddConfig, version: str, block_num: int) -> None:
 
 
 def create_tla_tensor(dev_buf):
-    return from_dlpack(
-        dev_buf.contiguous(), layout_tag=tla.arch.RowMajor
-    ).mark_compact_shape_dynamic(0)
+    return from_dlpack(dev_buf.contiguous(), layout_tag=tla.arch.RowMajor).mark_compact_shape_dynamic(0)
 
 
 def run(args: argparse.Namespace) -> int:
     import numpy as np
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     from helpers.utils import get_block_num
 
     kernel = KERNELS[args.version]
-    config = VaddConfig(
-        m=int(args.m), n=int(args.n), dataBlockLen=int(args.dataBlockLen)
-    )
+    config = VaddConfig(m=int(args.m), n=int(args.n), dataBlockLen=int(args.dataBlockLen))
     validate_config(config, args.version, args.block_num)
 
     torch.npu.set_device(args.device)
@@ -120,33 +112,23 @@ def run(args: argparse.Namespace) -> int:
     np.random.seed(0)
     gen_golden_data_simple(config)
     device = f"npu:{args.device}"
-    a = torch.from_numpy(
-        np.fromfile("input/input_x.bin", dtype=np.float32).reshape(config.m, config.n)
-    ).to(device)
-    b = torch.from_numpy(
-        np.fromfile("input/input_y.bin", dtype=np.float32).reshape(config.m, config.n)
-    ).to(device)
+    a = torch.from_numpy(np.fromfile("input/input_x.bin", dtype=np.float32).reshape(config.m, config.n)).to(device)
+    b = torch.from_numpy(np.fromfile("input/input_y.bin", dtype=np.float32).reshape(config.m, config.n)).to(device)
     c = torch.full_like(a, -7.0)
 
-    print(
-        f"--- version={args.version} dtype={args.dtype} m={config.m} n={config.n} ---"
-    )
+    print(f"--- version={args.version} dtype={args.dtype} m={config.m} n={config.n} ---")
     tla_a, tla_b, tla_c = (
         create_tla_tensor(a),
         create_tla_tensor(b),
         create_tla_tensor(c),
     )
-    artifact = tla.compile(
-        kernel, tla_a, tla_b, tla_c, config, options="--npu-arch 3510"
-    )
+    artifact = tla.compile(kernel, tla_a, tla_b, tla_c, config, options="--npu-arch 3510")
     artifact(tla_a, tla_b, tla_c, block_num=block_num)
     torch.npu.synchronize()
 
     output_path = "output/output.bin"
     c.cpu().numpy().tofile(output_path)
-    passed = verify_result(
-        output_path, "output/golden.bin", expected_size=config.m * config.n
-    )
+    passed = verify_result(output_path, "output/golden.bin", expected_size=config.m * config.n)
 
     print(f"passed={passed} cache_key={artifact.cache_key}")
     print(f"kernel.o={artifact.kernel_binary_path}")

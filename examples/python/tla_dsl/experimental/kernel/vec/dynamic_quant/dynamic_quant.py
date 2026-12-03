@@ -58,18 +58,10 @@ def dynamic_quant_kernel(
         tla.make_stride(1, 1),
         origin_shape=tla.make_shape(1, 1),
     )
-    ub_x = tla.make_tensor(
-        tla.allocate(N, tla.Float32, tla.AddressSpace.ub, 256), row_layout
-    )
-    ub_q = tla.make_tensor(
-        tla.allocate(N, tla.Int8, tla.AddressSpace.ub, 256), row_layout
-    )
-    ub_deq = tla.make_tensor(
-        tla.allocate(N, tla.Float32, tla.AddressSpace.ub, 256), row_layout
-    )
-    ub_scale = tla.make_tensor(
-        tla.allocate(1, tla.Float32, tla.AddressSpace.ub, 256), scale_layout
-    )
+    ub_x = tla.make_tensor(tla.allocate(N, tla.Float32, tla.AddressSpace.ub, 256), row_layout)
+    ub_q = tla.make_tensor(tla.allocate(N, tla.Int8, tla.AddressSpace.ub, 256), row_layout)
+    ub_deq = tla.make_tensor(tla.allocate(N, tla.Float32, tla.AddressSpace.ub, 256), row_layout)
+    ub_scale = tla.make_tensor(tla.allocate(1, tla.Float32, tla.AddressSpace.ub, 256), scale_layout)
 
     tile_shape = tla.make_shape(1, VECTOR_LANES)
     tiles_per_row = N // VECTOR_LANES
@@ -77,11 +69,7 @@ def dynamic_quant_kernel(
     block_num = tla.arch.block_num()
 
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         for row in tla.range(block_idx, m, block_num):
             row_offset = row.to(tla.Int64) * tla.Int64(N)
             gm_row_x = tla.make_tensor(gm_x + row_offset, row_layout)
@@ -101,24 +89,16 @@ def dynamic_quant_kernel(
                 # Accumulate lane-wise maxima before reducing across the row.
                 lane_max = tla.full(0.0, dtype=tla.Float32)
                 for col_tile in tla.range_constexpr(tiles_per_row):
-                    x_tile = tla.tile_view(
-                        ub_x, tile_shape, tla.make_coord(0, col_tile)
-                    )
-                    lane_max = tla.max(
-                        lane_max, tla.abs(x_tile.load(), mask=mask), mask=mask
-                    )
+                    x_tile = tla.tile_view(ub_x, tile_shape, tla.make_coord(0, col_tile))
+                    lane_max = tla.max(lane_max, tla.abs(x_tile.load(), mask=mask), mask=mask)
                 amax = lane_max.reduce(tla.ReductionOp.MAX, mask=mask)
                 scale = tla.mul(amax, 1.0 / Q_MAX)
-                tla.tile_view(
-                    ub_scale, tla.make_shape(1, 1), tla.make_coord(0, 0)
-                ).store(scale)
+                tla.tile_view(ub_scale, tla.make_shape(1, 1), tla.make_coord(0, 0)).store(scale)
 
                 scale_vec = tla.full(scale, dtype=tla.Float32)
                 inv_scale = tla.div(
                     tla.full(Q_MAX, dtype=tla.Float32),
-                    tla.max(
-                        tla.full(amax, dtype=tla.Float32), SCALE_EPSILON, mask=mask
-                    ),
+                    tla.max(tla.full(amax, dtype=tla.Float32), SCALE_EPSILON, mask=mask),
                     mask=mask,
                 )
 
@@ -126,19 +106,13 @@ def dynamic_quant_kernel(
                     coord = tla.make_coord(0, col_tile)
                     x_tile = tla.tile_view(ub_x, tile_shape, coord)
                     scaled = tla.mul(x_tile.load(), inv_scale, mask=mask)
-                    clipped = tla.max(
-                        tla.min(scaled, Q_MAX, mask=mask), -Q_MAX, mask=mask
-                    )
+                    clipped = tla.max(tla.min(scaled, Q_MAX, mask=mask), -Q_MAX, mask=mask)
                     q_int = clipped.to(tla.Int32, round_to_int, mask=mask)
                     q_float = q_int.to(tla.Float32, int_to_float, mask=mask)
 
                     # Each clipped code fits in INT8, so storing its low byte is exact.
-                    tla.tile_view(ub_q, tile_shape, coord).store(
-                        q_int.bitcast(tla.Int8), pack_int8
-                    )
-                    tla.tile_view(ub_deq, tile_shape, coord).store(
-                        tla.mul(q_float, scale_vec, mask=mask)
-                    )
+                    tla.tile_view(ub_q, tile_shape, coord).store(q_int.bitcast(tla.Int8), pack_int8)
+                    tla.tile_view(ub_deq, tile_shape, coord).store(tla.mul(q_float, scale_vec, mask=mask))
 
             output_slot.unlock(pipe=tla.pipes.VECTOR)
             input_slot.unlock(pipe=tla.pipes.VECTOR)

@@ -21,7 +21,7 @@ import statistics
 
 import torch
 import torch.nn.functional as F
-import torch_npu
+import torch_npu  # noqa: F401
 
 
 def _load_pad():
@@ -88,11 +88,9 @@ def main() -> int:
     try:
         for trial in range(args.trials):
             order = (
-                (("candidate", pad, candidate_args),)
-                + (("reference", F.pad, reference_args),)
+                (("candidate", pad, candidate_args),) + (("reference", F.pad, reference_args),)
                 if trial % 2 == 0
-                else (("reference", F.pad, reference_args),)
-                + (("candidate", pad, candidate_args),)
+                else (("reference", F.pad, reference_args),) + (("candidate", pad, candidate_args),)
             )
             for name, function, call_args in order:
                 elapsed = timed(function, call_args)

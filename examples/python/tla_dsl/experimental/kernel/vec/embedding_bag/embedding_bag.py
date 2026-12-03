@@ -127,22 +127,16 @@ def row_gather_kernel(
                     for bi in tla.range_constexpr(BUFS):
                         row = 1 + grp * BUFS + bi
                         if row < L:
-                            src = gm_w.ptr + gm_idx[out_row, row].to(
-                                tla.Int64
-                            ) * tla.Int64(D)
+                            src = gm_w.ptr + gm_idx[out_row, row].to(tla.Int64) * tla.Int64(D)
                             mtx[bi].lock(pipe=tla.pipes.MTE2)
                             tla.copy(ub_row[bi], tla.make_tensor(src, row_gm))
                             mtx[bi].unlock(pipe=tla.pipes.MTE2)
 
                             mtx[bi].lock(pipe=tla.pipes.VECTOR)
                             with tla.vec.func(mode="simd"):
-                                mask = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=tla.Float32
-                                )
+                                mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                                 if tla.const_expr(TAIL != 0):
-                                    tail_mask, _ = tla.update_mask(
-                                        TAIL, dtype=tla.Float32
-                                    )
+                                    tail_mask, _ = tla.update_mask(TAIL, dtype=tla.Float32)
                                 for c1 in tla.range(n_chunks):
                                     a1 = tla.tile_view(
                                         ub_acc,
@@ -339,7 +333,7 @@ def run_embedding_bag(weight, indices):
 
 if __name__ == "__main__":
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(0)
     torch.manual_seed(0)

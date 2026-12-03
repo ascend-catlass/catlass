@@ -58,7 +58,7 @@ import inspect
 import threading
 
 import catlass.tla as tla
-from catlass.tla.runtime import _Tensor, from_dlpack
+from catlass.tla.runtime import _Tensor
 
 VL_ELE = 64  # fp32 vector length (256 B / 4 B)
 MIN_F = -3.4028234663852886e38
@@ -210,9 +210,7 @@ def moe_route_kernel(
                                 tla.make_shape(1, VL_ELE),
                                 tla.make_coord(0, n_chunks),
                             ).load()
-                            t1 = tla.where(
-                                pad_lane, tla.full(MIN_F, dtype=tla.Float32), t1
-                            )
+                            t1 = tla.where(pad_lane, tla.full(MIN_F, dtype=tla.Float32), t1)
                             tmx = tla.max(tmx, t1, mask=mask)
                         max_b = tla.max(
                             tla.full(
@@ -234,9 +232,7 @@ def moe_route_kernel(
                                 tla.make_shape(1, VL_ELE),
                                 tla.make_coord(0, c2),
                             )
-                            e2 = tla.exp(
-                                tla.sub(xc2.load(), max_b, mask=mask), mask=mask
-                            )
+                            e2 = tla.exp(tla.sub(xc2.load(), max_b, mask=mask), mask=mask)
                             xc2.store(e2)
                             acc = tla.add(acc, e2, mask=mask)
                         tacc = tla.full(0.0, dtype=tla.Float32)
@@ -249,9 +245,7 @@ def moe_route_kernel(
                             e2t = tla.exp(tla.sub(t1, max_b, mask=mask), mask=mask)
                             # t1 的 padding lane 已是 -inf（exp 后为 0），这里再显式
                             # 清零，避免 ``-inf - max`` 在极端数值下产生非零值污染分母。
-                            e2t = tla.where(
-                                pad_lane, tla.full(0.0, dtype=tla.Float32), e2t
-                            )
+                            e2t = tla.where(pad_lane, tla.full(0.0, dtype=tla.Float32), e2t)
                             xt2.store(e2t)
                             tacc = tla.add(tacc, e2t, mask=mask)
                         den = tla.add(
@@ -266,9 +260,7 @@ def moe_route_kernel(
                             mask=mask,
                         )
                         inv = tla.div(tla.full(1.0, dtype=tla.Float32), den, mask=mask)
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                        )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
                         # ---- K 次选择：一次全行 max + 一次 lane 位置扫描 ----
                         packed_v = tla.full(0.0, dtype=tla.Float32)
@@ -291,9 +283,7 @@ def moe_route_kernel(
                                 ).load()
                                 # 尾块的 padding lane 是占位的 0（不是真实概率），显式置
                                 # 成 -inf，保证它既不会被选成 max，也不会被位置扫描命中。
-                                tv3 = tla.where(
-                                    pad_lane, tla.full(MIN_F, dtype=tla.Float32), tv3
-                                )
+                                tv3 = tla.where(pad_lane, tla.full(MIN_F, dtype=tla.Float32), tv3)
                                 t3 = tla.max(t3, tv3, mask=mask)
                             top_b = tla.max(
                                 tla.full(
@@ -314,9 +304,9 @@ def moe_route_kernel(
                                     tla.make_shape(1, VL_ELE),
                                     tla.make_coord(0, c4),
                                 ).load()
-                                lc4 = tla.arange(
-                                    base=c4 * VL_ELE, order="increase", dtype=tla.Int32
-                                ).to(tla.Float32, _CAST_NONE, mask)
+                                lc4 = tla.arange(base=c4 * VL_ELE, order="increase", dtype=tla.Int32).to(
+                                    tla.Float32, _CAST_NONE, mask
+                                )
                                 pos = tla.min(
                                     pos,
                                     tla.where(
@@ -333,9 +323,7 @@ def moe_route_kernel(
                                     tla.make_shape(1, VL_ELE),
                                     tla.make_coord(0, n_chunks),
                                 ).load()
-                                tv4 = tla.where(
-                                    pad_lane, tla.full(MIN_F, dtype=tla.Float32), tv4
-                                )
+                                tv4 = tla.where(pad_lane, tla.full(MIN_F, dtype=tla.Float32), tv4)
                                 lc4t = tla.arange(
                                     base=n_chunks * VL_ELE,
                                     order="increase",
@@ -392,9 +380,9 @@ def moe_route_kernel(
                                     tla.make_coord(0, c5),
                                 )
                                 v5 = xc5.load()
-                                lc5 = tla.arange(
-                                    base=c5 * VL_ELE, order="increase", dtype=tla.Int32
-                                ).to(tla.Float32, _CAST_NONE, mask)
+                                lc5 = tla.arange(base=c5 * VL_ELE, order="increase", dtype=tla.Int32).to(
+                                    tla.Float32, _CAST_NONE, mask
+                                )
                                 xc5.store(
                                     tla.where(
                                         tla.cmp(lc5, idx_b, "eq"),
@@ -440,24 +428,18 @@ def moe_route_kernel(
                                 ksel.reduce(tla.ReductionOp.ADD, mask=mask),
                                 dtype=tla.Float32,
                             )
-                            inv = tla.div(
-                                tla.full(1.0, dtype=tla.Float32), ksum, mask=mask
-                            )
+                            inv = tla.div(tla.full(1.0, dtype=tla.Float32), ksum, mask=mask)
                         packed_v = tla.mul(packed_v, inv, mask=mask)
 
-                        tla.tile_view(
-                            ub_pv[bi], tla.make_shape(1, VL_ELE), tla.make_coord(0, 0)
-                        ).store(packed_v)
+                        tla.tile_view(ub_pv[bi], tla.make_shape(1, VL_ELE), tla.make_coord(0, 0)).store(packed_v)
                         # id 在 kernel 内直接转 int32（一次转换代替 K 次），
                         # 省掉 host 侧的一次 device cast。
-                        tla.tile_view(
-                            ub_pif[bi], tla.make_shape(1, VL_ELE), tla.make_coord(0, 0)
-                        ).store(packed_i.to(tla.Int32, _CAST_TO_INT32, mask))
+                        tla.tile_view(ub_pif[bi], tla.make_shape(1, VL_ELE), tla.make_coord(0, 0)).store(
+                            packed_i.to(tla.Int32, _CAST_TO_INT32, mask)
+                        )
                         # 打包结果下一步要被标量单元读出来算专家行地址，先保证
                         # vector store 对后续标量读可见。
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.SCALAR_LOAD
-                        )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.SCALAR_LOAD)
                     tok_mutex[bi].unlock(pipe=tla.pipes.VECTOR)
 
                     # ---- 标量段：读回 top-k id，用 id 直接算专家行的 GM 地址。
@@ -467,12 +449,8 @@ def moe_route_kernel(
                     # 上，下一段 VECTOR 因此等的是 DMA 落地。
                     tok_mutex[bi].lock(pipe=tla.pipes.SCALAR)
                     for j in tla.range_constexpr(K):
-                        src = ub_pi[bi][0, j].to(tla.Int64) * tla.Int64(B) + r.to(
-                            tla.Int64
-                        )
-                        gm_row_e = tla.make_tensor(
-                            gm_e.ptr + src * tla.Int64(D), erow_gm
-                        )
+                        src = ub_pi[bi][0, j].to(tla.Int64) * tla.Int64(B) + r.to(tla.Int64)
+                        gm_row_e = tla.make_tensor(gm_e.ptr + src * tla.Int64(D), erow_gm)
                         tla.copy(ub_r[bi][j], gm_row_e)
                     tok_mutex[bi].unlock(pipe=tla.pipes.MTE2)
 
@@ -482,9 +460,7 @@ def moe_route_kernel(
                     tok_mutex[bi].lock(pipe=tla.pipes.VECTOR)
                     with tla.vec.func(mode="simd"):
                         # 上一段的标量读必须早于本段（以及后面 token）的 vector store。
-                        tla.local_mem_bar(
-                            tla.params.MemType.SCALAR_LOAD, tla.params.MemType.VEC_STORE
-                        )
+                        tla.local_mem_bar(tla.params.MemType.SCALAR_LOAD, tla.params.MemType.VEC_STORE)
                         dmask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         if tla.const_expr(D_TAIL != 0):
                             dtail_mask, _ = tla.update_mask(D_TAIL, dtype=tla.Float32)
@@ -513,9 +489,7 @@ def moe_route_kernel(
                                     bacc,
                                     tla.mul(
                                         btj.load(),
-                                        tla.gather(
-                                            pvv, tla.add(zero_i, j + 1), mask=dmask
-                                        ),
+                                        tla.gather(pvv, tla.add(zero_i, j + 1), mask=dmask),
                                         mask=dmask,
                                     ),
                                     mask=dmask,
@@ -540,9 +514,7 @@ def moe_route_kernel(
                                     tacc,
                                     tla.mul(
                                         ttj.load(),
-                                        tla.gather(
-                                            pvv, tla.add(zero_i, j + 1), mask=dmask
-                                        ),
+                                        tla.gather(pvv, tla.add(zero_i, j + 1), mask=dmask),
                                         mask=dmask,
                                     ),
                                     mask=dmask,
@@ -551,9 +523,7 @@ def moe_route_kernel(
                     tok_mutex[bi].unlock(pipe=tla.pipes.VECTOR)
 
                     tok_mutex[bi].lock(pipe=tla.pipes.MTE3)
-                    gm_row_y = tla.make_tensor(
-                        gm_y.ptr + r.to(tla.Int64) * tla.Int64(D), erow_gm
-                    )
+                    gm_row_y = tla.make_tensor(gm_y.ptr + r.to(tla.Int64) * tla.Int64(D), erow_gm)
                     tla.copy(gm_row_y, ub_r[bi][0])
                     tla.copy(gm_row_w, ub_pv[bi])
                     tla.copy(gm_row_i, ub_pi[bi])
@@ -636,9 +606,7 @@ def _resolve_launcher(artifact):
 
         executor = artifact._get_executor()
         module = executor.jit_module
-        if getattr(module, "uses_scalar_print", False) or getattr(
-            module, "uses_tensor_print", False
-        ):
+        if getattr(module, "uses_scalar_print", False) or getattr(module, "uses_tensor_print", False):
             return None
         return (
             execution_mod,
@@ -722,9 +690,7 @@ def run(logits, experts, k=2, renorm=True):
     if eb != b:
         raise ValueError("experts must be [H, B, D] with B == logits.shape[0]")
     if h < e:
-        raise ValueError(
-            "experts needs H >= E (= logits.shape[1]); top-k ids index [0, E)"
-        )
+        raise ValueError("experts needs H >= E (= logits.shape[1]); top-k ids index [0, E)")
     renorm_flag = 1 if renorm else 0
 
     if not logits.is_contiguous():

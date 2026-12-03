@@ -86,9 +86,7 @@ def store_first_element(
                 # loaded register, i.e. a[i * VL_ELE]; place the dst window at
                 # the same offset so the two sides stay comparable. The tile
                 # base stays 32B-aligned because VL_ELE * element_bytes >= 64.
-                out_tile = tla.tile_view(
-                    out_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
+                out_tile = tla.tile_view(out_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
 
                 a_reg = a_tile.load()
                 out_tile.store(a_reg, NormalStoreParams(store_dist=_STORE_DIST))
@@ -112,13 +110,7 @@ def _set_kernel_config(
     dtype_name: str,
     shape: tuple[int, ...] | None = None,
 ) -> tuple[type[Any], Any, float | int]:
-    global \
-        VL_ELE, \
-        LOOPS, \
-        VECTOR_ELE, \
-        _KERNEL_DTYPE, \
-        _KERNEL_TORCH_DTYPE, \
-        _KERNEL_ELEMENT_BYTES
+    global VL_ELE, LOOPS, VECTOR_ELE, _KERNEL_DTYPE, _KERNEL_TORCH_DTYPE, _KERNEL_ELEMENT_BYTES
     global _KERNEL_SENTINEL
     global _STORE_DIST
     global _KERNEL_SHAPE

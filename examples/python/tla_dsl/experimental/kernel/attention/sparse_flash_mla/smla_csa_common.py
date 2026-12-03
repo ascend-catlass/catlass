@@ -215,13 +215,9 @@ class Sync:
     k_l0b_free1: object
     k_l0b_free2: object
     s_mm_ready: object  # CUBE -> FIX
-    s_mm_ready1: (
-        object  # CUBE -> FIX（F10 步骤 1：S L0C 槽 1，仅 swa preload 实例发出）
-    )
+    s_mm_ready1: object  # CUBE -> FIX（F10 步骤 1：S L0C 槽 1，仅 swa preload 实例发出）
     s_fix_done: object  # FIX -> CUBE
-    s_fix_done1: (
-        object  # FIX -> CUBE（F10 步骤 1：S L0C 槽 1，仅 swa preload 实例发出）
-    )
+    s_fix_done1: object  # FIX -> CUBE（F10 步骤 1：S L0C 槽 1，仅 swa preload 实例发出）
     o_mm_ready0: object
     o_mm_ready1: object
     o_fix_done0: object
@@ -510,9 +506,7 @@ def declare_sync(
         # s2_mte2 的 set/wait 都挂 MTE2，探针实测**不是会合**。
         # 只有共享暂存实例才声明：未用的 flag 也会改变追踪结果
         # （F44-A6 实测交付 key 由 b476e6b9 变为 854fb62c），故按需创建。
-        s2_rendezvous=(
-            cross("smla_s2_rendezvous", mode=0) if need_rendezvous else None
-        ),
+        s2_rendezvous=(cross("smla_s2_rendezvous", mode=0) if need_rendezvous else None),
         # F3 竞态修复：DSL 对 event id 按 (src,dst) 管道对各自分配（每对从 0 递增），
         # 但硬件事件位按 (目的管, id) 匹配 ⇒ 跨管道对共享同一 (dst,id) 时互相释放
         # （实证：bc=1 实例最终 IR 中 bc_m2v(MTE2→V) 与 init_mte3_v(MTE3→V) 同为
@@ -533,24 +527,16 @@ def declare_sync(
         q_l1_ready=tla.flag("smla_q_l1_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=0),
         q_l0a_free=tla.flag("smla_q_l0a_free", tla.pipes.MTE1, tla.pipes.MTE2, id=0),
         q_l1_ready1=(
-            tla.flag("smla_q_l1_ready1", tla.pipes.MTE2, tla.pipes.MTE1, id=4)
-            if (opt_cube64 and q_pre3_hint)
-            else None
+            tla.flag("smla_q_l1_ready1", tla.pipes.MTE2, tla.pipes.MTE1, id=4) if (opt_cube64 and q_pre3_hint) else None
         ),
         q_l1_ready2=(
-            tla.flag("smla_q_l1_ready2", tla.pipes.MTE2, tla.pipes.MTE1, id=5)
-            if (opt_cube64 and q_pre3_hint)
-            else None
+            tla.flag("smla_q_l1_ready2", tla.pipes.MTE2, tla.pipes.MTE1, id=5) if (opt_cube64 and q_pre3_hint) else None
         ),
         q_l0a_free1=(
-            tla.flag("smla_q_l0a_free1", tla.pipes.MTE1, tla.pipes.MTE2, id=4)
-            if (opt_cube64 and q_pre3_hint)
-            else None
+            tla.flag("smla_q_l0a_free1", tla.pipes.MTE1, tla.pipes.MTE2, id=4) if (opt_cube64 and q_pre3_hint) else None
         ),
         q_l0a_free2=(
-            tla.flag("smla_q_l0a_free2", tla.pipes.MTE1, tla.pipes.MTE2, id=5)
-            if (opt_cube64 and q_pre3_hint)
-            else None
+            tla.flag("smla_q_l0a_free2", tla.pipes.MTE1, tla.pipes.MTE2, id=5) if (opt_cube64 and q_pre3_hint) else None
         ),
         k_l1_ready0=tla.flag("smla_k_l1_ready0", tla.pipes.MTE2, tla.pipes.MTE1, id=1),
         k_l1_ready1=tla.flag("smla_k_l1_ready1", tla.pipes.MTE2, tla.pipes.MTE1, id=2),
@@ -566,37 +552,15 @@ def declare_sync(
         o_mm_ready1=tla.flag("smla_o_mm_ready1", tla.pipes.CUBE, tla.pipes.FIX, id=2),
         o_fix_done0=tla.flag("smla_o_fix_done0", tla.pipes.FIX, tla.pipes.CUBE, id=1),
         o_fix_done1=tla.flag("smla_o_fix_done1", tla.pipes.FIX, tla.pipes.CUBE, id=2),
-        p_data_ready=tla.flag(
-            "smla_p_data_ready", tla.pipes.VECTOR, tla.pipes.MTE3, id=2
-        ),
+        p_data_ready=tla.flag("smla_p_data_ready", tla.pipes.VECTOR, tla.pipes.MTE3, id=2),
         lse_v_mte3=tla.flag("smla_lse_v_mte3", tla.pipes.VECTOR, tla.pipes.MTE3, id=3),
-        lse_mte3_v=(
-            tla.flag("smla_lse_mte3_v", tla.pipes.MTE3, tla.pipes.VECTOR, id=6)
-            if need_lse_war
-            else None
-        ),
+        lse_mte3_v=(tla.flag("smla_lse_mte3_v", tla.pipes.MTE3, tla.pipes.VECTOR, id=6) if need_lse_war else None),
         # R42：need_kv_ring 实例不再经 GM 中转，m2m3/m3m2 两族不声明
         # （dst=MTE3 的 0/1、dst=MTE2 的 4/5 随之空出，见下面的新 flag）。
-        kv_mte2_mte3_0=(
-            tla.flag("smla_kv_m2m3_0", tla.pipes.MTE2, tla.pipes.MTE3, id=0)
-            if not need_kv_ring
-            else None
-        ),
-        kv_mte2_mte3_1=(
-            tla.flag("smla_kv_m2m3_1", tla.pipes.MTE2, tla.pipes.MTE3, id=1)
-            if not need_kv_ring
-            else None
-        ),
-        kv_mte3_mte2_0=(
-            tla.flag("smla_kv_m3m2_0", tla.pipes.MTE3, tla.pipes.MTE2, id=4)
-            if not need_kv_ring
-            else None
-        ),
-        kv_mte3_mte2_1=(
-            tla.flag("smla_kv_m3m2_1", tla.pipes.MTE3, tla.pipes.MTE2, id=5)
-            if not need_kv_ring
-            else None
-        ),
+        kv_mte2_mte3_0=(tla.flag("smla_kv_m2m3_0", tla.pipes.MTE2, tla.pipes.MTE3, id=0) if not need_kv_ring else None),
+        kv_mte2_mte3_1=(tla.flag("smla_kv_m2m3_1", tla.pipes.MTE2, tla.pipes.MTE3, id=1) if not need_kv_ring else None),
+        kv_mte3_mte2_0=(tla.flag("smla_kv_m3m2_0", tla.pipes.MTE3, tla.pipes.MTE2, id=4) if not need_kv_ring else None),
+        kv_mte3_mte2_1=(tla.flag("smla_kv_m3m2_1", tla.pipes.MTE3, tla.pipes.MTE2, id=5) if not need_kv_ring else None),
         # R42 band 级 4 条 intra：dst=V 取 1（MTE2->V）与 2（MTE3->V）——CSA
         # ring 实例不使用 phy_m2v(1)/phy_s2v(2)（索引走环、无物理表），也未启用
         # bc（bc_m2v 3 / bc_m3v 5 仅 swa kernel set/wait）；dst=MTE3 取 0（m2m3
@@ -607,67 +571,27 @@ def declare_sync(
         #   kv_a_loaded : MTE2 -> MTE3 ，ND band 已填好（MTE3 等它再 copy）
         #   kv_nd_free  : MTE3 -> MTE2 ，MTE3 已读完 ND band（MTE2 可预取）
         # kvz_* 两条保留声明但不再 set/wait（zN 暂存退役）。
-        kv_a_loaded=(
-            tla.flag("smla_kv_a_loaded", tla.pipes.MTE2, tla.pipes.MTE3, id=1)
-            if need_kv_ring
-            else None
-        ),
+        kv_a_loaded=(tla.flag("smla_kv_a_loaded", tla.pipes.MTE2, tla.pipes.MTE3, id=1) if need_kv_ring else None),
         kvz_v2m3=(
-            tla.flag("smla_kvz_v2m3", tla.pipes.VECTOR, tla.pipes.MTE3, id=0)
-            if (need_kv_ring or need_pa_l1)
-            else None
+            tla.flag("smla_kvz_v2m3", tla.pipes.VECTOR, tla.pipes.MTE3, id=0) if (need_kv_ring or need_pa_l1) else None
         ),
         kvz_free=(
-            tla.flag("smla_kvz_free", tla.pipes.MTE3, tla.pipes.VECTOR, id=2)
-            if (need_kv_ring or need_pa_l1)
-            else None
+            tla.flag("smla_kvz_free", tla.pipes.MTE3, tla.pipes.VECTOR, id=2) if (need_kv_ring or need_pa_l1) else None
         ),
-        kvz_v2m3_1=(
-            tla.flag("smla_kvz_v2m3_1", tla.pipes.VECTOR, tla.pipes.MTE3, id=1)
-            if need_kvz_db
-            else None
-        ),
-        kvz_free1=(
-            tla.flag("smla_kvz_free1", tla.pipes.MTE3, tla.pipes.VECTOR, id=4)
-            if need_kvz_db
-            else None
-        ),
+        kvz_v2m3_1=(tla.flag("smla_kvz_v2m3_1", tla.pipes.VECTOR, tla.pipes.MTE3, id=1) if need_kvz_db else None),
+        kvz_free1=(tla.flag("smla_kvz_free1", tla.pipes.MTE3, tla.pipes.VECTOR, id=4) if need_kvz_db else None),
         # E17：PA 直写 L1 的 ND band 级 intra（2 块 ping-pong）。id 选取见
         # RUNLOG §3：dst=VECTOR 的 7 空闲、3 由 bc_m2v 占位但 PA CSA 从不 set/wait；
         # dst=MTE2 的 4/5 在 need_kv_ring(或本实例)下 kv_m3m2 为 None，空出。
-        kv_nd_v0=(
-            tla.flag("smla_kv_nd_v0", tla.pipes.MTE2, tla.pipes.VECTOR, id=7)
-            if need_pa_l1
-            else None
-        ),
-        kv_nd_v1=(
-            tla.flag("smla_kv_nd_v1", tla.pipes.MTE2, tla.pipes.VECTOR, id=3)
-            if need_pa_l1
-            else None
-        ),
-        kv_v_m20=(
-            tla.flag("smla_kv_v_m2_0", tla.pipes.VECTOR, tla.pipes.MTE2, id=4)
-            if need_pa_l1
-            else None
-        ),
-        kv_v_m21=(
-            tla.flag("smla_kv_v_m2_1", tla.pipes.VECTOR, tla.pipes.MTE2, id=5)
-            if need_pa_l1
-            else None
-        ),
-        kv_nd_free=(
-            tla.flag("smla_kv_nd_free", tla.pipes.MTE3, tla.pipes.MTE2, id=4)
-            if need_kv_ring
-            else None
-        ),
+        kv_nd_v0=(tla.flag("smla_kv_nd_v0", tla.pipes.MTE2, tla.pipes.VECTOR, id=7) if need_pa_l1 else None),
+        kv_nd_v1=(tla.flag("smla_kv_nd_v1", tla.pipes.MTE2, tla.pipes.VECTOR, id=3) if need_pa_l1 else None),
+        kv_v_m20=(tla.flag("smla_kv_v_m2_0", tla.pipes.VECTOR, tla.pipes.MTE2, id=4) if need_pa_l1 else None),
+        kv_v_m21=(tla.flag("smla_kv_v_m2_1", tla.pipes.VECTOR, tla.pipes.MTE2, id=5) if need_pa_l1 else None),
+        kv_nd_free=(tla.flag("smla_kv_nd_free", tla.pipes.MTE3, tla.pipes.MTE2, id=4) if need_kv_ring else None),
         # cross：AIC MTE1 -> AIV MTE3（L1 槽 WAR 的归还，每 tile 1 token/AIV）
         kv_free=(cross("smla_kv_free") if need_kv_ring else None),
-        init_mte3_v=tla.flag(
-            "smla_init_mte3_v", tla.pipes.MTE3, tla.pipes.VECTOR, id=0
-        ),
-        init_v_mte3=tla.flag(
-            "smla_init_v_mte3", tla.pipes.VECTOR, tla.pipes.MTE3, id=4
-        ),
+        init_mte3_v=tla.flag("smla_init_mte3_v", tla.pipes.MTE3, tla.pipes.VECTOR, id=0),
+        init_v_mte3=tla.flag("smla_init_v_mte3", tla.pipes.VECTOR, tla.pipes.MTE3, id=4),
         phy_m2v=tla.flag("smla_phy_m2v", tla.pipes.MTE2, tla.pipes.VECTOR, id=1),
         phy_s2v=tla.flag("smla_phy_s2v", tla.pipes.SCALAR, tla.pipes.VECTOR, id=2),
         phy_v_mte3=tla.flag("smla_phy_v_mte3", tla.pipes.VECTOR, tla.pipes.MTE3, id=5),
@@ -675,26 +599,10 @@ def declare_sync(
         phy_m3s=tla.flag("smla_phy_m3s", tla.pipes.MTE3, tla.pipes.SCALAR, id=0),
         phy_vs=tla.flag("smla_phy_vs", tla.pipes.VECTOR, tla.pipes.SCALAR, id=1),
         # T1-1（r10）：索引环事件对，按 need_idx_ring 按需创建（见 Sync 注释）。
-        idx_m2s0=(
-            tla.flag("smla_idx_m2s0", tla.pipes.MTE2, tla.pipes.SCALAR, id=2)
-            if need_idx_ring
-            else None
-        ),
-        idx_m2s1=(
-            tla.flag("smla_idx_m2s1", tla.pipes.MTE2, tla.pipes.SCALAR, id=3)
-            if need_idx_ring
-            else None
-        ),
-        idx_s2m0=(
-            tla.flag("smla_idx_s2m0", tla.pipes.SCALAR, tla.pipes.MTE2, id=6)
-            if need_idx_ring
-            else None
-        ),
-        idx_s2m1=(
-            tla.flag("smla_idx_s2m1", tla.pipes.SCALAR, tla.pipes.MTE2, id=7)
-            if need_idx_ring
-            else None
-        ),
+        idx_m2s0=(tla.flag("smla_idx_m2s0", tla.pipes.MTE2, tla.pipes.SCALAR, id=2) if need_idx_ring else None),
+        idx_m2s1=(tla.flag("smla_idx_m2s1", tla.pipes.MTE2, tla.pipes.SCALAR, id=3) if need_idx_ring else None),
+        idx_s2m0=(tla.flag("smla_idx_s2m0", tla.pipes.SCALAR, tla.pipes.MTE2, id=6) if need_idx_ring else None),
+        idx_s2m1=(tla.flag("smla_idx_s2m1", tla.pipes.SCALAR, tla.pipes.MTE2, id=7) if need_idx_ring else None),
         bc_m3m2=tla.flag("smla_bc_m3m2", tla.pipes.MTE3, tla.pipes.MTE2, id=6),
         bc_m3v=tla.flag("smla_bc_m3v", tla.pipes.MTE3, tla.pipes.VECTOR, id=5),
         bc_m2v=tla.flag("smla_bc_m2v", tla.pipes.MTE2, tla.pipes.VECTOR, id=3),
@@ -722,42 +630,14 @@ def declare_sync(
             tla.pipes.CUBE,
             id=(1 if opt_cube64 else 5),
         ),
-        ab_free0=tla.flag(
-            "smla_ab_free0", tla.pipes.CUBE, tla.pipes.MTE1, id=(0 if opt_cube64 else 4)
-        ),
-        ab_free1=tla.flag(
-            "smla_ab_free1", tla.pipes.CUBE, tla.pipes.MTE1, id=(1 if opt_cube64 else 5)
-        ),
-        ab_ready2=(
-            tla.flag("smla_ab_ready2", tla.pipes.MTE1, tla.pipes.CUBE, id=2)
-            if opt_cube64
-            else None
-        ),
-        ab_ready3=(
-            tla.flag("smla_ab_ready3", tla.pipes.MTE1, tla.pipes.CUBE, id=3)
-            if opt_cube64
-            else None
-        ),
-        ab_free2=(
-            tla.flag("smla_ab_free2", tla.pipes.CUBE, tla.pipes.MTE1, id=2)
-            if opt_cube64
-            else None
-        ),
-        ab_free3=(
-            tla.flag("smla_ab_free3", tla.pipes.CUBE, tla.pipes.MTE1, id=3)
-            if opt_cube64
-            else None
-        ),
-        ab_p_ready=(
-            tla.flag("smla_ab_p_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=4)
-            if opt_cube64
-            else None
-        ),
-        ab_p_free=(
-            tla.flag("smla_ab_p_free", tla.pipes.CUBE, tla.pipes.MTE1, id=4)
-            if opt_cube64
-            else None
-        ),
+        ab_free0=tla.flag("smla_ab_free0", tla.pipes.CUBE, tla.pipes.MTE1, id=(0 if opt_cube64 else 4)),
+        ab_free1=tla.flag("smla_ab_free1", tla.pipes.CUBE, tla.pipes.MTE1, id=(1 if opt_cube64 else 5)),
+        ab_ready2=(tla.flag("smla_ab_ready2", tla.pipes.MTE1, tla.pipes.CUBE, id=2) if opt_cube64 else None),
+        ab_ready3=(tla.flag("smla_ab_ready3", tla.pipes.MTE1, tla.pipes.CUBE, id=3) if opt_cube64 else None),
+        ab_free2=(tla.flag("smla_ab_free2", tla.pipes.CUBE, tla.pipes.MTE1, id=2) if opt_cube64 else None),
+        ab_free3=(tla.flag("smla_ab_free3", tla.pipes.CUBE, tla.pipes.MTE1, id=3) if opt_cube64 else None),
+        ab_p_ready=(tla.flag("smla_ab_p_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=4) if opt_cube64 else None),
+        ab_p_free=(tla.flag("smla_ab_p_free", tla.pipes.CUBE, tla.pipes.MTE1, id=4) if opt_cube64 else None),
         opt_cube64=opt_cube64,
         opt_cube128=opt_cube128,
         opt_l2m=opt_l2m,
@@ -944,16 +824,12 @@ def alloc_buffers(
     # F6：swa kernel 流水版（preload=True）补齐 OT l1PBuffers[2]——连续双槽
     # （+16,384 B，OT 字节表本就含两槽），槽 1 由 ptr + 8192 元素寻址；
     # 其余实例单槽，字节表不变。
-    l1_p = tla.allocate(
-        Q_ROWS * KV_BLOCK * (2 if preload else 1), dtype_in, tla.AddressSpace.l1, 512
-    )
+    l1_p = tla.allocate(Q_ROWS * KV_BLOCK * (2 if preload else 1), dtype_in, tla.AddressSpace.l1, 512)
     # 闸门② Q 3 槽环：三槽合并为一段连续分配（元素总数 3*Q_ROWS*Q_HALF 与原
     # 三块独立分配逐字节一致，98,304 B，L1 合计仍 524,288 B——硬条件 1 无新增）；
     # 槽 i 由 ptr + i*(Q_ROWS*Q_HALF) 寻址（l1_k/l1_p 同款）。
     l1_q = tla.allocate(3 * Q_ROWS * Q_HALF, dtype_in, tla.AddressSpace.l1, 512)
-    l1_k = tla.allocate(
-        KV_SLOTS * HEAD_DIM * KV_BLOCK, dtype_in, tla.AddressSpace.l1, 512
-    )
+    l1_k = tla.allocate(KV_SLOTS * HEAD_DIM * KV_BLOCK, dtype_in, tla.AddressSpace.l1, 512)
     # ---- L0A (64 KB on Ascend 950) & L0B (64 KB) ----
     if tla.const_expr(opt_cube128):
         # Small-M (m <= 32): 2 x (32,128) = 16 KB L0A Q ring + 1 x (32,128) = 8 KB
@@ -1021,9 +897,7 @@ def alloc_buffers(
     half = Q_ROWS // 2 if row_cap is None else row_cap
     # F6：swa 流水版的 UB S 双槽（OT bmm1Buffers[2]，连续分配，槽 1 由
     # ptr + half*KV_BLOCK 寻址，+half*KV_BLOCK fp32）；其余实例单槽不变。
-    ub_s = tla.allocate(
-        half * KV_BLOCK * (2 if preload else 1), tla.Float32, tla.AddressSpace.ub, 256
-    )
+    ub_s = tla.allocate(half * KV_BLOCK * (2 if preload else 1), tla.Float32, tla.AddressSpace.ub, 256)
     # T2b：ub_p 的消费视图改为标准 zN（无 pad，参考 basic_mixed_store_zN
     # 派生式）：物理容量 = pad16(rows)*128 el——rows=32（#018）时 4096 =
     # half*KV_BLOCK 恰满；rows=17（#013，half=row_cap=34）时 4096 <= 4352。
@@ -1057,34 +931,24 @@ def alloc_buffers(
     # xg%2：vec1(t) 读 (t-1)%2 写 t%2、reinit/vec_init 重灌 t%2、merge(t)
     # 就地 RMW 槽 t%2。非 preload 实例（串行调用方）单槽不变。
     _state_el = STATE_SLOT_STRIDE if opt_vec else half
-    ub_max = tla.allocate(
-        _state_el * (2 if preload else 1), tla.Float32, tla.AddressSpace.ub, 256
-    )
+    ub_max = tla.allocate(_state_el * (2 if preload else 1), tla.Float32, tla.AddressSpace.ub, 256)
     # F11：sum 双槽（OT softmaxSumBufs[2] 同构）——bmm2_data_copy_out 就地
     # 用 ub_sum 归一化（div(src,den) 回写），交换后同 body 的 vec_init(T 首)
     # 先于 copy_out(P 末) 重灌 sum=1.0，非末任务输出全变 raw（实测：仅最后
     # task 全对）。槽键 xg%2 与 dm 同：vec1(x-1) 写槽 (x-1)%2、copy_out(P 末)
     # 读槽 (P末)%2、vec_init(T首=P末+1) 重灌异槽。非 preload 实例单槽不变。
-    ub_sum = tla.allocate(
-        _state_el * (2 if preload else 1), tla.Float32, tla.AddressSpace.ub, 256
-    )
+    ub_sum = tla.allocate(_state_el * (2 if preload else 1), tla.Float32, tla.AddressSpace.ub, 256)
     # F11：dm 双槽（OT softmaxExpBufs[2]，taskIdMod2 = 全局 tile 序 %2 同键，
     # sparse_flash_mla_csa_block_vector_arch35.h:316/:1423-1425 连续分配先例
     # 同 ub_s：槽 1 由 ptr + rows 寻址）。源序交换（stage1 先于 stage2）后
     # vec1(x-1) 写 dm(x-1) 与 vec2(x-2) 读 dm(x-2) 相邻 tile 奇偶交替，
     # 单缓冲会互相覆盖；非 preload 实例（串行调用方）单槽不变。
-    ub_dm = tla.allocate(
-        _state_el * (2 if preload else 1), tla.Float32, tla.AddressSpace.ub, 256
-    )
+    ub_dm = tla.allocate(_state_el * (2 if preload else 1), tla.Float32, tla.AddressSpace.ub, 256)
     # 稀疏 gather 中转：2 x 16 行 x HEAD_DIM（OT stage0OutBufs[2]，KV_PROCESS_UNIT）
     ub_kv0 = tla.allocate(KV_UNIT * HEAD_DIM, dtype_in, tla.AddressSpace.ub, 256)
     # R42：kv_ring 实例只用 ub_kv0 作 ND 中转（zN 走 ub_kvz），GM 中转路径整段
     # 不发射 ⇒ ub_kv1 不分配（省出 16,384 B 给 ub_kvz 的 17 行 pitch）。
-    ub_kv1 = (
-        tla.allocate(KV_UNIT * HEAD_DIM, dtype_in, tla.AddressSpace.ub, 256)
-        if ((not kv_ring) or pa_l1)
-        else None
-    )
+    ub_kv1 = tla.allocate(KV_UNIT * HEAD_DIM, dtype_in, tla.AddressSpace.ub, 256) if ((not kv_ring) or pa_l1) else None
     # E23：PA 直写改用 pitch=17（zNUnAlign，块距 272 元素 = 544 B）以避开
     # pitch16（512 B 块距）在 UB 上的 bank 冲突；实测换形 47.9 -> 121.2 GB/s/核。
     ub_kvz = (
@@ -1126,11 +990,7 @@ def alloc_buffers(
     # 满足 MTE2 目的地址要求）。idx_ring=False 实例**不分配**（None）⇒ UB 字节表
     # 与改前逐字节一致（PA #25 控制臂靠这条保持对象级不变）。
     ub_idx_ring = (
-        tla.allocate(
-            IDX_RING_SLOTS * IDX_RING_STRIDE, tla.Int32, tla.AddressSpace.ub, 32
-        )
-        if idx_ring
-        else None
+        tla.allocate(IDX_RING_SLOTS * IDX_RING_STRIDE, tla.Int32, tla.AddressSpace.ub, 32) if idx_ring else None
     )
     # F3 BC staging 暂存。max/sum 容量按 Align8(rows) 补齐：MTE 的 GM<->UB 拷贝
     # 要求 32B 对齐（D-F2a 审计），rows ∈ {1,4}（#004 h=1 / #007 h=8）时 rows*4 B

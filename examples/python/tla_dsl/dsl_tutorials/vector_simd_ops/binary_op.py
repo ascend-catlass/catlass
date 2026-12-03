@@ -73,9 +73,7 @@ def binary_op(mem_x: tla.Tensor, mem_y: tla.Tensor, mem_z: tla.Tensor) -> None:
         with tla.vec.func(mode="simd"):
             x_extent = _X_TILE_ELE if _X_TILE_ELE > 0 else VL_ELE
             for i in tla.range(LOOPS):
-                x_tile = tla.tile_view(
-                    x_ub, tla.make_shape(x_extent), tla.make_coord(i)
-                )
+                x_tile = tla.tile_view(x_ub, tla.make_shape(x_extent), tla.make_coord(i))
                 y_tile = tla.tile_view(y_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
                 z_tile = tla.tile_view(z_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
 
@@ -95,9 +93,7 @@ def binary_op(mem_x: tla.Tensor, mem_y: tla.Tensor, mem_z: tla.Tensor) -> None:
         tla.pipe_barrier(tla.pipes.ALL)
 
 
-def _batch_binary_chunk(
-    x_ub: Any, y_ub: Any, z_ub: Any, chunk_idx: Any, op_name: str
-) -> None:
+def _batch_binary_chunk(x_ub: Any, y_ub: Any, z_ub: Any, chunk_idx: Any, op_name: str) -> None:
     spec = _operator_specs()[op_name]
     x_extent = spec.get("x_tile_ele", 0) or VL_ELE
     x_tile = tla.tile_view(x_ub, tla.make_shape(x_extent), tla.make_coord(chunk_idx))
@@ -226,19 +222,11 @@ def _set_kernel_config(
     op_name: str, dtype_name: str, shape: tuple[int, ...] | None = None
 ) -> tuple[type[Any], Any, float | int]:
     global VL_ELE, LOOPS, VECTOR_ELE, _KERNEL_DTYPE, _KERNEL_ELEMENT_BYTES
-    global \
-        _KERNEL_SHAPE, \
-        _BINARY_OP, \
-        _X_LOAD_PARAMS, \
-        _X_STORE_PARAMS, \
-        _X_TILE_ELE, \
-        _STORE_LOADED_X_ONLY
+    global _KERNEL_SHAPE, _BINARY_OP, _X_LOAD_PARAMS, _X_STORE_PARAMS, _X_TILE_ELE, _STORE_LOADED_X_ONLY
     specs = _operator_specs()
     if op_name not in specs:
         choices = ", ".join(sorted(specs))
-        raise SystemExit(
-            f"unknown binary operator {op_name!r}; expected one of: {choices}"
-        )
+        raise SystemExit(f"unknown binary operator {op_name!r}; expected one of: {choices}")
     spec = specs[op_name]
     allowed = spec.get("dtypes", ALL_DTYPES)
     config = vector_kernel_config(dtype_name, shape, allowed)

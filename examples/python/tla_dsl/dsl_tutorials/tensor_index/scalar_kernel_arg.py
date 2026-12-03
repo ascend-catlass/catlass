@@ -19,10 +19,8 @@ single Numeric arg plus typed literals so it does not depend on that fix.
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 
 import catlass.tla as tla
-import sys
 
 
 @tla.kernel
@@ -46,7 +44,7 @@ def _require_torch_npu(device: int):
     import torch
 
     try:
-        import torch_npu
+        import torch_npu  # noqa: F401
     except ImportError as exc:
         raise SystemExit("torch_npu is required for this example") from exc
     torch.npu.set_device(device)
@@ -86,9 +84,7 @@ def _run_float_arg_arith(args: argparse.Namespace, torch, device: str) -> int:
 
     expected = torch.tensor([5.0, 6.0, 1.5], dtype=torch.float32, device=device)
     if not torch.allclose(out, expected, rtol=0.0, atol=1e-4):
-        print(
-            f"float_arg_arith_failed expected={expected.tolist()} actual={out.tolist()}"
-        )
+        print(f"float_arg_arith_failed expected={expected.tolist()} actual={out.tolist()}")
         return 1
     print(f"float_arg_arith_ok=True values={out.tolist()}")
     return 0
@@ -109,9 +105,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Host Numeric kernel args used in scalar arithmetic E2E."
-    )
+    parser = argparse.ArgumentParser(description="Host Numeric kernel args used in scalar arithmetic E2E.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--block-num", type=int, default=1)
     return run(parser.parse_args())

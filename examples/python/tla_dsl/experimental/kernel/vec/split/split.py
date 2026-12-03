@@ -104,9 +104,7 @@ def split_kernel(
                         tla.copy(
                             ub,
                             tla.make_tensor(
-                                gm_src.ptr
-                                + tla.Int64(b) * tla.Int64(BR * N)
-                                + p.to(tla.Int64) * tla.Int64(W),
+                                gm_src.ptr + tla.Int64(b) * tla.Int64(BR * N) + p.to(tla.Int64) * tla.Int64(W),
                                 src_lay,
                             ),
                         )
@@ -118,9 +116,7 @@ def split_kernel(
                         mutexes[bi].lock(pipe=tla.pipes.MTE3)
                         tla.copy(
                             tla.make_tensor(
-                                gm_dst.ptr
-                                + p.to(tla.Int64) * tla.Int64(part_elems)
-                                + tla.Int64(b) * tla.Int64(BR * W),
+                                gm_dst.ptr + p.to(tla.Int64) * tla.Int64(part_elems) + tla.Int64(b) * tla.Int64(BR * W),
                                 dst_lay,
                             ),
                             ub,
@@ -143,8 +139,7 @@ def split_kernel(
                             ub_row,
                             tla.make_tensor(
                                 gm_src.ptr
-                                + (t + tla.Int32(n_groups * BR)).to(tla.Int64)
-                                * tla.Int64(N)
+                                + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(N)
                                 + p.to(tla.Int64) * tla.Int64(W),
                                 row_src_lay,
                             ),
@@ -156,8 +151,7 @@ def split_kernel(
                             tla.make_tensor(
                                 gm_dst.ptr
                                 + p.to(tla.Int64) * tla.Int64(part_elems)
-                                + (t + tla.Int32(n_groups * BR)).to(tla.Int64)
-                                * tla.Int64(W),
+                                + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(W),
                                 row_dst_lay,
                             ),
                             ub_row,
@@ -201,9 +195,7 @@ def _launch(kernel, src, dst, extra_args, key, device_index):
     if plan is None:
         src_desc = from_dlpack(src, layout_tag=_ROWMAJOR)
         dst_desc = from_dlpack(dst, layout_tag=_ROWMAJOR)
-        artifact = tla.compile(
-            kernel, src_desc, dst_desc, *extra_args, options="--npu-arch 3510"
-        )
+        artifact = tla.compile(kernel, src_desc, dst_desc, *extra_args, options="--npu-arch 3510")
         plan = {
             "artifact": artifact,
             "cores": _cores(device_index),
@@ -249,10 +241,7 @@ def _split_packed(x, parts, dim=-1):
     # truncated for non-aligned W. The GM strides remain exactly N and W.
     pad_w = ((w + 7) // 8) * 8
     if 2 * pad_w > STAGE_ELEMS:
-        raise ValueError(
-            "W is too large for double-buffered UB: "
-            f"W={w}, padded={pad_w}, limit={STAGE_ELEMS // 2}"
-        )
+        raise ValueError(f"W is too large for double-buffered UB: W={w}, padded={pad_w}, limit={STAGE_ELEMS // 2}")
     br = max(1, min(32, STAGE_ELEMS // (2 * pad_w)))
     packed = torch.empty((parts, m, w), dtype=torch.float32, device=x.device)
     flat = packed.view(parts * m, w)

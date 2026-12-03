@@ -21,7 +21,7 @@ VECTOR_ELE = 64
 @tla.kernel
 def gather_op(mem_src: tla.Tensor, mem_idx: tla.Tensor, mem_dst: tla.Tensor) -> None:
     x_loaded = tla.flag("x_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
-    idx_loaded = tla.flag("idx_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    tla.flag("idx_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     done = tla.flag("done", tla.pipes.VECTOR, tla.pipes.MTE3)
     src_gm = tla.tile_view(mem_src, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
     idx_gm = tla.tile_view(mem_idx, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
@@ -43,15 +43,9 @@ def gather_op(mem_src: tla.Tensor, mem_idx: tla.Tensor, mem_dst: tla.Tensor) -> 
         tla.wait_flag(x_loaded)
 
         with tla.vec.func(mode="simd"):
-            x_tile = tla.tile_view(
-                src_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-            )
-            idx_tile = tla.tile_view(
-                idx_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-            )
-            dst_tile = tla.tile_view(
-                dst_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0)
-            )
+            x_tile = tla.tile_view(src_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
+            idx_tile = tla.tile_view(idx_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
+            dst_tile = tla.tile_view(dst_ub, tla.make_shape(VECTOR_ELE), tla.make_coord(0))
 
             indices = idx_tile.load()
             gathered = tla.gather(x_tile, indices)
@@ -81,7 +75,7 @@ def main() -> int:
         raise SystemExit("pass --run")
 
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(args.device)
     src = torch.linspace(-17.0, 46.0, VECTOR_ELE, dtype=torch.float32, device="npu")

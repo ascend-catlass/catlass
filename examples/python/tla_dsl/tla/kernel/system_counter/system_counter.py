@@ -63,9 +63,7 @@ def validate_counter_sample(row):
 def summarize_counter_samples(passes, samples):
     elapsed = [row[2] for row in samples]
     if passes >= 32 and not any(elapsed):
-        raise RuntimeError(
-            f"System counter did not advance over {passes} Vector passes"
-        )
+        raise RuntimeError(f"System counter did not advance over {passes} Vector passes")
     return {
         "passes": passes,
         "samples": len(samples),
@@ -93,18 +91,14 @@ def main():
     tensors = []
     for tensor in (a, b, c, counters):
         tensors.append(from_dlpack(tensor, layout_tag=tla.arch.RowMajor))
-    artifact = tla.compile(
-        timed_vector_add, *tensors, tla.Int32(0), options="--npu-arch 3510"
-    )
+    artifact = tla.compile(timed_vector_add, *tensors, tla.Int32(0), options="--npu-arch 3510")
     for passes in args.passes:
         values = []
         for launch in range(args.warmup + args.samples):
             counters.fill_(-1)
             artifact(*tensors, tla.Int32(passes), block_num=1)
             torch.npu.synchronize()
-            torch.testing.assert_close(
-                c.cpu(), torch.full((64,), float(1 + passes)), rtol=0, atol=0
-            )
+            torch.testing.assert_close(c.cpu(), torch.full((64,), float(1 + passes)), rtol=0, atol=0)
             row = counters.cpu().tolist()
             validate_counter_sample(row)
             if launch >= args.warmup:

@@ -57,9 +57,7 @@ def _reduce_total(sq_sum, mask, tail_acc=None, tail_mask=None):
     if tail_acc is not None:
         total = tla.add(
             total,
-            tla.full(
-                tail_acc.reduce(tla.ReductionOp.ADD, mask=tail_mask), dtype=tla.Float32
-            ),
+            tla.full(tail_acc.reduce(tla.ReductionOp.ADD, mask=tail_mask), dtype=tla.Float32),
             mask=mask,
         )
     return total
@@ -117,9 +115,7 @@ def rmsnorm_kernel(
     x_ptr = [None] * BUFS
     tile_mutex = [None] * BUFS
     for bi in tla.range_constexpr(BUFS):
-        x_ptr[bi] = tla.allocate(
-            TILE_ROWS * N_PAD, tla.Float32, tla.AddressSpace.ub, 256
-        )
+        x_ptr[bi] = tla.allocate(TILE_ROWS * N_PAD, tla.Float32, tla.AddressSpace.ub, 256)
         tile_mutex[bi] = tla.mutex(resource="rms_tile", id=bi)
     wb_mutex = tla.mutex(resource="rms_wb", id=31)
 
@@ -217,18 +213,10 @@ def rmsnorm_kernel(
                                 tq1 = tla.full(0.0, dtype=tla.Float32)
                                 tq2 = tla.full(0.0, dtype=tla.Float32)
                                 tq3 = tla.full(0.0, dtype=tla.Float32)
-                                tq0 = _tail_sq_sum(
-                                    tq0, ub_tile[bi], 0, n_chunks, tail_mask
-                                )
-                                tq1 = _tail_sq_sum(
-                                    tq1, ub_tile[bi], 1, n_chunks, tail_mask
-                                )
-                                tq2 = _tail_sq_sum(
-                                    tq2, ub_tile[bi], 2, n_chunks, tail_mask
-                                )
-                                tq3 = _tail_sq_sum(
-                                    tq3, ub_tile[bi], 3, n_chunks, tail_mask
-                                )
+                                tq0 = _tail_sq_sum(tq0, ub_tile[bi], 0, n_chunks, tail_mask)
+                                tq1 = _tail_sq_sum(tq1, ub_tile[bi], 1, n_chunks, tail_mask)
+                                tq2 = _tail_sq_sum(tq2, ub_tile[bi], 2, n_chunks, tail_mask)
+                                tq3 = _tail_sq_sum(tq3, ub_tile[bi], 3, n_chunks, tail_mask)
                                 r0 = _rstd_of(q0, INV_N, EPS, mask, tq0, tail_mask)
                                 r1 = _rstd_of(q1, INV_N, EPS, mask, tq1, tail_mask)
                                 r2 = _rstd_of(q2, INV_N, EPS, mask, tq2, tail_mask)
@@ -251,33 +239,25 @@ def rmsnorm_kernel(
                                 x0 = _chunk(ub_tile[bi], 0, c2)
                                 v0 = tla.mul(x0.load(), r0, mask=mask)
                                 if tla.const_expr(HAS_AFFINE == 1):
-                                    v0 = tla.add(
-                                        tla.mul(v0, wv, mask=mask), bv, mask=mask
-                                    )
+                                    v0 = tla.add(tla.mul(v0, wv, mask=mask), bv, mask=mask)
                                 x0.store(v0)
 
                                 x1 = _chunk(ub_tile[bi], 1, c2)
                                 v1 = tla.mul(x1.load(), r1, mask=mask)
                                 if tla.const_expr(HAS_AFFINE == 1):
-                                    v1 = tla.add(
-                                        tla.mul(v1, wv, mask=mask), bv, mask=mask
-                                    )
+                                    v1 = tla.add(tla.mul(v1, wv, mask=mask), bv, mask=mask)
                                 x1.store(v1)
 
                                 x2 = _chunk(ub_tile[bi], 2, c2)
                                 v2 = tla.mul(x2.load(), r2, mask=mask)
                                 if tla.const_expr(HAS_AFFINE == 1):
-                                    v2 = tla.add(
-                                        tla.mul(v2, wv, mask=mask), bv, mask=mask
-                                    )
+                                    v2 = tla.add(tla.mul(v2, wv, mask=mask), bv, mask=mask)
                                 x2.store(v2)
 
                                 x3 = _chunk(ub_tile[bi], 3, c2)
                                 v3 = tla.mul(x3.load(), r3, mask=mask)
                                 if tla.const_expr(HAS_AFFINE == 1):
-                                    v3 = tla.add(
-                                        tla.mul(v3, wv, mask=mask), bv, mask=mask
-                                    )
+                                    v3 = tla.add(tla.mul(v3, wv, mask=mask), bv, mask=mask)
                                 x3.store(v3)
 
                             if tla.const_expr(TAIL != 0):
@@ -286,18 +266,10 @@ def rmsnorm_kernel(
                                 if tla.const_expr(HAS_AFFINE == 1):
                                     tw = _chunk(ub_w, 0, n_chunks).load()
                                     tb = _chunk(ub_b, 0, n_chunks).load()
-                                _tail_scale(
-                                    ub_tile[bi], 0, n_chunks, r0, tw, tb, tail_mask
-                                )
-                                _tail_scale(
-                                    ub_tile[bi], 1, n_chunks, r1, tw, tb, tail_mask
-                                )
-                                _tail_scale(
-                                    ub_tile[bi], 2, n_chunks, r2, tw, tb, tail_mask
-                                )
-                                _tail_scale(
-                                    ub_tile[bi], 3, n_chunks, r3, tw, tb, tail_mask
-                                )
+                                _tail_scale(ub_tile[bi], 0, n_chunks, r0, tw, tb, tail_mask)
+                                _tail_scale(ub_tile[bi], 1, n_chunks, r1, tw, tb, tail_mask)
+                                _tail_scale(ub_tile[bi], 2, n_chunks, r2, tw, tb, tail_mask)
+                                _tail_scale(ub_tile[bi], 3, n_chunks, r3, tw, tb, tail_mask)
                         elif tla.const_expr(TILE_ROWS == 2):
                             # Same two passes with two rows per tile: still two
                             # independent chains and one w/b load per chunk.
@@ -311,12 +283,8 @@ def rmsnorm_kernel(
                             if tla.const_expr(TAIL != 0):
                                 tq0 = tla.full(0.0, dtype=tla.Float32)
                                 tq1 = tla.full(0.0, dtype=tla.Float32)
-                                tq0 = _tail_sq_sum(
-                                    tq0, ub_tile[bi], 0, n_chunks, tail_mask
-                                )
-                                tq1 = _tail_sq_sum(
-                                    tq1, ub_tile[bi], 1, n_chunks, tail_mask
-                                )
+                                tq0 = _tail_sq_sum(tq0, ub_tile[bi], 0, n_chunks, tail_mask)
+                                tq1 = _tail_sq_sum(tq1, ub_tile[bi], 1, n_chunks, tail_mask)
                                 r0 = _rstd_of(q0, INV_N, EPS, mask, tq0, tail_mask)
                                 r1 = _rstd_of(q1, INV_N, EPS, mask, tq1, tail_mask)
                             else:
@@ -333,17 +301,13 @@ def rmsnorm_kernel(
                                 x0 = _chunk(ub_tile[bi], 0, c2)
                                 v0 = tla.mul(x0.load(), r0, mask=mask)
                                 if tla.const_expr(HAS_AFFINE == 1):
-                                    v0 = tla.add(
-                                        tla.mul(v0, wv, mask=mask), bv, mask=mask
-                                    )
+                                    v0 = tla.add(tla.mul(v0, wv, mask=mask), bv, mask=mask)
                                 x0.store(v0)
 
                                 x1 = _chunk(ub_tile[bi], 1, c2)
                                 v1 = tla.mul(x1.load(), r1, mask=mask)
                                 if tla.const_expr(HAS_AFFINE == 1):
-                                    v1 = tla.add(
-                                        tla.mul(v1, wv, mask=mask), bv, mask=mask
-                                    )
+                                    v1 = tla.add(tla.mul(v1, wv, mask=mask), bv, mask=mask)
                                 x1.store(v1)
 
                             if tla.const_expr(TAIL != 0):
@@ -352,12 +316,8 @@ def rmsnorm_kernel(
                                 if tla.const_expr(HAS_AFFINE == 1):
                                     tw = _chunk(ub_w, 0, n_chunks).load()
                                     tb = _chunk(ub_b, 0, n_chunks).load()
-                                _tail_scale(
-                                    ub_tile[bi], 0, n_chunks, r0, tw, tb, tail_mask
-                                )
-                                _tail_scale(
-                                    ub_tile[bi], 1, n_chunks, r1, tw, tb, tail_mask
-                                )
+                                _tail_scale(ub_tile[bi], 0, n_chunks, r0, tw, tb, tail_mask)
+                                _tail_scale(ub_tile[bi], 1, n_chunks, r1, tw, tb, tail_mask)
                         else:
                             # Single-row tiles (wide N): no row to share w/b loads with.
                             sq = tla.full(0.0, dtype=tla.Float32)
@@ -366,9 +326,7 @@ def rmsnorm_kernel(
                                 sq = tla.add(sq, tla.mul(t0, t0, mask=mask), mask=mask)
                             if tla.const_expr(TAIL != 0):
                                 tq = tla.full(0.0, dtype=tla.Float32)
-                                tq = _tail_sq_sum(
-                                    tq, ub_tile[bi], 0, n_chunks, tail_mask
-                                )
+                                tq = _tail_sq_sum(tq, ub_tile[bi], 0, n_chunks, tail_mask)
                                 rstd = _rstd_of(sq, INV_N, EPS, mask, tq, tail_mask)
                             else:
                                 rstd = _rstd_of(sq, INV_N, EPS, mask)
@@ -378,9 +336,7 @@ def rmsnorm_kernel(
                                 out = tla.mul(xo.load(), rstd, mask=mask)
                                 if tla.const_expr(HAS_AFFINE == 1):
                                     out = tla.add(
-                                        tla.mul(
-                                            out, _chunk(ub_w, 0, c2).load(), mask=mask
-                                        ),
+                                        tla.mul(out, _chunk(ub_w, 0, c2).load(), mask=mask),
                                         _chunk(ub_b, 0, c2).load(),
                                         mask=mask,
                                     )
@@ -392,9 +348,7 @@ def rmsnorm_kernel(
                                 if tla.const_expr(HAS_AFFINE == 1):
                                     tw = _chunk(ub_w, 0, n_chunks).load()
                                     tb = _chunk(ub_b, 0, n_chunks).load()
-                                _tail_scale(
-                                    ub_tile[bi], 0, n_chunks, rstd, tw, tb, tail_mask
-                                )
+                                _tail_scale(ub_tile[bi], 0, n_chunks, rstd, tw, tb, tail_mask)
                     if tla.const_expr(HAS_AFFINE == 1):
                         wb_mutex.unlock(pipe=tla.pipes.VECTOR)
                     tile_mutex[bi].unlock(pipe=tla.pipes.VECTOR)
@@ -518,9 +472,7 @@ def _resolve_launcher(artifact):
 
         executor = artifact._get_executor()
         module = executor.jit_module
-        if getattr(module, "uses_scalar_print", False) or getattr(
-            module, "uses_tensor_print", False
-        ):
+        if getattr(module, "uses_scalar_print", False) or getattr(module, "uses_tensor_print", False):
             return None
         return (
             execution_mod,
@@ -692,7 +644,7 @@ def run(x, weight=None, bias=None, eps=1e-6):
 
 
 if __name__ == "__main__":
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(0)
     m, n = 128, 256

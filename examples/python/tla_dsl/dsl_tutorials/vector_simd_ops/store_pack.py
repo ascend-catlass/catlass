@@ -17,7 +17,6 @@ import catlass.tla as tla
 from catlass.params import (
     CastParams,
     RegSlot,
-    RoundMode,
     SatMode,
     StoreDist,
     NormalStoreParams,
@@ -81,11 +80,7 @@ def store_pack(
     out_ub = _make_ub_tensor(out_gm, _OUTPUT_DTYPE)
 
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         tla.copy(a_ub, a_gm)
 
         tla.set_flag(ub_loaded)
@@ -93,9 +88,7 @@ def store_pack(
         with tla.vec.func(mode="simd"):
             for i in tla.range(LOOPS):
                 a_tile = tla.tile_view(a_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
-                out_tile = tla.tile_view(
-                    out_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
+                out_tile = tla.tile_view(out_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
 
                 a_reg = a_tile.load()
                 # Same-type Pack: cast first (unpacked narrow lanes), then densify.
@@ -137,9 +130,7 @@ def _set_kernel_config(
     _KERNEL_TORCH_DTYPE = config.torch_dtype
     _KERNEL_SENTINEL = config.default_sentinel
     output_dtype_name, _STORE_DIST = PACK_CONFIGS[dtype_name]
-    output_config = vector_kernel_config(
-        output_dtype_name, _KERNEL_SHAPE, OUTPUT_DTYPES
-    )
+    output_config = vector_kernel_config(output_dtype_name, _KERNEL_SHAPE, OUTPUT_DTYPES)
     _OUTPUT_DTYPE = output_config.tla_dtype
     _OUTPUT_TORCH_DTYPE = output_config.torch_dtype
     return config.tla_dtype, config.torch_dtype, config.default_sentinel
@@ -221,8 +212,7 @@ def _expected(_op_name: str, inputs: tuple[Any, ...]) -> Any:
 HARNESS = DirectVectorOpHarness(
     DirectVectorOpConfig(
         description=(
-            "Narrow and store contiguous elements with DIST_PACK_B32 for i32 to i16 "
-            "and DIST_PACK_B16 for i16 to u8."
+            "Narrow and store contiguous elements with DIST_PACK_B32 for i32 to i16 and DIST_PACK_B16 for i16 to u8."
         ),
         kernel=store_pack,
         all_dtypes=ALL_DTYPES,

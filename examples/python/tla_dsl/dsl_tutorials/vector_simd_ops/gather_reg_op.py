@@ -30,9 +30,7 @@ CUBE_N = 16
 
 
 @tla.kernel
-def gather_reg_op(
-    mem_src: tla.Tensor, mem_idx: tla.Tensor, mem_dst: tla.Tensor
-) -> None:
+def gather_reg_op(mem_src: tla.Tensor, mem_idx: tla.Tensor, mem_dst: tla.Tensor) -> None:
     ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
 
@@ -92,9 +90,7 @@ def gather_reg_mixed_op(
     src_gm = tla.tile_view(mem_src, tla.make_shape(VL_ELE), tla.make_coord(0))
     idx_gm = tla.tile_view(mem_idx, tla.make_shape(VL_ELE), tla.make_coord(0))
     dst_gm = tla.tile_view(mem_dst, tla.make_shape(VL_ELE), tla.make_coord(0))
-    cube_gm = tla.tile_view(
-        mem_cube, tla.make_shape(CUBE_M, CUBE_N), tla.make_coord(0, 0)
-    )
+    cube_gm = tla.tile_view(mem_cube, tla.make_shape(CUBE_M, CUBE_N), tla.make_coord(0, 0))
 
     src_ub = tla.make_tensor_like(
         tla.allocate(VL_ELE, tla.Float16, tla.AddressSpace.ub, 256),
@@ -148,9 +144,7 @@ def _runtime_tensor(dev_buf: Any) -> Any:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="On-device e2e for tla.gather Reg→Reg (vselr)."
-    )
+    parser = argparse.ArgumentParser(description="On-device e2e for tla.gather Reg→Reg (vselr).")
     parser.add_argument("--run", action="store_true")
     parser.add_argument(
         "--mixed",
@@ -205,19 +199,12 @@ def main() -> int:
 
     expected = src[idx_u.to(torch.long).to(device="npu")]
     ok = bool(torch.isclose(dst, expected, rtol=0.0, atol=1e-3).all())
-    print(
-        f"compile_ok=True host=torch_npu op=gather dtype=f16 layout=row "
-        f"path=reg mode={mode}"
-    )
+    print(f"compile_ok=True host=torch_npu op=gather dtype=f16 layout=row path=reg mode={mode}")
     print(f"kernel.o path={artifact.kernel_binary_path}")
     print("launch_ok=True")
     print(f"output equals expected gather (reg)? {ok}")
     if not ok:
-        mism = (
-            (~torch.isclose(dst, expected, rtol=0.0, atol=1e-3))
-            .nonzero(as_tuple=False)
-            .flatten()[:8]
-        )
+        mism = (~torch.isclose(dst, expected, rtol=0.0, atol=1e-3)).nonzero(as_tuple=False).flatten()[:8]
         print(f"first mismatch indices={mism.tolist()}")
         if mism.numel():
             i = int(mism[0].item())

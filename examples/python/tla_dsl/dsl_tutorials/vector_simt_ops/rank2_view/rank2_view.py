@@ -97,17 +97,13 @@ def run(args: argparse.Namespace) -> int:
 
     via_2d, via_flat = float(out[0]), float(out[1])
     passed = via_2d == VALUE and via_flat == VALUE
-    print(
-        f"matrix[{ROW},{COL}]={via_2d} (want {VALUE})   flat[{ROW * COLS + COL}]={via_flat} (want {VALUE})"
-    )
+    print(f"matrix[{ROW},{COL}]={via_2d} (want {VALUE})   flat[{ROW * COLS + COL}]={via_flat} (want {VALUE})")
     print(f"passed={passed} cache_key={artifact.cache_key}")
     return 0 if passed else 1
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Rank-2 tensor indexed from a SIMT region."
-    )
+    parser = argparse.ArgumentParser(description="Rank-2 tensor indexed from a SIMT region.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--force-recompile", action="store_true")
     parser.add_argument("--no-cache", action="store_true")

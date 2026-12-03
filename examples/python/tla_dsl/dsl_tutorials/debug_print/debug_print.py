@@ -15,12 +15,10 @@ import ctypes
 import os
 import struct
 import tempfile
-from pathlib import Path
 import re
 from typing import Any, Callable, NamedTuple
 
 import catlass.tla as tla
-import sys
 
 
 class ScalarSpec(NamedTuple):
@@ -74,9 +72,7 @@ def _kernel(args: argparse.Namespace) -> Any:
     if args.expression:
         if args.dtype not in EXPRESSION_DTYPES:
             supported = ", ".join(EXPRESSION_DTYPES)
-            raise ValueError(
-                f"--expression does not support {args.dtype}; expected one of {supported}"
-            )
+            raise ValueError(f"--expression does not support {args.dtype}; expected one of {supported}")
         return debug_print_expression_aiv_kernel
     return debug_print_aiv_kernel
 
@@ -87,10 +83,7 @@ def dump_tlair(args: argparse.Namespace) -> str:
     dumps = []
     for dtype, value, rhs in _selected_cases(args):
         case_args = _case_args(args, dtype=dtype, value=value, rhs=rhs)
-        dumps.append(
-            f"// dtype={dtype}\n"
-            f"{_kernel(case_args).dump_mlir(type_args=_type_args(case_args))}"
-        )
+        dumps.append(f"// dtype={dtype}\n{_kernel(case_args).dump_mlir(type_args=_type_args(case_args))}")
     return "\n".join(dumps)
 
 
@@ -136,9 +129,7 @@ def _capture_c_stdout(launch: Callable[[], None]) -> str:
 _BLOCK_TAG_PREFIX = r"\[(?:AIC|AIV) Block [0-9]+/[0-9]+\] "
 
 
-def _verify_debug_output(
-    output: str, *, dtype: str, expected_value: str, expect_count: int
-) -> None:
+def _verify_debug_output(output: str, *, dtype: str, expected_value: str, expect_count: int) -> None:
     tag = "v" if dtype in {"f16", "f32"} else "x"
     pattern = re.compile(
         rf"^TLA printf: core=[0-9]+ block=([0-9]+) "
@@ -157,13 +148,9 @@ def _verify_debug_output(
         elif line.startswith("TLA printf:") and not diagnostic.fullmatch(line):
             unexpected.append(line)
     if unexpected or len(matches) != expect_count:
-        raise RuntimeError(
-            f"expected {expect_count} {dtype} debug line(s); got {output!r}"
-        )
+        raise RuntimeError(f"expected {expect_count} {dtype} debug line(s); got {output!r}")
     if expect_count > 1 and len({match.group(1) for match in matches}) != expect_count:
-        raise RuntimeError(
-            f"expected records from {expect_count} distinct blocks; got {output!r}"
-        )
+        raise RuntimeError(f"expected records from {expect_count} distinct blocks; got {output!r}")
     if "malformed" in output or "no records captured" in output:
         raise RuntimeError(f"invalid device debug output: {output!r}")
 
@@ -174,9 +161,7 @@ def _expected_value(dtype: str, value: int | float) -> str:
     return f"{value:.6f}" if dtype in {"f16", "f32"} else str(value)
 
 
-def _case_args(
-    args: argparse.Namespace, *, dtype: str, value: int | float, rhs: int | float
-) -> argparse.Namespace:
+def _case_args(args: argparse.Namespace, *, dtype: str, value: int | float, rhs: int | float) -> argparse.Namespace:
     values = vars(args).copy()
     values.update(dtype=dtype, value=value, rhs=rhs)
     return argparse.Namespace(**values)
@@ -188,32 +173,23 @@ def _selected_cases(
     if not args.all_dtypes:
         return [(args.dtype, args.value, args.rhs)]
     if args.expression:
-        return [
-            (dtype, EXPRESSION_SPECS[dtype].lhs, EXPRESSION_SPECS[dtype].rhs)
-            for dtype in EXPRESSION_DTYPES
-        ]
+        return [(dtype, EXPRESSION_SPECS[dtype].lhs, EXPRESSION_SPECS[dtype].rhs) for dtype in EXPRESSION_DTYPES]
     return [(dtype, spec.value, 0) for dtype, spec in DTYPE_SPECS.items()]
 
 
 def run(args: argparse.Namespace) -> int:
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(args.device)
     kernel_paths = []
     for dtype, value, rhs in _selected_cases(args):
         case_args = _case_args(args, dtype=dtype, value=value, rhs=rhs)
         executor = _compile(case_args)
-        output = _capture_c_stdout(
-            lambda: executor(*_type_args(case_args), block_num=args.block_num)
-        )
+        output = _capture_c_stdout(lambda: executor(*_type_args(case_args), block_num=args.block_num))
         result = value + rhs if args.expression else value
         if args.all_dtypes:
-            expected_value = (
-                EXPRESSION_SPECS[dtype].expected
-                if args.expression
-                else DTYPE_SPECS[dtype].expected
-            )
+            expected_value = EXPRESSION_SPECS[dtype].expected if args.expression else DTYPE_SPECS[dtype].expected
         else:
             expected_value = _expected_value(dtype, result)
         _verify_debug_output(
@@ -233,9 +209,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def _parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Compile and run direct or computed tla.print values."
-    )
+    parser = argparse.ArgumentParser(description="Compile and run direct or computed tla.print values.")
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--dump-tlair", action="store_true")
     parser.add_argument("--all-dtypes", action="store_true")

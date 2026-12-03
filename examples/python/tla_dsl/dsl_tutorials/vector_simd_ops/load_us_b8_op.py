@@ -61,12 +61,8 @@ def load_us_b8_op(mem_src: tla.Tensor, mem_dst: tla.Tensor) -> None:
             for i in tla.range(LOOPS):
                 # VL/2-wide view at block i: US_B8 reads VL/2 b8 elements from
                 # this base and upsamples to a VL register.
-                src_tile = tla.tile_view(
-                    src_ub, tla.make_shape(HALF_VL_ELE), tla.make_coord(i)
-                )
-                dst_tile = tla.tile_view(
-                    dst_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
+                src_tile = tla.tile_view(src_ub, tla.make_shape(HALF_VL_ELE), tla.make_coord(i))
+                dst_tile = tla.tile_view(dst_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
                 up_reg = src_tile.load(_US_B8_LOAD)
                 dst_tile.store(up_reg)
 
@@ -140,9 +136,7 @@ def _expected(op_name: str, inputs: tuple[Any, ...]) -> Any:
 
     (src,) = inputs
     # Kernel writes LOOPS*VL lanes and leaves the host sentinel in the rest.
-    dst = torch.full(
-        (VECTOR_ELE,), _KERNEL_SENTINEL, dtype=src.dtype, device=src.device
-    )
+    dst = torch.full((VECTOR_ELE,), _KERNEL_SENTINEL, dtype=src.dtype, device=src.device)
     upsampled = torch.repeat_interleave(src, 2)
     dst[:OUT_VALID_ELE] = upsampled[:OUT_VALID_ELE]
     return (dst,)
@@ -150,9 +144,7 @@ def _expected(op_name: str, inputs: tuple[Any, ...]) -> Any:
 
 HARNESS = DirectVectorOpHarness(
     DirectVectorOpConfig(
-        description=(
-            "Compile and run DIST_US_B8 single-destination up-sample load (i8)."
-        ),
+        description=("Compile and run DIST_US_B8 single-destination up-sample load (i8)."),
         kernel=load_us_b8_op,
         all_dtypes=ALL_DTYPES,
         operator_specs=_operator_specs,

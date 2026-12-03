@@ -159,9 +159,7 @@ def pad_kernel(
             with tla.vec.func(mode="simd"):
                 pv = tla.full(PADV, dtype=tla.Float32)
                 for fi in tla.range(BR * PLA // VL_ELE):
-                    tla.tile_view(
-                        ub_lfill, tla.make_shape(1, VL_ELE), tla.make_coord(0, fi)
-                    ).store(pv)
+                    tla.tile_view(ub_lfill, tla.make_shape(1, VL_ELE), tla.make_coord(0, fi)).store(pv)
             mtx_lpad.unlock(pipe=tla.pipes.VECTOR)
 
         if tla.const_expr(PR != 0):
@@ -169,9 +167,7 @@ def pad_kernel(
             with tla.vec.func(mode="simd"):
                 pv = tla.full(PADV, dtype=tla.Float32)
                 for fj in tla.range(BR * PRA // VL_ELE):
-                    tla.tile_view(
-                        ub_rfill, tla.make_shape(1, VL_ELE), tla.make_coord(0, fj)
-                    ).store(pv)
+                    tla.tile_view(ub_rfill, tla.make_shape(1, VL_ELE), tla.make_coord(0, fj)).store(pv)
             mtx_rpad.unlock(pipe=tla.pipes.VECTOR)
 
         # 消费者锁覆盖整个只读生命周期，而不是每个行组重复加锁/解锁。
@@ -187,9 +183,7 @@ def pad_kernel(
         groups_per_block = n_groups // aiv_num
         extra_groups = n_groups % aiv_num
         group_count = groups_per_block + (1 if gid < extra_groups else 0)
-        group_begin = gid * groups_per_block + (
-            gid if gid < extra_groups else extra_groups
-        )
+        group_begin = gid * groups_per_block + (gid if gid < extra_groups else extra_groups)
         for local_pair in tla.range((group_count + 1) // 2):
             for slot in tla.range_constexpr(2):
                 b = group_begin + local_pair * 2 + slot
@@ -214,9 +208,7 @@ def pad_kernel(
                     mtx_stage.lock(pipe=tla.pipes.MTE3)
                     tla.copy(
                         tla.make_tensor(
-                            gm_dst.ptr
-                            + tla.Int64(b) * tla.Int64(BR * W)
-                            + tla.Int64(PL),
+                            gm_dst.ptr + tla.Int64(b) * tla.Int64(BR * W) + tla.Int64(PL),
                             dst_lay,
                         ),
                         stage,
@@ -232,9 +224,7 @@ def pad_kernel(
                     if tla.const_expr(PR != 0):
                         tla.copy(
                             tla.make_tensor(
-                                gm_dst.ptr
-                                + tla.Int64(b) * tla.Int64(BR * W)
-                                + tla.Int64(PL + N),
+                                gm_dst.ptr + tla.Int64(b) * tla.Int64(BR * W) + tla.Int64(PL + N),
                                 rb_dst_lay,
                             ),
                             ub_rb,
@@ -248,8 +238,7 @@ def pad_kernel(
                 tla.copy(
                     ub_row,
                     tla.make_tensor(
-                        gm_src.ptr
-                        + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(N),
+                        gm_src.ptr + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(N),
                         row_lay,
                     ),
                 )
@@ -257,9 +246,7 @@ def pad_kernel(
                 mtx_stage0.lock(pipe=tla.pipes.MTE3)
                 tla.copy(
                     tla.make_tensor(
-                        gm_dst.ptr
-                        + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(W)
-                        + tla.Int64(PL),
+                        gm_dst.ptr + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(W) + tla.Int64(PL),
                         row_dst_lay,
                     ),
                     ub_row,
@@ -267,27 +254,20 @@ def pad_kernel(
                 if tla.const_expr(PL != 0):
                     tla.copy(
                         tla.make_tensor(
-                            gm_dst.ptr
-                            + (t + tla.Int32(n_groups * BR)).to(tla.Int64)
-                            * tla.Int64(W),
+                            gm_dst.ptr + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(W),
                             l_row_dst_lay,
                         ),
-                        tla.tile_view(
-                            ub_lfill, tla.make_shape(1, LS), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(ub_lfill, tla.make_shape(1, LS), tla.make_coord(0, 0)),
                     )
                 if tla.const_expr(PR != 0):
                     tla.copy(
                         tla.make_tensor(
                             gm_dst.ptr
-                            + (t + tla.Int32(n_groups * BR)).to(tla.Int64)
-                            * tla.Int64(W)
+                            + (t + tla.Int32(n_groups * BR)).to(tla.Int64) * tla.Int64(W)
                             + tla.Int64(PL + N),
                             r_row_dst_lay,
                         ),
-                        tla.tile_view(
-                            ub_rfill, tla.make_shape(1, RS), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(ub_rfill, tla.make_shape(1, RS), tla.make_coord(0, 0)),
                     )
                 mtx_stage0.unlock(pipe=tla.pipes.MTE3)
 
@@ -448,26 +428,16 @@ if __name__ == "__main__":
         ((113, 7), (65, 66), 3.125),
         ((65, 1000), (5, 0), -11.0),
     )
-    selected = [
-        config
-        for index, config in enumerate(configs)
-        if index % shard_count == shard_index
-    ]
+    selected = [config for index, config in enumerate(configs) if index % shard_count == shard_index]
     passed = 0
     total = 0
-    for repeat, ((m, n), (left, right), value) in itertools.product(
-        range(args.repeats), selected
-    ):
+    for repeat, ((m, n), (left, right), value) in itertools.product(range(args.repeats), selected):
         torch.manual_seed(repeat * 131 + m + n + left + right)
         x = torch.randn(m, n, dtype=torch.float32, device=f"npu:{args.device}")
         out = pad(x, left, right, value=value)
         ref = torch.nn.functional.pad(x.cpu(), (left, right), value=value)
         if not torch.equal(out.cpu(), ref):
-            raise RuntimeError(
-                f"mismatch: m={m} n={n} left={left} right={right} repeat={repeat}"
-            )
+            raise RuntimeError(f"mismatch: m={m} n={n} left={left} right={right} repeat={repeat}")
         passed += 1
         total += 1
-    print(
-        f"pad self-check: {passed}/{total} passed (shard {shard_index}/{shard_count})"
-    )
+    print(f"pad self-check: {passed}/{total} passed (shard {shard_index}/{shard_count})")

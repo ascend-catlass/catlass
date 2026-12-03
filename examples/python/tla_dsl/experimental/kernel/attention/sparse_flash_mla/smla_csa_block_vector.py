@@ -24,13 +24,11 @@ from smla_csa_common import (
     IDX_RING_STRIDE,
     INIT_POP_ELE,
     KV_BLOCK,
-    KV_COPY_IN,
     KV_NZ_PITCH,
     KV_UNIT,
     MIN_F,
     Q_ROWS,
     STATE_SLOT_STRIDE,
-    V_SEGS,
     static_range,
 )
 
@@ -61,14 +59,10 @@ VL_B16 = 128
 # 主循环之前调用一次（AIV 的第一条指令序列），时序上早于任何对 out 的写。
 # ---------------------------------------------------------------------------
 @tla.jit
-def init_output_gm(
-    sync, bufs, gm, base_elem, total_elem, pop_ele, fill_dtype, use_lse_buf=0
-):
+def init_output_gm(sync, bufs, gm, base_elem, total_elem, pop_ele, fill_dtype, use_lse_buf=0):
     """AttentionCommon::InitOutput 的等价翻译（单核那一段）。"""
     src = bufs.ub_init_lse if use_lse_buf == 1 else bufs.ub_init
-    ub = tla.make_tensor(
-        src, tla.make_layout(tla.make_shape(pop_ele), tla.make_stride(1))
-    )
+    ub = tla.make_tensor(src, tla.make_layout(tla.make_shape(pop_ele), tla.make_stride(1)))
     # OT：SetFlag<MTE3_V>(SYNC_ID); WaitFlag<MTE3_V>(SYNC_ID)
     tla.set_flag(sync.init_mte3_v)
     tla.wait_flag(sync.init_mte3_v)
@@ -143,9 +137,7 @@ def init_output_single_core(
         actual = total_output - off
         if actual > single:
             actual = single
-        init_output_gm(
-            sync, bufs, attention_out, off, actual, INIT_POP_ELE, dtype_in, 0
-        )
+        init_output_gm(sync, bufs, attention_out, off, actual, INIT_POP_ELE, dtype_in, 0)
     # ---- softmaxLse（isSoftmaxLseEnable 时）----
     if enable_lse == 1:
         lse_len = _lse_total_len(total_output, total_lse, head_dim)
@@ -155,9 +147,7 @@ def init_output_single_core(
             actual_l = lse_len - off_l
             if actual_l > single_l:
                 actual_l = single_l
-            init_output_gm(
-                sync, bufs, lse, off_l, actual_l, INIT_POP_ELE, tla.Float32, 1
-            )
+            init_output_gm(sync, bufs, lse, off_l, actual_l, INIT_POP_ELE, tla.Float32, 1)
 
 
 @tla.jit
@@ -270,9 +260,7 @@ def _max(bufs, rows, slot=0):
 
 @tla.jit
 def _stats(ptr, rows):
-    return tla.make_tensor(
-        ptr, tla.make_layout(tla.make_shape(rows), tla.make_stride(1))
-    )
+    return tla.make_tensor(ptr, tla.make_layout(tla.make_shape(rows), tla.make_stride(1)))
 
 
 @tla.jit
@@ -312,15 +300,12 @@ def vec_init_from_sinks(
     之后的 update 公式 exp(old_max-new_max) 在该初值下恒为 0，
     new_sum = 0*0 + Σexp 与 OT 的首 tile 直算逐位相同（0.0+x 不改变位型）。
     """
-    c0 = 0
     with tla.vector():
         sub = tla.arch.sub_block_idx()
         # sink_len：奇数 G 用补齐后的整条 sinks，偶数 G 仍是本 AIV 的 rows 行。
         sink_len = sink_cap if sink_cap > 0 else rows
         ub_sink = _stats(bufs.ub_sink, sink_len)
-        gm_sink_all = tla.make_tensor(
-            sinks.ptr, tla.make_layout(tla.make_shape(sink_len), tla.make_stride(1))
-        )
+        gm_sink_all = tla.make_tensor(sinks.ptr, tla.make_layout(tla.make_shape(sink_len), tla.make_stride(1)))
         if has_sinks == 1:
             sync.m_sink.lock(pipe=tla.pipes.MTE2)
             if sink_cap == 0:
@@ -360,13 +345,9 @@ def vec_init_from_sinks(
         # 使用的变量在分支前已初始化）。
         ub_o = tla.make_tensor(
             bufs.ub_o,
-            tla.make_layout(
-                tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)),
         )
-        ub_sink_vl = tla.make_tensor(
-            bufs.ub_sink, tla.make_layout(tla.make_shape(VL), tla.make_stride(1))
-        )
+        ub_sink_vl = tla.make_tensor(bufs.ub_sink, tla.make_layout(tla.make_shape(VL), tla.make_stride(1)))
         ub_max_vl = tla.make_tensor(
             bufs.ub_max + slot_max * STATE_SLOT_STRIDE,
             tla.make_layout(tla.make_shape(VL), tla.make_stride(1)),
@@ -378,48 +359,32 @@ def vec_init_from_sinks(
         with tla.vec.func(mode="simd"):
             preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
             one_mask, _ = tla.update_mask(1, dtype=tla.Float32)
-            brc = tla.params.NormalLoadParams(
-                load_dist=tla.params.LoadDist.DIST_BRC_B32
-            )
+            brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             zero = tla.full(0.0, dtype=tla.Float32)
             one = tla.full(1.0, dtype=tla.Float32)
             minreg = tla.full(MIN_F, dtype=tla.Float32)
             if tla.const_expr(bufs.opt_vec and clear_o == 0 and sink_cap == 0):
                 rmask, _ = tla.update_mask(rows, dtype=tla.Float32)
-                ub_max_v = tla.tile_view(
-                    ub_max_vl, tla.make_shape(VL), tla.make_coord(0)
-                )
-                ub_sum_v = tla.tile_view(
-                    ub_sum_vl, tla.make_shape(VL), tla.make_coord(0)
-                )
+                ub_max_v = tla.tile_view(ub_max_vl, tla.make_shape(VL), tla.make_coord(0))
+                ub_sum_v = tla.tile_view(ub_sum_vl, tla.make_shape(VL), tla.make_coord(0))
                 if has_sinks == 1:
-                    ub_sink_v = tla.tile_view(
-                        ub_sink_vl, tla.make_shape(VL), tla.make_coord(0)
-                    )
+                    ub_sink_v = tla.tile_view(ub_sink_vl, tla.make_shape(VL), tla.make_coord(0))
                     ub_max_v.store(ub_sink_v.load(), mask=rmask)
                     ub_sum_v.store(one, mask=rmask)
                 else:
                     ub_max_v.store(minreg, mask=rmask)
                     ub_sum_v.store(zero, mask=rmask)
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             else:
                 for r in tla.range(rows):
-                    ub_max_r = tla.tile_view(
-                        ub_max, tla.make_shape(1), tla.make_coord(r)
-                    )
-                    ub_sum_r = tla.tile_view(
-                        ub_sum, tla.make_shape(1), tla.make_coord(r)
-                    )
+                    ub_max_r = tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r))
+                    ub_sum_r = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r))
                     if has_sinks == 1:
                         # 奇数 G：UB 里是整条 sinks，行号 = goIdx + sub*rows + r
                         # （OT sinksOffset = goIdx + subBlockIdx*firstHalfMRealSize）。
                         # 偶数 G：UB 里已按 sub*rows 偏移，取第 r 行。
                         sink_row = (sink_off + sub * rows + r) if sink_cap > 0 else r
-                        ub_sink_r = tla.tile_view(
-                            ub_sink, tla.make_shape(1), tla.make_coord(sink_row)
-                        )
+                        ub_sink_r = tla.tile_view(ub_sink, tla.make_shape(1), tla.make_coord(sink_row))
                         ub_max_r.store(
                             ub_sink_r.load(params=brc),
                             params=tla.params.UnalignStoreParams(),
@@ -433,9 +398,7 @@ def vec_init_from_sinks(
                         ub_sum_r.store(zero, params=tla.params.UnalignStoreParams())
                     if clear_o == 1:
                         for c in tla.range(HEAD_DIM // VL):
-                            ub_o_c = tla.tile_view(
-                                ub_o, tla.make_shape(1, VL), tla.make_coord(r, c)
-                            )
+                            ub_o_c = tla.tile_view(ub_o, tla.make_shape(1, VL), tla.make_coord(r, c))
                             ub_o_c.store(zero, mask=preg)
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         sync.m_sink.unlock(pipe=tla.pipes.VECTOR)
@@ -466,14 +429,8 @@ def process_vec1(
     wait 链 + AIC 程序序 + MTE1 FIFO（见下方 F14 注释）+ m_p mutex。
     =0 实例无此语义差异，指令流与改前逐条一致。
     """
-    c0 = 0
-    c1 = 1
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         sub = tla.arch.sub_block_idx()
         ub_s = _ub_s(bufs, rows, slot_s)
         ub_p = _ub_p(bufs, rows)
@@ -560,9 +517,7 @@ def process_vec1(
                 sat_mode=tla.params.SatMode.SAT,
                 round_mode=tla.params.RoundMode.CAST_ROUND,
             )
-            brc = tla.params.NormalLoadParams(
-                load_dist=tla.params.LoadDist.DIST_BRC_B32
-            )
+            brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             # ---- F33：vec1 softmax 三路 s2RealSize 特化 -------------------
             # OT 锚点：sparse_flash_mla_csa_block_vector_arch35.h:752-775
             # （ComputeVec1Softmax 三路分派）；三臂实现分别在
@@ -578,22 +533,12 @@ def process_vec1(
                 # produces packed [0..127] without VSELR; tla.full broadcasts reduced max
                 # in-register without a UB round-trip.
                 rmask, _ = tla.update_mask(rows, dtype=tla.Float32)
-                dintlv = tla.params.NormalLoadParams(
-                    load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                )
+                dintlv = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32)
                 ust = tla.params.UnalignStoreParams()
-                block_store = tla.params.BlockStoreParams(
-                    block_stride=ub_p.stride[1][1] // ub_p.shape[1][0]
-                )
-                old_max_vec = tla.tile_view(
-                    ub_max_rd_vl, tla.make_shape(VL), tla.make_coord(0)
-                ).load()
-                old_sum_vec = tla.tile_view(
-                    ub_sum_rd_vl, tla.make_shape(VL), tla.make_coord(0)
-                ).load()
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_LOAD, tla.params.MemType.VEC_STORE
-                )
+                block_store = tla.params.BlockStoreParams(block_stride=ub_p.stride[1][1] // ub_p.shape[1][0])
+                old_max_vec = tla.tile_view(ub_max_rd_vl, tla.make_shape(VL), tla.make_coord(0)).load()
+                old_sum_vec = tla.tile_view(ub_sum_rd_vl, tla.make_shape(VL), tla.make_coord(0)).load()
+                tla.local_mem_bar(tla.params.MemType.VEC_LOAD, tla.params.MemType.VEC_STORE)
                 if tn == KV_BLOCK:
                     n4 = rows // 4
                     for g in tla.range(n4):
@@ -601,30 +546,14 @@ def process_vec1(
                         r1 = r0 + 1
                         r2 = r0 + 2
                         r3 = r0 + 3
-                        e0, o0 = tla.tile_view(
-                            ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r0, 0)
-                        ).load(dintlv)
-                        om0 = tla.tile_view(
-                            ub_max_rd, tla.make_shape(1), tla.make_coord(r0)
-                        ).load(params=brc)
-                        e1, o1 = tla.tile_view(
-                            ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r1, 0)
-                        ).load(dintlv)
-                        om1 = tla.tile_view(
-                            ub_max_rd, tla.make_shape(1), tla.make_coord(r1)
-                        ).load(params=brc)
-                        e2, o2 = tla.tile_view(
-                            ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r2, 0)
-                        ).load(dintlv)
-                        om2 = tla.tile_view(
-                            ub_max_rd, tla.make_shape(1), tla.make_coord(r2)
-                        ).load(params=brc)
-                        e3, o3 = tla.tile_view(
-                            ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r3, 0)
-                        ).load(dintlv)
-                        om3 = tla.tile_view(
-                            ub_max_rd, tla.make_shape(1), tla.make_coord(r3)
-                        ).load(params=brc)
+                        e0, o0 = tla.tile_view(ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r0, 0)).load(dintlv)
+                        om0 = tla.tile_view(ub_max_rd, tla.make_shape(1), tla.make_coord(r0)).load(params=brc)
+                        e1, o1 = tla.tile_view(ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r1, 0)).load(dintlv)
+                        om1 = tla.tile_view(ub_max_rd, tla.make_shape(1), tla.make_coord(r1)).load(params=brc)
+                        e2, o2 = tla.tile_view(ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r2, 0)).load(dintlv)
+                        om2 = tla.tile_view(ub_max_rd, tla.make_shape(1), tla.make_coord(r2)).load(params=brc)
+                        e3, o3 = tla.tile_view(ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r3, 0)).load(dintlv)
+                        om3 = tla.tile_view(ub_max_rd, tla.make_shape(1), tla.make_coord(r3)).load(params=brc)
 
                         e0 = tla.mul(e0, scale, mask=preg)
                         o0 = tla.mul(o0, scale, mask=preg)
@@ -638,9 +567,7 @@ def process_vec1(
                         m0 = tla.max(
                             om0,
                             tla.full(
-                                tla.max(e0, o0, mask=preg).reduce(
-                                    tla.ReductionOp.MAX, mask=preg
-                                ),
+                                tla.max(e0, o0, mask=preg).reduce(tla.ReductionOp.MAX, mask=preg),
                                 dtype=tla.Float32,
                             ),
                             mask=preg,
@@ -648,9 +575,7 @@ def process_vec1(
                         m1 = tla.max(
                             om1,
                             tla.full(
-                                tla.max(e1, o1, mask=preg).reduce(
-                                    tla.ReductionOp.MAX, mask=preg
-                                ),
+                                tla.max(e1, o1, mask=preg).reduce(tla.ReductionOp.MAX, mask=preg),
                                 dtype=tla.Float32,
                             ),
                             mask=preg,
@@ -658,9 +583,7 @@ def process_vec1(
                         m2 = tla.max(
                             om2,
                             tla.full(
-                                tla.max(e2, o2, mask=preg).reduce(
-                                    tla.ReductionOp.MAX, mask=preg
-                                ),
+                                tla.max(e2, o2, mask=preg).reduce(tla.ReductionOp.MAX, mask=preg),
                                 dtype=tla.Float32,
                             ),
                             mask=preg,
@@ -668,26 +591,16 @@ def process_vec1(
                         m3 = tla.max(
                             om3,
                             tla.full(
-                                tla.max(e3, o3, mask=preg).reduce(
-                                    tla.ReductionOp.MAX, mask=preg
-                                ),
+                                tla.max(e3, o3, mask=preg).reduce(tla.ReductionOp.MAX, mask=preg),
                                 dtype=tla.Float32,
                             ),
                             mask=preg,
                         )
 
-                        tla.tile_view(
-                            ub_max, tla.make_shape(1), tla.make_coord(r0)
-                        ).store(m0, params=ust)
-                        tla.tile_view(
-                            ub_max, tla.make_shape(1), tla.make_coord(r1)
-                        ).store(m1, params=ust)
-                        tla.tile_view(
-                            ub_max, tla.make_shape(1), tla.make_coord(r2)
-                        ).store(m2, params=ust)
-                        tla.tile_view(
-                            ub_max, tla.make_shape(1), tla.make_coord(r3)
-                        ).store(m3, params=ust)
+                        tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r0)).store(m0, params=ust)
+                        tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r1)).store(m1, params=ust)
+                        tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r2)).store(m2, params=ust)
+                        tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r3)).store(m3, params=ust)
 
                         e0 = tla.exp(tla.sub(e0, m0, mask=preg), mask=preg)
                         o0 = tla.exp(tla.sub(o0, m0, mask=preg), mask=preg)
@@ -698,22 +611,12 @@ def process_vec1(
                         e3 = tla.exp(tla.sub(e3, m3, mask=preg), mask=preg)
                         o3 = tla.exp(tla.sub(o3, m3, mask=preg), mask=preg)
 
-                        s0 = tla.add(e0, o0, mask=preg).reduce(
-                            tla.ReductionOp.ADD, mask=preg
-                        )
-                        s1 = tla.add(e1, o1, mask=preg).reduce(
-                            tla.ReductionOp.ADD, mask=preg
-                        )
-                        s2 = tla.add(e2, o2, mask=preg).reduce(
-                            tla.ReductionOp.ADD, mask=preg
-                        )
-                        s3 = tla.add(e3, o3, mask=preg).reduce(
-                            tla.ReductionOp.ADD, mask=preg
-                        )
+                        s0 = tla.add(e0, o0, mask=preg).reduce(tla.ReductionOp.ADD, mask=preg)
+                        s1 = tla.add(e1, o1, mask=preg).reduce(tla.ReductionOp.ADD, mask=preg)
+                        s2 = tla.add(e2, o2, mask=preg).reduce(tla.ReductionOp.ADD, mask=preg)
+                        s3 = tla.add(e3, o3, mask=preg).reduce(tla.ReductionOp.ADD, mask=preg)
 
-                        tla.tile_view(
-                            ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r0, 0)
-                        ).store(
+                        tla.tile_view(ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r0, 0)).store(
                             tla.bitwise_or(
                                 e0.to(dtype_in, cast_zero, mask=preg),
                                 o0.to(dtype_in, cast_one, mask=preg),
@@ -721,9 +624,7 @@ def process_vec1(
                             ),
                             params=block_store,
                         )
-                        tla.tile_view(
-                            ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r1, 0)
-                        ).store(
+                        tla.tile_view(ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r1, 0)).store(
                             tla.bitwise_or(
                                 e1.to(dtype_in, cast_zero, mask=preg),
                                 o1.to(dtype_in, cast_one, mask=preg),
@@ -731,9 +632,7 @@ def process_vec1(
                             ),
                             params=block_store,
                         )
-                        tla.tile_view(
-                            ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r2, 0)
-                        ).store(
+                        tla.tile_view(ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r2, 0)).store(
                             tla.bitwise_or(
                                 e2.to(dtype_in, cast_zero, mask=preg),
                                 o2.to(dtype_in, cast_one, mask=preg),
@@ -741,9 +640,7 @@ def process_vec1(
                             ),
                             params=block_store,
                         )
-                        tla.tile_view(
-                            ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r3, 0)
-                        ).store(
+                        tla.tile_view(ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r3, 0)).store(
                             tla.bitwise_or(
                                 e3.to(dtype_in, cast_zero, mask=preg),
                                 o3.to(dtype_in, cast_one, mask=preg),
@@ -752,49 +649,29 @@ def process_vec1(
                             params=block_store,
                         )
 
-                        tla.tile_view(
-                            ub_sum, tla.make_shape(1), tla.make_coord(r0)
-                        ).store(s0, params=ust)
-                        tla.tile_view(
-                            ub_sum, tla.make_shape(1), tla.make_coord(r1)
-                        ).store(s1, params=ust)
-                        tla.tile_view(
-                            ub_sum, tla.make_shape(1), tla.make_coord(r2)
-                        ).store(s2, params=ust)
-                        tla.tile_view(
-                            ub_sum, tla.make_shape(1), tla.make_coord(r3)
-                        ).store(s3, params=ust)
+                        tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r0)).store(s0, params=ust)
+                        tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r1)).store(s1, params=ust)
+                        tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r2)).store(s2, params=ust)
+                        tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r3)).store(s3, params=ust)
                     for rt in tla.range(rows - n4 * 4):
                         r = n4 * 4 + rt
-                        et, ot = tla.tile_view(
-                            ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r, 0)
-                        ).load(dintlv)
-                        omt = tla.tile_view(
-                            ub_max_rd, tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        et, ot = tla.tile_view(ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r, 0)).load(dintlv)
+                        omt = tla.tile_view(ub_max_rd, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         et = tla.mul(et, scale, mask=preg)
                         ot = tla.mul(ot, scale, mask=preg)
                         mt = tla.max(
                             omt,
                             tla.full(
-                                tla.max(et, ot, mask=preg).reduce(
-                                    tla.ReductionOp.MAX, mask=preg
-                                ),
+                                tla.max(et, ot, mask=preg).reduce(tla.ReductionOp.MAX, mask=preg),
                                 dtype=tla.Float32,
                             ),
                             mask=preg,
                         )
-                        tla.tile_view(
-                            ub_max, tla.make_shape(1), tla.make_coord(r)
-                        ).store(mt, params=ust)
+                        tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r)).store(mt, params=ust)
                         et = tla.exp(tla.sub(et, mt, mask=preg), mask=preg)
                         ot = tla.exp(tla.sub(ot, mt, mask=preg), mask=preg)
-                        st = tla.add(et, ot, mask=preg).reduce(
-                            tla.ReductionOp.ADD, mask=preg
-                        )
-                        tla.tile_view(
-                            ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r, 0)
-                        ).store(
+                        st = tla.add(et, ot, mask=preg).reduce(tla.ReductionOp.ADD, mask=preg)
+                        tla.tile_view(ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r, 0)).store(
                             tla.bitwise_or(
                                 et.to(dtype_in, cast_zero, mask=preg),
                                 ot.to(dtype_in, cast_one, mask=preg),
@@ -802,44 +679,30 @@ def process_vec1(
                             ),
                             params=block_store,
                         )
-                        tla.tile_view(
-                            ub_sum, tla.make_shape(1), tla.make_coord(r)
-                        ).store(st, params=ust)
+                        tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r)).store(st, params=ust)
                 else:
                     n_even = (tn + 1) // 2
                     n_odd = tn // 2
                     mask_even, _ = tla.update_mask(n_even, dtype=tla.Float32)
                     mask_odd, _ = tla.update_mask(n_odd, dtype=tla.Float32)
                     for r in tla.range(rows):
-                        el, ol = tla.tile_view(
-                            ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r, 0)
-                        ).load(dintlv)
-                        oml = tla.tile_view(
-                            ub_max_rd, tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        el, ol = tla.tile_view(ub_s, tla.make_shape(1, KV_BLOCK), tla.make_coord(r, 0)).load(dintlv)
+                        oml = tla.tile_view(ub_max_rd, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         el = tla.where(mask_even, tla.mul(el, scale, mask=preg), minreg)
                         ol = tla.where(mask_odd, tla.mul(ol, scale, mask=preg), minreg)
                         ml = tla.max(
                             oml,
                             tla.full(
-                                tla.max(el, ol, mask=preg).reduce(
-                                    tla.ReductionOp.MAX, mask=preg
-                                ),
+                                tla.max(el, ol, mask=preg).reduce(tla.ReductionOp.MAX, mask=preg),
                                 dtype=tla.Float32,
                             ),
                             mask=preg,
                         )
-                        tla.tile_view(
-                            ub_max, tla.make_shape(1), tla.make_coord(r)
-                        ).store(ml, params=ust)
+                        tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r)).store(ml, params=ust)
                         el = tla.exp(tla.sub(el, ml, mask=preg), mask=preg)
                         ol = tla.exp(tla.sub(ol, ml, mask=preg), mask=preg)
-                        sl = tla.add(el, ol, mask=preg).reduce(
-                            tla.ReductionOp.ADD, mask=preg
-                        )
-                        tla.tile_view(
-                            ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r, 0)
-                        ).store(
+                        sl = tla.add(el, ol, mask=preg).reduce(tla.ReductionOp.ADD, mask=preg)
+                        tla.tile_view(ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r, 0)).store(
                             tla.bitwise_or(
                                 el.to(dtype_in, cast_zero, mask=preg),
                                 ol.to(dtype_in, cast_one, mask=preg),
@@ -847,63 +710,33 @@ def process_vec1(
                             ),
                             params=block_store,
                         )
-                        tla.tile_view(
-                            ub_sum, tla.make_shape(1), tla.make_coord(r)
-                        ).store(sl, params=ust)
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
-                new_max_vec = tla.tile_view(
-                    ub_max_wr_vl, tla.make_shape(VL), tla.make_coord(0)
-                ).load()
-                dm_vec = tla.exp(
-                    tla.sub(old_max_vec, new_max_vec, mask=rmask), mask=rmask
-                )
-                tla.tile_view(ub_dm_wr_vl, tla.make_shape(VL), tla.make_coord(0)).store(
-                    dm_vec, mask=rmask
-                )
-                row_sum_vec = tla.tile_view(
-                    ub_sum_wr_vl, tla.make_shape(VL), tla.make_coord(0)
-                ).load()
-                new_sum_vec = tla.add(
-                    tla.mul(old_sum_vec, dm_vec, mask=rmask), row_sum_vec, mask=rmask
-                )
-                tla.tile_view(
-                    ub_sum_wr_vl, tla.make_shape(VL), tla.make_coord(0)
-                ).store(new_sum_vec, mask=rmask)
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                        tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r)).store(sl, params=ust)
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
+                new_max_vec = tla.tile_view(ub_max_wr_vl, tla.make_shape(VL), tla.make_coord(0)).load()
+                dm_vec = tla.exp(tla.sub(old_max_vec, new_max_vec, mask=rmask), mask=rmask)
+                tla.tile_view(ub_dm_wr_vl, tla.make_shape(VL), tla.make_coord(0)).store(dm_vec, mask=rmask)
+                row_sum_vec = tla.tile_view(ub_sum_wr_vl, tla.make_shape(VL), tla.make_coord(0)).load()
+                new_sum_vec = tla.add(tla.mul(old_sum_vec, dm_vec, mask=rmask), row_sum_vec, mask=rmask)
+                tla.tile_view(ub_sum_wr_vl, tla.make_shape(VL), tla.make_coord(0)).store(new_sum_vec, mask=rmask)
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             else:
                 if tn == KV_BLOCK:
                     # === 臂① EQ_128_SFA：交付原文 ===
                     # ---- pass 1: scale + mask + running max ----
                     for r in tla.range(rows):
-                        s0 = tla.tile_view(
-                            ub_s, tla.make_shape(1, VL), tla.make_coord(r, 0)
-                        )
-                        s1 = tla.tile_view(
-                            ub_s, tla.make_shape(1, VL), tla.make_coord(r, 1)
-                        )
+                        s0 = tla.tile_view(ub_s, tla.make_shape(1, VL), tla.make_coord(r, 0))
+                        s1 = tla.tile_view(ub_s, tla.make_shape(1, VL), tla.make_coord(r, 1))
                         v0 = tla.mul(s0.load(), scale, mask=preg)
                         v1 = tla.mul(s1.load(), scale, mask=preg)
                         v0 = tla.where(preg0, v0, minreg)
                         v1 = tla.where(preg1, v1, minreg)
                         s0.store(v0, mask=preg)
                         s1.store(v1, mask=preg)
-                        tmax = tla.max(v0, v1, mask=preg).reduce(
-                            tla.ReductionOp.MAX, mask=preg
-                        )
-                        ub_max_r = tla.tile_view(
-                            ub_max, tla.make_shape(1), tla.make_coord(r)
-                        )
-                        ub_dm_r = tla.tile_view(
-                            ub_dm, tla.make_shape(1), tla.make_coord(r)
-                        )
+                        tmax = tla.max(v0, v1, mask=preg).reduce(tla.ReductionOp.MAX, mask=preg)
+                        ub_max_r = tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r))
+                        ub_dm_r = tla.tile_view(ub_dm, tla.make_shape(1), tla.make_coord(r))
                         # F11·bc：old_max 读读槽（max(x-1) 或重灌槽），new_max 写写槽。
-                        old_max = tla.tile_view(
-                            ub_max_rd, tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        old_max = tla.tile_view(ub_max_rd, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         new_max = tla.max(old_max, tmax, mask=preg)
                         ub_max_r.store(
                             new_max,
@@ -913,9 +746,7 @@ def process_vec1(
                             tla.exp(tla.sub(old_max, new_max, mask=preg), mask=preg),
                             params=tla.params.UnalignStoreParams(),
                         )
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                     # ---- pass 2: exp(x - max), sum, cast -> P ----
                     # T2b：值构造 = 两个 64 宽分片分别 cast 到 ZERO/ONE 槽（spread 成
                     # [lo0,hi0,lo1,hi1,...] 交错对，v1 探针 mode0 数据段实测）→ Or →
@@ -938,31 +769,19 @@ def process_vec1(
                     # block_stride 单位 = 16 el DataBlock，由 zN 视图布局推导
                     # （参考 basic_mixed_store_zN.py:150-152 同式），不手填：
                     # rows=32 时 = 512//16 = 32；rows=17 时 pad16 到 32 行仍 = 32。
-                    block_store = tla.params.BlockStoreParams(
-                        block_stride=ub_p.stride[1][1] // ub_p.shape[1][0]
-                    )
+                    block_store = tla.params.BlockStoreParams(block_stride=ub_p.stride[1][1] // ub_p.shape[1][0])
                     for r2 in tla.range(rows):
-                        ub_max_b = tla.tile_view(
-                            ub_max, tla.make_shape(1), tla.make_coord(r2)
-                        )
-                        ub_sum_b = tla.tile_view(
-                            ub_sum, tla.make_shape(1), tla.make_coord(r2)
-                        )
-                        ub_dm_b = tla.tile_view(
-                            ub_dm, tla.make_shape(1), tla.make_coord(r2)
-                        )
+                        ub_max_b = tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r2))
+                        ub_sum_b = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r2))
+                        ub_dm_b = tla.tile_view(ub_dm, tla.make_shape(1), tla.make_coord(r2))
                         mx = ub_max_b.load(params=brc)
                         dm = ub_dm_b.load(params=brc)
                         # KV_BLOCK=128 = 两个 64 宽分片：各 exp -> sum 累加 tsum，
                         # cast ZERO/ONE 槽后 Or + gather 拉直，块存进组布局 ub_p。
-                        ps0 = tla.tile_view(
-                            ub_s, tla.make_shape(1, VL), tla.make_coord(r2, 0)
-                        )
+                        ps0 = tla.tile_view(ub_s, tla.make_shape(1, VL), tla.make_coord(r2, 0))
                         e0 = tla.exp(tla.sub(ps0.load(), mx, mask=preg), mask=preg)
                         rec0 = e0.reduce(tla.ReductionOp.ADD, mask=preg)
-                        ps1 = tla.tile_view(
-                            ub_s, tla.make_shape(1, VL), tla.make_coord(r2, 1)
-                        )
+                        ps1 = tla.tile_view(ub_s, tla.make_shape(1, VL), tla.make_coord(r2, 1))
                         e1 = tla.exp(tla.sub(ps1.load(), mx, mask=preg), mask=preg)
                         rec1 = e1.reduce(tla.ReductionOp.ADD, mask=preg)
                         # sum 结合序与交付树逐字一致：两个 64 宽分片各自 reduce、
@@ -975,57 +794,39 @@ def process_vec1(
                         d1 = e1.to(dtype_in, cast_one, mask=preg)
                         merged = tla.bitwise_or(d0, d1, mask=preg_b16)
                         tight = tla.gather(merged, perm_u)
-                        tla.tile_view(
-                            ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r2, 0)
-                        ).store(tight, params=block_store)
-                        old_sum = tla.tile_view(
-                            ub_sum_rd, tla.make_shape(1), tla.make_coord(r2)
-                        ).load(params=brc)
-                        new_sum = tla.add(
-                            tla.mul(old_sum, dm, mask=preg), tsum, mask=preg
+                        tla.tile_view(ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r2, 0)).store(
+                            tight, params=block_store
                         )
+                        old_sum = tla.tile_view(ub_sum_rd, tla.make_shape(1), tla.make_coord(r2)).load(params=brc)
+                        new_sum = tla.add(tla.mul(old_sum, dm, mask=preg), tsum, mask=preg)
                         ub_sum_b.store(
                             new_sum,
                             params=tla.params.UnalignStoreParams(),
                         )
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                 else:
                     if tn <= VL:
                         # === 臂② GT_0_AND_LTE_64_SFA：第二分片整段跳过 ===
                         # ---- 臂② pass 1：单分片（OT Impl64 :51-58，第二分片整段跳过）----
                         for r in tla.range(rows):
-                            s0 = tla.tile_view(
-                                ub_s, tla.make_shape(1, VL), tla.make_coord(r, 0)
-                            )
+                            s0 = tla.tile_view(ub_s, tla.make_shape(1, VL), tla.make_coord(r, 0))
                             v0 = tla.mul(s0.load(), scale, mask=preg)
                             v0 = tla.where(preg0, v0, minreg)
                             s0.store(v0, mask=preg)
                             tmax = v0.reduce(tla.ReductionOp.MAX, mask=preg)
-                            ub_max_r = tla.tile_view(
-                                ub_max, tla.make_shape(1), tla.make_coord(r)
-                            )
-                            ub_dm_r = tla.tile_view(
-                                ub_dm, tla.make_shape(1), tla.make_coord(r)
-                            )
-                            old_max = tla.tile_view(
-                                ub_max_rd, tla.make_shape(1), tla.make_coord(r)
-                            ).load(params=brc)
+                            ub_max_r = tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r))
+                            ub_dm_r = tla.tile_view(ub_dm, tla.make_shape(1), tla.make_coord(r))
+                            old_max = tla.tile_view(ub_max_rd, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                             new_max = tla.max(old_max, tmax, mask=preg)
                             ub_max_r.store(
                                 new_max,
                                 params=tla.params.UnalignStoreParams(),
                             )
                             ub_dm_r.store(
-                                tla.exp(
-                                    tla.sub(old_max, new_max, mask=preg), mask=preg
-                                ),
+                                tla.exp(tla.sub(old_max, new_max, mask=preg), mask=preg),
                                 params=tla.params.UnalignStoreParams(),
                             )
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                        )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                         # ---- 臂② pass 2：单分片 exp/sum/cast + gather ----
                         # P 仍按满 128 宽块存（高半 = gather 天然给的 0）：OT 的 64 宽 H 掩码存
                         # 在 OT 侧安全只因 cube K=s2RealSize；我方 bmm2 的 K 恒 128，若只写
@@ -1038,88 +839,56 @@ def process_vec1(
                             tla.mul(hi_sel, 127, mask=preg_i),
                             mask=preg_i,
                         ).bitcast(tla.UInt16)
-                        block_store = tla.params.BlockStoreParams(
-                            block_stride=ub_p.stride[1][1] // ub_p.shape[1][0]
-                        )
+                        block_store = tla.params.BlockStoreParams(block_stride=ub_p.stride[1][1] // ub_p.shape[1][0])
                         for r2 in tla.range(rows):
-                            ub_max_b = tla.tile_view(
-                                ub_max, tla.make_shape(1), tla.make_coord(r2)
-                            )
-                            ub_sum_b = tla.tile_view(
-                                ub_sum, tla.make_shape(1), tla.make_coord(r2)
-                            )
-                            ub_dm_b = tla.tile_view(
-                                ub_dm, tla.make_shape(1), tla.make_coord(r2)
-                            )
+                            ub_max_b = tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r2))
+                            ub_sum_b = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r2))
+                            ub_dm_b = tla.tile_view(ub_dm, tla.make_shape(1), tla.make_coord(r2))
                             mx = ub_max_b.load(params=brc)
                             dm = ub_dm_b.load(params=brc)
-                            ps0 = tla.tile_view(
-                                ub_s, tla.make_shape(1, VL), tla.make_coord(r2, 0)
-                            )
+                            ps0 = tla.tile_view(ub_s, tla.make_shape(1, VL), tla.make_coord(r2, 0))
                             e0 = tla.exp(tla.sub(ps0.load(), mx, mask=preg), mask=preg)
                             rec0 = e0.reduce(tla.ReductionOp.ADD, mask=preg)
                             d0 = e0.to(dtype_in, cast_zero, mask=preg)
                             tight = tla.gather(d0, perm_u)
-                            tla.tile_view(
-                                ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r2, 0)
-                            ).store(tight, params=block_store)
-                            old_sum = tla.tile_view(
-                                ub_sum_rd, tla.make_shape(1), tla.make_coord(r2)
-                            ).load(params=brc)
-                            new_sum = tla.add(
-                                tla.mul(old_sum, dm, mask=preg), rec0, mask=preg
+                            tla.tile_view(ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r2, 0)).store(
+                                tight, params=block_store
                             )
+                            old_sum = tla.tile_view(ub_sum_rd, tla.make_shape(1), tla.make_coord(r2)).load(params=brc)
+                            new_sum = tla.add(tla.mul(old_sum, dm, mask=preg), rec0, mask=preg)
                             ub_sum_b.store(
                                 new_sum,
                                 params=tla.params.UnalignStoreParams(),
                             )
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                        )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                     else:
                         # === 臂③ GT_64_AND_LTE_128_SFA：低半满 64 道不 Select
                         # （OT TailScaleStoreMax128 :86-101 低半 preg_all），
                         # 高半按 n-64 掩码 + Select；pass2 与臂①同一形态。===
                         # ---- pass 1: scale + mask + running max ----
                         for r in tla.range(rows):
-                            s0 = tla.tile_view(
-                                ub_s, tla.make_shape(1, VL), tla.make_coord(r, 0)
-                            )
-                            s1 = tla.tile_view(
-                                ub_s, tla.make_shape(1, VL), tla.make_coord(r, 1)
-                            )
+                            s0 = tla.tile_view(ub_s, tla.make_shape(1, VL), tla.make_coord(r, 0))
+                            s1 = tla.tile_view(ub_s, tla.make_shape(1, VL), tla.make_coord(r, 1))
                             v0 = tla.mul(s0.load(), scale, mask=preg)
                             v1 = tla.mul(s1.load(), scale, mask=preg)
                             v1 = tla.where(preg1, v1, minreg)
                             s0.store(v0, mask=preg)
                             s1.store(v1, mask=preg)
-                            tmax = tla.max(v0, v1, mask=preg).reduce(
-                                tla.ReductionOp.MAX, mask=preg
-                            )
-                            ub_max_r = tla.tile_view(
-                                ub_max, tla.make_shape(1), tla.make_coord(r)
-                            )
-                            ub_dm_r = tla.tile_view(
-                                ub_dm, tla.make_shape(1), tla.make_coord(r)
-                            )
+                            tmax = tla.max(v0, v1, mask=preg).reduce(tla.ReductionOp.MAX, mask=preg)
+                            ub_max_r = tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r))
+                            ub_dm_r = tla.tile_view(ub_dm, tla.make_shape(1), tla.make_coord(r))
                             # F11·bc：old_max 读读槽（max(x-1) 或重灌槽），new_max 写写槽。
-                            old_max = tla.tile_view(
-                                ub_max_rd, tla.make_shape(1), tla.make_coord(r)
-                            ).load(params=brc)
+                            old_max = tla.tile_view(ub_max_rd, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                             new_max = tla.max(old_max, tmax, mask=preg)
                             ub_max_r.store(
                                 new_max,
                                 params=tla.params.UnalignStoreParams(),
                             )
                             ub_dm_r.store(
-                                tla.exp(
-                                    tla.sub(old_max, new_max, mask=preg), mask=preg
-                                ),
+                                tla.exp(tla.sub(old_max, new_max, mask=preg), mask=preg),
                                 params=tla.params.UnalignStoreParams(),
                             )
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                        )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                         # ---- pass 2: exp(x - max), sum, cast -> P ----
                         # T2b：值构造 = 两个 64 宽分片分别 cast 到 ZERO/ONE 槽（spread 成
                         # [lo0,hi0,lo1,hi1,...] 交错对，v1 探针 mode0 数据段实测）→ Or →
@@ -1142,31 +911,19 @@ def process_vec1(
                         # block_stride 单位 = 16 el DataBlock，由 zN 视图布局推导
                         # （参考 basic_mixed_store_zN.py:150-152 同式），不手填：
                         # rows=32 时 = 512//16 = 32；rows=17 时 pad16 到 32 行仍 = 32。
-                        block_store = tla.params.BlockStoreParams(
-                            block_stride=ub_p.stride[1][1] // ub_p.shape[1][0]
-                        )
+                        block_store = tla.params.BlockStoreParams(block_stride=ub_p.stride[1][1] // ub_p.shape[1][0])
                         for r2 in tla.range(rows):
-                            ub_max_b = tla.tile_view(
-                                ub_max, tla.make_shape(1), tla.make_coord(r2)
-                            )
-                            ub_sum_b = tla.tile_view(
-                                ub_sum, tla.make_shape(1), tla.make_coord(r2)
-                            )
-                            ub_dm_b = tla.tile_view(
-                                ub_dm, tla.make_shape(1), tla.make_coord(r2)
-                            )
+                            ub_max_b = tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r2))
+                            ub_sum_b = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r2))
+                            ub_dm_b = tla.tile_view(ub_dm, tla.make_shape(1), tla.make_coord(r2))
                             mx = ub_max_b.load(params=brc)
                             dm = ub_dm_b.load(params=brc)
                             # KV_BLOCK=128 = 两个 64 宽分片：各 exp -> sum 累加 tsum，
                             # cast ZERO/ONE 槽后 Or + gather 拉直，块存进组布局 ub_p。
-                            ps0 = tla.tile_view(
-                                ub_s, tla.make_shape(1, VL), tla.make_coord(r2, 0)
-                            )
+                            ps0 = tla.tile_view(ub_s, tla.make_shape(1, VL), tla.make_coord(r2, 0))
                             e0 = tla.exp(tla.sub(ps0.load(), mx, mask=preg), mask=preg)
                             rec0 = e0.reduce(tla.ReductionOp.ADD, mask=preg)
-                            ps1 = tla.tile_view(
-                                ub_s, tla.make_shape(1, VL), tla.make_coord(r2, 1)
-                            )
+                            ps1 = tla.tile_view(ub_s, tla.make_shape(1, VL), tla.make_coord(r2, 1))
                             e1 = tla.exp(tla.sub(ps1.load(), mx, mask=preg), mask=preg)
                             rec1 = e1.reduce(tla.ReductionOp.ADD, mask=preg)
                             # 同 arm ①：交付树的 sum 结合序（两分片各自 reduce + 标量加）
@@ -1175,22 +932,16 @@ def process_vec1(
                             d1 = e1.to(dtype_in, cast_one, mask=preg)
                             merged = tla.bitwise_or(d0, d1, mask=preg_b16)
                             tight = tla.gather(merged, perm_u)
-                            tla.tile_view(
-                                ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r2, 0)
-                            ).store(tight, params=block_store)
-                            old_sum = tla.tile_view(
-                                ub_sum_rd, tla.make_shape(1), tla.make_coord(r2)
-                            ).load(params=brc)
-                            new_sum = tla.add(
-                                tla.mul(old_sum, dm, mask=preg), tsum, mask=preg
+                            tla.tile_view(ub_p, tla.make_shape(1, KV_BLOCK), tla.make_coord(r2, 0)).store(
+                                tight, params=block_store
                             )
+                            old_sum = tla.tile_view(ub_sum_rd, tla.make_shape(1), tla.make_coord(r2)).load(params=brc)
+                            new_sum = tla.add(tla.mul(old_sum, dm, mask=preg), tsum, mask=preg)
                             ub_sum_b.store(
                                 new_sum,
                                 params=tla.params.UnalignStoreParams(),
                             )
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                        )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         # S 已消费，归还 FIX
         tla.cross_core_set_flag(sync.s_free, tla.pipes.VECTOR, aiv_id=0)
         tla.cross_core_set_flag(sync.s_free, tla.pipes.VECTOR, aiv_id=1)
@@ -1215,9 +966,7 @@ def process_vec1(
         # 所以第 sub 个 rows 行块要写 make_coord(sub, 0)；写成 sub*rows 会指向
         # 第 sub*rows 个行块（rows=32、sub=1 时元素行偏移 1024），AIV1 的 P
         # 整块落到 l1_p 之外，l1_p 的后半行始终是未初始化数据。
-        l1p_rows = tla.tile_view(
-            l1p, tla.make_shape(rows, KV_BLOCK), tla.make_coord(sub, 0)
-        )
+        l1p_rows = tla.tile_view(l1p, tla.make_shape(rows, KV_BLOCK), tla.make_coord(sub, 0))
         sync.m_p.unlock(pipe=tla.pipes.VECTOR)
         sync.m_p.lock(pipe=tla.pipes.MTE3)
         tla.set_flag(sync.p_data_ready)
@@ -1267,14 +1016,11 @@ def process_vec2_seg(sync, bufs, seg, m, rows, dtype_in, fresh=0, slot_dm=0):
     任务首 tile 的 O 启动由 fresh 覆盖接管（vec_init 不再清 O，数值恒等：
     0*dm=0）。bc=1 时 is_first_base2 即原 fresh 判据，行为不变。
     """
-    c0 = 0
     with tla.vector():
-        sub = tla.arch.sub_block_idx()
+        tla.arch.sub_block_idx()
         ub_o = tla.make_tensor(
             bufs.ub_o,
-            tla.make_layout(
-                tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)),
         )
         ub_dm = _dm(bufs, rows, slot_dm)
         # F17 步骤 B：O 中转改单块整宽 ub_otmp_full（fixpipe 每 tile 一次
@@ -1282,9 +1028,7 @@ def process_vec2_seg(sync, bufs, seg, m, rows, dtype_in, fresh=0, slot_dm=0):
         # seg*(D_CHUNK//VL)+c 对齐 fixpipe 写入的列段）。
         ub_otmp = tla.make_tensor(
             bufs.ub_otmp_full,
-            tla.make_layout(
-                tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)),
         )
         # F17 步骤 B：o_ready 由 fixpipe 每 tile 发一次（原每段一次），只在
         # seg0 等待；seg1-3 与 seg0 同流程序，无需再等。
@@ -1293,9 +1037,7 @@ def process_vec2_seg(sync, bufs, seg, m, rows, dtype_in, fresh=0, slot_dm=0):
             tla.cross_core_wait_flag(sync.o_ready, tla.pipes.VECTOR, aiv_id=1)
         with tla.vec.func(mode="simd"):
             preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-            brc = tla.params.NormalLoadParams(
-                load_dist=tla.params.LoadDist.DIST_BRC_B32
-            )
+            brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             # F11：fresh 分支提到 r/c 循环外（每 seg 判定一次，热循环内无
             # 分支）。两臂无跨臂产值（各自完整循环），无需预初始化；
             # else 臂指令流与改前逐条一致。fresh 是运行期 Bool（bc=0 时
@@ -1307,12 +1049,8 @@ def process_vec2_seg(sync, bufs, seg, m, rows, dtype_in, fresh=0, slot_dm=0):
                 for r in tla.range(rows):
                     for c in tla.range(D_CHUNK // VL):
                         col = seg * (D_CHUNK // VL) + c
-                        dst = tla.tile_view(
-                            ub_o, tla.make_shape(1, VL), tla.make_coord(r, col)
-                        )
-                        ot = tla.tile_view(
-                            ub_otmp, tla.make_shape(1, VL), tla.make_coord(r, col)
-                        )
+                        dst = tla.tile_view(ub_o, tla.make_shape(1, VL), tla.make_coord(r, col))
+                        ot = tla.tile_view(ub_otmp, tla.make_shape(1, VL), tla.make_coord(r, col))
                         dst.store(ot.load(), mask=preg)
             else:
                 for r in tla.range(rows):
@@ -1322,17 +1060,11 @@ def process_vec2_seg(sync, bufs, seg, m, rows, dtype_in, fresh=0, slot_dm=0):
                     # （dTemplateAlign64=512 列）一次 dm 广播。dm[r] 与 c 无关，
                     # 提到 r 层：每 row 1 次，每 tile 省 7×rows 次 BRC V-op 与
                     # 每 iter 1 次 reinterpret_cast+地址标量 op。
-                    dm = tla.tile_view(
-                        ub_dm, tla.make_shape(1), tla.make_coord(r)
-                    ).load(params=brc)
+                    dm = tla.tile_view(ub_dm, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                     for c in tla.range(D_CHUNK // VL):
                         col = seg * (D_CHUNK // VL) + c
-                        dst = tla.tile_view(
-                            ub_o, tla.make_shape(1, VL), tla.make_coord(r, col)
-                        )
-                        ot = tla.tile_view(
-                            ub_otmp, tla.make_shape(1, VL), tla.make_coord(r, col)
-                        )
+                        dst = tla.tile_view(ub_o, tla.make_shape(1, VL), tla.make_coord(r, col))
+                        ot = tla.tile_view(ub_otmp, tla.make_shape(1, VL), tla.make_coord(r, col))
                         # dm 是 **整行** 的重标定因子（OT: FlashUpdateNew 一次处理
                         # vec2MRealSize × dTemplateAlign64，即整行 512 列都乘 dm）。
                         # 分段实现里每个 seg 各自持有 128 列，所以每个 seg 都要乘一次；
@@ -1367,11 +1099,7 @@ def process_vec2_full_opt(
 ):
     """Fused PV accumulation + optional last-tile normalize & L2-bypass copy_out."""
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         sub = tla.arch.sub_block_idx()
         dm_ptr = bufs.ub_dm + slot_dm * STATE_SLOT_STRIDE
         sum_ptr = bufs.ub_sum + slot_dm * STATE_SLOT_STRIDE
@@ -1386,16 +1114,10 @@ def process_vec2_full_opt(
         )
         ub_o16_t = tla.make_tensor(
             bufs.ub_o16,
-            tla.make_layout(
-                tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)),
         )
-        ub_dm_t = tla.make_tensor(
-            dm_ptr, tla.make_layout(tla.make_shape(rows), tla.make_stride(1))
-        )
-        ub_sum_t = tla.make_tensor(
-            sum_ptr, tla.make_layout(tla.make_shape(rows), tla.make_stride(1))
-        )
+        ub_dm_t = tla.make_tensor(dm_ptr, tla.make_layout(tla.make_shape(rows), tla.make_stride(1)))
+        ub_sum_t = tla.make_tensor(sum_ptr, tla.make_layout(tla.make_shape(rows), tla.make_stride(1)))
         tla.cross_core_wait_flag(sync.o_ready, tla.pipes.VECTOR, aiv_id=0)
         tla.cross_core_wait_flag(sync.o_ready, tla.pipes.VECTOR, aiv_id=1)
 
@@ -1405,93 +1127,65 @@ def process_vec2_full_opt(
                 preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                 preg_b16 = tla.create_mask(pattern=tla.mask.ALL, dtype=dtype_in)
                 one_vec = tla.full(1.0, dtype=tla.Float32)
-                brc = tla.params.NormalLoadParams(
-                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                )
-                ld_u = tla.params.NormalLoadParams(
-                    post_mode=tla.params.PostMode.POST_MODE_UPDATE
-                )
+                brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
+                ld_u = tla.params.NormalLoadParams(post_mode=tla.params.PostMode.POST_MODE_UPDATE)
                 cast_zero = tla.params.CastParams(
                     reg_slot=tla.params.RegSlot.ZERO,
                     sat_mode=tla.params.SatMode.SAT,
                     round_mode=tla.params.RoundMode.CAST_ROUND,
                 )
-                pack_store = tla.params.NormalStoreParams(
-                    store_dist=tla.params.StoreDist.DIST_PACK_B32
-                )
+                pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
                 o_rd = tla.tile_view(ub_o_t, tla.make_shape(VL), tla.make_coord(0))
                 ot_rd = tla.tile_view(ub_ot_t, tla.make_shape(VL), tla.make_coord(0))
                 if fresh:
                     for r in tla.range(rows):
-                        den_r = tla.tile_view(
-                            ub_sum_t, tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        den_r = tla.tile_view(ub_sum_t, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         inv_r = tla.div(one_vec, den_r, mask=preg)
                         a0, o_rd = o_rd.load(ld_u)
                         a1, o_rd = o_rd.load(ld_u)
                         a2, o_rd = o_rd.load(ld_u)
                         a3, o_rd = o_rd.load(ld_u)
-                        c0 = tla.mul(a0, inv_r, mask=preg).to(
-                            dtype_in, cast_zero, mask=preg
-                        )
-                        c1 = tla.mul(a1, inv_r, mask=preg).to(
-                            dtype_in, cast_zero, mask=preg
-                        )
-                        c2 = tla.mul(a2, inv_r, mask=preg).to(
-                            dtype_in, cast_zero, mask=preg
-                        )
-                        c3 = tla.mul(a3, inv_r, mask=preg).to(
-                            dtype_in, cast_zero, mask=preg
-                        )
+                        c0 = tla.mul(a0, inv_r, mask=preg).to(dtype_in, cast_zero, mask=preg)
+                        c1 = tla.mul(a1, inv_r, mask=preg).to(dtype_in, cast_zero, mask=preg)
+                        c2 = tla.mul(a2, inv_r, mask=preg).to(dtype_in, cast_zero, mask=preg)
+                        c3 = tla.mul(a3, inv_r, mask=preg).to(dtype_in, cast_zero, mask=preg)
                         a4, o_rd = o_rd.load(ld_u)
                         a5, o_rd = o_rd.load(ld_u)
                         a6, o_rd = o_rd.load(ld_u)
                         a7, o_rd = o_rd.load(ld_u)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 0)
-                        ).store(c0, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 1)
-                        ).store(c1, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 2)
-                        ).store(c2, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 3)
-                        ).store(c3, pack_store, mask=preg_b16)
-                        c4 = tla.mul(a4, inv_r, mask=preg).to(
-                            dtype_in, cast_zero, mask=preg
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 0)).store(
+                            c0, pack_store, mask=preg_b16
                         )
-                        c5 = tla.mul(a5, inv_r, mask=preg).to(
-                            dtype_in, cast_zero, mask=preg
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 1)).store(
+                            c1, pack_store, mask=preg_b16
                         )
-                        c6 = tla.mul(a6, inv_r, mask=preg).to(
-                            dtype_in, cast_zero, mask=preg
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 2)).store(
+                            c2, pack_store, mask=preg_b16
                         )
-                        c7 = tla.mul(a7, inv_r, mask=preg).to(
-                            dtype_in, cast_zero, mask=preg
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 3)).store(
+                            c3, pack_store, mask=preg_b16
                         )
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 4)
-                        ).store(c4, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 5)
-                        ).store(c5, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 6)
-                        ).store(c6, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 7)
-                        ).store(c7, pack_store, mask=preg_b16)
+                        c4 = tla.mul(a4, inv_r, mask=preg).to(dtype_in, cast_zero, mask=preg)
+                        c5 = tla.mul(a5, inv_r, mask=preg).to(dtype_in, cast_zero, mask=preg)
+                        c6 = tla.mul(a6, inv_r, mask=preg).to(dtype_in, cast_zero, mask=preg)
+                        c7 = tla.mul(a7, inv_r, mask=preg).to(dtype_in, cast_zero, mask=preg)
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 4)).store(
+                            c4, pack_store, mask=preg_b16
+                        )
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 5)).store(
+                            c5, pack_store, mask=preg_b16
+                        )
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 6)).store(
+                            c6, pack_store, mask=preg_b16
+                        )
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 7)).store(
+                            c7, pack_store, mask=preg_b16
+                        )
                 else:
                     for r in tla.range(rows):
-                        den_r = tla.tile_view(
-                            ub_sum_t, tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        den_r = tla.tile_view(ub_sum_t, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         inv_r = tla.div(one_vec, den_r, mask=preg)
-                        dm_r = tla.tile_view(
-                            ub_dm_t, tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        dm_r = tla.tile_view(ub_dm_t, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         a0, o_rd = o_rd.load(ld_u)
                         t0, ot_rd = ot_rd.load(ld_u)
                         a1, o_rd = o_rd.load(ld_u)
@@ -1528,18 +1222,18 @@ def process_vec2_full_opt(
                         t6, ot_rd = ot_rd.load(ld_u)
                         a7, o_rd = o_rd.load(ld_u)
                         t7, ot_rd = ot_rd.load(ld_u)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 0)
-                        ).store(c0, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 1)
-                        ).store(c1, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 2)
-                        ).store(c2, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 3)
-                        ).store(c3, pack_store, mask=preg_b16)
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 0)).store(
+                            c0, pack_store, mask=preg_b16
+                        )
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 1)).store(
+                            c1, pack_store, mask=preg_b16
+                        )
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 2)).store(
+                            c2, pack_store, mask=preg_b16
+                        )
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 3)).store(
+                            c3, pack_store, mask=preg_b16
+                        )
                         c4 = tla.mul(
                             tla.add(tla.mul(a4, dm_r, mask=preg), t4, mask=preg),
                             inv_r,
@@ -1560,21 +1254,19 @@ def process_vec2_full_opt(
                             inv_r,
                             mask=preg,
                         ).to(dtype_in, cast_zero, mask=preg)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 4)
-                        ).store(c4, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 5)
-                        ).store(c5, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 6)
-                        ).store(c6, pack_store, mask=preg_b16)
-                        tla.tile_view(
-                            ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 7)
-                        ).store(c7, pack_store, mask=preg_b16)
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 4)).store(
+                            c4, pack_store, mask=preg_b16
+                        )
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 5)).store(
+                            c5, pack_store, mask=preg_b16
+                        )
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 6)).store(
+                            c6, pack_store, mask=preg_b16
+                        )
+                        tla.tile_view(ub_o16_t, tla.make_shape(1, VL), tla.make_coord(r, 7)).store(
+                            c7, pack_store, mask=preg_b16
+                        )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             m_o16.unlock(pipe=tla.pipes.VECTOR)
             # When o16_aliased=True, ub_o16 aliases ub_otmp_full (not ub_o), so ub_o is
             # immediately free on PIPE_V for the next token's tile 0 (dst_is_o=True).
@@ -1584,15 +1276,11 @@ def process_vec2_full_opt(
             if sub * rows < m:
                 gm_o = tla.make_tensor(
                     out_tensor.ptr + task * (m * HEAD_DIM) + (sub * rows * HEAD_DIM),
-                    tla.make_layout_with_tag(
-                        (1, rows * HEAD_DIM), dtype_in, tla.arch.RowMajor
-                    ),
+                    tla.make_layout_with_tag((1, rows * HEAD_DIM), dtype_in, tla.arch.RowMajor),
                 )
                 ub_o16_1d = tla.make_tensor(
                     bufs.ub_o16,
-                    tla.make_layout_with_tag(
-                        (1, rows * HEAD_DIM), dtype_in, tla.arch.RowMajor
-                    ),
+                    tla.make_layout_with_tag((1, rows * HEAD_DIM), dtype_in, tla.arch.RowMajor),
                 )
                 tla.copy(gm_o, ub_o16_1d, cache_policy=tla.params.CachePolicy.DISABLE)
             m_o16.unlock(pipe=tla.pipes.MTE3)
@@ -1609,24 +1297,14 @@ def process_vec2_full_opt(
             else:
                 with tla.vec.func(mode="simd"):
                     preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-                    brc = tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
-                    ld_u = tla.params.NormalLoadParams(
-                        post_mode=tla.params.PostMode.POST_MODE_UPDATE
-                    )
-                    st_u = tla.params.NormalStoreParams(
-                        post_mode=tla.params.PostMode.POST_MODE_UPDATE
-                    )
+                    brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
+                    ld_u = tla.params.NormalLoadParams(post_mode=tla.params.PostMode.POST_MODE_UPDATE)
+                    st_u = tla.params.NormalStoreParams(post_mode=tla.params.PostMode.POST_MODE_UPDATE)
                     o_rd = tla.tile_view(ub_o_t, tla.make_shape(VL), tla.make_coord(0))
                     o_wr = tla.tile_view(ub_o_t, tla.make_shape(VL), tla.make_coord(0))
-                    ot_rd = tla.tile_view(
-                        ub_ot_t, tla.make_shape(VL), tla.make_coord(0)
-                    )
+                    ot_rd = tla.tile_view(ub_ot_t, tla.make_shape(VL), tla.make_coord(0))
                     for r in tla.range(rows):
-                        dm_r = tla.tile_view(
-                            ub_dm_t, tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        dm_r = tla.tile_view(ub_dm_t, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         a0, o_rd = o_rd.load(ld_u)
                         t0, ot_rd = ot_rd.load(ld_u)
                         a1, o_rd = o_rd.load(ld_u)
@@ -1659,9 +1337,7 @@ def process_vec2_full_opt(
                         o_wr = o_wr.store(r5, st_u, mask=preg)
                         o_wr = o_wr.store(r6, st_u, mask=preg)
                         o_wr = o_wr.store(r7, st_u, mask=preg)
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                 tla.cross_core_set_flag(sync.o_free, tla.pipes.VECTOR, aiv_id=0)
                 tla.cross_core_set_flag(sync.o_free, tla.pipes.VECTOR, aiv_id=1)
 
@@ -1680,13 +1356,15 @@ def process_vec2_full_opt(
 # ---------------------------------------------------------------------------
 def _bc_rows8(rows):
     """BC stats 区宽度：Align8(rows)（MTE GM<->UB 32B 对齐，D-F2a 审计同款；
-    rows ∈ {1,4}（#004/#007）时 rows*4B 不足 32B）。"""
+    rows ∈ {1,4}（#004/#007）时 rows*4B 不足 32B）。
+    """
     return (rows + 7) // 8 * 8
 
 
 def _bc_slot_stride(rows):
     """每 AIV 槽宽（fp32 元素）：[O rows*512][max rows8][sum rows8]。
-    rows*512*4B 与 2*rows8*4B 均为 32B 倍数 => 槽基址恒 32B 对齐。"""
+    rows*512*4B 与 2*rows8*4B 均为 32B 倍数 => 槽基址恒 32B 对齐。
+    """
     return rows * HEAD_DIM + _bc_rows8(rows) * 2
 
 
@@ -1733,24 +1411,16 @@ def bc_div_cur(bufs, rows, slot=0):
     with tla.vector():
         ub_o = tla.make_tensor(
             bufs.ub_o,
-            tla.make_layout(
-                tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)),
         )
         ub_sum = _sum(bufs, rows, slot)
         with tla.vec.func(mode="simd"):
             preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-            brc = tla.params.NormalLoadParams(
-                load_dist=tla.params.LoadDist.DIST_BRC_B32
-            )
+            brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             for r in tla.range(rows):
-                den = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r)).load(
-                    params=brc
-                )
+                den = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                 for c2 in (0, 1, 2, 3, 4, 5, 6, 7):
-                    dst = tla.tile_view(
-                        ub_o, tla.make_shape(1, VL), tla.make_coord(r, c2)
-                    )
+                    dst = tla.tile_view(ub_o, tla.make_shape(1, VL), tla.make_coord(r, c2))
                     dst.store(tla.div(dst.load(), den, mask=preg), mask=preg)
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
@@ -1778,17 +1448,13 @@ def bc_stage_cur(sync, bufs, bc_ws, rows, slot=0):
         tla.wait_flag(sync.bc_v3m)
         gm_o = tla.make_tensor(
             bc_ws.ptr + base,
-            tla.make_layout(
-                tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)),
         )
         tla.copy(
             gm_o,
             tla.make_tensor(
                 bufs.ub_o,
-                tla.make_layout(
-                    tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)
-                ),
+                tla.make_layout(tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)),
             ),
         )
         gm_max = tla.make_tensor(
@@ -1840,9 +1506,7 @@ def bc_merge_seg(sync, bufs, bc_ws, rows, seg, rows8, base):
         brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
         ub_o = tla.make_tensor(
             bufs.ub_o,
-            tla.make_layout(
-                tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)),
         )
         ub_bc_prev = tla.make_tensor(
             bufs.ub_bc_prev,
@@ -1850,18 +1514,12 @@ def bc_merge_seg(sync, bufs, bc_ws, rows, seg, rows8, base):
         )
         ub_bc_w = _stats(bufs.ub_bc_w, rows8 * 2)
         for r in tla.range(rows):
-            w_p = tla.tile_view(ub_bc_w, tla.make_shape(1), tla.make_coord(r)).load(
-                params=brc
-            )
-            w_c = tla.tile_view(
-                ub_bc_w, tla.make_shape(1), tla.make_coord(rows8 + r)
-            ).load(params=brc)
+            w_p = tla.tile_view(ub_bc_w, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
+            w_c = tla.tile_view(ub_bc_w, tla.make_shape(1), tla.make_coord(rows8 + r)).load(params=brc)
             for c2 in (0, 1):
                 col = seg * (D_CHUNK // VL) + c2
                 dst = tla.tile_view(ub_o, tla.make_shape(1, VL), tla.make_coord(r, col))
-                prev = tla.tile_view(
-                    ub_bc_prev, tla.make_shape(1, VL), tla.make_coord(r, c2)
-                ).load()
+                prev = tla.tile_view(ub_bc_prev, tla.make_shape(1, VL), tla.make_coord(r, c2)).load()
                 cur = dst.load()
                 part = tla.mul(w_p, prev, mask=preg)
                 dst.store(
@@ -1916,25 +1574,15 @@ def bc_merge_prev(sync, bufs, bc_ws, rows, slot=0):
         # ---- V 逐行 merge 权重；merged_lse/1.0 回写 ub_max/ub_sum ----
         with tla.vec.func(mode="simd"):
             preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-            brc = tla.params.NormalLoadParams(
-                load_dist=tla.params.LoadDist.DIST_BRC_B32
-            )
+            brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             one_mask, _ = tla.update_mask(1, dtype=tla.Float32)
             one = tla.full(1.0, dtype=tla.Float32)
             ub_bc_w = _stats(bufs.ub_bc_w, rows8 * 2)
             for r in tla.range(rows):
-                lse_p = tla.tile_view(
-                    ub_bc_max, tla.make_shape(1), tla.make_coord(r)
-                ).load(params=brc)
-                s_p = tla.tile_view(
-                    ub_bc_sum, tla.make_shape(1), tla.make_coord(r)
-                ).load(params=brc)
-                lse_c = tla.tile_view(
-                    ub_max, tla.make_shape(1), tla.make_coord(r)
-                ).load(params=brc)
-                s_c = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r)).load(
-                    params=brc
-                )
+                lse_p = tla.tile_view(ub_bc_max, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
+                s_p = tla.tile_view(ub_bc_sum, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
+                lse_c = tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
+                s_c = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                 m_new = tla.max(lse_p, lse_c, mask=preg)
                 e_p = tla.exp(tla.sub(lse_p, m_new, mask=preg), mask=preg)
                 e_c = tla.exp(tla.sub(lse_c, m_new, mask=preg), mask=preg)
@@ -1953,9 +1601,9 @@ def bc_merge_prev(sync, bufs, bc_ws, rows, slot=0):
                 tla.tile_view(ub_bc_w, tla.make_shape(1), tla.make_coord(r)).store(
                     w_p, params=tla.params.UnalignStoreParams()
                 )
-                tla.tile_view(
-                    ub_bc_w, tla.make_shape(1), tla.make_coord(rows8 + r)
-                ).store(w_c, params=tla.params.UnalignStoreParams())
+                tla.tile_view(ub_bc_w, tla.make_shape(1), tla.make_coord(rows8 + r)).store(
+                    w_c, params=tla.params.UnalignStoreParams()
+                )
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         # ---- per-seg prevO 拷入 + 加权合并（静态展开 4 段）----
         # 各段 vec.func 尾部自带 VEC_STORE->VEC_LOAD bar（覆盖 ub_o 段 store ->
@@ -1991,17 +1639,11 @@ def bmm2_data_copy_out(
     """
     c0 = 0
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         sub = tla.arch.sub_block_idx()
         ub_o = tla.make_tensor(
             bufs.ub_o,
-            tla.make_layout(
-                tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)),
         )
         ub_o16 = tla.make_tensor(
             bufs.ub_o16,
@@ -2014,36 +1656,24 @@ def bmm2_data_copy_out(
         with tla.vec.func(mode="simd"):
             preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
             preg_b16 = tla.create_mask(pattern=tla.mask.ALL, dtype=dtype_in)
-            brc = tla.params.NormalLoadParams(
-                load_dist=tla.params.LoadDist.DIST_BRC_B32
-            )
+            brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             cast_zero = tla.params.CastParams(
                 reg_slot=tla.params.RegSlot.ZERO,
                 sat_mode=tla.params.SatMode.SAT,
                 round_mode=tla.params.RoundMode.CAST_ROUND,
             )
-            pack_store = tla.params.NormalStoreParams(
-                store_dist=tla.params.StoreDist.DIST_PACK_B32
-            )
+            pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
             # F38：终局归一 div 与 CAST_ROUND 融合成一趟——f32 结果不再落 UB 再
             # 读回。逐 chunk 4 条 op（load / div / cast / pack-store），对照两趟的
             # 6 条；数值路径不变（同一个 Div 结果直接 CAST_ROUND，中间 f32 只是
             # 被旁路掉，没有改变任何舍入点）。
             for rf in tla.range(rows):
-                denf = tla.tile_view(
-                    ub_sum, tla.make_shape(1), tla.make_coord(rf)
-                ).load(params=brc)
+                denf = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(rf)).load(params=brc)
                 for cf in tla.range(HEAD_DIM // VL):
-                    srcf = tla.tile_view(
-                        ub_o, tla.make_shape(1, VL), tla.make_coord(rf, cf)
-                    )
-                    d16f = tla.tile_view(
-                        ub_o16, tla.make_shape(1, VL), tla.make_coord(rf, cf)
-                    )
+                    srcf = tla.tile_view(ub_o, tla.make_shape(1, VL), tla.make_coord(rf, cf))
+                    d16f = tla.tile_view(ub_o16, tla.make_shape(1, VL), tla.make_coord(rf, cf))
                     d16f.store(
-                        tla.div(srcf.load(), denf, mask=preg).to(
-                            dtype_in, cast_zero, mask=preg
-                        ),
+                        tla.div(srcf.load(), denf, mask=preg).to(dtype_in, cast_zero, mask=preg),
                         pack_store,
                         mask=preg_b16,
                     )
@@ -2057,9 +1687,7 @@ def bmm2_data_copy_out(
             if sub * rows < m:
                 gm_o = tla.make_tensor(
                     out_tensor.ptr + task * (m * HEAD_DIM) + (sub * rows * HEAD_DIM),
-                    tla.make_layout_with_tag(
-                        (rows, HEAD_DIM), dtype_in, tla.arch.RowMajor
-                    ),
+                    tla.make_layout_with_tag((rows, HEAD_DIM), dtype_in, tla.arch.RowMajor),
                 )
                 tla.copy(gm_o, ub_o16)
         else:
@@ -2075,21 +1703,15 @@ def bmm2_data_copy_out(
             for r in tla.range(n_rows):
                 gm_r = tla.make_tensor(
                     out_tensor.ptr + (row_base + sub * rows + r) * HEAD_DIM,
-                    tla.make_layout_with_tag(
-                        (1, HEAD_DIM), dtype_in, tla.arch.RowMajor
-                    ),
+                    tla.make_layout_with_tag((1, HEAD_DIM), dtype_in, tla.arch.RowMajor),
                 )
-                src_r = tla.tile_view(
-                    ub_o16, tla.make_shape(1, HEAD_DIM), tla.make_coord(r, c0)
-                )
+                src_r = tla.tile_view(ub_o16, tla.make_shape(1, HEAD_DIM), tla.make_coord(r, c0))
                 tla.copy(gm_r, src_r)
         sync.m_o16.unlock(pipe=tla.pipes.MTE3)
 
 
 @tla.jit
-def lse_copy_out(
-    sync, bufs, lse_tensor, task, m, rows, slot=0, row_base=None, valid_rows=None
-):
+def lse_copy_out(sync, bufs, lse_tensor, task, m, rows, slot=0, row_base=None, valid_rows=None):
     """softmax_lse = Log(sum) + max（OT CopyOutVec1Lse → ComputeLse<float>）。
 
     对照 sparse_flash_mla_csa_block_vector_arch35.h: CopyOutVec1Lse (896-919)、
@@ -2110,7 +1732,6 @@ def lse_copy_out(
     3) `row_base` = OT 的 (seqOffset+sOuterOffset)*gSize 行基址；奇 head_num +
        SPLIT_G 时 goIdx = half*halfG ≠ half*m（#013 h=65 类）。
     """
-    c0 = 0
     with tla.vector():
         sub = tla.arch.sub_block_idx()
         # running max/sum 读槽必须与终态槽一致（R37 根因 1）
@@ -2123,16 +1744,10 @@ def lse_copy_out(
         with tla.vec.func(mode="simd"):
             preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
             one_mask, _ = tla.update_mask(1, dtype=tla.Float32)
-            brc = tla.params.NormalLoadParams(
-                load_dist=tla.params.LoadDist.DIST_BRC_B32
-            )
+            brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             for r in tla.range(rows):
-                s = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r)).load(
-                    params=brc
-                )
-                mx = tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r)).load(
-                    params=brc
-                )
+                s = tla.tile_view(ub_sum, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
+                mx = tla.tile_view(ub_max, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                 # 与 OT 的 ComputeLseVF 同序：先 Log(sum)，再 Add(max)
                 val = tla.add(tla.log(s, mask=preg), mx, mask=preg)
                 tla.tile_view(ub_lse, tla.make_shape(1), tla.make_coord(r)).store(
@@ -2216,9 +1831,7 @@ def fd_store_partial(sync, bufs, ws_fd, unit, m, rows, dtype_in, slot_sum=0, sto
         sub = tla.arch.sub_block_idx()
         ub_o = tla.make_tensor(
             bufs.ub_o,
-            tla.make_layout(
-                tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)
-            ),
+            tla.make_layout(tla.make_shape(rows, HEAD_DIM), tla.make_stride(HEAD_DIM, 1)),
         )
         _fd_st_stride = STATE_SLOT_STRIDE if bufs.opt_vec else _bc_rows8(rows)
         ub_max8 = _stats(bufs.ub_max + slot_sum * _fd_st_stride, rows8)
@@ -2271,9 +1884,7 @@ def fd_store_partial(sync, bufs, ws_fd, unit, m, rows, dtype_in, slot_sum=0, sto
 
 def _stat2d(ptr, slot):
     """统计块的 2-D (1, slot) 视图（整 VL load 的合法形态）。"""
-    return tla.make_tensor(
-        ptr, tla.make_layout(tla.make_shape(1, slot), tla.make_stride(slot, 1))
-    )
+    return tla.make_tensor(ptr, tla.make_layout(tla.make_shape(1, slot), tla.make_stride(slot, 1)))
 
 
 @tla.jit
@@ -2309,7 +1920,7 @@ def fd_merge_task(
     某 split 的 max 项 exp(0)=1 且 s_i>=1 ⇒ den>=1），不改变有效结果。
     精度：max/sum/O 全 fp32，最终 cast 一次（严格不低于串行实现）。
     """
-    rows8 = (rows + 7) // 8 * 8
+    (rows + 7) // 8 * 8
     slot = FD_STAT_SLOT
     stride = fd_unit_stride(m, slot)
     # E10：ws 槽步长（每 task 的 split 数上界）与本次实际归并的 split 数
@@ -2324,11 +1935,7 @@ def fd_merge_task(
     o_den = 3 * splits * slot
     o_sink = (3 * splits + 1) * slot
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         sub = tla.arch.sub_block_idx()
         # ---- MTE2：各 split 的 max/sum（+ sink 本子块的 rows 行）----
         # 同步一律走 m_o16 mutex（MTE2/V/MTE3 三段交接），不新增事件 id：CSA
@@ -2356,18 +1963,9 @@ def fd_merge_task(
             )
         sync.m_o16.unlock(pipe=tla.pipes.MTE2)
         # 块视图（1-D 元素视图，逐行 shape(1)+brc 读取——与 bc_merge_prev 同款）
-        ub_mx1 = tuple(
-            _stats(bufs.ub_fd_stats + o_max + i * slot, slot)
-            for i in static_range(splits)
-        )
-        ub_sm1 = tuple(
-            _stats(bufs.ub_fd_stats + o_sum + i * slot, slot)
-            for i in static_range(splits)
-        )
-        ub_ee = tuple(
-            _stats(bufs.ub_fd_stats + o_e + i * slot, slot)
-            for i in static_range(splits)
-        )
+        ub_mx1 = tuple(_stats(bufs.ub_fd_stats + o_max + i * slot, slot) for i in static_range(splits))
+        ub_sm1 = tuple(_stats(bufs.ub_fd_stats + o_sum + i * slot, slot) for i in static_range(splits))
+        ub_ee = tuple(_stats(bufs.ub_fd_stats + o_e + i * slot, slot) for i in static_range(splits))
         ub_den_t = _stats(bufs.ub_fd_stats + o_den, slot)
         ub_sink_t = _stats(bufs.ub_fd_stats + o_sink, slot)
         ub_max0 = _max(bufs, rows, 0)
@@ -2377,9 +1975,7 @@ def fd_merge_task(
         with tla.vec.func(mode="simd"):
             preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
             one_mask, _ = tla.update_mask(1, dtype=tla.Float32)
-            brc = tla.params.NormalLoadParams(
-                load_dist=tla.params.LoadDist.DIST_BRC_B32
-            )
+            brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
             ustore = tla.params.UnalignStoreParams()
             minreg = tla.full(MIN_F, dtype=tla.Float32)
             zero = tla.full(0.0, dtype=tla.Float32)
@@ -2426,55 +2022,35 @@ def fd_merge_task(
                 for r in tla.range(rows):
                     mrun = minreg
                     for i in static_range(splits):
-                        mx = tla.tile_view(
-                            ub_mx1[i], tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
-                        sm = tla.tile_view(
-                            ub_sm1[i], tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        mx = tla.tile_view(ub_mx1[i], tla.make_shape(1), tla.make_coord(r)).load(params=brc)
+                        sm = tla.tile_view(ub_sm1[i], tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         alive = tla.cmp(sm, zero, mode="gt", mask=preg)
                         meff = tla.where(alive, mx, minreg)
                         mrun = tla.max(mrun, meff, mask=preg)
                     if tla.const_expr(has_sinks == 1):
-                        sk1 = tla.tile_view(
-                            ub_sink_t, tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        sk1 = tla.tile_view(ub_sink_t, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         mrun = tla.max(mrun, sk1, mask=preg)
                     den = zero
                     for i in static_range(splits):
-                        mx = tla.tile_view(
-                            ub_mx1[i], tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
-                        sm = tla.tile_view(
-                            ub_sm1[i], tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        mx = tla.tile_view(ub_mx1[i], tla.make_shape(1), tla.make_coord(r)).load(params=brc)
+                        sm = tla.tile_view(ub_sm1[i], tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         alive = tla.cmp(sm, zero, mode="gt", mask=preg)
                         meff = tla.where(alive, mx, minreg)
                         ei = tla.exp(tla.sub(meff, mrun, mask=preg), mask=preg)
                         ei = tla.where(alive, ei, zero)
-                        tla.tile_view(
-                            ub_ee[i], tla.make_shape(1), tla.make_coord(r)
-                        ).store(ei, params=ustore)
+                        tla.tile_view(ub_ee[i], tla.make_shape(1), tla.make_coord(r)).store(ei, params=ustore)
                         den = tla.add(den, tla.mul(ei, sm, mask=preg), mask=preg)
                     if tla.const_expr(has_sinks == 1):
-                        sk2 = tla.tile_view(
-                            ub_sink_t, tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        sk2 = tla.tile_view(ub_sink_t, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         den = tla.add(
                             den,
                             tla.exp(tla.sub(sk2, mrun, mask=preg), mask=preg),
                             mask=preg,
                         )
                     den = tla.max(den, one, mask=preg)
-                    tla.tile_view(ub_den_t, tla.make_shape(1), tla.make_coord(r)).store(
-                        den, params=ustore
-                    )
-                    tla.tile_view(ub_max0, tla.make_shape(1), tla.make_coord(r)).store(
-                        mrun, params=ustore
-                    )
-                    tla.tile_view(ub_sum0, tla.make_shape(1), tla.make_coord(r)).store(
-                        den, params=ustore
-                    )
+                    tla.tile_view(ub_den_t, tla.make_shape(1), tla.make_coord(r)).store(den, params=ustore)
+                    tla.tile_view(ub_max0, tla.make_shape(1), tla.make_coord(r)).store(mrun, params=ustore)
+                    tla.tile_view(ub_sum0, tla.make_shape(1), tla.make_coord(r)).store(den, params=ustore)
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         sync.m_o16.unlock(pipe=tla.pipes.VECTOR)
         # ---- E14：anchor 单趟归并（split0 在 ub_o，split1 落 otmp）----
@@ -2504,9 +2080,7 @@ def fd_merge_task(
                 ub_o1,
                 tla.make_tensor(
                     ws_fd.ptr + base0 + stride + sub * rows * HEAD_DIM + col0,
-                    tla.make_layout(
-                        tla.make_shape(rows, dlen), tla.make_stride(HEAD_DIM, 1)
-                    ),
+                    tla.make_layout(tla.make_shape(rows, dlen), tla.make_stride(HEAD_DIM, 1)),
                 ),
             )
             sync.m_o16.unlock(pipe=tla.pipes.MTE2)
@@ -2514,58 +2088,36 @@ def fd_merge_task(
             with tla.vec.func(mode="simd"):
                 preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                 preg_b16 = tla.create_mask(pattern=tla.mask.ALL, dtype=dtype_in)
-                brc = tla.params.NormalLoadParams(
-                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                )
+                brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 cast_zero = tla.params.CastParams(
                     reg_slot=tla.params.RegSlot.ZERO,
                     sat_mode=tla.params.SatMode.SAT,
                     round_mode=tla.params.RoundMode.CAST_ROUND,
                 )
-                pack_store = tla.params.NormalStoreParams(
-                    store_dist=tla.params.StoreDist.DIST_PACK_B32
-                )
+                pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
                 ub_o0 = tla.make_tensor(
                     bufs.ub_o,
-                    tla.make_layout(
-                        tla.make_shape(rows, dlen), tla.make_stride(dlen, 1)
-                    ),
+                    tla.make_layout(tla.make_shape(rows, dlen), tla.make_stride(dlen, 1)),
                 )
                 for r in tla.range(rows):
-                    e0 = tla.tile_view(
-                        ub_ee[0], tla.make_shape(1), tla.make_coord(r)
-                    ).load(params=brc)
-                    e1 = tla.tile_view(
-                        ub_ee[1], tla.make_shape(1), tla.make_coord(r)
-                    ).load(params=brc)
-                    den_r = tla.tile_view(
-                        ub_den_t, tla.make_shape(1), tla.make_coord(r)
-                    ).load(params=brc)
+                    e0 = tla.tile_view(ub_ee[0], tla.make_shape(1), tla.make_coord(r)).load(params=brc)
+                    e1 = tla.tile_view(ub_ee[1], tla.make_shape(1), tla.make_coord(r)).load(params=brc)
+                    den_r = tla.tile_view(ub_den_t, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                     for c in tla.range(dlen // VL):
-                        s0 = tla.tile_view(
-                            ub_o0, tla.make_shape(1, VL), tla.make_coord(r, c)
-                        )
-                        s1 = tla.tile_view(
-                            ub_o1, tla.make_shape(1, VL), tla.make_coord(r, c)
-                        )
-                        d16 = tla.tile_view(
-                            o16p, tla.make_shape(1, VL), tla.make_coord(r, c)
-                        )
+                        s0 = tla.tile_view(ub_o0, tla.make_shape(1, VL), tla.make_coord(r, c))
+                        s1 = tla.tile_view(ub_o1, tla.make_shape(1, VL), tla.make_coord(r, c))
+                        d16 = tla.tile_view(o16p, tla.make_shape(1, VL), tla.make_coord(r, c))
                         acc = tla.add(
                             tla.mul(e0, s0.load(), mask=preg),
                             tla.mul(e1, s1.load(), mask=preg),
                             mask=preg,
                         )
                         d16.store(
-                            tla.div(acc, den_r, mask=preg).to(
-                                dtype_in, cast_zero, mask=preg
-                            ),
+                            tla.div(acc, den_r, mask=preg).to(dtype_in, cast_zero, mask=preg),
                             pack_store,
                             mask=preg_b16,
                         )
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             sync.m_o16.unlock(pipe=tla.pipes.VECTOR)
         else:
             # ---- 逐 split 载入 O_i 的本 D 段，acc += w_i * O_i ----
@@ -2577,67 +2129,43 @@ def fd_merge_task(
                     # 与实际布局逐元素一致。
                     ub_o2 = tla.make_tensor(
                         bufs.ub_o,
-                        tla.make_layout(
-                            tla.make_shape(rows, dlen), tla.make_stride(dlen, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(rows, dlen), tla.make_stride(dlen, 1)),
                     )
                 else:
                     # MTE2 取锁 = V 已读完上一 split 的 ub_o（WAR），同时与 V 段互斥。
                     sync.m_o16.lock(pipe=tla.pipes.MTE2)
                     ub_o2 = tla.make_tensor(
                         bufs.ub_o,
-                        tla.make_layout(
-                            tla.make_shape(rows, dlen), tla.make_stride(dlen, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(rows, dlen), tla.make_stride(dlen, 1)),
                     )
                     tla.copy(
                         ub_o2,
                         tla.make_tensor(
-                            ws_fd.ptr
-                            + base0
-                            + i * stride
-                            + sub * rows * HEAD_DIM
-                            + col0,
-                            tla.make_layout(
-                                tla.make_shape(rows, dlen), tla.make_stride(HEAD_DIM, 1)
-                            ),
+                            ws_fd.ptr + base0 + i * stride + sub * rows * HEAD_DIM + col0,
+                            tla.make_layout(tla.make_shape(rows, dlen), tla.make_stride(HEAD_DIM, 1)),
                         ),
                     )
                     sync.m_o16.unlock(pipe=tla.pipes.MTE2)
                 sync.m_o16.lock(pipe=tla.pipes.VECTOR)
                 with tla.vec.func(mode="simd"):
                     preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-                    brc = tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
+                    brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                     # 本 part 的列段视图：UB 根指针 + 静态形状（无动态 tile 坐标）
                     acc2 = tla.make_tensor(
                         bufs.ub_otmp_full,
-                        tla.make_layout(
-                            tla.make_shape(rows, dlen), tla.make_stride(dlen, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(rows, dlen), tla.make_stride(dlen, 1)),
                     )
                     for r in tla.range(rows):
-                        w = tla.tile_view(
-                            ub_ee[i], tla.make_shape(1), tla.make_coord(r)
-                        ).load(params=brc)
+                        w = tla.tile_view(ub_ee[i], tla.make_shape(1), tla.make_coord(r)).load(params=brc)
                         for c in tla.range(dlen // VL):
-                            dst = tla.tile_view(
-                                acc2, tla.make_shape(1, VL), tla.make_coord(r, c)
-                            )
-                            src = tla.tile_view(
-                                ub_o2, tla.make_shape(1, VL), tla.make_coord(r, c)
-                            )
+                            dst = tla.tile_view(acc2, tla.make_shape(1, VL), tla.make_coord(r, c))
+                            src = tla.tile_view(ub_o2, tla.make_shape(1, VL), tla.make_coord(r, c))
                             val = tla.mul(w, src.load(), mask=preg)
                             if i == 0:
                                 dst.store(val, mask=preg)
                             else:
-                                dst.store(
-                                    tla.add(dst.load(), val, mask=preg), mask=preg
-                                )
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                                dst.store(tla.add(dst.load(), val, mask=preg), mask=preg)
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                 sync.m_o16.unlock(pipe=tla.pipes.VECTOR)
             # ---- O/den -> out（CAST_ROUND 一次；与 bmm2_data_copy_out 同款）----
             ub_o16 = tla.make_tensor(
@@ -2656,44 +2184,28 @@ def fd_merge_task(
             with tla.vec.func(mode="simd"):
                 preg = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                 preg_b16 = tla.create_mask(pattern=tla.mask.ALL, dtype=dtype_in)
-                brc = tla.params.NormalLoadParams(
-                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                )
+                brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 cast_zero = tla.params.CastParams(
                     reg_slot=tla.params.RegSlot.ZERO,
                     sat_mode=tla.params.SatMode.SAT,
                     round_mode=tla.params.RoundMode.CAST_ROUND,
                 )
-                pack_store = tla.params.NormalStoreParams(
-                    store_dist=tla.params.StoreDist.DIST_PACK_B32
-                )
+                pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
                 acc3 = tla.make_tensor(
                     bufs.ub_otmp_full,
-                    tla.make_layout(
-                        tla.make_shape(rows, dlen), tla.make_stride(dlen, 1)
-                    ),
+                    tla.make_layout(tla.make_shape(rows, dlen), tla.make_stride(dlen, 1)),
                 )
                 for rf in tla.range(rows):
-                    den_r = tla.tile_view(
-                        ub_den_t, tla.make_shape(1), tla.make_coord(rf)
-                    ).load(params=brc)
+                    den_r = tla.tile_view(ub_den_t, tla.make_shape(1), tla.make_coord(rf)).load(params=brc)
                     for cf in tla.range(dlen // VL):
-                        srcf = tla.tile_view(
-                            acc3, tla.make_shape(1, VL), tla.make_coord(rf, cf)
-                        )
-                        d16f = tla.tile_view(
-                            o16p, tla.make_shape(1, VL), tla.make_coord(rf, cf)
-                        )
+                        srcf = tla.tile_view(acc3, tla.make_shape(1, VL), tla.make_coord(rf, cf))
+                        d16f = tla.tile_view(o16p, tla.make_shape(1, VL), tla.make_coord(rf, cf))
                         d16f.store(
-                            tla.div(srcf.load(), den_r, mask=preg).to(
-                                dtype_in, cast_zero, mask=preg
-                            ),
+                            tla.div(srcf.load(), den_r, mask=preg).to(dtype_in, cast_zero, mask=preg),
                             pack_store,
                             mask=preg_b16,
                         )
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             sync.m_o16.unlock(pipe=tla.pipes.VECTOR)
         sync.m_o16.lock(pipe=tla.pipes.MTE3)
         if sub * rows < m:
@@ -2702,19 +2214,14 @@ def fd_merge_task(
                 tla.copy(
                     tla.make_tensor(
                         out_tensor.ptr + task * (m * HEAD_DIM) + sub * rows * HEAD_DIM,
-                        tla.make_layout_with_tag(
-                            (rows, HEAD_DIM), dtype_in, tla.arch.RowMajor
-                        ),
+                        tla.make_layout_with_tag((rows, HEAD_DIM), dtype_in, tla.arch.RowMajor),
                     ),
                     ub_o16,
                 )
             else:
                 tla.copy(
                     tla.make_tensor(
-                        out_tensor.ptr
-                        + task * (m * HEAD_DIM)
-                        + sub * rows * HEAD_DIM
-                        + col0,
+                        out_tensor.ptr + task * (m * HEAD_DIM) + sub * rows * HEAD_DIM + col0,
                         tla.make_layout(
                             tla.make_shape(rows, dlen),
                             tla.make_stride(HEAD_DIM, 1),
@@ -2730,9 +2237,7 @@ def fd_merge_task(
     if tla.const_expr(enable_lse == 1):
         # lse 与 D 分段无关，只由 part 0 写一次。
         if part == 0:
-            lse_copy_out(
-                sync, bufs, lse_tensor, task, m, rows, slot=0, row_base=task * m
-            )
+            lse_copy_out(sync, bufs, lse_tensor, task, m, rows, slot=0, row_base=task * m)
 
 
 # ---------------------------------------------------------------------------
@@ -2886,9 +2391,7 @@ def configure_trace(g_split, share_stage, share_quarter, kv_slots, owner):
     _TRACE_SLOTS = 0
     _TRACE_EMITS = 0
     if g_split not in (1, 2):
-        raise TraceFidelityError(
-            f"[{owner}] 拒绝编译：g_split={g_split}，本工程只定义 1/2 两类配对语义"
-        )
+        raise TraceFidelityError(f"[{owner}] 拒绝编译：g_split={g_split}，本工程只定义 1/2 两类配对语义")
     paired = g_split == 2
     if not paired and (share_stage or share_quarter):
         raise TraceFidelityError(
@@ -2899,10 +2402,7 @@ def configure_trace(g_split, share_stage, share_quarter, kv_slots, owner):
             "若确需在 g_split=1 下共享，必须先单独实现配平与槽环，不得复用本机制。"
         )
     if share_quarter and not share_stage:
-        raise TraceFidelityError(
-            f"[{owner}] 拒绝编译：象限切分依赖共享暂存（share_quarter=True 而 "
-            "share_stage=False）"
-        )
+        raise TraceFidelityError(f"[{owner}] 拒绝编译：象限切分依赖共享暂存（share_quarter=True 而 share_stage=False）")
     _TRACE_OWNER = owner
     _TRACE_GSPLIT = g_split
     _TRACE_PAIRED = paired
@@ -2914,12 +2414,10 @@ def configure_trace(g_split, share_stage, share_quarter, kv_slots, owner):
 
 def require_configured(site):
     """调用方必须先 configure_trace。TLA 前端禁止在被追踪函数体内构造异常，
-    所以所有 raise 都收在普通 Python helper 里。"""
+    所以所有 raise 都收在普通 Python helper 里。
+    """
     if _TRACE_OWNER is None:
-        raise TraceFidelityError(
-            f"{site} 调用方未调用 configure_trace：共用本 gather 的 kernel "
-            "必须在体首声明配对意图"
-        )
+        raise TraceFidelityError(f"{site} 调用方未调用 configure_trace：共用本 gather 的 kernel 必须在体首声明配对意图")
 
 
 def require_share(site):
@@ -2936,13 +2434,9 @@ def require_share(site):
 def verify_trace_closed(owner):
     """kernel 体末调用：承诺开臂就必须真的发射过，防止策略被静默忽略。"""
     if _TRACE_OWNER != owner:
-        raise TraceFidelityError(
-            f"[{owner}] 未调用 configure_trace（当前 owner={_TRACE_OWNER}）"
-        )
+        raise TraceFidelityError(f"[{owner}] 未调用 configure_trace（当前 owner={_TRACE_OWNER}）")
     if _TRACE_STAGE and _TRACE_EMITS == 0:
-        raise TraceFidelityError(
-            f"[{owner}] 共享槽臂已开启，但整次追踪一次也没发射到 gather"
-        )
+        raise TraceFidelityError(f"[{owner}] 共享槽臂已开启，但整次追踪一次也没发射到 gather")
 
 
 # ---------------------------------------------------------------------------
@@ -2999,9 +2493,7 @@ def require_pa_page_aligned(pa_block_size, pa_stride, owner):
             "共用追踪期常量要求 block_size/pa_stride 相同"
         )
     if _PA_BLOCK_SHIFT < 0:
-        raise TraceFidelityError(
-            f"[{owner}] PA block_size={_PA_BLOCK_SIZE} 不是 2 的幂，无法折叠成移位"
-        )
+        raise TraceFidelityError(f"[{owner}] PA block_size={_PA_BLOCK_SIZE} 不是 2 的幂，无法折叠成移位")
 
 
 # 共享暂存是「请求」：是否生效由 configure_trace
@@ -3264,9 +2756,7 @@ def get_kv_phy_addr_vf_pa_impl(
 
 
 @tla.jit
-def get_kv_phy_addr_vf_pa(
-    ub_idx, ub_bt, ub_addr, ncols, n_chunks, pa_block_size, kv_dim, kv_stride, bt_max
-):
+def get_kv_phy_addr_vf_pa(ub_idx, ub_bt, ub_addr, ncols, n_chunks, pa_block_size, kv_dim, kv_stride, bt_max):
     """GetKVPhyAddrVfPA 包装（get_kv_phy_addr_vf.h:184-206）。
 
     OT 在此把 GM/UB 指针 recast 成 uint32 视角后调 impl；TLA 的 recast 在需要处
@@ -3364,7 +2854,8 @@ def get_kv_phy_addr_vf_tnd_impl(ub_idx, ub_addr, ncols, n_chunks, kv_prefix, kv_
 @tla.jit
 def get_kv_phy_addr_vf_tnd(ub_idx, ub_addr, ncols, n_chunks, kv_prefix, kv_dim):
     """GetKVPhyAddrVfTND 包装（get_kv_phy_addr_vf.h:283-305）：指针 recast 在
-    需要处就地完成，包装只透传。"""
+    需要处就地完成，包装只透传。
+    """
     get_kv_phy_addr_vf_tnd_impl(ub_idx, ub_addr, ncols, n_chunks, kv_prefix, kv_dim)
 
 
@@ -3445,7 +2936,8 @@ def get_kv_phy_addr_vf_bsnd_impl(ub_idx, ub_addr, ncols, n_chunks, b_s2_base, kv
 def get_kv_phy_addr_vf_bsnd(ub_idx, ub_addr, ncols, n_chunks, kv_prefix, kv_dim):
     """GetKVPhyAddrVfBSND 包装（get_kv_phy_addr_vf.h:391-413）：OT 在此把调用方
     的 (low, high) u32 对重拼回 bS2Base；本仓直接传 kv_prefix，bS2Base =
-    kv_prefix*kvDim 在 impl 外派生。"""
+    kv_prefix*kvDim 在 impl 外派生。
+    """
     b_s2_base = kv_prefix * kv_dim
     get_kv_phy_addr_vf_bsnd_impl(ub_idx, ub_addr, ncols, n_chunks, b_s2_base, kv_dim)
 
@@ -3768,9 +3260,7 @@ def gather_kv_rows(
                         ),
                     )
                     tla.copy(
-                        tla.tile_view(
-                            ub_kv, tla.make_shape(1, HEAD_DIM), tla.make_coord(i, 0)
-                        ),
+                        tla.tile_view(ub_kv, tla.make_shape(1, HEAD_DIM), tla.make_coord(i, 0)),
                         gm_row,
                     )
                 tla.set_flag(sync.kv_mte2_mte3_0)
@@ -3785,9 +3275,7 @@ def gather_kv_rows(
                 )
                 tla.copy(
                     gm_chunk,
-                    tla.tile_view(
-                        ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)),
                 )
                 tla.set_flag(sync.kv_mte3_mte2_0)
             else:
@@ -3836,9 +3324,7 @@ def gather_kv_rows(
                         ),
                     )
                     tla.copy(
-                        tla.tile_view(
-                            ub_kv, tla.make_shape(1, HEAD_DIM), tla.make_coord(i, 0)
-                        ),
+                        tla.tile_view(ub_kv, tla.make_shape(1, HEAD_DIM), tla.make_coord(i, 0)),
                         gm_row,
                     )
                 tla.set_flag(sync.kv_mte2_mte3_1)
@@ -3853,9 +3339,7 @@ def gather_kv_rows(
                 )
                 tla.copy(
                     gm_chunk,
-                    tla.tile_view(
-                        ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)),
                 )
                 tla.set_flag(sync.kv_mte3_mte2_1)
         if announce:
@@ -3937,21 +3421,11 @@ def _ub_zero_tail_rows(ub_kv_ptr, n_rows, my_start, chunk_id: tla.Constexpr[int]
                 z = tla.full(0.0, dtype=tla.Float32)
                 for r in tla.range(KV_UNIT - rv):
                     rr = rv + r
-                    tla.tile_view(
-                        z_t, tla.make_shape(1, VL), tla.make_coord(rr, 0)
-                    ).store(z, mask=preg)
-                    tla.tile_view(
-                        z_t, tla.make_shape(1, VL), tla.make_coord(rr, 1)
-                    ).store(z, mask=preg)
-                    tla.tile_view(
-                        z_t, tla.make_shape(1, VL), tla.make_coord(rr, 2)
-                    ).store(z, mask=preg)
-                    tla.tile_view(
-                        z_t, tla.make_shape(1, VL), tla.make_coord(rr, 3)
-                    ).store(z, mask=preg)
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                    tla.tile_view(z_t, tla.make_shape(1, VL), tla.make_coord(rr, 0)).store(z, mask=preg)
+                    tla.tile_view(z_t, tla.make_shape(1, VL), tla.make_coord(rr, 1)).store(z, mask=preg)
+                    tla.tile_view(z_t, tla.make_shape(1, VL), tla.make_coord(rr, 2)).store(z, mask=preg)
+                    tla.tile_view(z_t, tla.make_shape(1, VL), tla.make_coord(rr, 3)).store(z, mask=preg)
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
 
 @tla.jit
@@ -3959,9 +3433,7 @@ def kv_nz_vsstb_p16_u8(src_ub, dst_ub):
     """Native CATLASS-DSL 16x512 ND->zN transpose with pitch=17 via post-update VLDS/VSSTB."""
     s_ptr = tla.recast_ptr(src_ub, dtype=tla.BFloat16)
     d_ptr = tla.recast_ptr(dst_ub, dtype=tla.BFloat16)
-    s0_t = tla.make_tensor(
-        s_ptr, tla.make_layout(tla.make_shape(16 * HEAD_DIM), tla.make_stride(1))
-    )
+    s0_t = tla.make_tensor(s_ptr, tla.make_layout(tla.make_shape(16 * HEAD_DIM), tla.make_stride(1)))
     s1_t = tla.make_tensor(
         s_ptr + 128,
         tla.make_layout(tla.make_shape(16 * HEAD_DIM - 128), tla.make_stride(1)),
@@ -3974,18 +3446,10 @@ def kv_nz_vsstb_p16_u8(src_ub, dst_ub):
         s_ptr + 384,
         tla.make_layout(tla.make_shape(16 * HEAD_DIM - 384), tla.make_stride(1)),
     )
-    d0_t = tla.make_tensor(
-        d_ptr, tla.make_layout(tla.make_shape(2176), tla.make_stride(1))
-    )
-    d1_t = tla.make_tensor(
-        d_ptr + 2176, tla.make_layout(tla.make_shape(2176), tla.make_stride(1))
-    )
-    d2_t = tla.make_tensor(
-        d_ptr + 4352, tla.make_layout(tla.make_shape(2176), tla.make_stride(1))
-    )
-    d3_t = tla.make_tensor(
-        d_ptr + 6528, tla.make_layout(tla.make_shape(2176), tla.make_stride(1))
-    )
+    d0_t = tla.make_tensor(d_ptr, tla.make_layout(tla.make_shape(2176), tla.make_stride(1)))
+    d1_t = tla.make_tensor(d_ptr + 2176, tla.make_layout(tla.make_shape(2176), tla.make_stride(1)))
+    d2_t = tla.make_tensor(d_ptr + 4352, tla.make_layout(tla.make_shape(2176), tla.make_stride(1)))
+    d3_t = tla.make_tensor(d_ptr + 6528, tla.make_layout(tla.make_shape(2176), tla.make_stride(1)))
     with tla.vec.func(mode="simd"):
         mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.BFloat16)
         ld_u = tla.params.NormalLoadParams(
@@ -4109,9 +3573,7 @@ def gather_kv_rows_pa_l1(
         )
         ub_zn = tla.make_tensor_like(bufs.ub_kvz, ub_zn_base, tla.arch.zNUnAlign)
         # 只拷真实 16 行（第 17 行是每个 16 列块的 pad datablock）。
-        ub_zn_band = tla.tile_view(
-            ub_zn, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(0, 0)
-        )
+        ub_zn_band = tla.tile_view(ub_zn, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(0, 0))
         for c in tla.range(n_chunks):
             line0 = my_start + c * KV_UNIT
             if c % 2 == 0:
@@ -4344,9 +3806,7 @@ def gather_kv_rows_pa_pairwise(
                 )
                 tla.copy(
                     gm_chunk,
-                    tla.tile_view(
-                        ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)),
                 )
                 tla.set_flag(sync.kv_mte3_mte2_0)
             else:
@@ -4391,9 +3851,7 @@ def gather_kv_rows_pa_pairwise(
                 )
                 tla.copy(
                     gm_chunk,
-                    tla.tile_view(
-                        ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)),
                 )
                 tla.set_flag(sync.kv_mte3_mte2_1)
         if announce:
@@ -4478,9 +3936,7 @@ def _pa_pairwise_fill_tail(
                 sel = v1 * c_desc
                 pair_base = off0 + sel * pair_delta
                 block_count = pair_one + v1
-                pair_stride = pair_abs * tla.Int64(_PAIR_ELEM_BYTES) - tla.Int64(
-                    HEAD_DIM * _PAIR_ELEM_BYTES
-                )
+                pair_stride = pair_abs * tla.Int64(_PAIR_ELEM_BYTES) - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES)
                 if pair_stride >= pair_zero and pair_stride < pair_hi:
                     pair_gm_to_ub(
                         tla.recast_ptr(kv_tensor.ptr + pair_base, dtype=tla.UInt8),
@@ -4574,9 +4030,7 @@ def _pa_pairwise_fill_full(
             c_desc = (pair_delta < pair_zero).to(tla.Int64)
             pair_abs = pair_delta * (pair_one - c_desc - c_desc)
             pair_base = off0 + c_desc * pair_delta
-            pair_stride = pair_abs * tla.Int64(_PAIR_ELEM_BYTES) - tla.Int64(
-                HEAD_DIM * _PAIR_ELEM_BYTES
-            )
+            pair_stride = pair_abs * tla.Int64(_PAIR_ELEM_BYTES) - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES)
             pair_gm_to_ub(
                 tla.recast_ptr(kv_tensor.ptr + pair_base, dtype=tla.UInt8),
                 tla.recast_ptr(ub_base, dtype=tla.UInt8),
@@ -4745,9 +4199,7 @@ def gather_kv_rows_vec(
                                 aline = n_rows - 1
                             if aline < 0:
                                 aline = 0
-                            addr_t = addr_t + (
-                                phy_table[token_row * phy_width + base_line + aline],
-                            )
+                            addr_t = addr_t + (phy_table[token_row * phy_width + base_line + aline],)
                         pair_lo = tla.Int64(HEAD_DIM)
                         pair_hi = tla.Int64(1073741824)
                         pair_zero = tla.Int64(0)
@@ -4761,36 +4213,22 @@ def gather_kv_rows_vec(
                             # OT 默认口径（IS_BATCH_CONSISTENCY=false）：stride 取 |Δoff|、
                             # 起始取较小地址 ⇒ 升序与降序都合并，降序时 UB 两行互换；
                             # 门限 |Δ|*2-1024 ∈ [0, INT32_MAX)，否则 CopyInSingleKv×2。
-                            if (
-                                valid_b
-                                and pair_delta >= pair_lo
-                                and pair_delta < pair_hi
-                            ):
+                            if valid_b and pair_delta >= pair_lo and pair_delta < pair_hi:
                                 pair_gm_to_ub(
-                                    tla.recast_ptr(
-                                        kv_tensor.ptr + off_a, dtype=tla.UInt8
-                                    ),
+                                    tla.recast_ptr(kv_tensor.ptr + off_a, dtype=tla.UInt8),
                                     tla.recast_ptr(bufs.ub_kv0, dtype=tla.UInt8),
                                     HEAD_DIM * _PAIR_ELEM_BYTES,
-                                    pair_delta * tla.Int64(_PAIR_ELEM_BYTES)
-                                    - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
+                                    pair_delta * tla.Int64(_PAIR_ELEM_BYTES) - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
                                     tla.Int64(row_a * HEAD_DIM * _PAIR_ELEM_BYTES),
                                     tla.Int64(2),
                                 )
-                            elif (
-                                valid_b
-                                and pair_zero - pair_delta >= pair_lo
-                                and pair_zero - pair_delta < pair_hi
-                            ):
+                            elif valid_b and pair_zero - pair_delta >= pair_lo and pair_zero - pair_delta < pair_hi:
                                 # 降序：OT 取 min 起始（=off_b），UB 行序互换
                                 pair_gm_to_ub(
-                                    tla.recast_ptr(
-                                        kv_tensor.ptr + off_b, dtype=tla.UInt8
-                                    ),
+                                    tla.recast_ptr(kv_tensor.ptr + off_b, dtype=tla.UInt8),
                                     tla.recast_ptr(bufs.ub_kv0, dtype=tla.UInt8),
                                     HEAD_DIM * _PAIR_ELEM_BYTES,
-                                    (pair_zero - pair_delta)
-                                    * tla.Int64(_PAIR_ELEM_BYTES)
+                                    (pair_zero - pair_delta) * tla.Int64(_PAIR_ELEM_BYTES)
                                     - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
                                     tla.Int64(row_a * HEAD_DIM * _PAIR_ELEM_BYTES),
                                     tla.Int64(2),
@@ -4820,9 +4258,7 @@ def gather_kv_rows_vec(
                                 # 尾块只剩首行（OT 侧 off1=-1）：blockCount=1、src=off0；
                                 # blockCount=1 时 stride 字段不参与搬运。
                                 pair_gm_to_ub(
-                                    tla.recast_ptr(
-                                        kv_tensor.ptr + off_a, dtype=tla.UInt8
-                                    ),
+                                    tla.recast_ptr(kv_tensor.ptr + off_a, dtype=tla.UInt8),
                                     tla.recast_ptr(bufs.ub_kv0, dtype=tla.UInt8),
                                     HEAD_DIM * _PAIR_ELEM_BYTES,
                                     pair_zero,
@@ -4848,9 +4284,7 @@ def gather_kv_rows_vec(
                             ),
                         )
                         tla.copy(
-                            tla.tile_view(
-                                ub_kv, tla.make_shape(1, HEAD_DIM), tla.make_coord(i, 0)
-                            ),
+                            tla.tile_view(ub_kv, tla.make_shape(1, HEAD_DIM), tla.make_coord(i, 0)),
                             gm_row,
                         )
                 tla.set_flag(sync.kv_mte2_mte3_0)
@@ -4865,9 +4299,7 @@ def gather_kv_rows_vec(
                 )
                 tla.copy(
                     gm_chunk,
-                    tla.tile_view(
-                        ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)),
                 )
                 tla.set_flag(sync.kv_mte3_mte2_0)
             else:
@@ -4891,9 +4323,7 @@ def gather_kv_rows_vec(
                                 aline = n_rows - 1
                             if aline < 0:
                                 aline = 0
-                            addr_t = addr_t + (
-                                phy_table[token_row * phy_width + base_line + aline],
-                            )
+                            addr_t = addr_t + (phy_table[token_row * phy_width + base_line + aline],)
                         pair_lo = tla.Int64(HEAD_DIM)
                         pair_hi = tla.Int64(1073741824)
                         pair_zero = tla.Int64(0)
@@ -4905,36 +4335,22 @@ def gather_kv_rows_vec(
                             valid_a = row_a <= n_rows - 1 - line0
                             valid_b = valid_a and row_a + 1 <= n_rows - 1 - line0
                             # 门限与降序口径同 kv0（OT 默认 IS_BATCH_CONSISTENCY=false）
-                            if (
-                                valid_b
-                                and pair_delta >= pair_lo
-                                and pair_delta < pair_hi
-                            ):
+                            if valid_b and pair_delta >= pair_lo and pair_delta < pair_hi:
                                 pair_gm_to_ub(
-                                    tla.recast_ptr(
-                                        kv_tensor.ptr + off_a, dtype=tla.UInt8
-                                    ),
+                                    tla.recast_ptr(kv_tensor.ptr + off_a, dtype=tla.UInt8),
                                     tla.recast_ptr(bufs.ub_kv1, dtype=tla.UInt8),
                                     HEAD_DIM * _PAIR_ELEM_BYTES,
-                                    pair_delta * tla.Int64(_PAIR_ELEM_BYTES)
-                                    - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
+                                    pair_delta * tla.Int64(_PAIR_ELEM_BYTES) - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
                                     tla.Int64(row_a * HEAD_DIM * _PAIR_ELEM_BYTES),
                                     tla.Int64(2),
                                 )
-                            elif (
-                                valid_b
-                                and pair_zero - pair_delta >= pair_lo
-                                and pair_zero - pair_delta < pair_hi
-                            ):
+                            elif valid_b and pair_zero - pair_delta >= pair_lo and pair_zero - pair_delta < pair_hi:
                                 # 降序：OT 取 min 起始（=off_b），UB 行序互换
                                 pair_gm_to_ub(
-                                    tla.recast_ptr(
-                                        kv_tensor.ptr + off_b, dtype=tla.UInt8
-                                    ),
+                                    tla.recast_ptr(kv_tensor.ptr + off_b, dtype=tla.UInt8),
                                     tla.recast_ptr(bufs.ub_kv1, dtype=tla.UInt8),
                                     HEAD_DIM * _PAIR_ELEM_BYTES,
-                                    (pair_zero - pair_delta)
-                                    * tla.Int64(_PAIR_ELEM_BYTES)
+                                    (pair_zero - pair_delta) * tla.Int64(_PAIR_ELEM_BYTES)
                                     - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
                                     tla.Int64(row_a * HEAD_DIM * _PAIR_ELEM_BYTES),
                                     tla.Int64(2),
@@ -4962,9 +4378,7 @@ def gather_kv_rows_vec(
                             elif valid_a:
                                 # 尾块只剩首行（OT 侧 off1=-1）：blockCount=1、src=off0
                                 pair_gm_to_ub(
-                                    tla.recast_ptr(
-                                        kv_tensor.ptr + off_a, dtype=tla.UInt8
-                                    ),
+                                    tla.recast_ptr(kv_tensor.ptr + off_a, dtype=tla.UInt8),
                                     tla.recast_ptr(bufs.ub_kv1, dtype=tla.UInt8),
                                     HEAD_DIM * _PAIR_ELEM_BYTES,
                                     pair_zero,
@@ -4989,9 +4403,7 @@ def gather_kv_rows_vec(
                             ),
                         )
                         tla.copy(
-                            tla.tile_view(
-                                ub_kv, tla.make_shape(1, HEAD_DIM), tla.make_coord(i, 0)
-                            ),
+                            tla.tile_view(ub_kv, tla.make_shape(1, HEAD_DIM), tla.make_coord(i, 0)),
                             gm_row,
                         )
                 tla.set_flag(sync.kv_mte2_mte3_1)
@@ -5006,9 +4418,7 @@ def gather_kv_rows_vec(
                 )
                 tla.copy(
                     gm_chunk,
-                    tla.tile_view(
-                        ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)),
                 )
                 tla.set_flag(sync.kv_mte3_mte2_1)
         if announce:
@@ -5539,14 +4949,10 @@ def _tnd_l1_gather_chunk_hoisted(
 
 
 @tla.jit
-def tnd_l1_s3_stage0_async(
-    sync, bufs, idx, token_row, idx_width, base_line, n_rows, idx_slot
-):
+def tnd_l1_s3_stage0_async(sync, bufs, idx, token_row, idx_width, base_line, n_rows, idx_slot):
     """R2 SCHED=3 Stage 0: async idx DMA only (zero scalar wait before vec1)."""
     with tla.vector():
-        _tnd_l1_dma_idx(
-            sync, bufs, idx, token_row, idx_width, base_line, n_rows, idx_slot
-        )
+        _tnd_l1_dma_idx(sync, bufs, idx, token_row, idx_width, base_line, n_rows, idx_slot)
 
 
 @tla.jit
@@ -5676,9 +5082,7 @@ def tnd_l1_s3_stage4a(sync, bufs, slot, dtype):
             ),
         )
         ub_zn0 = tla.make_tensor_like(bufs.ub_kvz, ub_zn_base0, tla.arch.zNUnAlign)
-        ub_zn_band0 = tla.tile_view(
-            ub_zn0, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(0, 0)
-        )
+        ub_zn_band0 = tla.tile_view(ub_zn0, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(0, 0))
         ub_zn_base1 = tla.make_tensor(
             bufs.ub_kvz1,
             tla.make_layout(
@@ -5688,22 +5092,16 @@ def tnd_l1_s3_stage4a(sync, bufs, slot, dtype):
             ),
         )
         ub_zn1 = tla.make_tensor_like(bufs.ub_kvz1, ub_zn_base1, tla.arch.zNUnAlign)
-        ub_zn_band1 = tla.tile_view(
-            ub_zn1, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(0, 0)
-        )
+        ub_zn_band1 = tla.tile_view(ub_zn1, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(0, 0))
         tla.wait_flag(sync.kvz_v2m3)
         tla.copy(
-            tla.tile_view(
-                slot_zn, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(band0, 0)
-            ),
+            tla.tile_view(slot_zn, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(band0, 0)),
             ub_zn_band0,
         )
         tla.set_flag(sync.kvz_free)
         tla.wait_flag(sync.kvz_v2m3_1)
         tla.copy(
-            tla.tile_view(
-                slot_zn, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(band0 + 1, 0)
-            ),
+            tla.tile_view(slot_zn, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(band0 + 1, 0)),
             ub_zn_band1,
         )
         tla.set_flag(sync.kvz_free1)
@@ -5729,9 +5127,7 @@ def tnd_l1_s3_stage4b(sync, bufs, slot, dtype, n_rows=KV_BLOCK, announce: bool =
             ),
         )
         ub_zn0 = tla.make_tensor_like(bufs.ub_kvz, ub_zn_base0, tla.arch.zNUnAlign)
-        ub_zn_band0 = tla.tile_view(
-            ub_zn0, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(0, 0)
-        )
+        ub_zn_band0 = tla.tile_view(ub_zn0, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(0, 0))
         ub_zn_base1 = tla.make_tensor(
             bufs.ub_kvz1,
             tla.make_layout(
@@ -5741,9 +5137,7 @@ def tnd_l1_s3_stage4b(sync, bufs, slot, dtype, n_rows=KV_BLOCK, announce: bool =
             ),
         )
         ub_zn1 = tla.make_tensor_like(bufs.ub_kvz1, ub_zn_base1, tla.arch.zNUnAlign)
-        ub_zn_band1 = tla.tile_view(
-            ub_zn1, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(0, 0)
-        )
+        ub_zn_band1 = tla.tile_view(ub_zn1, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(0, 0))
         tla.wait_flag(sync.kvz_free)
         tla.wait_flag(sync.kv_nd_v0)
         _ub_zero_tail_rows(bufs.ub_kv0, n_rows, my_start, 2)
@@ -5755,9 +5149,7 @@ def tnd_l1_s3_stage4b(sync, bufs, slot, dtype, n_rows=KV_BLOCK, announce: bool =
         tla.set_flag(sync.kvz_v2m3)
         tla.wait_flag(sync.kvz_v2m3)
         tla.copy(
-            tla.tile_view(
-                slot_zn, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(band0 + 2, 0)
-            ),
+            tla.tile_view(slot_zn, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(band0 + 2, 0)),
             ub_zn_band0,
         )
         tla.set_flag(sync.kvz_free)
@@ -5773,9 +5165,7 @@ def tnd_l1_s3_stage4b(sync, bufs, slot, dtype, n_rows=KV_BLOCK, announce: bool =
         tla.set_flag(sync.kvz_v2m3_1)
         tla.wait_flag(sync.kvz_v2m3_1)
         tla.copy(
-            tla.tile_view(
-                slot_zn, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(band0 + 3, 0)
-            ),
+            tla.tile_view(slot_zn, tla.make_shape(KV_UNIT, HEAD_DIM), tla.make_coord(band0 + 3, 0)),
             ub_zn_band1,
         )
         tla.set_flag(sync.kvz_free1)
@@ -5968,9 +5358,7 @@ def gather_kv_rows_ring(
                         v = ring_t[ring_o + aline]
                         if v < 0:
                             v = 0
-                        addr_t = addr_t + (
-                            (row_base + v).to(tla.Int64) * tla.Int64(HEAD_DIM),
-                        )
+                        addr_t = addr_t + ((row_base + v).to(tla.Int64) * tla.Int64(HEAD_DIM),)
                     pair_lo = tla.Int64(HEAD_DIM)
                     pair_hi = tla.Int64(1073741824)
                     pair_zero = tla.Int64(0)
@@ -5986,16 +5374,11 @@ def gather_kv_rows_ring(
                                 tla.recast_ptr(kv_tensor.ptr + off_a, dtype=tla.UInt8),
                                 tla.recast_ptr(bufs.ub_kv0, dtype=tla.UInt8),
                                 HEAD_DIM * _PAIR_ELEM_BYTES,
-                                pair_delta * tla.Int64(_PAIR_ELEM_BYTES)
-                                - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
+                                pair_delta * tla.Int64(_PAIR_ELEM_BYTES) - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
                                 tla.Int64(row_a * HEAD_DIM * _PAIR_ELEM_BYTES),
                                 tla.Int64(2),
                             )
-                        elif (
-                            valid_b
-                            and pair_zero - pair_delta >= pair_lo
-                            and pair_zero - pair_delta < pair_hi
-                        ):
+                        elif valid_b and pair_zero - pair_delta >= pair_lo and pair_zero - pair_delta < pair_hi:
                             # 降序：取 min 起始（= off_b），UB 行序互换
                             pair_gm_to_ub(
                                 tla.recast_ptr(kv_tensor.ptr + off_b, dtype=tla.UInt8),
@@ -6049,9 +5432,7 @@ def gather_kv_rows_ring(
                 )
                 tla.copy(
                     gm_chunk,
-                    tla.tile_view(
-                        ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)),
                 )
                 tla.set_flag(sync.kv_mte3_mte2_0)
                 # ==== [T1-0a 摘除区：终点] ====
@@ -6081,9 +5462,7 @@ def gather_kv_rows_ring(
                         v = ring_t[ring_o + aline]
                         if v < 0:
                             v = 0
-                        addr_t = addr_t + (
-                            (row_base + v).to(tla.Int64) * tla.Int64(HEAD_DIM),
-                        )
+                        addr_t = addr_t + ((row_base + v).to(tla.Int64) * tla.Int64(HEAD_DIM),)
                     pair_lo = tla.Int64(HEAD_DIM)
                     pair_hi = tla.Int64(1073741824)
                     pair_zero = tla.Int64(0)
@@ -6099,16 +5478,11 @@ def gather_kv_rows_ring(
                                 tla.recast_ptr(kv_tensor.ptr + off_a, dtype=tla.UInt8),
                                 tla.recast_ptr(bufs.ub_kv1, dtype=tla.UInt8),
                                 HEAD_DIM * _PAIR_ELEM_BYTES,
-                                pair_delta * tla.Int64(_PAIR_ELEM_BYTES)
-                                - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
+                                pair_delta * tla.Int64(_PAIR_ELEM_BYTES) - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
                                 tla.Int64(row_a * HEAD_DIM * _PAIR_ELEM_BYTES),
                                 tla.Int64(2),
                             )
-                        elif (
-                            valid_b
-                            and pair_zero - pair_delta >= pair_lo
-                            and pair_zero - pair_delta < pair_hi
-                        ):
+                        elif valid_b and pair_zero - pair_delta >= pair_lo and pair_zero - pair_delta < pair_hi:
                             pair_gm_to_ub(
                                 tla.recast_ptr(kv_tensor.ptr + off_b, dtype=tla.UInt8),
                                 tla.recast_ptr(bufs.ub_kv1, dtype=tla.UInt8),
@@ -6159,9 +5533,7 @@ def gather_kv_rows_ring(
                 )
                 tla.copy(
                     gm_chunk,
-                    tla.tile_view(
-                        ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(ub_kv, tla.make_shape(rows_out, HEAD_DIM), tla.make_coord(0, 0)),
                 )
                 tla.set_flag(sync.kv_mte3_mte2_1)
                 # ==== [T1-0a 摘除区：终点] ====
@@ -6369,9 +5741,7 @@ def gather_kv_rows_l1(
                             v = ring_t[ring_o + aline]
                             if v < 0:
                                 v = 0
-                        addr_t = addr_t + (
-                            (row_base + v).to(tla.Int64) * tla.Int64(HEAD_DIM),
-                        )
+                        addr_t = addr_t + ((row_base + v).to(tla.Int64) * tla.Int64(HEAD_DIM),)
                     pair_lo = tla.Int64(HEAD_DIM)
                     pair_hi = tla.Int64(1073741824)
                     pair_zero = tla.Int64(0)
@@ -6387,16 +5757,11 @@ def gather_kv_rows_l1(
                                 tla.recast_ptr(kv_tensor.ptr + off_a, dtype=tla.UInt8),
                                 tla.recast_ptr(bufs.ub_kv0, dtype=tla.UInt8),
                                 HEAD_DIM * _PAIR_ELEM_BYTES,
-                                pair_delta * tla.Int64(_PAIR_ELEM_BYTES)
-                                - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
+                                pair_delta * tla.Int64(_PAIR_ELEM_BYTES) - tla.Int64(HEAD_DIM * _PAIR_ELEM_BYTES),
                                 tla.Int64(row_a * HEAD_DIM * _PAIR_ELEM_BYTES),
                                 tla.Int64(2),
                             )
-                        elif (
-                            valid_b
-                            and pair_zero - pair_delta >= pair_lo
-                            and pair_zero - pair_delta < pair_hi
-                        ):
+                        elif valid_b and pair_zero - pair_delta >= pair_lo and pair_zero - pair_delta < pair_hi:
                             pair_gm_to_ub(
                                 tla.recast_ptr(kv_tensor.ptr + off_b, dtype=tla.UInt8),
                                 tla.recast_ptr(bufs.ub_kv0, dtype=tla.UInt8),

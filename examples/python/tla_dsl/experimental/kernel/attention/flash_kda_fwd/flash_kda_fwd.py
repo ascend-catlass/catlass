@@ -66,9 +66,7 @@ def strided_rows(ptr, rows, columns, stride):
 def flat(ptr, count):
     return tla.make_tensor(
         ptr,
-        tla.make_layout(
-            tla.make_shape(count), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-        ),
+        tla.make_layout(tla.make_shape(count), tla.make_stride(1), layoutTag=tla.arch.RowMajor),
     )
 
 
@@ -107,9 +105,7 @@ def cast_bf16(value):
 
 @tla.jit
 def load_bf16_f32(tile):
-    return tile.load(
-        tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_UNPACK_B16)
-    ).to(
+    return tile.load(tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_UNPACK_B16)).to(
         tla.Float32,
         tla.params.CastParams(),
     )
@@ -117,9 +113,7 @@ def load_bf16_f32(tile):
 
 @tla.jit
 def broadcast(tile):
-    return tile.load(
-        tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
-    )
+    return tile.load(tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
 
 
 @tla.jit
@@ -177,17 +171,13 @@ def prepare_beta_input(raw, converted, valid, pitch):
             # offsets still address the full allocation (64*pitch elements).
             value = tla.gather(at(raw, 0, 64), tla.arange(0, dtype=tla.Int32) * pitch)
             mask, remaining = tla.update_mask(valid, dtype=tla.Float32)
-            converted.store(
-                tla.where(mask, value, tla.full(0.0, dtype=tla.Float32)), mask=full
-            )
+            converted.store(tla.where(mask, value, tla.full(0.0, dtype=tla.Float32)), mask=full)
         else:
             for row in tla.range(64):
                 value = tla.full(0.0, dtype=tla.Float32)
                 if row < valid:
                     raw_value = at(raw, row * pitch, 1).load(
-                        tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B16
-                        )
+                        tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B16)
                     )
                     value = raw_value.to(
                         tla.Float32,
@@ -195,9 +185,7 @@ def prepare_beta_input(raw, converted, valid, pitch):
                     )
                 at(converted, row, 1).store(
                     value,
-                    tla.params.NormalStoreParams(
-                        store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32
-                    ),
+                    tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32),
                 )
 
 
@@ -226,9 +214,7 @@ def compute_qk_partial_sums(q_half, k_half, partials):
                 k = load_bf16_f32(at(k_half, row * 64, 64))
                 q_sum = (q * q).reduce(tla.ReductionOp.ADD, mask=lane_mask)
                 k_sum = (k * k).reduce(tla.ReductionOp.ADD, mask=lane_mask)
-                first = tla.params.NormalStoreParams(
-                    store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32
-                )
+                first = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32)
                 at(partials, row, 1).store(q_sum, first)
                 at(partials, 64 + row, 1).store(k_sum, first)
 
@@ -241,12 +227,8 @@ def compute_qk_inverse_vectors(local, peer, inverse):
         full, unused = tla.update_mask(64, dtype=tla.Float32)
         q_sum = at(local, 0, 64).load() + at(peer, 0, 64).load()
         k_sum = at(local, 64, 64).load() + at(peer, 64, 64).load()
-        at(inverse, 0, 64).store(
-            tla.min(one / tla.sqrt(q_sum + 1e-6), 1000.0), mask=full
-        )
-        at(inverse, 64, 64).store(
-            tla.min(one / tla.sqrt(k_sum + 1e-6), 1000.0), mask=full
-        )
+        at(inverse, 0, 64).store(tla.min(one / tla.sqrt(q_sum + 1e-6), 1000.0), mask=full)
+        at(inverse, 64, 64).store(tla.min(one / tla.sqrt(k_sum + 1e-6), 1000.0), mask=full)
 
 
 @tla.jit
@@ -266,9 +248,7 @@ def normalize_local_qk(q_half, k_half, inverse, q_target=None, k_target=None):
                 q = load_bf16_f32(at(q_half, row * 64, 64))
                 k = load_bf16_f32(at(k_half, row * 64, 64))
                 store_bf16(at(out_q, row * 64, 64), q * broadcast(at(inverse, row, 1)))
-                store_bf16(
-                    at(out_k, row * 64, 64), k * broadcast(at(inverse, 64 + row, 1))
-                )
+                store_bf16(at(out_k, row * 64, 64), k * broadcast(at(inverse, 64 + row, 1)))
 
 
 @tla.jit
@@ -280,20 +260,14 @@ def normalize_and_snapshot(q, k, local, peer, inverse, k_snapshot):
         full, unused = tla.update_mask(64, dtype=tla.Float32)
         q_sum = at(local, 0, 64).load() + at(peer, 0, 64).load()
         k_sum = at(local, 64, 64).load() + at(peer, 64, 64).load()
-        at(inverse, 0, 64).store(
-            tla.min(one / tla.sqrt(q_sum + 1e-6), 1000.0), mask=full
-        )
-        at(inverse, 64, 64).store(
-            tla.min(one / tla.sqrt(k_sum + 1e-6), 1000.0), mask=full
-        )
+        at(inverse, 0, 64).store(tla.min(one / tla.sqrt(q_sum + 1e-6), 1000.0), mask=full)
+        at(inverse, 64, 64).store(tla.min(one / tla.sqrt(k_sum + 1e-6), 1000.0), mask=full)
         tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         for group in tla.range(16):
             for lane in tla.range_constexpr(4):
                 row = group * 4 + lane
                 qv = load_bf16_f32(at(q, row * 64, 64)) * broadcast(at(inverse, row, 1))
-                kv = load_bf16_f32(at(k, row * 64, 64)) * broadcast(
-                    at(inverse, 64 + row, 1)
-                )
+                kv = load_bf16_f32(at(k, row * 64, 64)) * broadcast(at(inverse, 64 + row, 1))
                 store_bf16(at(q, row * 64, 64), qv)
                 store_bf16(at(k, row * 64, 64), kv)
                 store_bf16(at(k_snapshot, row * 64, 64), kv)
@@ -320,14 +294,10 @@ def gate_row(raw, row, rate, dt, mode, lower_bound):
         value = load_bf16_f32(at(raw, row * 64, 64))
     gate = value
     if tla.const_expr(mode == 1):
-        gate = tla.full(lower_bound, dtype=tla.Float32) / (
-            1.0 + tla.exp((-1.0 * rate) * (value + dt))
-        )
+        gate = tla.full(lower_bound, dtype=tla.Float32) / (1.0 + tla.exp((-1.0 * rate) * (value + dt)))
     elif tla.const_expr(mode == 2):
         x = value + dt
-        gate = (-1.0 * rate) * (
-            tla.max(x, 0.0) + tla.log(1.0 + tla.exp(-1.0 * tla.abs(x)))
-        )
+        gate = (-1.0 * rate) * (tla.max(x, 0.0) + tla.log(1.0 + tla.exp(-1.0 * tla.abs(x))))
     return gate
 
 
@@ -389,9 +359,7 @@ def activate_beta_f32_input(raw, beta, valid_rows, pitch, use_sigmoid, allow_neg
 @tla.jit
 def store_shared_score_operand(value, destination, tile, row):
     low, remaining = tla.update_mask(64, dtype=tla.BFloat16)
-    tla.tile_view(
-        destination, tla.make_shape(1, 128), tla.make_coord(tile * 16 + row, 0)
-    ).store(
+    tla.tile_view(destination, tla.make_shape(1, 128), tla.make_coord(tile * 16 + row, 0)).store(
         cast_and_pack_bf16(value),
         tla.params.BlockStoreParams(block_stride=225),
         mask=low,
@@ -419,12 +387,8 @@ def pack_shared_score_panel(q_half, k_half, prefix, destination, panel_idx, scal
                     k = load_bf16_f32(at(k_half, logical_row * 64, 64))
                     gate = at(prefix, logical_row * 64, 64).load()
                     decay = tla.exp(gate - reference)
-                    store_shared_score_operand(
-                        k * decay, packed_destination, 2 * col_block, row
-                    )
-                    store_shared_score_operand(
-                        (q * decay) * scale, packed_destination, 2 * col_block + 1, row
-                    )
+                    store_shared_score_operand(k * decay, packed_destination, 2 * col_block, row)
+                    store_shared_score_operand((q * decay) * scale, packed_destination, 2 * col_block + 1, row)
                     for row_group in tla.range_constexpr(2):
                         if tla.const_expr(col_block < 2 * (row_group + 1)):
                             right_ref = front
@@ -454,15 +418,9 @@ def nd2nz_tile(source, destination, rows, columns):
         tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         for row in tla.range(rows):
             for col in tla.range_constexpr((columns + 127) // 128):
-                mask, remaining = tla.update_mask(
-                    columns - col * 128, dtype=source.ptr.dtype
-                )
-                value = tla.tile_view(
-                    src, tla.make_shape(1, 128), tla.make_coord(row, col)
-                ).load()
-                tla.tile_view(
-                    dst, tla.make_shape(1, 128), tla.make_coord(row, col)
-                ).store(
+                mask, remaining = tla.update_mask(columns - col * 128, dtype=source.ptr.dtype)
+                value = tla.tile_view(src, tla.make_shape(1, 128), tla.make_coord(row, col)).load()
+                tla.tile_view(dst, tla.make_shape(1, 128), tla.make_coord(row, col)).store(
                     value, tla.params.BlockStoreParams(block_stride=rows + 1), mask=mask
                 )
 
@@ -475,9 +433,7 @@ def apply_beta_and_finish_t(kkt, beta, negative_t, aiv):
         for group in tla.range(8):
             for lane in tla.range_constexpr(4):
                 row = group * 4 + lane
-                value = at(kkt, row * 64, 64).load() * broadcast(
-                    at(beta, aiv * 32 + row, 1)
-                )
+                value = at(kkt, row * 64, 64).load() * broadcast(at(beta, aiv * 32 + row, 1))
                 mask, remaining = tla.update_mask(aiv * 32 + row, dtype=tla.Float32)
                 value = tla.where(mask, value, tla.full(0.0, dtype=tla.Float32)) * -1.0
                 half = value.to(
@@ -490,9 +446,7 @@ def apply_beta_and_finish_t(kkt, beta, negative_t, aiv):
                 )
                 at(negative_t, row * 64, 64).store(
                     half,
-                    tla.params.NormalStoreParams(
-                        store_dist=tla.params.StoreDist.DIST_PACK_B32
-                    ),
+                    tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32),
                     mask=full,
                 )
 
@@ -521,13 +475,9 @@ def persistent_negative_t(kkt, beta, negative, packed, aiv):
         for group in tla.range(8):
             for lane in tla.range_constexpr(4):
                 row = group * 4 + lane
-                value = at(kkt, row * 64, 64).load() * broadcast(
-                    at(beta, aiv * 32 + row, 1)
-                )
+                value = at(kkt, row * 64, 64).load() * broadcast(at(beta, aiv * 32 + row, 1))
                 causal, remaining = tla.update_mask(aiv * 32 + row, dtype=tla.Float32)
-                value = tla.where(causal, value, tla.full(0.0, dtype=tla.Float32)) * (
-                    -1.0
-                )
+                value = tla.where(causal, value, tla.full(0.0, dtype=tla.Float32)) * (-1.0)
                 half = value.to(
                     tla.Float16,
                     tla.params.CastParams(
@@ -542,9 +492,9 @@ def persistent_negative_t(kkt, beta, negative, packed, aiv):
                 )
                 at(negative, row * 64, 64).store(restored, mask=full)
                 compact, ignored = tla.deinterleave(half, half)
-                tla.tile_view(
-                    destination, tla.make_shape(1, 128), tla.make_coord(row, 0)
-                ).store(compact, tla.params.BlockStoreParams(block_stride=33), mask=low)
+                tla.tile_view(destination, tla.make_shape(1, 128), tla.make_coord(row, 0)).store(
+                    compact, tla.params.BlockStoreParams(block_stride=33), mask=low
+                )
 
 
 @tla.jit
@@ -557,14 +507,10 @@ def mask_mqk_nz(mqk, public, packed, aiv, save_matrices=True):
             for lane in tla.range_constexpr(4):
                 row = group * 4 + lane
                 mask, remaining = tla.update_mask(aiv * 32 + row + 1, dtype=tla.Float32)
-                value = tla.where(
-                    mask, at(mqk, row * 64, 64).load(), tla.full(0.0, dtype=tla.Float32)
-                )
+                value = tla.where(mask, at(mqk, row * 64, 64).load(), tla.full(0.0, dtype=tla.Float32))
                 if tla.const_expr(save_matrices):
                     store_bf16(at(public, row * 64, 64), value)
-                tla.tile_view(
-                    destination, tla.make_shape(1, 128), tla.make_coord(row, 0)
-                ).store(
+                tla.tile_view(destination, tla.make_shape(1, 128), tla.make_coord(row, 0)).store(
                     cast_and_pack_bf16(value),
                     tla.params.BlockStoreParams(block_stride=33),
                     mask=low,
@@ -578,9 +524,7 @@ def prepare_decayed_q(q, prefix, qg, qs, scale):
         for group in tla.range(16):
             for lane in tla.range_constexpr(4):
                 row = group * 4 + lane
-                value = load_bf16_f32(at(q, row * 64, 64)) * tla.exp(
-                    at(prefix, row * 64, 64).load()
-                )
+                value = load_bf16_f32(at(q, row * 64, 64)) * tla.exp(at(prefix, row * 64, 64).load())
                 store_bf16(at(qg, row * 64, 64), value)
                 store_bf16(at(qs, row * 64, 64), value * scale)
 
@@ -616,9 +560,7 @@ def beta_weighted_nz(raw, beta, prefix, destination, decayed):
                 if tla.const_expr(decayed):
                     value = value * tla.exp(at(prefix, row * 64, 64).load())
                 weighted = value * broadcast(at(beta, row, 1))
-                tla.tile_view(
-                    packed, tla.make_shape(1, 128), tla.make_coord(row, 0)
-                ).store(
+                tla.tile_view(packed, tla.make_shape(1, 128), tla.make_coord(row, 0)).store(
                     cast_and_pack_bf16(weighted),
                     tla.params.BlockStoreParams(block_stride=65),
                     mask=mask,
@@ -634,13 +576,9 @@ def finish_t_nz(kkt, beta, destination, aiv):
         for group in tla.range(8):
             for lane in tla.range_constexpr(4):
                 row = group * 4 + lane
-                value = at(kkt, row * 64, 64).load() * broadcast(
-                    at(beta, aiv * 32 + row, 1)
-                )
+                value = at(kkt, row * 64, 64).load() * broadcast(at(beta, aiv * 32 + row, 1))
                 mask, remaining = tla.update_mask(aiv * 32 + row, dtype=tla.Float32)
-                value = tla.where(mask, value, tla.full(0.0, dtype=tla.Float32)) * (
-                    -1.0
-                )
+                value = tla.where(mask, value, tla.full(0.0, dtype=tla.Float32)) * (-1.0)
                 half = value.to(
                     tla.Float16,
                     tla.params.CastParams(
@@ -650,9 +588,7 @@ def finish_t_nz(kkt, beta, destination, aiv):
                     ),
                 )
                 compact, ignored = tla.deinterleave(half, half)
-                tla.tile_view(
-                    packed, tla.make_shape(1, 128), tla.make_coord(row, 0)
-                ).store(
+                tla.tile_view(packed, tla.make_shape(1, 128), tla.make_coord(row, 0)).store(
                     compact,
                     tla.params.BlockStoreParams(block_stride=33),
                     mask=half_mask,
@@ -666,9 +602,7 @@ def restored_state_inputs(k, prefix, kg, gamma):
         for group in tla.range(16):
             for lane in tla.range_constexpr(4):
                 row = group * 4 + lane
-                value = load_bf16_f32(at(k, row * 64, 64)) * tla.exp(
-                    end - at(prefix, row * 64, 64).load()
-                )
+                value = load_bf16_f32(at(k, row * 64, 64)) * tla.exp(end - at(prefix, row * 64, 64).load())
                 store_bf16(at(kg, row * 64, 64), value)
         full, unused = tla.update_mask(64, dtype=tla.Float32)
         gamma.store(tla.exp(end), mask=full)
@@ -712,26 +646,18 @@ def shared_right_transpose(l1_ptr, index):
 
 
 @tla.jit
-def issue_cached_score_mmads(
-    cache, left_ptr, right_ptr, ck_ptr, cq_ptr, loaded, left_free
-):
+def issue_cached_score_mmads(cache, left_ptr, right_ptr, ck_ptr, cq_ptr, loaded, left_free):
     """Source 856–875: cache six RHS in L0B; each of eight LHS loads once."""
     _mutex_left_free = tla.mutex("issue_cached_score_mmads_731_left_free", id=0)
     _mutex_loaded = tla.mutex("issue_cached_score_mmads_731_loaded", id=1)
     for index in tla.range_constexpr(6):
         source = shared_right_transpose(cache.ptr, index)
-        right = tla.make_tensor_like(
-            right_ptr + index * 2048, row_major(right_ptr, 128, 16), tla.arch.nZ
-        )
+        right = tla.make_tensor_like(right_ptr + index * 2048, row_major(right_ptr, 128, 16), tla.arch.nZ)
         tla.copy(right, source)
     for kind in tla.range_constexpr(2):
         for row in tla.range_constexpr(4):
-            source = tla.tile_view(
-                cache, tla.make_shape(16, 128), tla.make_coord(2 * row + kind, 0)
-            )
-            left = tla.make_tensor_like(
-                left_ptr + kind * 2048, row_major(left_ptr, 16, 128), tla.arch.zN
-            )
+            source = tla.tile_view(cache, tla.make_shape(16, 128), tla.make_coord(2 * row + kind, 0))
+            left = tla.make_tensor_like(left_ptr + kind * 2048, row_major(left_ptr, 16, 128), tla.arch.zN)
             if tla.const_expr(row != 0):
                 mutex_event(_mutex_left_free, tla.pipes.MTE1)
             tla.copy(left, source)
@@ -741,9 +667,7 @@ def issue_cached_score_mmads(
                 index = col
                 if tla.const_expr(row >= 2):
                     index = 2 + col
-                right = tla.make_tensor_like(
-                    right_ptr + index * 2048, row_major(right_ptr, 128, 16), tla.arch.nZ
-                )
+                right = tla.make_tensor_like(right_ptr + index * 2048, row_major(right_ptr, 128, 16), tla.arch.nZ)
                 result_ptr = ck_ptr
                 if tla.const_expr(kind == 1):
                     result_ptr = cq_ptr
@@ -834,17 +758,13 @@ def neumann_packed64_leaves(
 ):
     """Source 547–592: preserve FP32 c_inverse between FP16 feedback updates."""
     # I + (-T): preload both banks, then accumulate without rounding in between.
-    load_inverse_operands(
-        negative_t, identity, a0, b0, zero, ready0, free0, False, False
-    )
+    load_inverse_operands(negative_t, identity, a0, b0, zero, ready0, free0, False, False)
     load_inverse_operands(identity, identity, a1, b1, zero, ready1, free1, False, False)
     inverse_mmad(c_inverse, a0, b0, ready0, free0, True, 2)
     inverse_mmad(c_inverse, a1, b1, ready1, free1, False, 3)
     inverse_fix(scratch, c_inverse, fix_ready, accumulator_free)
     # Four independent 16x16 powers embedded in one 64x64 MMAD.
-    load_inverse_operands(
-        negative_t, negative_t, a0, b0, zero, ready0, free0, True, True
-    )
+    load_inverse_operands(negative_t, negative_t, a0, b0, zero, ready0, free0, True, True)
     inverse_mmad(c_power, a0, b0, ready0, free0, True, 3)
     inverse_fix(power2, c_power, fix_ready, accumulator_free)
     load_inverse_operands(scratch, identity, a1, b1, zero, ready1, free1, True, False)
@@ -887,9 +807,7 @@ def copy_selected_fractals(destination, source, mode):
                             tla.make_shape(16, 16),
                             tla.make_coord(row, col),
                         ),
-                        tla.tile_view(
-                            source, tla.make_shape(16, 16), tla.make_coord(row, col)
-                        ),
+                        tla.tile_view(source, tla.make_shape(16, 16), tla.make_coord(row, col)),
                     )
 
 
@@ -961,47 +879,31 @@ def cast_state_snapshot(state, snapshot, dv):
 
 
 @tla.jit
-def finish_u_row(
-    u, delta, output, destination, row, dv, width, mask, save_vnew, valid_row
-):
+def finish_u_row(u, delta, output, destination, row, dv, width, mask, save_vnew, valid_row):
     if tla.const_expr(dv == 128):
         value0 = tla.full(0.0, dtype=tla.Float32)
         value1 = tla.full(0.0, dtype=tla.Float32)
         if tla.const_expr(valid_row):
             value0 = (
-                load_bf16_f32(
-                    tla.tile_view(u, tla.make_shape(1, 64), tla.make_coord(row, 0))
-                )
-                - tla.tile_view(
-                    delta, tla.make_shape(1, 64), tla.make_coord(row, 0)
-                ).load()
+                load_bf16_f32(tla.tile_view(u, tla.make_shape(1, 64), tla.make_coord(row, 0)))
+                - tla.tile_view(delta, tla.make_shape(1, 64), tla.make_coord(row, 0)).load()
             )
             value1 = (
-                load_bf16_f32(
-                    tla.tile_view(u, tla.make_shape(1, 64), tla.make_coord(row, 1))
-                )
-                - tla.tile_view(
-                    delta, tla.make_shape(1, 64), tla.make_coord(row, 1)
-                ).load()
+                load_bf16_f32(tla.tile_view(u, tla.make_shape(1, 64), tla.make_coord(row, 1)))
+                - tla.tile_view(delta, tla.make_shape(1, 64), tla.make_coord(row, 1)).load()
             )
         compact, ignored = tla.deinterleave(cast_bf16(value0), cast_bf16(value1))
         if tla.const_expr(save_vnew):
-            tla.tile_view(output, tla.make_shape(1, 128), tla.make_coord(row, 0)).store(
-                compact, mask=mask
-            )
-        tla.tile_view(
-            destination, tla.make_shape(1, 128), tla.make_coord(row, 0)
-        ).store(compact, tla.params.BlockStoreParams(block_stride=33), mask=mask)
+            tla.tile_view(output, tla.make_shape(1, 128), tla.make_coord(row, 0)).store(compact, mask=mask)
+        tla.tile_view(destination, tla.make_shape(1, 128), tla.make_coord(row, 0)).store(
+            compact, tla.params.BlockStoreParams(block_stride=33), mask=mask
+        )
     else:
         value = tla.full(0.0, dtype=tla.Float32)
         if tla.const_expr(valid_row):
             value = (
-                load_bf16_f32(
-                    tla.tile_view(u, tla.make_shape(1, 64), tla.make_coord(row, 0))
-                )
-                - tla.tile_view(
-                    delta, tla.make_shape(1, 64), tla.make_coord(row, 0)
-                ).load()
+                load_bf16_f32(tla.tile_view(u, tla.make_shape(1, 64), tla.make_coord(row, 0)))
+                - tla.tile_view(delta, tla.make_shape(1, 64), tla.make_coord(row, 0)).load()
             )
         if tla.const_expr(save_vnew):
             store_bf16(
@@ -1009,9 +911,7 @@ def finish_u_row(
                 value,
                 width,
             )
-        tla.tile_view(
-            destination, tla.make_shape(1, 128), tla.make_coord(row, 0)
-        ).store(
+        tla.tile_view(destination, tla.make_shape(1, 128), tla.make_coord(row, 0)).store(
             cast_and_pack_bf16(value),
             tla.params.BlockStoreParams(block_stride=33),
             mask=mask,
@@ -1100,9 +1000,7 @@ def cast_state_nz(state, packed, dv):
             for lane in tla.range_constexpr(4):
                 row = group * 4 + lane
                 value = cast_and_pack_bf16(at(state, row * 64, 64).load())
-                tla.tile_view(
-                    destination, tla.make_shape(1, 128), tla.make_coord(row, 0)
-                ).store(
+                tla.tile_view(destination, tla.make_shape(1, 128), tla.make_coord(row, 0)).store(
                     value, tla.params.BlockStoreParams(block_stride=dv + 1), mask=mask
                 )
 
@@ -1121,9 +1019,7 @@ def update_state_nz(state, delta, gamma, packed, dv):
                 scaled = at(state, row * 64, 64).load() * decay
                 updated = scaled + at(delta, row * 64, 64).load()
                 at(state, row * 64, 64).store(updated, mask=full)
-                tla.tile_view(
-                    destination, tla.make_shape(1, 128), tla.make_coord(row, 0)
-                ).store(
+                tla.tile_view(destination, tla.make_shape(1, 128), tla.make_coord(row, 0)).store(
                     cast_and_pack_bf16(updated),
                     tla.params.BlockStoreParams(block_stride=dv + 1),
                     mask=mask,
@@ -1146,16 +1042,12 @@ def compute_state_projections(
     output_free=None,
 ):
     _mutex_loaded = tla.mutex("compute_state_projections_1138_loaded", id=0)
-    _mutex_projection_done = tla.mutex(
-        "compute_state_projections_1138_projection_done", id=1
-    )
+    _mutex_projection_done = tla.mutex("compute_state_projections_1138_projection_done", id=1)
     _mutex_output_free = tla.mutex("compute_state_projections_1138_output_free", id=2)
     a0 = tla.make_tensor_like(a0_ptr, row_major(a0_ptr, 64, 128), tla.arch.zN)
     a1 = tla.make_tensor_like(a1_ptr, row_major(a1_ptr, 64, 128), tla.arch.zN)
     # State is stored [V,K]. Its zN bytes are a transpose nZ view [K,V].
-    state_transposed = tla.make_tensor_like(
-        state.ptr, row_major(state.ptr, 128, dv), tla.arch.nZ
-    )
+    state_transposed = tla.make_tensor_like(state.ptr, row_major(state.ptr, 128, dv), tla.arch.nZ)
     b = tla.make_tensor_like(b_ptr, row_major(b_ptr, 128, dv), tla.arch.nZ)
     cu = tla.make_tensor_like(cu_ptr, row_major(cu_ptr, 64, dv), tla.arch.L0Clayout)
     co = tla.make_tensor_like(co_ptr, row_major(co_ptr, 64, dv), tla.arch.L0Clayout)
@@ -1392,17 +1284,13 @@ def prefix_inputs(
             mutex_event(_mutex_peer_loaded, tla.pipes.VECTOR)
             tla.cross_core_set_flag(consumed, tla.pipes.MTE2)
             tla.cross_core_wait_flag(consumed, tla.pipes.MTE3)
-            compute_qk_inverse_vectors(
-                at(stats, 0, 128), at(stats, 128, 128), at(stats, 256, 128)
-            )
+            compute_qk_inverse_vectors(at(stats, 0, 128), at(stats, 128, 128), at(stats, 256, 128))
             if tla.const_expr(not defer_norm):
                 normalize_local_qk(input_q, input_k, at(stats, 256, 128), uq, uk)
         elif tla.const_expr(qraw is not None and not defer_norm):
             copy_bf16_qk(input_q, input_k, uq, uk)
         if tla.const_expr(beta.ptr.dtype == tla.Float32):
-            activate_beta_f32_input(
-                beta_io, ub, valid, beta_pitch, beta_sigmoid, allow_negative
-            )
+            activate_beta_f32_input(beta_io, ub, valid, beta_pitch, beta_sigmoid, allow_negative)
         else:
             activate_beta(raw_beta, ub, valid, beta_sigmoid, allow_negative)
         mutex_event(_mutex_v_done, tla.pipes.VECTOR)
@@ -1463,9 +1351,7 @@ def prefix_inputs(
                         mutex_event(_mutex_v_done, tla.pipes.VECTOR)
                         mutex_event(_mutex_v_done, tla.pipes.MTE3)
                         tla.copy(
-                            strided_rows(
-                                rstd.ptr + rstd_k_offset, valid, 1, rstd_stride
-                            ),
+                            strided_rows(rstd.ptr + rstd_k_offset, valid, 1, rstd_stride),
                             strided_rows(beta_column.ptr, valid, 1, 8),
                         )
 
@@ -1498,10 +1384,7 @@ def build_left_q(q, decay, nd, row_block, scale):
         for group in tla.range(8):
             for lane in tla.range_constexpr(2):
                 row = group * 2 + lane
-                value = (
-                    load_bf16_f32(at(q, (row_block * 16 + row) * 64, 64))
-                    * at(decay, row * 64, 64).load()
-                )
+                value = load_bf16_f32(at(q, (row_block * 16 + row) * 64, 64)) * at(decay, row * 64, 64).load()
                 store_bf16(at(nd, row * 64, 64), value * scale)
 
 
@@ -1570,13 +1453,9 @@ def publish_operand(nd, nz_ptr, l1_ptr, step, ready0, ready1, free0, free1, v_do
     nd2nz_tile(nd, nz, 16, 64)
     mutex_event(_mutex_v_done, tla.pipes.VECTOR)
     mutex_event(_mutex_v_done, tla.pipes.MTE3)
-    l1 = tla.make_tensor_like(
-        l1_ptr + slot * 2048, row_major(l1_ptr, 16, 128), tla.arch.zN
-    )
+    l1 = tla.make_tensor_like(l1_ptr + slot * 2048, row_major(l1_ptr, 16, 128), tla.arch.zN)
     tla.copy(
-        tla.tile_view(
-            l1, tla.make_shape(16, 64), tla.make_coord(0, tla.arch.sub_block_idx())
-        ),
+        tla.tile_view(l1, tla.make_shape(16, 64), tla.make_coord(0, tla.arch.sub_block_idx())),
         padded_nz(nz.ptr, 16),
     )
     if slot == 0:
@@ -1592,13 +1471,9 @@ def consume_operand(dst, l1_ptr, step, ready0, ready1, free0, free1, transpose):
         tla.cross_core_wait_flag(ready0, tla.pipes.MTE1)
     else:
         tla.cross_core_wait_flag(ready1, tla.pipes.MTE1)
-    src = tla.make_tensor_like(
-        l1_ptr + slot * 2048, row_major(l1_ptr, 16, 128), tla.arch.zN
-    )
+    src = tla.make_tensor_like(l1_ptr + slot * 2048, row_major(l1_ptr, 16, 128), tla.arch.zN)
     if tla.const_expr(transpose):
-        src = tla.make_tensor_like(
-            l1_ptr + slot * 2048, row_major(l1_ptr, 128, 16), tla.arch.nZ
-        )
+        src = tla.make_tensor_like(l1_ptr + slot * 2048, row_major(l1_ptr, 128, 16), tla.arch.nZ)
     tla.copy(dst, src)
     if slot == 0:
         tla.cross_core_set_flag(free0, tla.pipes.MTE1)
@@ -1637,8 +1512,8 @@ def per_d_scores(
     free0 = tla.cross_flag("pd_free0", mode=2)
     free1 = tla.cross_flag("pd_free1", mode=2)
     v_done = tla.flag("pd_v_done", tla.pipes.VECTOR, tla.pipes.MTE3)
-    loaded = tla.flag("pd_loaded", tla.pipes.MTE1, tla.pipes.CUBE)
-    op_free = tla.flag("pd_op_free", tla.pipes.CUBE, tla.pipes.MTE1)
+    tla.flag("pd_loaded", tla.pipes.MTE1, tla.pipes.CUBE)
+    tla.flag("pd_op_free", tla.pipes.CUBE, tla.pipes.MTE1)
     with tla.cube():
         ka = tla.make_tensor_like(a_ptr, row_major(a_ptr, 16, 128), tla.arch.zN)
         qa = tla.make_tensor_like(a_ptr + 2048, row_major(a_ptr, 16, 128), tla.arch.zN)
@@ -1657,9 +1532,7 @@ def per_d_scores(
                 for cb in tla.range_constexpr(rb + int(bounded)):
                     if tla.const_expr(cb > 0):
                         mutex_event(_mutex_op_free, tla.pipes.MTE1)
-                    consume_operand(
-                        kb, l1_ptr, step, ready0, ready1, free0, free1, True
-                    )
+                    consume_operand(kb, l1_ptr, step, ready0, ready1, free0, free1, True)
                     step = step + 1
                     mutex_event(_mutex_loaded, tla.pipes.MTE1)
                     mutex_event(_mutex_loaded, tla.pipes.CUBE)
@@ -1677,25 +1550,15 @@ def per_d_scores(
                     tla.mmad(c1, qa, kb, init_c=True)
                     mutex_event(_mutex_op_free, tla.pipes.CUBE)
             if tla.const_expr(not bounded):
-                diag0 = tla.make_tensor_like(
-                    ck + rb * 256 + rb * 1024, row_major(ck, 16, 16), tla.arch.L0Clayout
-                )
-                diag1 = tla.make_tensor_like(
-                    cq + rb * 256 + rb * 1024, row_major(cq, 16, 16), tla.arch.L0Clayout
-                )
+                diag0 = tla.make_tensor_like(ck + rb * 256 + rb * 1024, row_major(ck, 16, 16), tla.arch.L0Clayout)
+                diag1 = tla.make_tensor_like(cq + rb * 256 + rb * 1024, row_major(cq, 16, 16), tla.arch.L0Clayout)
                 for active in tla.range(16):
                     mutex_event(_mutex_op_free, tla.pipes.MTE1)
-                    consume_operand(
-                        ka, l1_ptr, step, ready0, ready1, free0, free1, False
-                    )
+                    consume_operand(ka, l1_ptr, step, ready0, ready1, free0, free1, False)
                     step = step + 1
-                    consume_operand(
-                        qa, l1_ptr, step, ready0, ready1, free0, free1, False
-                    )
+                    consume_operand(qa, l1_ptr, step, ready0, ready1, free0, free1, False)
                     step = step + 1
-                    consume_operand(
-                        kb, l1_ptr, step, ready0, ready1, free0, free1, True
-                    )
+                    consume_operand(kb, l1_ptr, step, ready0, ready1, free0, free1, True)
                     step = step + 1
                     mutex_event(_mutex_loaded, tla.pipes.MTE1)
                     mutex_event(_mutex_loaded, tla.pipes.CUBE)
@@ -1708,20 +1571,14 @@ def per_d_scores(
         for rb in tla.range_constexpr(4):
             if tla.const_expr(rb > 0 or bounded):
                 build_left_k(k, g, decay, nd, rb)
-                publish_operand(
-                    nd, nz_ptr, l1_ptr, step, ready0, ready1, free0, free1, v_done
-                )
+                publish_operand(nd, nz_ptr, l1_ptr, step, ready0, ready1, free0, free1, v_done)
                 step = step + 1
                 build_left_q(q, decay, nd, rb, scale)
-                publish_operand(
-                    nd, nz_ptr, l1_ptr, step, ready0, ready1, free0, free1, v_done
-                )
+                publish_operand(nd, nz_ptr, l1_ptr, step, ready0, ready1, free0, free1, v_done)
                 step = step + 1
                 for cb in tla.range_constexpr(rb + int(bounded)):
                     build_right(k, g, nd, rb, cb)
-                    publish_operand(
-                        nd, nz_ptr, l1_ptr, step, ready0, ready1, free0, free1, v_done
-                    )
+                    publish_operand(nd, nz_ptr, l1_ptr, step, ready0, ready1, free0, free1, v_done)
                     step = step + 1
             if tla.const_expr(not bounded):
                 clear_safe(safe_k, safe_q, safe_r)
@@ -1774,16 +1631,12 @@ def per_d_scores(
 
 
 @tla.jit
-def publish_resident_inverse(
-    acc, public_inverse, resident, save, cube_done, resident_ready
-):
+def publish_resident_inverse(acc, public_inverse, resident, save, cube_done, resident_ready):
     # Source first FIX uses unit_flag=2 (wait without consuming). The current
     # TLA FIX API exposes only 0/3. An explicit CUBE->FIX edge closes that first
     # copy; the final unit_flag=3 copy retains the source's consuming boundary.
     _mutex_cube_done = tla.mutex("publish_resident_inverse_1766_cube_done", id=0)
-    _mutex_resident_ready = tla.mutex(
-        "publish_resident_inverse_1766_resident_ready", id=1
-    )
+    _mutex_resident_ready = tla.mutex("publish_resident_inverse_1766_resident_ready", id=1)
     if tla.const_expr(save):
         mutex_event(_mutex_cube_done, tla.pipes.CUBE)
         mutex_event(_mutex_cube_done, tla.pipes.FIX)
@@ -1817,9 +1670,7 @@ def compute_u_pre_and_w(
     a = tla.make_tensor_like(a_ptr, row_major(a_ptr, 64, 64), tla.arch.zN)
     b = tla.make_tensor_like(b_ptr, row_major(b_ptr, 64, 128), tla.arch.nZ)
     cw = tla.make_tensor_like(c_ptr, row_major(c_ptr, 64, 128), tla.arch.L0Clayout)
-    cu = tla.make_tensor_like(
-        c_ptr + 8192, row_major(c_ptr, 64, 128), tla.arch.L0Clayout
-    )
+    cu = tla.make_tensor_like(c_ptr + 8192, row_major(c_ptr, 64, 128), tla.arch.L0Clayout)
     mutex_event(_mutex_resident_ready, tla.pipes.MTE1)
     tla.copy(a, resident)
     tla.cross_core_wait_flag(k_ready, tla.pipes.MTE1)
@@ -1943,13 +1794,13 @@ def stage_one_chunk(
     else:
         kb_ready, vb_ready, score_ready, score_done, nt_ready = phase_flags
     resident_ready = tla.flag("resident_ready", tla.pipes.FIX, tla.pipes.MTE1)
-    cast_free = tla.flag("cast_free", tla.pipes.MTE3, tla.pipes.VECTOR)
-    gm_loaded = tla.flag("gm_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
-    v_done = tla.flag("v_done", tla.pipes.VECTOR, tla.pipes.MTE3)
+    tla.flag("cast_free", tla.pipes.MTE3, tla.pipes.VECTOR)
+    tla.flag("gm_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    tla.flag("v_done", tla.pipes.VECTOR, tla.pipes.MTE3)
     l0_loaded = tla.flag("l0_loaded", tla.pipes.MTE1, tla.pipes.CUBE)
     left_free = tla.flag("left_free", tla.pipes.CUBE, tla.pipes.MTE1)
     cube_done = tla.flag("cube_done", tla.pipes.CUBE, tla.pipes.FIX)
-    gm_ready = tla.flag("gm_ready", tla.pipes.MTE2, tla.pipes.MTE1)
+    tla.flag("gm_ready", tla.pipes.MTE2, tla.pipes.MTE1)
     ready0 = tla.flag("ready0", tla.pipes.MTE1, tla.pipes.CUBE)
     ready1 = tla.flag("ready1", tla.pipes.MTE1, tla.pipes.CUBE)
     free0 = tla.flag("free0", tla.pipes.CUBE, tla.pipes.MTE1)
@@ -1970,7 +1821,7 @@ def stage_one_chunk(
             beta_pitch = 8
         else:
             beta_pitch = 16
-    peer_loaded = tla.flag("s1_peer_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    tla.flag("s1_peer_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     published = tla.cross_flag("s1_partial_ready", mode=1)
     consumed = tla.cross_flag("s1_partial_free", mode=1)
     negative = matrix64(lp, tla.arch.zN)
@@ -2048,9 +1899,7 @@ def stage_one_chunk(
             mutex_event(_mutex_peer_loaded, tla.pipes.VECTOR)
             tla.cross_core_set_flag(consumed, tla.pipes.MTE2)
             tla.cross_core_wait_flag(consumed, tla.pipes.MTE3)
-            compute_qk_inverse_vectors(
-                at(stats, 0, 128), at(stats, 128, 128), at(stats, 256, 128)
-            )
+            compute_qk_inverse_vectors(at(stats, 0, 128), at(stats, 128, 128), at(stats, 256, 128))
             normalize_local_qk(uq, uk, at(stats, 256, 128))
         activate_beta(raw_beta, ub, valid, beta_sigmoid, allow_negative)
         mutex_event(_mutex_v_done, tla.pipes.VECTOR)
@@ -2106,9 +1955,7 @@ def stage_one_chunk(
                         mutex_event(_mutex_v_done, tla.pipes.VECTOR)
                         mutex_event(_mutex_v_done, tla.pipes.MTE3)
                         tla.copy(
-                            strided_rows(
-                                rstd.ptr + rstd_k_offset, valid, 1, rstd_stride
-                            ),
+                            strided_rows(rstd.ptr + rstd_k_offset, valid, 1, rstd_stride),
                             strided_rows(beta_column.ptr, valid, 1, 8),
                         )
     if tla.const_expr(shared):
@@ -2310,9 +2157,7 @@ def stage_one_chunk(
         if rows > 32:
             rows = 32
         if rows > 0:
-            tla.copy(
-                row_major(aqk.ptr + aiv * 2048, rows, 64), row_major(aq.ptr, rows, 64)
-            )
+            tla.copy(row_major(aqk.ptr + aiv * 2048, rows, 64), row_major(aq.ptr, rows, 64))
         tla.pipe_barrier(tla.pipes.ALL)
 
 
@@ -2355,22 +2200,12 @@ def task_addresses(
     if (chunk + tla.Int64(1)) * tla.Int64(64) > length:
         valid = length - chunk * tla.Int64(64)
     token = token_start + chunk * tla.Int64(64)
-    qo = (
-        (storage_batch * tla.Int64(nq) + qhead) * tla.Int64(storage_length) + token
-    ) * tla.Int64(128)
-    vo = (
-        (storage_batch * tla.Int64(nv) + head) * tla.Int64(storage_length) + token
-    ) * tla.Int64(128)
+    qo = ((storage_batch * tla.Int64(nq) + qhead) * tla.Int64(storage_length) + token) * tla.Int64(128)
+    vo = ((storage_batch * tla.Int64(nv) + head) * tla.Int64(storage_length) + token) * tla.Int64(128)
     if tla.const_expr(layout != "BNSD"):
-        qo = (
-            (storage_batch * tla.Int64(storage_length) + token) * tla.Int64(nq) + qhead
-        ) * tla.Int64(128)
-        vo = (
-            (storage_batch * tla.Int64(storage_length) + token) * tla.Int64(nv) + head
-        ) * tla.Int64(128)
-    no = (
-        (storage_batch * tla.Int64(nq) + qhead) * tla.Int64(storage_length) + token
-    ) * tla.Int64(128)
+        qo = ((storage_batch * tla.Int64(storage_length) + token) * tla.Int64(nq) + qhead) * tla.Int64(128)
+        vo = ((storage_batch * tla.Int64(storage_length) + token) * tla.Int64(nv) + head) * tla.Int64(128)
+    no = ((storage_batch * tla.Int64(nq) + qhead) * tla.Int64(storage_length) + token) * tla.Int64(128)
     slot = logical_batch * tla.Int64(chunk_capacity) + chunk
     if tla.const_expr(layout == "TND"):
         no = (token * tla.Int64(nq) + qhead) * tla.Int64(128)
@@ -2474,9 +2309,7 @@ def stage_one_pipeline(
     beta_io = flat(tla.recast_ptr(ubase + 58176, dtype=beta.ptr.dtype), 1024)
     beta_column = flat(ubase + 58176, 512)
     beta_pitch = 1
-    direct_beta = beta.ptr.dtype == tla.Float32 and (
-        rstd_stride == 1 or not (normalize and save_norm)
-    )
+    direct_beta = beta.ptr.dtype == tla.Float32 and (rstd_stride == 1 or not (normalize and save_norm))
     if tla.const_expr(beta_stride != 1):
         if tla.const_expr(beta.ptr.dtype == tla.Float32):
             beta_pitch = 8
@@ -2500,22 +2333,22 @@ def stage_one_pipeline(
     published = tla.cross_flag("pipeline_partial_ready", mode=1)
     consumed = tla.cross_flag("pipeline_partial_free", mode=1)
     resident_ready = tla.flag("pipeline_resident", tla.pipes.FIX, tla.pipes.MTE1)
-    cast_free = tla.flag("pipeline_cast_free", tla.pipes.MTE3, tla.pipes.VECTOR)
-    gm_loaded = tla.flag("pipeline_gm_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
-    v_done = tla.flag("pipeline_v_done", tla.pipes.VECTOR, tla.pipes.MTE3)
-    v_input_free = tla.flag("pipeline_v_input_free", tla.pipes.VECTOR, tla.pipes.MTE2)
-    qk_input_free = tla.flag("pipeline_qk_input_free", tla.pipes.MTE3, tla.pipes.MTE2)
+    tla.flag("pipeline_cast_free", tla.pipes.MTE3, tla.pipes.VECTOR)
+    tla.flag("pipeline_gm_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    tla.flag("pipeline_v_done", tla.pipes.VECTOR, tla.pipes.MTE3)
+    tla.flag("pipeline_v_input_free", tla.pipes.VECTOR, tla.pipes.MTE2)
+    tla.flag("pipeline_qk_input_free", tla.pipes.MTE3, tla.pipes.MTE2)
     l0_loaded = tla.flag("pipeline_l0_loaded", tla.pipes.MTE1, tla.pipes.CUBE)
     left_free = tla.flag("pipeline_left_free", tla.pipes.CUBE, tla.pipes.MTE1)
     cube_done = tla.flag("pipeline_cube_done", tla.pipes.CUBE, tla.pipes.FIX)
-    gm_ready = tla.flag("pipeline_gm_ready", tla.pipes.MTE2, tla.pipes.MTE1)
+    tla.flag("pipeline_gm_ready", tla.pipes.MTE2, tla.pipes.MTE1)
     ready0 = tla.flag("pipeline_ready0", tla.pipes.MTE1, tla.pipes.CUBE)
     ready1 = tla.flag("pipeline_ready1", tla.pipes.MTE1, tla.pipes.CUBE)
     free0 = tla.flag("pipeline_free0", tla.pipes.CUBE, tla.pipes.MTE1)
     free1 = tla.flag("pipeline_free1", tla.pipes.CUBE, tla.pipes.MTE1)
     fix_ready = tla.flag("pipeline_fix_ready", tla.pipes.FIX, tla.pipes.MTE1)
     acc_free = tla.flag("pipeline_acc_free", tla.pipes.FIX, tla.pipes.CUBE)
-    peer_loaded = tla.flag("pipeline_peer_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    tla.flag("pipeline_peer_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     negative = matrix64(lp, tla.arch.zN)
     identity = matrix64(lp + 4096, tla.arch.zN)
     zero = matrix64(lp + 8192, tla.arch.zN)
@@ -2548,16 +2381,10 @@ def stage_one_pipeline(
         parity = (task % tla.Int64(2)).to(tla.Int32)
         old_parity = 1 - parity
         uq = flat(tla.recast_ptr(ubase + parity * 2048, dtype=tla.BFloat16), 4096)
-        uk = flat(
-            tla.recast_ptr(ubase + 4096 + parity * 2048, dtype=tla.BFloat16), 4096
-        )
+        uk = flat(tla.recast_ptr(ubase + 4096 + parity * 2048, dtype=tla.BFloat16), 4096)
         ug = flat(ubase + 8192 + parity * 4096, 4096)
-        uk_snapshot = flat(
-            tla.recast_ptr(ubase + 16384 + parity * 2048, dtype=tla.BFloat16), 4096
-        )
-        old_k = flat(
-            tla.recast_ptr(ubase + 16384 + old_parity * 2048, dtype=tla.BFloat16), 4096
-        )
+        uk_snapshot = flat(tla.recast_ptr(ubase + 16384 + parity * 2048, dtype=tla.BFloat16), 4096)
+        old_k = flat(tla.recast_ptr(ubase + 16384 + old_parity * 2048, dtype=tla.BFloat16), 4096)
         old_g = flat(ubase + 8192 + old_parity * 4096, 4096)
         mqk = flat(ubase + 20480 + parity * 2048, 2048)
         old_mqk = flat(ubase + 20480 + old_parity * 2048, 2048)
@@ -2607,17 +2434,13 @@ def stage_one_pipeline(
                         row_major(bias_ub.ptr, 1, 64),
                         row_major(bias.ptr + head * tla.Int64(128) + aiv_0 * 64, 1, 64),
                     )
-                    tla.copy(
-                        row_major(alpha_ub.ptr, 1, 1), row_major(alpha.ptr + head, 1, 1)
-                    )
+                    tla.copy(row_major(alpha_ub.ptr, 1, 1), row_major(alpha.ptr + head, 1, 1))
                 elif head != old_head:
                     tla.copy(
                         row_major(bias_ub.ptr, 1, 64),
                         row_major(bias.ptr + head * tla.Int64(128) + aiv_0 * 64, 1, 64),
                     )
-                    tla.copy(
-                        row_major(alpha_ub.ptr, 1, 1), row_major(alpha.ptr + head, 1, 1)
-                    )
+                    tla.copy(row_major(alpha_ub.ptr, 1, 1), row_major(alpha.ptr + head, 1, 1))
                 if task == lo:
                     tla.copy(
                         row_major(uq.ptr, valid, 64),
@@ -2637,9 +2460,7 @@ def stage_one_pipeline(
                 mutex_event(_mutex_v_done, tla.pipes.VECTOR)
                 mutex_event(_mutex_v_done, tla.pipes.MTE3)
                 tla.copy(
-                    tla.tile_view(
-                        negative, tla.make_shape(32, 64), tla.make_coord(aiv_1, 0)
-                    ),
+                    tla.tile_view(negative, tla.make_shape(32, 64), tla.make_coord(aiv_1, 0)),
                     padded_nz(ntnz.ptr, 32),
                 )
                 tla.cross_core_set_flag(nt_ready, tla.pipes.MTE3)
@@ -2735,9 +2556,7 @@ def stage_one_pipeline(
                 else:
                     tla.copy(
                         strided_rows(beta_io.ptr, valid, 1, beta_pitch),
-                        strided_rows(
-                            beta.ptr + vo // tla.Int64(128), valid, 1, beta_stride
-                        ),
+                        strided_rows(beta.ptr + vo // tla.Int64(128), valid, 1, beta_stride),
                     )
                 mutex_event(_mutex_gm_loaded, tla.pipes.MTE2)
                 mutex_event(_mutex_gm_loaded, tla.pipes.VECTOR)
@@ -2761,13 +2580,9 @@ def stage_one_pipeline(
                     )
                     mutex_event(_mutex_peer_loaded, tla.pipes.MTE2)
                 if valid == 64:
-                    activate_gate(
-                        raw_gate, bias_ub, alpha_ub, ug, 64, mode, lower, True
-                    )
+                    activate_gate(raw_gate, bias_ub, alpha_ub, ug, 64, mode, lower, True)
                 else:
-                    activate_gate(
-                        raw_gate, bias_ub, alpha_ub, ug, valid, mode, lower, True
-                    )
+                    activate_gate(raw_gate, bias_ub, alpha_ub, ug, valid, mode, lower, True)
                 if tla.const_expr(normalize):
                     mutex_event(_mutex_peer_loaded, tla.pipes.VECTOR)
                     tla.cross_core_set_flag(consumed, tla.pipes.MTE2)
@@ -2787,15 +2602,11 @@ def stage_one_pipeline(
                 if tla.const_expr(save_norm):
                     if head % tla.Int64(nv // nq) == tla.Int64(0):
                         tla.copy(
-                            strided_rows(
-                                qn.ptr + no + aiv_2 * 64, valid, 64, norm_stride
-                            ),
+                            strided_rows(qn.ptr + no + aiv_2 * 64, valid, 64, norm_stride),
                             row_major(uq.ptr, valid, 64),
                         )
                         tla.copy(
-                            strided_rows(
-                                kn.ptr + no + aiv_2 * 64, valid, 64, norm_stride
-                            ),
+                            strided_rows(kn.ptr + no + aiv_2 * 64, valid, 64, norm_stride),
                             row_major(uk.ptr, valid, 64),
                         )
                 if tla.const_expr(save_cache):
@@ -2813,16 +2624,12 @@ def stage_one_pipeline(
                         if head % tla.Int64(nv // nq) == tla.Int64(0):
                             if tla.const_expr(rstd_stride == 1):
                                 tla.copy(
-                                    row_major(
-                                        rstd.ptr + no // tla.Int64(128), 1, valid
-                                    ),
+                                    row_major(rstd.ptr + no // tla.Int64(128), 1, valid),
                                     row_major(stats.ptr + 256, 1, valid),
                                 )
                                 tla.copy(
                                     row_major(
-                                        rstd.ptr
-                                        + no // tla.Int64(128)
-                                        + tla.Int64(rstd_k_offset),
+                                        rstd.ptr + no // tla.Int64(128) + tla.Int64(rstd_k_offset),
                                         1,
                                         valid,
                                     ),
@@ -2850,9 +2657,7 @@ def stage_one_pipeline(
                                 mutex_event(_mutex_v_done, tla.pipes.MTE3)
                                 tla.copy(
                                     strided_rows(
-                                        rstd.ptr
-                                        + no // tla.Int64(128)
-                                        + tla.Int64(rstd_k_offset),
+                                        rstd.ptr + no // tla.Int64(128) + tla.Int64(rstd_k_offset),
                                         valid,
                                         1,
                                         rstd_stride,
@@ -2906,24 +2711,18 @@ def stage_one_pipeline(
                         4096,
                     )
                     next_k = flat(
-                        tla.recast_ptr(
-                            ubase + 4096 + old_parity * 2048, dtype=tla.BFloat16
-                        ),
+                        tla.recast_ptr(ubase + 4096 + old_parity * 2048, dtype=tla.BFloat16),
                         4096,
                     )
                     mutex_event(_mutex_qk_input_free, tla.pipes.MTE3)
                     mutex_event(_mutex_qk_input_free, tla.pipes.MTE2)
                     tla.copy(
                         row_major(next_q.ptr, next_valid, 64),
-                        strided_rows(
-                            q.ptr + next_qo + aiv_2 * 64, next_valid, 64, q_stride
-                        ),
+                        strided_rows(q.ptr + next_qo + aiv_2 * 64, next_valid, 64, q_stride),
                     )
                     tla.copy(
                         row_major(next_k.ptr, next_valid, 64),
-                        strided_rows(
-                            k.ptr + next_qo + aiv_2 * 64, next_valid, 64, q_stride
-                        ),
+                        strided_rows(k.ptr + next_qo + aiv_2 * 64, next_valid, 64, q_stride),
                     )
             if tla.const_expr(shared):
                 with tla.cube():
@@ -2977,24 +2776,18 @@ def stage_one_pipeline(
                 tla.copy(
                     row_major(kkt.ptr, 64, 64),
                     ci,
-                    tla.params.CopyL0C2DstParams(
-                        l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                    ),
+                    tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                 )
                 tla.copy(
                     row_major(mqk.ptr, 64, 64),
                     ct,
-                    tla.params.CopyL0C2DstParams(
-                        l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                    ),
+                    tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                 )
                 tla.cross_core_set_flag(score_done, tla.pipes.FIX)
             with tla.vector():
                 aiv_4 = tla.arch.sub_block_idx()
                 if tla.const_expr(direct_beta):
-                    activate_beta_f32_input(
-                        beta_io, ub, valid, beta_pitch, beta_sigmoid, allow_negative
-                    )
+                    activate_beta_f32_input(beta_io, ub, valid, beta_pitch, beta_sigmoid, allow_negative)
                 else:
                     activate_beta(raw_beta, ub, valid, beta_sigmoid, allow_negative)
                 if tla.const_expr(save_beta):
@@ -3052,9 +2845,7 @@ def stage_one_pipeline(
                     rows = 32
                 if rows > 0:
                     tla.copy(
-                        row_major(
-                            aqk.ptr + old_co * tla.Int64(4096) + aiv_5 * 2048, rows, 64
-                        ),
+                        row_major(aqk.ptr + old_co * tla.Int64(4096) + aiv_5 * 2048, rows, 64),
                         row_major(aq.ptr, rows, 64),
                     )
     with tla.vector():
@@ -3078,9 +2869,7 @@ def load_chunk_l1(destination, source, valid, columns, stride):
         tla.pipe_barrier(tla.pipes.MTE2)
         for col in tla.range_constexpr(columns // 16):
             tla.copy(
-                tla.tile_view(
-                    destination, tla.make_shape(64, 16), tla.make_coord(0, col)
-                ),
+                tla.tile_view(destination, tla.make_shape(64, 16), tla.make_coord(0, col)),
                 strided_rows(source + col * 16, valid, 16, stride),
             )
     else:
@@ -3155,9 +2944,7 @@ def stage_two_group(
     """
     _mutex_gm_l1 = tla.mutex("stage_two_group_3083_gm_l1", id=0)
     _mutex_acc_free = tla.mutex("stage_two_group_3083_acc_free", id=1)
-    _mutex_output_operands_free = tla.mutex(
-        "stage_two_group_3083_output_operands_free", id=2
-    )
+    _mutex_output_operands_free = tla.mutex("stage_two_group_3083_output_operands_free", id=2)
     _mutex_loaded = tla.mutex("stage_two_group_3083_loaded", id=3)
     _mutex_l1_free0 = tla.mutex("stage_two_group_3083_l1_free0", id=4)
     _mutex_l1_free1 = tla.mutex("stage_two_group_3083_l1_free1", id=5)
@@ -3230,29 +3017,15 @@ def stage_two_group(
             next_valid = 64
             if chunk + 2 == chunks:
                 next_valid = valid_last
-            ql = tla.make_tensor_like(
-                lbase + slot * 8192, row_major(lbase, 64, 128), tla.arch.zN
-            )
-            wl = tla.make_tensor_like(
-                lbase + 16384 + slot * 8192, row_major(lbase, 64, 128), tla.arch.zN
-            )
-            kl = tla.make_tensor_like(
-                lbase + 32768 + slot * 8192, row_major(lbase, 64, 128), tla.arch.zN
-            )
-            al = tla.make_tensor_like(
-                lbase + 49152 + slot * 4096, row_major(lbase, 64, 64), tla.arch.zN
-            )
-            hl = tla.make_tensor_like(
-                lbase + 57344 + slot * 16384, row_major(lbase, dv, 128), tla.arch.zN
-            )
-            ul = tla.make_tensor_like(
-                lbase + 90112 + slot * 8192, row_major(lbase, 64, dv), tla.arch.zN
-            )
+            ql = tla.make_tensor_like(lbase + slot * 8192, row_major(lbase, 64, 128), tla.arch.zN)
+            wl = tla.make_tensor_like(lbase + 16384 + slot * 8192, row_major(lbase, 64, 128), tla.arch.zN)
+            kl = tla.make_tensor_like(lbase + 32768 + slot * 8192, row_major(lbase, 64, 128), tla.arch.zN)
+            al = tla.make_tensor_like(lbase + 49152 + slot * 4096, row_major(lbase, 64, 64), tla.arch.zN)
+            hl = tla.make_tensor_like(lbase + 57344 + slot * 16384, row_major(lbase, dv, 128), tla.arch.zN)
+            ul = tla.make_tensor_like(lbase + 90112 + slot * 8192, row_major(lbase, 64, dv), tla.arch.zN)
             mutex_event(_mutex_gm_l1, tla.pipes.MTE1)
             tla.cross_core_wait_flag(h_ready, tla.pipes.MTE1)
-            compute_state_projections(
-                ql, wl, hl, a0, a1, hb, cu, co, dv, loaded, cube_done, acc_free
-            )
+            compute_state_projections(ql, wl, hl, a0, a1, hb, cu, co, dv, loaded, cube_done, acc_free)
             mutex_event(_mutex_output_operands_free, tla.pipes.MTE1)
             load_recurrent_operands(kl, al, kb, qa, dv, loaded)
             mutex_event(_mutex_loaded, tla.pipes.CUBE)
@@ -3267,9 +3040,7 @@ def stage_two_group(
                         mutex_event(_mutex_l1_free0, tla.pipes.MTE2)
                     else:
                         mutex_event(_mutex_l1_free1, tla.pipes.MTE2)
-                next_q = tla.make_tensor_like(
-                    lbase + next_slot * 8192, row_major(lbase, 64, 128), tla.arch.zN
-                )
+                next_q = tla.make_tensor_like(lbase + next_slot * 8192, row_major(lbase, 64, 128), tla.arch.zN)
                 next_w = tla.make_tensor_like(
                     lbase + 16384 + next_slot * 8192,
                     row_major(lbase, 64, 128),
@@ -3321,9 +3092,7 @@ def stage_two_group(
                     128,
                     token_stride,
                 )
-                load_chunk_l1(
-                    next_a, aqk + (chunk + 1) * matrix_chunk_stride, next_valid, 64, 64
-                )
+                load_chunk_l1(next_a, aqk + (chunk + 1) * matrix_chunk_stride, next_valid, 64, 64)
                 mutex_event(_mutex_gm_l1, tla.pipes.MTE2)
             valid = 64
             if chunk + 1 == chunks:
@@ -3409,9 +3178,7 @@ def stage_two_group(
             )
             mutex_event(_mutex_v_done, tla.pipes.VECTOR)
             mutex_event(_mutex_v_done, tla.pipes.MTE3)
-            ul = tla.make_tensor_like(
-                lbase + 90112 + slot * 8192, row_major(lbase, 64, dv), tla.arch.zN
-            )
+            ul = tla.make_tensor_like(lbase + 90112 + slot * 8192, row_major(lbase, 64, dv), tla.arch.zN)
             tla.copy(
                 tla.tile_view(ul, tla.make_shape(32, dv), tla.make_coord(aiv, 0)),
                 padded_nz(unz.ptr, 32, dv),
@@ -3426,9 +3193,7 @@ def stage_two_group(
                 if rows > 0:
                     tla.copy(
                         strided_rows(
-                            vnew
-                            + (chunk * 64 + aiv * 32) * output_stride
-                            + dv_idx * dv,
+                            vnew + (chunk * 64 + aiv * 32) * output_stride + dv_idx * dv,
                             rows,
                             dv,
                             output_stride,
@@ -3443,10 +3208,7 @@ def stage_two_group(
                 mutex_event(_mutex_v_done, tla.pipes.MTE3)
                 tla.copy(
                     strided_rows(
-                        history
-                        + chunk * history_chunk_stride
-                        + dv_idx * dv * 128
-                        + aiv * 64,
+                        history + chunk * history_chunk_stride + dv_idx * dv * 128 + aiv * 64,
                         dv,
                         64,
                         128,
@@ -3909,10 +3671,7 @@ class StagedMetadataKernel:
                             self.layout,
                         )
                         bo = vo // i64(128)
-                        no = (
-                            (storage_batch * i64(self.nq) + qhead) * i64(self.length)
-                            + token
-                        ) * i64(128)
+                        no = ((storage_batch * i64(self.nq) + qhead) * i64(self.length) + token) * i64(128)
                         if tla.const_expr(self.layout == "TND"):
                             no = (token * i64(self.nq) + qhead) * i64(128)
                         ro = no // i64(128)
@@ -3949,10 +3708,7 @@ class StagedMetadataKernel:
                             flat(rstd.ptr + ro, 1),
                             flat(gc.ptr + co * i64(8192), 8192),
                             flat(
-                                bact.ptr
-                                + (storage_batch * i64(self.length) + token)
-                                * i64(self.nv)
-                                + head,
+                                bact.ptr + (storage_batch * i64(self.length) + token) * i64(self.nv) + head,
                                 1,
                             ),
                             valid.to(tla.Int32),
@@ -4348,9 +4104,7 @@ def solve_prefix(negative, prefix, destination, aiv):
 def solve_tail(negative, prefix, destination, aiv):
     prefix_rows = tla.make_tensor(
         prefix.ptr,
-        tla.make_layout(
-            tla.make_shape(11, 64), tla.make_stride(32, 1), layoutTag=tla.arch.RowMajor
-        ),
+        tla.make_layout(tla.make_shape(11, 64), tla.make_stride(32, 1), layoutTag=tla.arch.RowMajor),
     )
     with tla.vec.func(mode="simd"):
         tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
@@ -4368,9 +4122,7 @@ def solve_tail(negative, prefix, destination, aiv):
         r14 = tla.where(tla.cmp(col, 14, mode="eq"), one, zero)
         r15 = tla.where(tla.cmp(col, 15, mode="eq"), one, zero)
         for previous in tla.range(11):
-            prior = tla.tile_view(
-                prefix_rows, tla.make_shape(1, 64), tla.make_coord(previous, 0)
-            ).load()
+            prior = tla.tile_view(prefix_rows, tla.make_shape(1, 64), tla.make_coord(previous, 0)).load()
             prefix_x = tla.gather(at(negative, 0, 64), base + 704 + previous, mask=mask)
             r11 = prefix_x * prior + r11
             prefix_x = tla.gather(at(negative, 0, 64), base + 768 + previous, mask=mask)
@@ -4491,9 +4243,7 @@ def recurrent_l1(ptr):
 
 @tla.jit
 def store_recurrent(value, destination, operand, row, mask):
-    tla.tile_view(
-        destination, tla.make_shape(1, 128), tla.make_coord(operand * 64 + row, 0)
-    ).store(
+    tla.tile_view(destination, tla.make_shape(1, 128), tla.make_coord(operand * 64 + row, 0)).store(
         cast_and_pack_bf16(value),
         tla.params.BlockStoreParams(block_stride=257),
         mask=mask,
@@ -4566,17 +4316,13 @@ def prefetch_half(q, k, qraw, kraw, next_valid, stride, half, free):
 
 @tla.jit
 def score_l1(ptr, shared=False):
-    return tla.make_tensor_like(
-        ptr, row_major(ptr, 224 if shared else 288, 128), tla.arch.zN
-    )
+    return tla.make_tensor_like(ptr, row_major(ptr, 224 if shared else 288, 128), tla.arch.zN)
 
 
 @tla.jit
 def store_operand(value, destination, tile, row, panel_rows=288):
     low, unused = tla.update_mask(64, dtype=tla.BFloat16)
-    tla.tile_view(
-        destination, tla.make_shape(1, 128), tla.make_coord(tile * 16 + row, 0)
-    ).store(
+    tla.tile_view(destination, tla.make_shape(1, 128), tla.make_coord(tile * 16 + row, 0)).store(
         cast_and_pack_bf16(value),
         tla.params.BlockStoreParams(block_stride=panel_rows + 1),
         mask=low,
@@ -4584,9 +4330,7 @@ def store_operand(value, destination, tile, row, panel_rows=288):
 
 
 @tla.jit
-def pack_persistent_panel(
-    q, k, g, packed, panel, scale, raw_q=None, raw_k=None, inverse=None, shared=False
-):
+def pack_persistent_panel(q, k, g, packed, panel, scale, raw_q=None, raw_k=None, inverse=None, shared=False):
     panel_rows = 224 if shared else 288
     destination = padded_nz(packed.ptr, panel_rows)
     input_q = q
@@ -4614,16 +4358,12 @@ def pack_persistent_panel(
                         kb = cast_bf16(kv)
                         at(q, logical * 64, 64).store(
                             qb,
-                            tla.params.NormalStoreParams(
-                                store_dist=tla.params.StoreDist.DIST_PACK_B32
-                            ),
+                            tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32),
                             mask=norm_mask,
                         )
                         at(k, logical * 64, 64).store(
                             kb,
-                            tla.params.NormalStoreParams(
-                                store_dist=tla.params.StoreDist.DIST_PACK_B32
-                            ),
+                            tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32),
                             mask=norm_mask,
                         )
                         qv = qb.to(
@@ -4635,9 +4375,7 @@ def pack_persistent_panel(
                             tla.params.CastParams(),
                         )
                     gate = at(g, logical * 64, 64).load()
-                    reference = at(
-                        g, ((panel * 32 + 16) if shared else block * 16) * 64, 64
-                    ).load()
+                    reference = at(g, ((panel * 32 + 16) if shared else block * 16) * 64, 64).load()
                     decay = tla.exp(gate - reference)
                     store_operand(kv * decay, destination, 2 * block, row, panel_rows)
                     store_operand(
@@ -4704,10 +4442,10 @@ def persistent_score_mmads(
     _mutex_ready0 = tla.mutex("persistent_score_mmads_4639_ready0", id=3)
     _mutex_ready1 = tla.mutex("persistent_score_mmads_4639_ready1", id=4)
     _mutex_cube_done = tla.mutex("persistent_score_mmads_4639_cube_done", id=5)
-    ready0 = tla.flag("ps_left_ready0", tla.pipes.MTE1, tla.pipes.CUBE)
-    ready1 = tla.flag("ps_left_ready1", tla.pipes.MTE1, tla.pipes.CUBE)
-    free0 = tla.flag("ps_left_free0", tla.pipes.CUBE, tla.pipes.MTE1)
-    free1 = tla.flag("ps_left_free1", tla.pipes.CUBE, tla.pipes.MTE1)
+    tla.flag("ps_left_ready0", tla.pipes.MTE1, tla.pipes.CUBE)
+    tla.flag("ps_left_ready1", tla.pipes.MTE1, tla.pipes.CUBE)
+    tla.flag("ps_left_free0", tla.pipes.CUBE, tla.pipes.MTE1)
+    tla.flag("ps_left_free1", tla.pipes.CUBE, tla.pipes.MTE1)
     mutex_event(_mutex_free0, tla.pipes.CUBE)
     mutex_event(_mutex_free1, tla.pipes.CUBE)
     for kind in tla.range_constexpr(2):
@@ -4716,42 +4454,26 @@ def persistent_score_mmads(
         mutex_event(_mutex_free0, tla.pipes.MTE1)
         if tla.const_expr(shared and kind == 0):
             for j in tla.range_constexpr(6):
-                right = tla.make_tensor_like(
-                    right_ptr + j * 2048, row_major(right_ptr, 128, 16), tla.arch.nZ
-                )
+                right = tla.make_tensor_like(right_ptr + j * 2048, row_major(right_ptr, 128, 16), tla.arch.nZ)
                 tla.copy(right, right_transpose(cache.ptr, j, True))
             mutex_event(_mutex_loaded, tla.pipes.MTE1)
             mutex_event(_mutex_loaded, tla.pipes.CUBE)
-        left0 = tla.make_tensor_like(
-            left_ptr, row_major(left_ptr, 16, 128), tla.arch.zN
-        )
+        left0 = tla.make_tensor_like(left_ptr, row_major(left_ptr, 16, 128), tla.arch.zN)
         tla.copy(
             left0,
             tla.tile_view(cache, tla.make_shape(16, 128), tla.make_coord(kind, 0)),
         )
         mutex_event(_mutex_ready0, tla.pipes.MTE1)
         for row in tla.range_constexpr(4):
-            left = tla.make_tensor_like(
-                left_ptr + (row % 2) * 2048, row_major(left_ptr, 16, 128), tla.arch.zN
-            )
+            left = tla.make_tensor_like(left_ptr + (row % 2) * 2048, row_major(left_ptr, 16, 128), tla.arch.zN)
             if tla.const_expr(row % 2 == 0):
                 mutex_event(_mutex_ready0, tla.pipes.CUBE)
             else:
                 mutex_event(_mutex_ready1, tla.pipes.CUBE)
             for col in tla.range_constexpr(row + 1):
-                index = (
-                    (col if row < 2 else 2 + col)
-                    if shared
-                    else row * (row + 1) // 2 + col
-                )
+                index = (col if row < 2 else 2 + col) if shared else row * (row + 1) // 2 + col
                 if tla.const_expr(kind == 0 and not shared):
-                    if tla.const_expr(
-                        index == 0
-                        or index == 2
-                        or index == 4
-                        or index == 5
-                        or index == 6
-                    ):
+                    if tla.const_expr(index == 0 or index == 2 or index == 4 or index == 5 or index == 6):
                         count = 1
                         if tla.const_expr(index == 0 or index == 2):
                             count = 2
@@ -4766,9 +4488,7 @@ def persistent_score_mmads(
                             tla.copy(right, right_transpose(cache.ptr, j))
                         mutex_event(_mutex_loaded, tla.pipes.MTE1)
                         mutex_event(_mutex_loaded, tla.pipes.CUBE)
-                right = tla.make_tensor_like(
-                    right_ptr + index * 2048, row_major(right_ptr, 128, 16), tla.arch.nZ
-                )
+                right = tla.make_tensor_like(right_ptr + index * 2048, row_major(right_ptr, 128, 16), tla.arch.nZ)
                 result = ck
                 if tla.const_expr(kind == 1):
                     result = cq
@@ -4816,9 +4536,7 @@ def persistent_score_mmads(
             mutex_event(_mutex_cube_done, tla.pipes.FIX)
             tla.copy(
                 row_major(output.ptr, 64, 64),
-                tla.make_tensor_like(
-                    result, row_major(result, 64, 64), tla.arch.L0Clayout
-                ),
+                tla.make_tensor_like(result, row_major(result, 64, 64), tla.arch.L0Clayout),
                 tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
             )
             tla.cross_core_set_flag(notification, tla.pipes.FIX)
@@ -4866,28 +4584,22 @@ def persistent_products_and_state(
     first_chunk=True,
     last_chunk=True,
 ):
-    _mutex_resident_ready = tla.mutex(
-        "persistent_products_and_state_4782_resident_ready", id=0
-    )
+    _mutex_resident_ready = tla.mutex("persistent_products_and_state_4782_resident_ready", id=0)
     _mutex_loaded = tla.mutex("persistent_products_and_state_4782_loaded", id=1)
     _mutex_b_free = tla.mutex("persistent_products_and_state_4782_b_free", id=2)
     _mutex_cube_done = tla.mutex("persistent_products_and_state_4782_cube_done", id=3)
     _mutex_w_ready = tla.mutex("persistent_products_and_state_4782_w_ready", id=4)
-    _mutex_output_read = tla.mutex(
-        "persistent_products_and_state_4782_output_read", id=5
-    )
-    _mutex_output_free = tla.mutex(
-        "persistent_products_and_state_4782_output_free", id=6
-    )
+    _mutex_output_read = tla.mutex("persistent_products_and_state_4782_output_read", id=5)
+    _mutex_output_free = tla.mutex("persistent_products_and_state_4782_output_free", id=6)
     _mutex_vnew_ready = tla.mutex("persistent_products_and_state_4782_vnew_ready", id=7)
     _mutex_delta_read = tla.mutex("persistent_products_and_state_4782_delta_read", id=8)
-    w_ready = tla.flag("pr_w_ready", tla.pipes.FIX, tla.pipes.MTE1)
-    vnew_ready = tla.flag("pr_vnew_ready", tla.pipes.FIX, tla.pipes.MTE1)
-    output_read = tla.flag("pr_output_read", tla.pipes.FIX, tla.pipes.CUBE)
-    output_done = tla.flag("pr_output_done", tla.pipes.CUBE, tla.pipes.FIX)
-    b_free = tla.flag("pr_b_free", tla.pipes.CUBE, tla.pipes.MTE1)
-    output_free = tla.flag("pr_output_free", tla.pipes.FIX, tla.pipes.CUBE)
-    delta_read = tla.flag("pr_delta_read", tla.pipes.FIX, tla.pipes.CUBE)
+    tla.flag("pr_w_ready", tla.pipes.FIX, tla.pipes.MTE1)
+    tla.flag("pr_vnew_ready", tla.pipes.FIX, tla.pipes.MTE1)
+    tla.flag("pr_output_read", tla.pipes.FIX, tla.pipes.CUBE)
+    tla.flag("pr_output_done", tla.pipes.CUBE, tla.pipes.FIX)
+    tla.flag("pr_b_free", tla.pipes.CUBE, tla.pipes.MTE1)
+    tla.flag("pr_output_free", tla.pipes.FIX, tla.pipes.CUBE)
+    tla.flag("pr_delta_read", tla.pipes.FIX, tla.pipes.CUBE)
     inverse_a = tla.make_tensor_like(ap + 12288, row_major(ap, 64, 64), tla.arch.zN)
     beta_b = tla.make_tensor_like(bp, row_major(bp, 64, 128), tla.arch.nZ)
     cw = tla.make_tensor_like(cp, row_major(cp, 64, 128), tla.arch.L0Clayout)
@@ -4908,9 +4620,7 @@ def persistent_products_and_state(
         tla.copy(
             strided_rows(out_w, valid, 128, stride),
             cw,
-            tla.params.CopyL0C2DstParams(
-                quant_mode=tla.params.QuantMode.PER_TENSOR, quant_scale=-1.0
-            ),
+            tla.params.CopyL0C2DstParams(quant_mode=tla.params.QuantMode.PER_TENSOR, quant_scale=-1.0),
         )
     tla.copy(negative_w, cw)
     mutex_event(_mutex_w_ready, tla.pipes.FIX)
@@ -4927,9 +4637,7 @@ def persistent_products_and_state(
         tla.copy(strided_rows(out_u, valid, 128, stride), cu)
         mutex_event(_mutex_output_read, tla.pipes.FIX)
     state_b = tla.make_tensor_like(bp + 8192, row_major(bp, 128, 128), tla.arch.nZ)
-    state_t = tla.make_tensor_like(
-        state.ptr, row_major(state.ptr, 128, 128), tla.arch.nZ
-    )
+    state_t = tla.make_tensor_like(state.ptr, row_major(state.ptr, 128, 128), tla.arch.nZ)
     wa = tla.make_tensor_like(ap + 16384, row_major(ap, 64, 128), tla.arch.zN)
     qa = tla.make_tensor_like(ap + 24576, row_major(ap, 64, 128), tla.arch.zN)
     tla.cross_core_wait_flag(state_ready, tla.pipes.MTE1)
@@ -5146,7 +4854,7 @@ def persistent_chunk(
     peer_loaded = tla.flag("pc_peer_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     published = tla.cross_flag("pc_partial_ready", mode=1)
     consumed = tla.cross_flag("pc_partial_free", mode=1)
-    identity_ready = tla.flag("pc_identity_ready", tla.pipes.MTE2, tla.pipes.MTE1)
+    tla.flag("pc_identity_ready", tla.pipes.MTE2, tla.pipes.MTE1)
     loaded = tla.flag("pc_loaded", tla.pipes.MTE1, tla.pipes.CUBE)
     cube_done = tla.flag("pc_cube_done", tla.pipes.CUBE, tla.pipes.FIX)
     v_done = tla.flag("pc_v_done", tla.pipes.VECTOR, tla.pipes.MTE3)
@@ -5259,9 +4967,7 @@ def persistent_chunk(
             mutex_event(_mutex_v_done, tla.pipes.VECTOR)
             mutex_event(_mutex_v_done, tla.pipes.MTE3)
             tla.copy(
-                tla.tile_view(
-                    score_l1(lp), tla.make_shape(288, 64), tla.make_coord(0, aiv)
-                ),
+                tla.tile_view(score_l1(lp), tla.make_shape(288, 64), tla.make_coord(0, aiv)),
                 padded_nz(packed.ptr, 288),
             )
             tla.cross_core_set_flag(scores_ready, tla.pipes.MTE3)
@@ -5310,9 +5016,7 @@ def persistent_chunk(
             mutex_event(_mutex_v_done, tla.pipes.VECTOR)
             mutex_event(_mutex_v_done, tla.pipes.MTE3)
             tla.copy(
-                tla.tile_view(
-                    recurrent, tla.make_shape(256, 64), tla.make_coord(0, aiv_recurrent)
-                ),
+                tla.tile_view(recurrent, tla.make_shape(256, 64), tla.make_coord(0, aiv_recurrent)),
                 padded_nz(recurrent_nz.ptr, 256),
             )
             tla.cross_core_set_flag(k_ready, tla.pipes.MTE3)
@@ -5414,9 +5118,7 @@ def persistent_chunk(
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             full, unused = tla.update_mask(64, dtype=tla.Float32)
             for row in tla.range(32):
-                at(nt32, row * 64, 64).store(
-                    load_bf16_f32(at(nt, row * 64, 64)), mask=full
-                )
+                at(nt32, row * 64, 64).store(load_bf16_f32(at(nt, row * 64, 64)), mask=full)
         persistent_diagonal_inverse(nt32, prefix, padded_nz(dnz.ptr, 32), aiv)
     if tla.const_expr(prefetch and mode != 1):
         prefetch_half(q, k, raw_q, raw_k, next_valid, q_stride, 0, prefetch_free)
@@ -5588,14 +5290,10 @@ def persistent_pipeline_chunk(
     shared_scores=False,
 ):
     # State [128,64] occupies [0,8192) FP32 for the entire sequence.
-    _mutex_identity_ready = tla.mutex(
-        "persistent_pipeline_chunk_5456_identity_ready", id=0
-    )
+    _mutex_identity_ready = tla.mutex("persistent_pipeline_chunk_5456_identity_ready", id=0)
     _mutex_v_done = tla.mutex("persistent_pipeline_chunk_5456_v_done", id=1)
     _mutex_cast_free = tla.mutex("persistent_pipeline_chunk_5456_cast_free", id=2)
-    _mutex_input_dma_free = tla.mutex(
-        "persistent_pipeline_chunk_5456_input_dma_free", id=3
-    )
+    _mutex_input_dma_free = tla.mutex("persistent_pipeline_chunk_5456_input_dma_free", id=3)
     _mutex_cube_done = tla.mutex("persistent_pipeline_chunk_5456_cube_done", id=4)
     _mutex_free0 = tla.mutex("persistent_pipeline_chunk_5456_free0", id=5)
     _mutex_free1 = tla.mutex("persistent_pipeline_chunk_5456_free1", id=6)
@@ -5680,11 +5378,11 @@ def persistent_pipeline_chunk(
         saved_kg = flat(tla.recast_ptr(ubase + 45792, dtype=tla.BFloat16), 4096)
     gm_loaded = tla.flag("pc_gm_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     cast_free = tla.flag("pc_cast_free", tla.pipes.MTE3, tla.pipes.VECTOR)
-    input_dma_free = tla.flag("pc_input_dma_free", tla.pipes.MTE3, tla.pipes.MTE2)
+    tla.flag("pc_input_dma_free", tla.pipes.MTE3, tla.pipes.MTE2)
     peer_loaded = tla.flag("pc_peer_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     published = tla.cross_flag("pc_partial_ready", mode=1)
     consumed = tla.cross_flag("pc_partial_free", mode=1)
-    identity_ready = tla.flag("pc_identity_ready", tla.pipes.MTE2, tla.pipes.MTE1)
+    tla.flag("pc_identity_ready", tla.pipes.MTE2, tla.pipes.MTE1)
     loaded = tla.flag("pc_loaded", tla.pipes.MTE1, tla.pipes.CUBE)
     cube_done = tla.flag("pc_cube_done", tla.pipes.CUBE, tla.pipes.FIX)
     v_done = tla.flag("pc_v_done", tla.pipes.VECTOR, tla.pipes.MTE3)
@@ -5720,9 +5418,7 @@ def persistent_pipeline_chunk(
             tla.pipe_barrier(tla.pipes.MTE2)
             for j in tla.range_constexpr(4):
                 tla.copy(
-                    tla.tile_view(
-                        identity, tla.make_shape(16, 16), tla.make_coord(j, j)
-                    ),
+                    tla.tile_view(identity, tla.make_shape(16, 16), tla.make_coord(j, j)),
                     row_major(identity16.ptr, 16, 16),
                 )
             mutex_event(_mutex_identity_ready, tla.pipes.MTE2)
@@ -5742,9 +5438,7 @@ def persistent_pipeline_chunk(
             mutex_event(_mutex_v_done, tla.pipes.VECTOR)
             mutex_event(_mutex_v_done, tla.pipes.MTE3)
             tla.copy(
-                tla.tile_view(
-                    hl, tla.make_shape(128, 64), tla.make_coord(0, aiv_entry)
-                ),
+                tla.tile_view(hl, tla.make_shape(128, 64), tla.make_coord(0, aiv_entry)),
                 padded_nz(snz.ptr, 128),
             )
             tla.cross_core_set_flag(h_ready, tla.pipes.MTE3)
@@ -5823,9 +5517,7 @@ def persistent_pipeline_chunk(
                     shared_scores,
                 )
             if tla.const_expr(prefetch):
-                prefetch_half(
-                    q, k, raw_q, raw_k, next_valid, q_stride, 0, prefetch_free
-                )
+                prefetch_half(q, k, raw_q, raw_k, next_valid, q_stride, 0, prefetch_free)
             with tla.vector():
                 aiv_score = tla.arch.sub_block_idx()
                 pack_persistent_panel(
@@ -5854,21 +5546,15 @@ def persistent_pipeline_chunk(
                 if tla.const_expr(save_norm):
                     if norm_owner:
                         tla.copy(
-                            strided_rows(
-                                qn.ptr + aiv_score * 64, valid, 64, norm_stride
-                            ),
+                            strided_rows(qn.ptr + aiv_score * 64, valid, 64, norm_stride),
                             row_major(uq.ptr, valid, 64),
                         )
                         tla.copy(
-                            strided_rows(
-                                kn.ptr + aiv_score * 64, valid, 64, norm_stride
-                            ),
+                            strided_rows(kn.ptr + aiv_score * 64, valid, 64, norm_stride),
                             row_major(uk.ptr, valid, 64),
                         )
             if tla.const_expr(prefetch):
-                prefetch_half(
-                    q, k, raw_q, raw_k, next_valid, q_stride, 1, prefetch_free
-                )
+                prefetch_half(q, k, raw_q, raw_k, next_valid, q_stride, 1, prefetch_free)
     if tla.const_expr(mode == 1):
         with tla.cube():
             tla.cross_core_wait_flag(scores_ready, tla.pipes.MTE1)
@@ -6075,9 +5761,7 @@ def persistent_pipeline_chunk(
         mutex_event(_mutex_cast_free, tla.pipes.MTE3)
         mutex_event(_mutex_cast_free, tla.pipes.VECTOR)
         persistent_negative_t(kk, ub, nt32, ntnz, aiv_leaf)
-        persistent_diagonal_inverse(
-            nt32, prefix, padded_nz(dnz.ptr, 32), aiv_leaf, first_chunk
-        )
+        persistent_diagonal_inverse(nt32, prefix, padded_nz(dnz.ptr, 32), aiv_leaf, first_chunk)
         # QK must finish before inverse reuses L0C or next score replaces L1.
         tla.cross_core_wait_flag(mq_done, tla.pipes.VECTOR)
     if tla.const_expr(prefetch and mode != 1):
@@ -6088,15 +5772,11 @@ def persistent_pipeline_chunk(
         mutex_event(_mutex_v_done, tla.pipes.VECTOR)
         mutex_event(_mutex_v_done, tla.pipes.MTE3)
         tla.copy(
-            tla.tile_view(
-                nt_l1, tla.make_shape(32, 64), tla.make_coord(aiv_inverse, 0)
-            ),
+            tla.tile_view(nt_l1, tla.make_shape(32, 64), tla.make_coord(aiv_inverse, 0)),
             padded_nz(ntnz.ptr, 32),
         )
         tla.copy(
-            tla.tile_view(
-                diagonal, tla.make_shape(32, 64), tla.make_coord(aiv_inverse, 0)
-            ),
+            tla.tile_view(diagonal, tla.make_shape(32, 64), tla.make_coord(aiv_inverse, 0)),
             padded_nz(dnz.ptr, 32),
         )
         tla.cross_core_set_flag(inverse_ready, tla.pipes.MTE3)
@@ -6357,9 +6037,7 @@ def persistent_pipeline_chunk(
             mutex_event(_mutex_v_done, tla.pipes.VECTOR)
             mutex_event(_mutex_v_done, tla.pipes.MTE3)
             tla.copy(
-                tla.tile_view(
-                    next_recurrent, tla.make_shape(256, 64), tla.make_coord(0, aiv_pack)
-                ),
+                tla.tile_view(next_recurrent, tla.make_shape(256, 64), tla.make_coord(0, aiv_pack)),
                 padded_nz(recurrent_nz.ptr, 256),
             )
             if parity == 0:
@@ -6395,9 +6073,7 @@ def persistent_pipeline_chunk(
             mutex_event(_mutex_v_done, tla.pipes.VECTOR)
             mutex_event(_mutex_v_done, tla.pipes.MTE3)
             tla.copy(
-                tla.tile_view(
-                    hl, tla.make_shape(128, 64), tla.make_coord(0, aiv_update)
-                ),
+                tla.tile_view(hl, tla.make_shape(128, 64), tla.make_coord(0, aiv_update)),
                 padded_nz(snz.ptr, 128),
             )
             tla.cross_core_set_flag(h_ready, tla.pipes.MTE3)
@@ -6452,12 +6128,7 @@ class PersistentMetadataKernel:
         self.bulk_operands = bulk_operands
         self.pipeline = pipeline
         self.shared_scores = (
-            not save_matrices
-            and normalize
-            and mode == 1
-            and not negative
-            and lower == -5
-            and abs(scale) <= 0.125
+            not save_matrices and normalize and mode == 1 and not negative and lower == -5 and abs(scale) <= 0.125
         )
         self.chunk_capacity = (length + 63) // 64
         self.token_stride = 128 if layout == "BNSD" else nv * 128
@@ -6565,14 +6236,12 @@ class PersistentMetadataKernel:
         _mutex_load_state = tla.mutex("run_6449_load_state", id=0)
         _mutex_save_state = tla.mutex("run_6449_save_state", id=1)
         ub = tla.allocate(61440, tla.Float32, tla.AddressSpace.ub, 256)
-        l1 = tla.allocate(
-            172032 if self.pipeline else 131072, tla.BFloat16, tla.AddressSpace.l1, 512
-        )
+        l1 = tla.allocate(172032 if self.pipeline else 131072, tla.BFloat16, tla.AddressSpace.l1, 512)
         a = tla.allocate(32768, tla.BFloat16, tla.AddressSpace.l0a, 512)
         b = tla.allocate(32768, tla.BFloat16, tla.AddressSpace.l0b, 512)
         c = tla.allocate(32768, tla.Float32, tla.AddressSpace.l0c, 1024)
-        load_state = tla.flag("ps_load_state", tla.pipes.MTE2, tla.pipes.VECTOR)
-        save_state = tla.flag("ps_save_state", tla.pipes.VECTOR, tla.pipes.MTE3)
+        tla.flag("ps_load_state", tla.pipes.MTE2, tla.pipes.VECTOR)
+        tla.flag("ps_save_state", tla.pipes.VECTOR, tla.pipes.MTE3)
         block = i64(tla.arch.block_idx())
         task = meta[i64(11) + block]
         while task != i64(0):
@@ -6598,16 +6267,10 @@ class PersistentMetadataKernel:
                 if (ci + i64(1)) * i64(64) > length:
                     valid = length - ci * i64(64)
                 token = token_start + ci * i64(64)
-                qo = token_offset(
-                    storage_batch, qhead, token, self.nq, self.length, self.layout
-                )
-                vo = token_offset(
-                    storage_batch, head, token, self.nv, self.length, self.layout
-                )
+                qo = token_offset(storage_batch, qhead, token, self.nq, self.length, self.layout)
+                vo = token_offset(storage_batch, head, token, self.nv, self.length, self.layout)
                 bo = vo // i64(128)
-                no = (
-                    (storage_batch * i64(self.nq) + qhead) * i64(self.length) + token
-                ) * i64(128)
+                no = ((storage_batch * i64(self.nq) + qhead) * i64(self.length) + token) * i64(128)
                 if tla.const_expr(self.layout == "TND"):
                     no = (token * i64(self.nq) + qhead) * i64(128)
                 chunk_slot = logical_batch * i64(self.chunk_capacity) + ci
@@ -6656,9 +6319,7 @@ class PersistentMetadataKernel:
                         flat(rstd.ptr + no // i64(128), 1),
                         flat(gc.ptr + co * i64(8192), 8192),
                         flat(
-                            bact.ptr
-                            + (storage_batch * i64(self.length) + token) * i64(self.nv)
-                            + head,
+                            bact.ptr + (storage_batch * i64(self.length) + token) * i64(self.nv) + head,
                             1,
                         ),
                         flat(out.ptr + vo, 1),
@@ -6722,9 +6383,7 @@ class PersistentMetadataKernel:
                         flat(rstd.ptr + no // i64(128), 1),
                         flat(gc.ptr + co * i64(8192), 8192),
                         flat(
-                            bact.ptr
-                            + (storage_batch * i64(self.length) + token) * i64(self.nv)
-                            + head,
+                            bact.ptr + (storage_batch * i64(self.length) + token) * i64(self.nv) + head,
                             1,
                         ),
                         flat(out.ptr + vo, 1),
@@ -6827,12 +6486,7 @@ def _validate(
     for name, flag in flags.items():
         _require(isinstance(flag, bool), f"{name} must be bool")
     _require(
-        scale is None
-        or (
-            isinstance(scale, (int, float))
-            and not isinstance(scale, bool)
-            and math.isfinite(scale)
-        ),
+        scale is None or (isinstance(scale, (int, float)) and not isinstance(scale, bool) and math.isfinite(scale)),
         "scale must be finite",
     )
     rank = 3 if layout == "TND" else 4
@@ -6858,9 +6512,7 @@ def _validate(
             q.shape[1 if layout == "BNSD" else 2],
             v.shape[1 if layout == "BNSD" else 2],
         )
-        expected_v = (
-            (batch, nv, length, D) if layout == "BNSD" else (batch, length, nv, D)
-        )
+        expected_v = (batch, nv, length, D) if layout == "BNSD" else (batch, length, nv, D)
     _require(batch > 0 and length > 0, "batch and storage length must be positive")
     _require(1 <= nq <= nv <= 96 and nv % nq == 0, "invalid GQA head counts")
     _require(tuple(v.shape) == expected_v, "v shape does not match q")
@@ -7053,9 +6705,7 @@ def _interpolate_stage1_task_cost(
 ):
     # 拟合系数单位为皮秒，调度成本单位为纳秒。
     row_span = right_row_num - left_row_num
-    numerator = left_cost * row_span + (valid_row_num - left_row_num) * (
-        right_cost - left_cost
-    )
+    numerator = left_cost * row_span + (valid_row_num - left_row_num) * (right_cost - left_cost)
     denominator = row_span * PICOSECONDS_PER_NANOSECOND
     return (numerator + denominator // 2) // denominator
 
@@ -7066,17 +6716,11 @@ def _stage1_task_cost(valid_row_num):
         if valid_row_num <= 16:
             cost = _interpolate_stage1_task_cost(valid_row_num, 1, 4892380, 16, 4920438)
         elif valid_row_num <= 32:
-            cost = _interpolate_stage1_task_cost(
-                valid_row_num, 16, 4920438, 32, 4970718
-            )
+            cost = _interpolate_stage1_task_cost(valid_row_num, 16, 4920438, 32, 4970718)
         elif valid_row_num <= 48:
-            cost = _interpolate_stage1_task_cost(
-                valid_row_num, 32, 4970718, 48, 4992347
-            )
+            cost = _interpolate_stage1_task_cost(valid_row_num, 32, 4970718, 48, 4992347)
         elif valid_row_num <= 63:
-            cost = _interpolate_stage1_task_cost(
-                valid_row_num, 48, 4992347, 63, 4952972
-            )
+            cost = _interpolate_stage1_task_cost(valid_row_num, 48, 4992347, 63, 4952972)
         else:
             cost = FULL_CHUNK_COST_NS
     return cost
@@ -7129,18 +6773,9 @@ def metadata_capacity_upper_bound(
     if not 1 <= int(value_heads) <= MAX_VALUE_HEADS:
         raise ValueError("value_heads must be in [1, 96]")
     # 每个可能的 chunk 条目预留一个目录字和一条单批次记录。
-    group_capacity = (
-        HEADER_WORDS
-        + 1
-        + (1 + ROUND_FIXED_WORDS + ROUND_WORDS_PER_BATCH) * chunk_entries
-    )
+    group_capacity = HEADER_WORDS + 1 + (1 + ROUND_FIXED_WORDS + ROUND_WORDS_PER_BATCH) * chunk_entries
     # chunk 调度器在任务记录后使用 B 个临时批次索引。
-    chunk_capacity = (
-        HEADER_WORDS
-        + MAX_AIC_CORES
-        + CHUNK_TASK_WORDS * batch * int(value_heads)
-        + batch
-    )
+    chunk_capacity = HEADER_WORDS + MAX_AIC_CORES + CHUNK_TASK_WORDS * batch * int(value_heads) + batch
     return max(group_capacity, chunk_capacity)
 
 
@@ -7213,9 +6848,7 @@ def _partition_costs(
                 while end < max_end:
                     next_cost = segment_cost + task_costs[end]
                     next_error = abs(next_cost * remaining_core_num - remaining_cost)
-                    current_error = abs(
-                        segment_cost * remaining_core_num - remaining_cost
-                    )
+                    current_error = abs(segment_cost * remaining_core_num - remaining_cost)
                     if next_error <= current_error:
                         segment_cost = next_cost
                         end += 1
@@ -7304,10 +6937,7 @@ def _route_rounds(schedule_args, max_group, remaining_chunks):
             batch = batch_start + local_batch
             length = schedule_args.storage_length
             if schedule_args.has_cu == 1:
-                length = (
-                    schedule_args.cu_seqlens[batch + 1]
-                    - schedule_args.cu_seqlens[batch]
-                )
+                length = schedule_args.cu_seqlens[batch + 1] - schedule_args.cu_seqlens[batch]
             chunks = (length + CHUNK_SIZE - 1) // CHUNK_SIZE
             remaining_chunks[local_batch] = chunks
             longest = max(longest, chunks)
@@ -7319,10 +6949,7 @@ def _route_rounds(schedule_args, max_group, remaining_chunks):
                 chunk_count = 0
                 for local_batch in range(batch_count):
                     chunk_count += min(remaining_chunks[local_batch], middle)
-                if (
-                    chunk_count
-                    <= schedule_args.workspace_slots // schedule_args.value_heads
-                ):
+                if chunk_count <= schedule_args.workspace_slots // schedule_args.value_heads:
                     low = middle
                 else:
                     high = middle - 1
@@ -7363,9 +6990,7 @@ def _route_persistent_loads(schedule_args, uniform_chunks, core_chunks, core_row
             batch = schedule_args.metadata[heap_base]
             heap_count -= 1
             if heap_count > 0:
-                schedule_args.metadata[heap_base] = schedule_args.metadata[
-                    heap_base + heap_count
-                ]
+                schedule_args.metadata[heap_base] = schedule_args.metadata[heap_base + heap_count]
                 _chunk_heap_sift_down(
                     schedule_args.cu_seqlens,
                     schedule_args.metadata,
@@ -7375,9 +7000,7 @@ def _route_persistent_loads(schedule_args, uniform_chunks, core_chunks, core_row
                 )
         length = schedule_args.storage_length
         if schedule_args.has_cu == 1:
-            length = (
-                schedule_args.cu_seqlens[batch + 1] - schedule_args.cu_seqlens[batch]
-            )
+            length = schedule_args.cu_seqlens[batch + 1] - schedule_args.cu_seqlens[batch]
         chunks = (length + CHUNK_SIZE - 1) // CHUNK_SIZE
         for head in range(schedule_args.value_heads):
             selected_core = 0
@@ -7402,13 +7025,7 @@ def _select_route_from_model(
     remaining_chunks,
 ):
     # 非负成本单位为飞秒，两种时间均乘以 64 后比较。
-    if (
-        staged_peak < 1
-        or total_chunks < 1
-        or total_rows < 1
-        or query_rows < 1
-        or persistent_peak < 1
-    ):
+    if staged_peak < 1 or total_chunks < 1 or total_rows < 1 or query_rows < 1 or persistent_peak < 1:
         return TEMPLATE_STAGED
     parallel_chunks = (total_chunks - 1) // schedule_args.core_num + 1
     head_count = schedule_args.batch * schedule_args.value_heads
@@ -7439,9 +7056,7 @@ def _select_route_from_model(
             quantity = rounds * ROUTE_COST_SCALE
         elif index == 4:
             quantity = query_rows
-        staged = _route_add_cost(
-            staged, schedule_args.route_coefficients[base + index], quantity
-        )
+        staged = _route_add_cost(staged, schedule_args.route_coefficients[base + index], quantity)
         if staged < 0:
             return TEMPLATE_STAGED
     compute = _route_add_cost(
@@ -7464,9 +7079,7 @@ def _select_route_from_model(
             quantity = head_count * ROUTE_COST_SCALE
         elif index == 10:
             quantity = query_rows
-        persistent = _route_add_cost(
-            persistent, schedule_args.route_coefficients[base + index], quantity
-        )
+        persistent = _route_add_cost(persistent, schedule_args.route_coefficients[base + index], quantity)
         if persistent < 0:
             return TEMPLATE_STAGED
     previous_rows = 0
@@ -7481,9 +7094,7 @@ def _select_route_from_model(
                     next_rows = rows
         if next_rows == 0:
             break
-        memory = _route_add_cost(
-            0, schedule_args.route_coefficients[base + 12], active_cores
-        )
+        memory = _route_add_cost(0, schedule_args.route_coefficients[base + 12], active_cores)
         if memory < 0:
             return TEMPLATE_STAGED
         cost = max(schedule_args.route_coefficients[base + 11], memory)
@@ -7494,9 +7105,7 @@ def _select_route_from_model(
     margin = schedule_args.route_coefficients[base + ROUTE_MARGIN_INDEX]
     if margin < 0 or margin >= PARTS_PER_MILLION:
         return TEMPLATE_STAGED
-    required_gain = (staged // PARTS_PER_MILLION) * margin + (
-        staged % PARTS_PER_MILLION
-    ) * margin // PARTS_PER_MILLION
+    required_gain = (staged // PARTS_PER_MILLION) * margin + (staged % PARTS_PER_MILLION) * margin // PARTS_PER_MILLION
     if persistent < staged - required_gain:
         return TEMPLATE_PERSISTENT
     return TEMPLATE_STAGED
@@ -7619,19 +7228,13 @@ def flash_kda_fwd_metadata_kernel(a):
                         evaluate_route = 0
                     else:
                         route_total_chunk_num += batch_chunk_num
-                        route_total_rows = _route_add_cost(
-                            route_total_rows, a.value_heads, valid_seq_len
-                        )
-                        route_query_rows = _route_add_cost(
-                            route_query_rows, a.query_heads, valid_seq_len
-                        )
+                        route_total_rows = _route_add_cost(route_total_rows, a.value_heads, valid_seq_len)
+                        route_query_rows = _route_add_cost(route_query_rows, a.query_heads, valid_seq_len)
                         if route_total_rows < 0 or route_query_rows < 0:
                             evaluate_route = 0
                         # 每个核的成本不超过已检查的总成本。
                         for value_head_idx in range(0, a.value_heads):
-                            cyclic_core = (
-                                batch_idx * a.value_heads + value_head_idx
-                            ) % a.core_num
+                            cyclic_core = (batch_idx * a.value_heads + value_head_idx) % a.core_num
                             route_core_costs[cyclic_core] += current_chunk_num
     if status == STATUS_OK and a.is_packed == 1:
         if a.cu_seqlens[a.batch] != a.storage_length:
@@ -7646,9 +7249,7 @@ def flash_kda_fwd_metadata_kernel(a):
             for core_idx in range(0, a.core_num):
                 if route_core_costs[core_idx] > route_peak_chunk_num:
                     route_peak_chunk_num = route_core_costs[core_idx]
-            persistent_peak = _route_persistent_loads(
-                a, uniform_chunk_num, route_lpt_costs, route_valid_rows
-            )
+            persistent_peak = _route_persistent_loads(a, uniform_chunk_num, route_lpt_costs, route_valid_rows)
             selected_template = _select_route_from_model(
                 a,
                 route_peak_chunk_num,
@@ -7683,9 +7284,7 @@ def flash_kda_fwd_metadata_kernel(a):
             heap_root = a.batch // 2
             while heap_root > 0:
                 heap_root -= 1
-                _chunk_heap_sift_down(
-                    a.cu_seqlens, a.metadata, heap_base, heap_num, heap_root
-                )
+                _chunk_heap_sift_down(a.cu_seqlens, a.metadata, heap_base, heap_num, heap_root)
         task_cursor = task_base
         for scheduled_batch_idx in range(0, a.batch):
             batch_idx = scheduled_batch_idx
@@ -7694,9 +7293,7 @@ def flash_kda_fwd_metadata_kernel(a):
                 heap_num -= 1
                 if heap_num > 0:
                     a.metadata[heap_base] = a.metadata[heap_base + heap_num]
-                    _chunk_heap_sift_down(
-                        a.cu_seqlens, a.metadata, heap_base, heap_num, 0
-                    )
+                    _chunk_heap_sift_down(a.cu_seqlens, a.metadata, heap_base, heap_num, 0)
             storage_batch_idx = batch_idx
             token_start = 0
             valid_seq_len = a.storage_length
@@ -7760,12 +7357,8 @@ def flash_kda_fwd_metadata_kernel(a):
                 chunk_num_by_batch[local_batch_idx] = 0
                 tail_row_num_by_batch[local_batch_idx] = 0
             else:
-                chunk_num_by_batch[local_batch_idx] = (
-                    valid_seq_len + CHUNK_SIZE - 1
-                ) // CHUNK_SIZE
-                tail_row_num_by_batch[local_batch_idx] = (
-                    (valid_seq_len - 1) % CHUNK_SIZE
-                ) + 1
+                chunk_num_by_batch[local_batch_idx] = (valid_seq_len + CHUNK_SIZE - 1) // CHUNK_SIZE
+                tail_row_num_by_batch[local_batch_idx] = ((valid_seq_len - 1) % CHUNK_SIZE) + 1
 
         chunk_start = 0
         while True:
@@ -7773,9 +7366,7 @@ def flash_kda_fwd_metadata_kernel(a):
             for local_batch_idx in range(0, batch_num_in_set):
                 if chunk_num_by_batch[local_batch_idx] > chunk_start:
                     active_local_batch_idx[active_batch_num] = local_batch_idx
-                    remaining_chunk_num[active_batch_num] = (
-                        chunk_num_by_batch[local_batch_idx] - chunk_start
-                    )
+                    remaining_chunk_num[active_batch_num] = chunk_num_by_batch[local_batch_idx] - chunk_start
                     active_batch_num += 1
             if active_batch_num == 0:
                 break
@@ -7800,9 +7391,7 @@ def flash_kda_fwd_metadata_kernel(a):
 
     record_begin = HEADER_WORDS + stage12_round_num + 1
     used_words = (
-        record_begin
-        + ROUND_FIXED_WORDS * stage12_round_num
-        + ROUND_WORDS_PER_BATCH * total_active_batch_entries
+        record_begin + ROUND_FIXED_WORDS * stage12_round_num + ROUND_WORDS_PER_BATCH * total_active_batch_entries
     )
     if used_words > a.metadata_word_capacity:
         a.metadata[HEADER_STATUS] = STATUS_BAD_METADATA_CAPACITY
@@ -7826,12 +7415,8 @@ def flash_kda_fwd_metadata_kernel(a):
                 valid_seq_len = token_end - token_start
             valid_seq_len_by_batch[local_batch_idx] = valid_seq_len
             token_start_by_batch[local_batch_idx] = token_start
-            chunk_num_by_batch[local_batch_idx] = (
-                valid_seq_len + CHUNK_SIZE - 1
-            ) // CHUNK_SIZE
-            tail_row_num_by_batch[local_batch_idx] = (
-                (valid_seq_len - 1) % CHUNK_SIZE
-            ) + 1
+            chunk_num_by_batch[local_batch_idx] = (valid_seq_len + CHUNK_SIZE - 1) // CHUNK_SIZE
+            tail_row_num_by_batch[local_batch_idx] = ((valid_seq_len - 1) % CHUNK_SIZE) + 1
 
         chunk_start = 0
         while True:
@@ -7839,9 +7424,7 @@ def flash_kda_fwd_metadata_kernel(a):
             for local_batch_idx in range(0, batch_num_in_set):
                 if chunk_num_by_batch[local_batch_idx] > chunk_start:
                     active_local_batch_idx[active_batch_num] = local_batch_idx
-                    remaining_chunk_num[active_batch_num] = (
-                        chunk_num_by_batch[local_batch_idx] - chunk_start
-                    )
+                    remaining_chunk_num[active_batch_num] = chunk_num_by_batch[local_batch_idx] - chunk_start
                     active_batch_num += 1
             if active_batch_num == 0:
                 break
@@ -7865,9 +7448,7 @@ def flash_kda_fwd_metadata_kernel(a):
             a.metadata[cursor + 1] = active_batch_num
             cursor += 2
             for active_idx in range(0, active_batch_num):
-                a.metadata[cursor + active_idx] = (
-                    batch_start + active_local_batch_idx[active_idx]
-                )
+                a.metadata[cursor + active_idx] = batch_start + active_local_batch_idx[active_idx]
             cursor += active_batch_num
             for active_idx in range(0, active_batch_num):
                 logical_batch_idx = batch_start + active_local_batch_idx[active_idx]
@@ -7879,17 +7460,13 @@ def flash_kda_fwd_metadata_kernel(a):
             for active_idx in range(0, active_batch_num):
                 local_batch_idx = active_local_batch_idx[active_idx]
                 if a.is_packed == 1:
-                    a.metadata[cursor + active_idx] = token_start_by_batch[
-                        local_batch_idx
-                    ]
+                    a.metadata[cursor + active_idx] = token_start_by_batch[local_batch_idx]
                 else:
                     a.metadata[cursor + active_idx] = 0
             cursor += active_batch_num
             for active_idx in range(0, active_batch_num):
                 local_batch_idx = active_local_batch_idx[active_idx]
-                a.metadata[cursor + active_idx] = valid_seq_len_by_batch[
-                    local_batch_idx
-                ]
+                a.metadata[cursor + active_idx] = valid_seq_len_by_batch[local_batch_idx]
             cursor += active_batch_num
             a.metadata[cursor] = group_num
             cursor += 1
@@ -7918,9 +7495,7 @@ def flash_kda_fwd_metadata_kernel(a):
                             global_chunk_idx + 1 == chunk_num_by_batch[local_batch_idx]
                             and tail_row_num_by_batch[local_batch_idx] < CHUNK_SIZE
                         ):
-                            stage1_cost = _stage1_task_cost(
-                                tail_row_num_by_batch[local_batch_idx]
-                            )
+                            stage1_cost = _stage1_task_cost(tail_row_num_by_batch[local_batch_idx])
                         stage1_task_costs[stage1_task_idx] = stage1_cost
                         stage1_task_idx += 1
             _partition_costs(
@@ -7945,9 +7520,7 @@ def flash_kda_fwd_metadata_kernel(a):
                 candidate_total_cost = 0
                 for active_idx in range(0, active_batch_num):
                     task_cost = (
-                        _stage2_task_cost(
-                            candidate_idx, chunk_num_per_group[active_idx]
-                        )
+                        _stage2_task_cost(candidate_idx, chunk_num_per_group[active_idx])
                         + a.stage2_overhead_ns * chunk_num_per_group[active_idx]
                     )
                     batch_task_num = a.value_heads * candidate_dv_splits_num
@@ -7988,9 +7561,7 @@ def flash_kda_fwd_metadata_kernel(a):
                     selected_total_cost = candidate_total_cost
                     selected_task_num = candidate_task_num
                     for range_idx in range(0, MAX_AIC_CORES * 2):
-                        selected_stage2_core_ranges[range_idx] = (
-                            candidate_stage2_core_ranges[range_idx]
-                        )
+                        selected_stage2_core_ranges[range_idx] = candidate_stage2_core_ranges[range_idx]
 
             for active_idx in range(0, active_batch_num):
                 a.metadata[cursor + active_idx] = selected_dv_splits_num
@@ -8024,10 +7595,7 @@ def _take(words: list[int], cursor: int, count: int) -> tuple[list[int], int]:
 def _decode_ranges(flat_words: list[int]) -> list[tuple[int, int]]:
     if len(flat_words) != MAX_AIC_CORES * 2:
         raise ValueError("core range block must contain 64 words")
-    return [
-        (flat_words[index], flat_words[index + 1])
-        for index in range(0, len(flat_words), 2)
-    ]
+    return [(flat_words[index], flat_words[index + 1]) for index in range(0, len(flat_words), 2)]
 
 
 def _validate_prefix(prefix: list[int], name: str) -> None:
@@ -8104,13 +7672,9 @@ def _decode_round(
     _validate_prefix(stage1_task_prefix, "stage1_task_prefix")
     _validate_prefix(stage2_task_prefix, "stage2_task_prefix")
     for index, chunk_num in enumerate(chunk_num_per_group):
-        if stage1_task_prefix[index + 1] - stage1_task_prefix[index] != (
-            value_heads * chunk_num
-        ):
+        if stage1_task_prefix[index + 1] - stage1_task_prefix[index] != (value_heads * chunk_num):
             raise ValueError("stage1_task_prefix does not match chunk tasks")
-        if stage2_task_prefix[index + 1] - stage2_task_prefix[index] != (
-            value_heads * dv_splits_num[index]
-        ):
+        if stage2_task_prefix[index + 1] - stage2_task_prefix[index] != (value_heads * dv_splits_num[index]):
             raise ValueError("stage2_task_prefix does not match DV tasks")
     if stage1_task_prefix[-1] > WORKSPACE_SLOTS:
         raise ValueError("stage1 task total exceeds workspace slots")
@@ -8186,10 +7750,7 @@ def decode_metadata(raw: Sequence[int]) -> dict[str, object]:
         task_num = words[HEADER_CHUNK_TASK_NUM]
         task_base = HEADER_WORDS + MAX_AIC_CORES
         used_words = task_base + CHUNK_TASK_WORDS * task_num
-        if (
-            header["stage12_round_num"] != 0
-            or task_num != header["batch"] * header["value_heads"]
-        ):
+        if header["stage12_round_num"] != 0 or task_num != header["batch"] * header["value_heads"]:
             raise ValueError("chunk metadata task count does not match its shape")
         if used_words > len(words):
             raise ValueError("chunk metadata tasks are truncated")
@@ -8213,10 +7774,7 @@ def decode_metadata(raw: Sequence[int]) -> dict[str, object]:
                 seen_offsets.add(cursor)
                 batch_idx = words[cursor + CHUNK_TASK_BATCH]
                 head_idx = words[cursor + CHUNK_TASK_VALUE_HEAD]
-                if (
-                    not 0 <= batch_idx < header["batch"]
-                    or not 0 <= head_idx < header["value_heads"]
-                ):
+                if not 0 <= batch_idx < header["batch"] or not 0 <= head_idx < header["value_heads"]:
                     raise ValueError("chunk task batch/head index is out of bounds")
                 if (batch_idx, head_idx) in seen_jobs:
                     raise ValueError("chunk sequence/head task is duplicated")
@@ -8224,11 +7782,7 @@ def decode_metadata(raw: Sequence[int]) -> dict[str, object]:
                 length = words[cursor + CHUNK_TASK_LENGTH]
                 storage_batch = words[cursor + CHUNK_TASK_STORAGE_BATCH]
                 token_start = words[cursor + CHUNK_TASK_TOKEN_START]
-                if (
-                    length <= 0
-                    or token_start < 0
-                    or storage_batch not in (0, batch_idx)
-                ):
+                if length <= 0 or token_start < 0 or storage_batch not in (0, batch_idx):
                     raise ValueError("chunk task has invalid sequence coordinates")
                 tasks.append(
                     dict(
@@ -8399,9 +7953,7 @@ def build_schedule(
     prefix = [0]
     for size in lengths:
         prefix.append(prefix[-1] + size)
-    capacity = metadata_capacity_upper_bound(
-        batch, storage_length, is_packed=layout == "TND", value_heads=nheads_v
-    )
+    capacity = metadata_capacity_upper_bound(batch, storage_length, is_packed=layout == "TND", value_heads=nheads_v)
     short = (
         enable_grad
         and layout == "BNSD"
@@ -8415,9 +7967,7 @@ def build_schedule(
     words = [0] * capacity
     args = SimpleNamespace(
         cu_seqlens=prefix,
-        route_coefficients=_DT_ROUTE_PARAMETERS
-        if device_kind == "DT"
-        else _ROUTE_PARAMETERS,
+        route_coefficients=_DT_ROUTE_PARAMETERS if device_kind == "DT" else _ROUTE_PARAMETERS,
         calibration_enabled=1,
         layout_kind=0 if layout == "BNSD" else 1,
         metadata=words,
@@ -8551,9 +8101,7 @@ def flash_kda_fwd(
                 nheads_v=nv,
                 storage_length=length,
                 layout=layout,
-                lengths=lengths
-                if cu_seqlens is not None or seqused is not None
-                else None,
+                lengths=lengths if cu_seqlens is not None or seqused is not None else None,
                 enable_grad=training,
                 core_num=cores,
                 device_kind="DT" if "DT" in properties.name else "PR",
@@ -8561,20 +8109,14 @@ def flash_kda_fwd(
                 template=native_template,
             )
         except ValueError as error:
-            raise ValueError(
-                f"Flash KDA schedule validation failed: {error}"
-            ) from error
+            raise ValueError(f"Flash KDA schedule validation failed: {error}") from error
         except RuntimeError as error:
-            raise RuntimeError(
-                f"Flash KDA schedule generation failed: {error}"
-            ) from error
+            raise RuntimeError(f"Flash KDA schedule generation failed: {error}") from error
         if not isinstance(schedule_result, tuple) or len(schedule_result) != 2:
             raise RuntimeError("Flash KDA schedule returned an invalid result")
         words, decoded = schedule_result
         if decoded["status"] != STATUS_OK:
-            raise RuntimeError(
-                f"Flash KDA schedule returned status {decoded['status']}"
-            )
+            raise RuntimeError(f"Flash KDA schedule returned status {decoded['status']}")
 
         def allocate(shape, dtype=torch.bfloat16, zero=False):
             element_size = 2 if dtype == torch.bfloat16 or dtype == torch.float16 else 4
@@ -8585,11 +8127,7 @@ def flash_kda_fwd(
             factory = torch.zeros if zero else torch.empty
             return factory(shape, dtype=dtype, device=q.device)
 
-        initial = (
-            initial_state
-            if initial_state is not None
-            else allocate((batch, nv, 128, 128), torch.float32, True)
-        )
+        initial = initial_state if initial_state is not None else allocate((batch, nv, 128, 128), torch.float32, True)
         alpha = A_log if use_gate_in_kernel else None
         bias = dt_bias if use_gate_in_kernel else None
         if alpha is None:
@@ -8605,9 +8143,7 @@ def flash_kda_fwd(
         cache_shape = tuple(v.shape) if save or staged else (1,)
         w, u, kg = [allocate(cache_shape) for _ in range(3)]
         qg, vnew = [allocate(tuple(v.shape) if save else (1,)) for _ in range(2)]
-        out = allocate(
-            tuple(v.shape), zero=not packed and any(n < length for n in lengths)
-        )
+        out = allocate(tuple(v.shape), zero=not packed and any(n < length for n in lengths))
         qs = allocate((WORKSPACE_SLOTS, 64, 128) if staged else (1,))
         gamma = allocate((WORKSPACE_SLOTS, 128) if staged else (1,), torch.float32)
         qn, kn = [allocate(norm_shape + (128,) if norm else (1,)) for _ in range(2)]
@@ -8621,9 +8157,7 @@ def flash_kda_fwd(
         )
         bact = allocate(beta_shape if save_beta else (1,), torch.float32)
         history = allocate(
-            chunk_shape + (nv, 128, 128)
-            if return_intermediate_states or staged
-            else (1,),
+            chunk_shape + (nv, 128, 128) if return_intermediate_states or staged else (1,),
             torch.float32,
         )
         final = allocate((batch, nv, 128, 128), torch.float32)
@@ -8659,9 +8193,7 @@ def flash_kda_fwd(
         ]
         bound = []
         for tensor in tensors:
-            bound.append(
-                tla.from_dlpack(tensor.flatten(), layout_tag=tla.arch.RowMajor)
-            )
+            bound.append(tla.from_dlpack(tensor.flatten(), layout_tag=tla.arch.RowMajor))
         config = (
             batch,
             length,
@@ -8695,14 +8227,8 @@ def flash_kda_fwd(
         with _LOCK:
             binary = _COMPILED.get(key)
             if binary is None:
-                cls = (
-                    PersistentMetadataKernel
-                    if decoded["template"] == "persistent"
-                    else StagedMetadataKernel
-                )
-                binary = tla.compile(
-                    cls(*config, **options), *bound, options="--npu-arch 3510"
-                )
+                cls = PersistentMetadataKernel if decoded["template"] == "persistent" else StagedMetadataKernel
+                binary = tla.compile(cls(*config, **options), *bound, options="--npu-arch 3510")
                 if len(_COMPILED) >= 128:
                     _COMPILED.pop(next(iter(_COMPILED)))
                 _COMPILED[key] = binary

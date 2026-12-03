@@ -108,16 +108,10 @@ def matmul_add_chain_kernel(
         for block_linear in block_range:
             m_tile = block_linear
 
-            gm_q_strip = tla.tile_view(
-                gm_q, tla.make_shape(_tm, k1), tla.make_coord(m_tile, c0)
-            )
+            gm_q_strip = tla.tile_view(gm_q, tla.make_shape(_tm, k1), tla.make_coord(m_tile, c0))
             for n1i in tla.range(c0, n1_count, c1):
-                gm_k_tile = tla.tile_view(
-                    gm_k, tla.make_shape(k1, _tn), tla.make_coord(c0, n1i)
-                )
-                gm_d_tile = tla.tile_view(
-                    gm_wks, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n1i)
-                )
+                gm_k_tile = tla.tile_view(gm_k, tla.make_shape(k1, _tn), tla.make_coord(c0, n1i))
+                gm_d_tile = tla.tile_view(gm_wks, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n1i))
                 l0_c = tla.make_tensor_like(l0c_ptr, gm_d_tile)
 
                 tla.cross_core_wait_flag(aiv_finish, tla.pipes.FIX, aiv_id=0)
@@ -136,12 +130,8 @@ def matmul_add_chain_kernel(
                         tla.make_shape(_tk, _tn),
                         tla.make_coord(k_l1, c0),
                     )
-                    l1_a = tla.make_tensor_like(
-                        l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1
-                    )
-                    l1_b = tla.make_tensor_like(
-                        l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1
-                    )
+                    l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1)
+                    l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1)
                     if l1_buf_idx == c0:
                         mutex_l1a0.lock(pipe=tla.pipes.MTE2)
                     else:
@@ -174,12 +164,8 @@ def matmul_add_chain_kernel(
                             tla.make_shape(_l0_tk, _tn),
                             tla.make_coord(k_l0, c0),
                         )
-                        l0_a = tla.make_tensor_like(
-                            l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0
-                        )
-                        l0_b = tla.make_tensor_like(
-                            l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0
-                        )
+                        l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0)
+                        l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0)
                         if k_l0 == 0:
                             if l1_buf_idx == c0:
                                 mutex_l1a0.lock(pipe=tla.pipes.MTE1)
@@ -257,16 +243,10 @@ def matmul_add_chain_kernel(
             tla.cross_core_wait_flag(v1_published, tla.pipes.MTE2, aiv_id=0)
             tla.cross_core_wait_flag(v1_published, tla.pipes.MTE2, aiv_id=1)
 
-            gm_w_strip = tla.tile_view(
-                gm_wks, tla.make_shape(_tm, n1), tla.make_coord(m_tile, c0)
-            )
+            gm_w_strip = tla.tile_view(gm_wks, tla.make_shape(_tm, n1), tla.make_coord(m_tile, c0))
             for n2i in tla.range(c0, n2_count, c1):
-                gm_v_tile = tla.tile_view(
-                    gm_v, tla.make_shape(n1, _tn), tla.make_coord(c0, n2i)
-                )
-                gm_o_tile = tla.tile_view(
-                    gm_out, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n2i)
-                )
+                gm_v_tile = tla.tile_view(gm_v, tla.make_shape(n1, _tn), tla.make_coord(c0, n2i))
+                gm_o_tile = tla.tile_view(gm_out, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n2i))
                 l0_c2 = tla.make_tensor_like(l0c_ptr, gm_o_tile)
 
                 tla.cross_core_wait_flag(aiv_finish, tla.pipes.FIX, aiv_id=0)
@@ -285,12 +265,8 @@ def matmul_add_chain_kernel(
                         tla.make_shape(_tk, _tn),
                         tla.make_coord(k2_l1, c0),
                     )
-                    l1_a2 = tla.make_tensor_like(
-                        l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a2_l1
-                    )
-                    l1_b2 = tla.make_tensor_like(
-                        l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b2_l1
-                    )
+                    l1_a2 = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a2_l1)
+                    l1_b2 = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b2_l1)
                     if l1_buf_idx == c0:
                         mutex_l1a0.lock(pipe=tla.pipes.MTE2)
                     else:
@@ -323,12 +299,8 @@ def matmul_add_chain_kernel(
                             tla.make_shape(_l0_tk, _tn),
                             tla.make_coord(k2_l0, c0),
                         )
-                        l0_a2 = tla.make_tensor_like(
-                            l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a2_l0
-                        )
-                        l0_b2 = tla.make_tensor_like(
-                            l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b2_l0
-                        )
+                        l0_a2 = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a2_l0)
+                        l0_b2 = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b2_l0)
                         if k2_l0 == 0:
                             if l1_buf_idx == c0:
                                 mutex_l1a0.lock(pipe=tla.pipes.MTE1)
@@ -382,9 +354,7 @@ def matmul_add_chain_kernel(
                         else:
                             unit_flag2 = 0b10
                         init_c2 = True if k2_l1 == 0 and k2_l0 == 0 else False
-                        tla.mmad(
-                            l0_c2, l0_a2, l0_b2, init_c=init_c2, unit_flag=unit_flag2
-                        )
+                        tla.mmad(l0_c2, l0_a2, l0_b2, init_c=init_c2, unit_flag=unit_flag2)
                         if l0_buf_idx == c0:
                             mutex_l0a0.unlock(pipe=tla.pipes.CUBE)
                             mutex_l0b0.unlock(pipe=tla.pipes.CUBE)
@@ -422,12 +392,8 @@ def matmul_add_chain_kernel(
                 tla.cross_core_wait_flag(aic_finish, tla.pipes.MTE2, aiv_id=0)
                 tla.cross_core_wait_flag(aic_finish, tla.pipes.MTE2, aiv_id=1)
 
-                gm_x_tile = tla.tile_view(
-                    gm_x1, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n1i)
-                )
-                gm_d_tile = tla.tile_view(
-                    gm_wks, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n1i)
-                )
+                gm_x_tile = tla.tile_view(gm_x1, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n1i))
+                gm_d_tile = tla.tile_view(gm_wks, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n1i))
                 actual_m = gm_x_tile.origin_shape[0]
                 actual_n = gm_x_tile.origin_shape[1]
                 aiv_m_req = (actual_m + 1) // 2
@@ -473,15 +439,9 @@ def matmul_add_chain_kernel(
                         use_ub_stage1 = ub_stage_idx != c0
                     else:
                         use_ub_stage1 = False
-                    ub_acc = tla.make_tensor(
-                        ub_acc_ptr1 if use_ub_stage1 else ub_acc_ptr0, ub_layout
-                    )
-                    ub_addend = tla.make_tensor(
-                        ub_aux_ptr1 if use_ub_stage1 else ub_aux_ptr0, ub_layout
-                    )
-                    ub_result = tla.make_tensor(
-                        ub_out_ptr1 if use_ub_stage1 else ub_out_ptr0, ub_layout
-                    )
+                    ub_acc = tla.make_tensor(ub_acc_ptr1 if use_ub_stage1 else ub_acc_ptr0, ub_layout)
+                    ub_addend = tla.make_tensor(ub_aux_ptr1 if use_ub_stage1 else ub_aux_ptr0, ub_layout)
+                    ub_result = tla.make_tensor(ub_out_ptr1 if use_ub_stage1 else ub_out_ptr0, ub_layout)
 
                     if use_ub_stage1:
                         mutex_ub_aux1.lock(pipe=tla.pipes.MTE2)
@@ -517,12 +477,8 @@ def matmul_add_chain_kernel(
                                     tla.make_shape(reg_m, SIMD_LANES),
                                     tla.make_coord(row_i, col_j),
                                 )
-                                tail, remaining = tla.update_mask(
-                                    remaining, dtype=dtype_io
-                                )
-                                result_chunk.store(
-                                    c_chunk.load() + addend_chunk.load(), mask=tail
-                                )
+                                tail, remaining = tla.update_mask(remaining, dtype=dtype_io)
+                                result_chunk.store(c_chunk.load() + addend_chunk.load(), mask=tail)
 
                     if use_ub_stage1:
                         mutex_ub_aux1.unlock(pipe=tla.pipes.VECTOR)
@@ -551,12 +507,8 @@ def matmul_add_chain_kernel(
                 tla.cross_core_wait_flag(aic_finish, tla.pipes.MTE2, aiv_id=0)
                 tla.cross_core_wait_flag(aic_finish, tla.pipes.MTE2, aiv_id=1)
 
-                gm_x2_tile = tla.tile_view(
-                    gm_x2, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n2i)
-                )
-                gm_o_tile_v = tla.tile_view(
-                    gm_out, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n2i)
-                )
+                gm_x2_tile = tla.tile_view(gm_x2, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n2i))
+                gm_o_tile_v = tla.tile_view(gm_out, tla.make_shape(_tm, _tn), tla.make_coord(m_tile, n2i))
                 actual2_m = gm_x2_tile.origin_shape[0]
                 actual2_n = gm_x2_tile.origin_shape[1]
                 aiv2_m_req = (actual2_m + 1) // 2
@@ -573,9 +525,7 @@ def matmul_add_chain_kernel(
                 aiv2_m = gm_x2_half.origin_shape[0]
                 aiv2_n = gm_x2_half.origin_shape[1]
 
-                ub2_row_stride = (
-                    (aiv2_n + byte_per_c0 - 1) // byte_per_c0
-                ) * byte_per_c0
+                ub2_row_stride = ((aiv2_n + byte_per_c0 - 1) // byte_per_c0) * byte_per_c0
                 max_rows2 = UB_SLOT_ELEMS // ub2_row_stride
                 if max_rows2 < 1:
                     max_rows2 = 1
@@ -604,15 +554,9 @@ def matmul_add_chain_kernel(
                         use_stage1_p2 = ub_stage_idx != c0
                     else:
                         use_stage1_p2 = False
-                    ub_acc2 = tla.make_tensor(
-                        ub_acc_ptr1 if use_stage1_p2 else ub_acc_ptr0, ub_layout2
-                    )
-                    ub_addend2 = tla.make_tensor(
-                        ub_aux_ptr1 if use_stage1_p2 else ub_aux_ptr0, ub_layout2
-                    )
-                    ub_result2 = tla.make_tensor(
-                        ub_out_ptr1 if use_stage1_p2 else ub_out_ptr0, ub_layout2
-                    )
+                    ub_acc2 = tla.make_tensor(ub_acc_ptr1 if use_stage1_p2 else ub_acc_ptr0, ub_layout2)
+                    ub_addend2 = tla.make_tensor(ub_aux_ptr1 if use_stage1_p2 else ub_aux_ptr0, ub_layout2)
+                    ub_result2 = tla.make_tensor(ub_out_ptr1 if use_stage1_p2 else ub_out_ptr0, ub_layout2)
 
                     if use_stage1_p2:
                         mutex_ub_aux1.lock(pipe=tla.pipes.MTE2)
@@ -648,12 +592,8 @@ def matmul_add_chain_kernel(
                                     tla.make_shape(reg_m, SIMD_LANES),
                                     tla.make_coord(row2_i, col2_j),
                                 )
-                                tail2, remaining2 = tla.update_mask(
-                                    remaining2, dtype=dtype_io
-                                )
-                                result2_chunk.store(
-                                    c2_chunk.load() + addend2_chunk.load(), mask=tail2
-                                )
+                                tail2, remaining2 = tla.update_mask(remaining2, dtype=dtype_io)
+                                result2_chunk.store(c2_chunk.load() + addend2_chunk.load(), mask=tail2)
 
                     if use_stage1_p2:
                         mutex_ub_aux1.unlock(pipe=tla.pipes.VECTOR)
@@ -689,9 +629,7 @@ def _make_tla_tensor(buf):
     if wrapped is None:
         if len(_TENSOR_CACHE) > 4096:
             _TENSOR_CACHE.clear()
-        wrapped = from_dlpack(
-            buf.contiguous(), layout_tag=tla.arch.RowMajor
-        ).mark_layout_dynamic()
+        wrapped = from_dlpack(buf.contiguous(), layout_tag=tla.arch.RowMajor).mark_layout_dynamic()
         _TENSOR_CACHE[key] = wrapped
     return wrapped
 
@@ -734,11 +672,7 @@ def run(q, k, v, x1, x2):
             EVG_UB_STAGES,
             _ub_slot_elems(elem_bytes),
             VECTOR_ELE // elem_bytes,
-            options=(
-                "--npu-arch 3510"
-                " --cce-disable-asc-reserved-ubuf"
-                " --cce-disable-vf-stack-reserved-ubuf"
-            ),
+            options=("--npu-arch 3510 --cce-disable-asc-reserved-ubuf --cce-disable-vf-stack-reserved-ubuf"),
         )
         entry = (artifact, out, wks)
         _COMPILE_CACHE[key] = entry

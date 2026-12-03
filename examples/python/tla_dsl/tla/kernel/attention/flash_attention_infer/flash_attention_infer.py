@@ -42,7 +42,8 @@ def generate_fa_mask(
     kv_lens=None,
 ):
     """逐 batch 生成的 tile mask：seq_q/seq_k 取最大值，变长时按 q_lens/kv_lens
-    以各 batch 自己的 prefix = kv_lens[b] - q_lens[b] 计算，等长输入与旧实现一致。"""
+    以各 batch 自己的 prefix = kv_lens[b] - q_lens[b] 计算，等长输入与旧实现一致。
+    """
     Tq = (seq_q + tile_m - 1) // tile_m
     Tk = (seq_k + tile_n - 1) // tile_n
     Wk = (Tk + 31) // 32
@@ -64,9 +65,7 @@ def generate_fa_mask(
         else:  # causal：chunk-prefill 底对齐，prefix 用本 batch 长度差
             prefix_b = kv_b - q_lens[b]
             # 行右边界(不含): 列 >= maskr 的被遮蔽
-            maskr_1d = (
-                (torch.arange(seq_q) + prefix_b + 1).clamp(max=kv_b).to(torch.int32)
-            )
+            maskr_1d = (torch.arange(seq_q) + prefix_b + 1).clamp(max=kv_b).to(torch.int32)
             dense[b] = torch.arange(seq_k).unsqueeze(0) < maskr_1d.unsqueeze(1)
             tr_max = None
         maskr[b] = maskr_1d
@@ -111,7 +110,7 @@ def get_block_num(block_num: int, device: int = 0, *, kind: str = "mix") -> int:
 def _require_torch_npu(device_id: int) -> Any:
     """检查 torch_npu 依赖"""
     try:
-        import torch_npu
+        import torch_npu  # noqa: F401
     except ImportError as exc:
         raise SystemExit("FA run requires torch_npu.") from exc
     torch.npu.set_device(device_id)
@@ -216,9 +215,7 @@ def _build_inputs(
     """长度规整 → TileMask → TND/BSND 输入构造 → PA cache/块表 → NPU 迁移。"""
     if tile_m != 128 or tile_n != 128:
         # host 按 tile_m/tile_n 生成任务数与掩码，kernel 侧 qBaseTile/kvBaseTile 固定 128
-        raise ValueError(
-            f"tile_m/tile_n 当前仅支持 128（kernel 侧固定），传入 {tile_m}/{tile_n}"
-        )
+        raise ValueError(f"tile_m/tile_n 当前仅支持 128（kernel 侧固定），传入 {tile_m}/{tile_n}")
     is_tnd = input_format == "TND"
     B, H, Hkv, D = batch_size, num_heads, kv_heads, head_dim
     if q_lens_list is None:
@@ -234,9 +231,7 @@ def _build_inputs(
     var_tag = "" if is_uniform else "_var"
     _require_torch_npu(args.device).manual_seed(144)
     device = "npu"
-    display_name = (
-        f"{mask_key}_{input_format}{var_tag}_B{B}_H{H}_D{D}_Sq{max_sq}_Sk{max_kv}"
-    )
+    display_name = f"{mask_key}_{input_format}{var_tag}_B{B}_H{H}_D{D}_Sq{max_sq}_Sk{max_kv}"
     if not is_uniform:
         print(f"  q_lens: {q_lens_list}")
         print(f"  kv_lens: {kv_lens_list_override}")
@@ -293,63 +288,41 @@ def _build_inputs(
         actual_q_vals = [max_sq] * B
         actual_kv_vals = [max_kv] * B
     query_2d = query.reshape(total_q, D).contiguous().to(device)
-    out_buf = torch.full(
-        (total_q, D), getattr(args, "sentinel", -7.0), dtype=op_dtype, device=device
-    )
+    out_buf = torch.full((total_q, D), getattr(args, "sentinel", -7.0), dtype=op_dtype, device=device)
     paged = bool(getattr(args, "paged", False))
     mnb = 0
     if paged:
         # ===== PagedAttention: cache [numBlocks, Hkv, bs, D] + 打乱块表; kernel 物理页寻址 =====
         _bs = tile_n
-        assert int(getattr(args, "blocksize", _bs)) == _bs, (
-            "--blocksize 必须等于 kvBaseTile(tile_n)"
-        )
+        assert int(getattr(args, "blocksize", _bs)) == _bs, "--blocksize 必须等于 kvBaseTile(tile_n)"
         _is_tnd = key.dim() == 3  # TND: (total_k, Hkv, D) vs BSND: (B, max_kv, Hkv, D)
         _hkv = key.shape[1] if _is_tnd else key.shape[2]
-        _cu_k = (
-            cu_seqlens_k.tolist() if (_is_tnd and cu_seqlens_k is not None) else None
-        )
+        _cu_k = cu_seqlens_k.tolist() if (_is_tnd and cu_seqlens_k is not None) else None
         B_tot = len(kv_lens_list_override)
         mnb = (max_kv + _bs - 1) // _bs
         num_blocks = B_tot * mnb
         if getattr(args, "pa_table", "shuffle") == "identity":
-            block_table = (
-                torch.arange(num_blocks, dtype=torch.int32).reshape(B_tot, mnb).clone()
-            )
+            block_table = torch.arange(num_blocks, dtype=torch.int32).reshape(B_tot, mnb).clone()
         else:
             _gtab = torch.Generator().manual_seed(7)
-            block_table = (
-                torch.randperm(num_blocks, generator=_gtab)
-                .reshape(B_tot, mnb)
-                .to(torch.int32)
-            )
+            block_table = torch.randperm(num_blocks, generator=_gtab).reshape(B_tot, mnb).to(torch.int32)
         k_cache = torch.zeros(num_blocks, _hkv, _bs, D, dtype=op_dtype)
         v_cache = torch.zeros_like(k_cache)
         for _b in range(B_tot):
             _sk = int(kv_lens_list_override[_b])
-            _koff = (
-                int(_cu_k[_b]) if _cu_k else 0
-            )  # TND: 该 batch 在扁平张量中的起始偏移
+            _koff = int(_cu_k[_b]) if _cu_k else 0  # TND: 该 batch 在扁平张量中的起始偏移
             # 变长时只填本 batch 有效页：短序列遍历全局 mnb 会得到 hi<lo 的负切片
             _pages = (_sk + _bs - 1) // _bs
             for _i in range(_pages):
                 _lo, _hi = _i * _bs, min((_i + 1) * _bs, _sk)
                 if _is_tnd:
                     # TND: key 是 3D (total_k, Hkv, D), 用偏移切片
-                    k_cache[block_table[_b, _i], :, : _hi - _lo, :] = key[
-                        _koff + _lo : _koff + _hi
-                    ].permute(1, 0, 2)
-                    v_cache[block_table[_b, _i], :, : _hi - _lo, :] = value[
-                        _koff + _lo : _koff + _hi
-                    ].permute(1, 0, 2)
+                    k_cache[block_table[_b, _i], :, : _hi - _lo, :] = key[_koff + _lo : _koff + _hi].permute(1, 0, 2)
+                    v_cache[block_table[_b, _i], :, : _hi - _lo, :] = value[_koff + _lo : _koff + _hi].permute(1, 0, 2)
                 else:
                     # BSND: key 是 4D (B, max_kv, Hkv, D), 按 batch 索引
-                    k_cache[block_table[_b, _i], :, : _hi - _lo, :] = key[
-                        _b, _lo:_hi, :, :
-                    ].permute(1, 0, 2)
-                    v_cache[block_table[_b, _i], :, : _hi - _lo, :] = value[
-                        _b, _lo:_hi, :, :
-                    ].permute(1, 0, 2)
+                    k_cache[block_table[_b, _i], :, : _hi - _lo, :] = key[_b, _lo:_hi, :, :].permute(1, 0, 2)
+                    v_cache[block_table[_b, _i], :, : _hi - _lo, :] = value[_b, _lo:_hi, :, :].permute(1, 0, 2)
         key_2d = k_cache.reshape(-1, D).contiguous().to(device)
         value_2d = v_cache.reshape(-1, D).contiguous().to(device)
     else:
@@ -390,18 +363,14 @@ def _build_inputs(
     )
 
 
-def _compile_launch(
-    args: argparse.Namespace, mask_mode: str, inputs: _FaInputs
-) -> _KernelOutput:
+def _compile_launch(args: argparse.Namespace, mask_mode: str, inputs: _FaInputs) -> _KernelOutput:
     """tiling/DSL 张量组装 → 双 kernel 路由 → 编译执行 + 计时。"""
     device = "npu"
     H, Hkv, D = inputs.H, inputs.Hkv, inputs.D
     tile_m, tile_n = inputs.tile_m, inputs.tile_n
     uniform_q_seqlen = inputs.q_lens_list[0] if inputs.is_uniform else 0
     uniform_kv_seqlen = inputs.kv_lens_list[0] if inputs.is_uniform else 0
-    uniform_tasks_per_batch = (
-        H * ((uniform_q_seqlen + tile_m - 1) // tile_m) if inputs.is_uniform else 0
-    )
+    uniform_tasks_per_batch = H * ((uniform_q_seqlen + tile_m - 1) // tile_m) if inputs.is_uniform else 0
     # tiling: FA 21字段(fa_tiling) + qFormat/kvFormat
     import fa_tiling as _fa_tiling
 
@@ -409,11 +378,7 @@ def _compile_launch(
         batch=len(inputs.kv_lens_list),
         num_heads=H,
         kv_heads=Hkv,
-        q_seqlen_list=list(
-            inputs.q_lens_list
-            if inputs.q_lens_list
-            else [inputs.max_sq] * len(inputs.kv_lens_list)
-        ),
+        q_seqlen_list=list(inputs.q_lens_list if inputs.q_lens_list else [inputs.max_sq] * len(inputs.kv_lens_list)),
         kv_seqlen_list=list(inputs.kv_lens_list),
         head_dim=D,
         q_base_tile=tile_m,
@@ -427,9 +392,7 @@ def _compile_launch(
     tla_query = create_tla_tensor(inputs.query_2d, tla.arch.RowMajor)
     tla_key = create_tla_tensor(inputs.key_2d, tla.arch.RowMajor)
     tla_value = create_tla_tensor(inputs.value_2d, tla.arch.RowMajor)
-    tla_block_table = create_tla_tensor(
-        inputs.block_table.reshape(-1).contiguous().to(device), tla.arch.RowMajor
-    )
+    tla_block_table = create_tla_tensor(inputs.block_table.reshape(-1).contiguous().to(device), tla.arch.RowMajor)
     tla_output = create_tla_tensor(inputs.out_buf, tla.arch.RowMajor)
     tla_tiling_int = create_tla_tensor(
         torch.tensor(tiling_int_list, dtype=torch.int32, device=device),
@@ -452,22 +415,14 @@ def _compile_launch(
         tla.arch.RowMajor,
     )
     tla_tile_compute = create_tla_tensor(
-        inputs.tilemask.tile_compute_bp.contiguous()
-        .to(device)
-        .to(torch.int32)
-        .reshape(-1),
+        inputs.tilemask.tile_compute_bp.contiguous().to(device).to(torch.int32).reshape(-1),
         tla.arch.RowMajor,
     )
     tla_fine_mask = create_tla_tensor(
-        inputs.tilemask.fine_mask_bp.contiguous()
-        .to(device)
-        .to(torch.int32)
-        .reshape(-1),
+        inputs.tilemask.fine_mask_bp.contiguous().to(device).to(torch.int32).reshape(-1),
         tla.arch.RowMajor,
     )
-    tla_maskr = create_tla_tensor(
-        inputs.tilemask.maskr.contiguous().to(device).reshape(-1), tla.arch.RowMajor
-    )
+    tla_maskr = create_tla_tensor(inputs.tilemask.maskr.contiguous().to(device).reshape(-1), tla.arch.RowMajor)
 
     # 双 kernel 路由：causal → mask kernel（含 TileMask）；none → nomask kernel（无 TileMask 入参）
     _constexpr_tail = (
@@ -591,9 +546,7 @@ def _fa_style_bm(query, key, value, scale, kv_lens_per_batch, custom_mask=None):
     return out
 
 
-def compute_golden_torch_tnd(
-    query, key, value, scale, cu_seqlens_q=None, cu_seqlens_k=None, custom_mask=None
-):
+def compute_golden_torch_tnd(query, key, value, scale, cu_seqlens_q=None, cu_seqlens_k=None, custom_mask=None):
     """TND 变长格式 golden: 逐 batch 切片, f32 全量 attention."""
     T_q, H_q, D = query.shape
     T_k, H_kv, _ = key.shape
@@ -614,9 +567,7 @@ def compute_golden_torch_tnd(
         qs, qe = int(cu_seqlens_q[i]), int(cu_seqlens_q[i + 1])
         ks, ke = int(cu_seqlens_k[i]), int(cu_seqlens_k[i + 1])
         if custom_mask is not None:
-            local = custom_mask[i, : qe - qs, : ke - ks].to(
-                dtype=torch.bool, device=query.device
-            )
+            local = custom_mask[i, : qe - qs, : ke - ks].to(dtype=torch.bool, device=query.device)
             tnd_mask[qs:qe, ks:ke] = local
         else:
             tnd_mask[qs:qe, ks:ke] = False
@@ -626,9 +577,7 @@ def compute_golden_torch_tnd(
     probs = torch.exp(scores - row_max)
     probs = torch.where(torch.isfinite(scores), probs, torch.zeros_like(probs))
     denom = probs.sum(dim=-1, keepdim=True)
-    attn = torch.where(
-        denom > 0, probs / denom.clamp_min(1e-30), torch.zeros_like(probs)
-    )
+    attn = torch.where(denom > 0, probs / denom.clamp_min(1e-30), torch.zeros_like(probs))
     out = torch.matmul(attn, v_hnd)
     return out.permute(1, 0, 2).contiguous().to(dtype=query.dtype)
 
@@ -662,15 +611,11 @@ def compute_golden_torch_bsnd(
             m = custom_mask[b, :Sq, :kv_b].to(dtype=torch.bool, device=query.device)
             scores = scores.masked_fill(m.unsqueeze(0), float("-inf"))
         row_max = scores.max(dim=-1, keepdim=True).values
-        row_max = torch.where(
-            torch.isfinite(row_max), row_max, torch.zeros_like(row_max)
-        )
+        row_max = torch.where(torch.isfinite(row_max), row_max, torch.zeros_like(row_max))
         probs = torch.exp(scores - row_max)
         probs = torch.where(torch.isfinite(scores), probs, torch.zeros_like(probs))
         denom = probs.sum(dim=-1, keepdim=True)
-        attn = torch.where(
-            denom > 0, probs / denom.clamp_min(1e-30), torch.zeros_like(probs)
-        )
+        attn = torch.where(denom > 0, probs / denom.clamp_min(1e-30), torch.zeros_like(probs))
         o_hnd = torch.matmul(attn, v_hnd)
         out[b] = o_hnd.permute(1, 0, 2).to(query.dtype)
     return out
@@ -701,22 +646,15 @@ def can_implement(args: argparse.Namespace) -> tuple[Status, list[str]]:
         if not cond:
             reasons.append(msg)
 
-    _check(
-        args.dtype in ("fp16", "bf16"), f"dtype 仅支持 fp16/bf16，当前 {args.dtype!r}"
-    )
-    _check(
-        args.mask in ("none", "causal"), f"mask 仅支持 none/causal，当前 {args.mask!r}"
-    )
-    _check(
-        args.format in ("BSND", "TND"), f"format 仅支持 BSND/TND，当前 {args.format!r}"
-    )
+    _check(args.dtype in ("fp16", "bf16"), f"dtype 仅支持 fp16/bf16，当前 {args.dtype!r}")
+    _check(args.mask in ("none", "causal"), f"mask 仅支持 none/causal，当前 {args.mask!r}")
+    _check(args.format in ("BSND", "TND"), f"format 仅支持 BSND/TND，当前 {args.format!r}")
     for name in ("batch", "headnum", "kvheadnum", "qseqlen", "kvseqlen"):
         val = int(getattr(args, name))
         _check(val >= 1, f"--{name} 须为正整数，当前 {val}")
     _check(
         args.kvheadnum > 0 and args.headnum % args.kvheadnum == 0,
-        f"GQA 约束：headnum({args.headnum}) 须被 kvheadnum({args.kvheadnum}) 整除"
-        "（kvheadnum<=0 已由正整数检查记录）",
+        f"GQA 约束：headnum({args.headnum}) 须被 kvheadnum({args.kvheadnum}) 整除（kvheadnum<=0 已由正整数检查记录）",
     )
     _check(args.head_dim == 128, f"head_dim 固定为 128，当前 {args.head_dim}")
     if args.mask == "causal":
@@ -738,8 +676,7 @@ def can_implement(args: argparse.Namespace) -> tuple[Status, list[str]]:
     if bool(getattr(args, "varlen", False)):
         _check(
             args.format == "TND",
-            "varlen 约束：变长仅支持 TND 布局（BSND 为定长语义），当前 format="
-            f"{args.format!r}",
+            f"varlen 约束：变长仅支持 TND 布局（BSND 为定长语义），当前 format={args.format!r}",
         )
         _check(
             args.qseqlen >= 1 and args.kvseqlen >= 1,
@@ -775,14 +712,8 @@ def run(args: argparse.Namespace) -> RunResult:
     if bool(getattr(args, "varlen", False)):
         # 以传入 seqlen 为区间上限逐 batch 随机采样；causal 逐 batch 保 q<=kv
         _gen = torch.Generator().manual_seed(144)
-        kv_lens_list = torch.randint(
-            1, args.kvseqlen + 1, (args.batch,), generator=_gen
-        ).tolist()
-        q_hi = (
-            [min(args.qseqlen, kv) for kv in kv_lens_list]
-            if args.mask == "causal"
-            else [args.qseqlen] * args.batch
-        )
+        kv_lens_list = torch.randint(1, args.kvseqlen + 1, (args.batch,), generator=_gen).tolist()
+        q_hi = [min(args.qseqlen, kv) for kv in kv_lens_list] if args.mask == "causal" else [args.qseqlen] * args.batch
 
         def rand_q_len(hi: int) -> int:
             return int(torch.randint(1, hi + 1, (1,), generator=_gen))
@@ -807,14 +738,10 @@ def run(args: argparse.Namespace) -> RunResult:
     return _validate_kernel_output(args, ko)
 
 
-def run_debug(
-    args: argparse.Namespace, mask_mode: str, mask_key: str, **kwargs
-) -> RunResult:
+def run_debug(args: argparse.Namespace, mask_mode: str, mask_key: str, **kwargs) -> RunResult:
     """调试入口：自定义 tile、变长序列等参数，走同一条 build→launch→validate 编排。"""
     input_format = kwargs.pop("input_format", "BSND")
-    inputs = _build_inputs(
-        args, mask_mode, mask_key, input_format=input_format, **kwargs
-    )
+    inputs = _build_inputs(args, mask_mode, mask_key, input_format=input_format, **kwargs)
     ko = _compile_launch(args, mask_mode, inputs)
     return _validate_kernel_output(args, ko, mask_mode=mask_mode)
 
@@ -887,11 +814,7 @@ def prepare_cpu_golden_input(
     visible = torch.zeros((batch, max_sq, max_kv), dtype=torch.bool)
     for b in range(batch):
         # 变长时 prefix 用本 batch 长度差（与 generate_fa_mask 一致）
-        prefix_b = (
-            ko.kv_lens_list[b] - ko.q_lens_list[b]
-            if mask_mode == "causal"
-            else ko.kv_lens_list[b]
-        )
+        prefix_b = ko.kv_lens_list[b] - ko.q_lens_list[b] if mask_mode == "causal" else ko.kv_lens_list[b]
         visible[b] = cols.unsqueeze(0) <= rows.unsqueeze(1) + prefix_b
     return GoldenInput(
         mask=~visible,  # True表示屏蔽
@@ -932,11 +855,7 @@ def compute_reference_tnd(ko: _KernelOutput, inputs: GoldenInput) -> torch.Tenso
     """逐batch将TND适配为BSND，计算分块参考并按原顺序拼接"""
     ref_parts = []
     cu_q = ko.cu_seqlens_q.tolist() if ko.cu_seqlens_q is not None else [0, ko.total_q]
-    cu_k = (
-        ko.cu_seqlens_k.tolist()
-        if ko.cu_seqlens_k is not None
-        else [0, ko.key.shape[0]]
-    )
+    cu_k = ko.cu_seqlens_k.tolist() if ko.cu_seqlens_k is not None else [0, ko.key.shape[0]]
     for bi in range(len(cu_q) - 1):
         qs, qe = int(cu_q[bi]), int(cu_q[bi + 1])
         ks, ke = int(cu_k[bi]), int(cu_k[bi + 1])
@@ -945,14 +864,8 @@ def compute_reference_tnd(ko: _KernelOutput, inputs: GoldenInput) -> torch.Tenso
         q_b = ko.query[qs:qe].unsqueeze(0)  # (1, sq, H, D)
         k_b = ko.key[ks:ke].unsqueeze(0)
         v_b = ko.value[ks:ke].unsqueeze(0)
-        m_b = (
-            inputs.mask[bi : bi + 1, : qe - qs, : ke - ks]
-            if inputs.mask is not None
-            else None
-        )
-        ref_b = _fa_style_bm(
-            q_b, k_b, v_b, inputs.scale, kv_lens_per_batch=[ke - ks], custom_mask=m_b
-        )
+        m_b = inputs.mask[bi : bi + 1, : qe - qs, : ke - ks] if inputs.mask is not None else None
+        ref_b = _fa_style_bm(q_b, k_b, v_b, inputs.scale, kv_lens_per_batch=[ke - ks], custom_mask=m_b)
         ref_parts.append(ref_b.reshape(-1, ko.D))
     return torch.cat(ref_parts, dim=0).cpu().float()
 

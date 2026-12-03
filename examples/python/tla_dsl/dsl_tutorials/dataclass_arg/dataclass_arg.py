@@ -82,12 +82,8 @@ def run(args: argparse.Namespace) -> int:
     out_float = torch.zeros(1, dtype=torch.float32, device=device)
     out_tiling_float = torch.zeros(1, dtype=torch.float32, device=device)
     out_int_tensor = tla.from_dlpack(out_int.contiguous(), layout_tag=tla.arch.RowMajor)
-    out_float_tensor = tla.from_dlpack(
-        out_float.contiguous(), layout_tag=tla.arch.RowMajor
-    )
-    tiling_out_float_tensor = tla.from_dlpack(
-        out_tiling_float.contiguous(), layout_tag=tla.arch.RowMajor
-    )
+    out_float_tensor = tla.from_dlpack(out_float.contiguous(), layout_tag=tla.arch.RowMajor)
+    tiling_out_float_tensor = tla.from_dlpack(out_tiling_float.contiguous(), layout_tag=tla.arch.RowMajor)
     tiling = TilingData(
         static_tile_m=STATIC_TILE_M,
         static_tile_n=STATIC_TILE_N,
@@ -110,11 +106,7 @@ def run(args: argparse.Namespace) -> int:
     actual_int = int(out_int.cpu().item())
     actual_float = float(out_float.cpu().item())
     actual_float_squre = float(out_tiling_float.cpu().item())
-    if (
-        actual_int != INT_VALUE
-        or actual_float != FLOAT_VALUE
-        or actual_float_squre != FLOAT_VALUE**2
-    ):
+    if actual_int != INT_VALUE or actual_float != FLOAT_VALUE or actual_float_squre != FLOAT_VALUE**2:
         print(
             "dataclass_arg_ok=False "
             f"expected=({INT_VALUE}, {FLOAT_VALUE}, {FLOAT_VALUE**2}) "
@@ -129,9 +121,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Run a minimal dataclass-argument kernel."
-    )
+    parser = argparse.ArgumentParser(description="Run a minimal dataclass-argument kernel.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--force-recompile", action="store_true")
     return run(parser.parse_args())

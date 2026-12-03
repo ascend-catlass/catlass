@@ -34,9 +34,7 @@ def mixed_scalar(dynamic: tla.Tensor, scale, bias: tla.Tensor, output: tla.Tenso
 
 
 @tla.kernel
-def multiple(
-    first: tla.Tensor, second: tla.Tensor, bias: tla.Tensor, output: tla.Tensor
-):
+def multiple(first: tla.Tensor, second: tla.Tensor, bias: tla.Tensor, output: tla.Tensor):
     left = first[3]
     right = second[7]
     output[0] = left + left - right - right - right + bias[5]
@@ -81,16 +79,12 @@ def run(args: argparse.Namespace) -> int:
                 compiled(*values, block_num=1)
                 torch.npu.synchronize()
                 actual = output[0].item()
-                assert actual == expected, (
-                    f"{case} repeat {repeat}: expected {expected}, got {actual}"
-                )
+                assert actual == expected, f"{case} repeat {repeat}: expected {expected}, got {actual}"
                 assert torch.count_nonzero(output[1:]).item() == 0, (
                     f"{case} repeat {repeat}: unexpected writes outside output[0]"
                 )
             recompiled = tla.compile(kernel, *values, options="--npu-arch 3510")
-            assert recompiled.cache_key == compiled.cache_key, (
-                f"{case}: cache key changed"
-            )
+            assert recompiled.cache_key == compiled.cache_key, f"{case}: cache key changed"
             replacement = bias + 4
             rebound = list(values)
             rebound[bias_index] = from_dlpack(replacement, layout_tag=tla.arch.RowMajor)
@@ -99,22 +93,15 @@ def run(args: argparse.Namespace) -> int:
             torch.npu.synchronize()
             actual = output[0].item()
             expected_rebound = expected + bias_coefficient * 4
-            assert actual == expected_rebound, (
-                f"{case} rebind: expected {expected_rebound}, got {actual}"
-            )
-            assert torch.count_nonzero(output[1:]).item() == 0, (
-                f"{case} rebind: unexpected writes outside output[0]"
-            )
+            assert actual == expected_rebound, f"{case} rebind: expected {expected_rebound}, got {actual}"
+            assert torch.count_nonzero(output[1:]).item() == 0, f"{case} rebind: unexpected writes outside output[0]"
             print(
                 f"PASS {dtype} {kernel.__name__}: repeat, key stability, rebind",
                 flush=True,
             )
         multidim_bias = torch.arange(15, dtype=dtype, device=device).reshape(3, 5)
         result = torch.zeros_like(multidim_bias)
-        bm, om = [
-            from_dlpack(t, layout_tag=tla.arch.RowMajor)
-            for t in (multidim_bias, result)
-        ]
+        bm, om = [from_dlpack(t, layout_tag=tla.arch.RowMajor) for t in (multidim_bias, result)]
         compiled = tla.compile(rank2, td, bm, om, options="--npu-arch 3510")
         expected = torch.zeros_like(result)
         expected[1, 2] = source[3] * 2 - multidim_bias[1, 2]
@@ -129,9 +116,7 @@ def run(args: argparse.Namespace) -> int:
                 atol=0,
                 msg=lambda detail: f"rank2/{dtype} repeat {repeat}: {detail}",
             )
-        print(
-            f"PASS {dtype} rank2: nonzero index, multidimensional strides", flush=True
-        )
+        print(f"PASS {dtype} rank2: nonzero index, multidimensional strides", flush=True)
     return 0
 
 

@@ -115,9 +115,7 @@ def _copy_kv_pair(stage, key, key_rope, first_row, row_gap, pair_index):
         _kv_pair_source(key, first_row, row_gap, DIM_NOPE),
     )
     tla.copy(
-        tla.get_tile(
-            stage, tla.make_coord(row0, DIM_NOPE), tla.make_shape(2, DIM_ROPE)
-        ),
+        tla.get_tile(stage, tla.make_coord(row0, DIM_NOPE), tla.make_shape(2, DIM_ROPE)),
         _kv_pair_source(key_rope, first_row, row_gap, DIM_ROPE),
     )
 
@@ -176,18 +174,14 @@ def _ub_tensor(shape, dtype):
     if len(shape) == 1:
         layout = tla.make_layout(tla.make_shape(shape[0]), tla.make_stride(1))
     else:
-        layout = tla.make_layout(
-            tla.make_shape(shape[0], shape[1]), tla.make_stride(shape[1], 1)
-        )
+        layout = tla.make_layout(tla.make_shape(shape[0], shape[1]), tla.make_stride(shape[1], 1))
     return tla.make_tensor(ptr, layout)
 
 
 def _ub_nz_tensor(shape, dtype):
     """Allocate a UB tile with the NZ fractal physical layout."""
     ptr = tla.allocate(shape, dtype, tla.AddressSpace.ub, 32)
-    layout = tla.make_layout_with_tag(
-        (shape[0], shape[1]), dtype, layoutTag=tla.arch.nZ
-    )
+    layout = tla.make_layout_with_tag((shape[0], shape[1]), dtype, layoutTag=tla.arch.nZ)
     return tla.make_tensor(ptr, layout)
 
 
@@ -364,7 +358,6 @@ class _StableOnlineSoftmaxVector:
         sum_base = self.state_base(self.sm_sum_tb, m_axis_triple)
 
         p_ub = self.p_slot(p_slot)
-        tile_n = self.tile_n
         # 布局常量：16×16 分形，带内 256 元素。
         m0, s_m1, s_m0 = 16, 256, 16
         block_stride = self.p_block_stride
@@ -378,9 +371,7 @@ class _StableOnlineSoftmaxVector:
             for row in tla.range(rows):  # 运行期行循环
                 full, _ = tla.update_mask(VL_T, dtype=tla.Float32)
                 half0_mask, _ = tla.update_mask(actual_n, dtype=tla.Float32)
-                half1_mask, _ = tla.update_mask(
-                    _clamp_nonneg(actual_n - VL_T), dtype=tla.Float32
-                )
+                half1_mask, _ = tla.update_mask(_clamp_nonneg(actual_n - VL_T), dtype=tla.Float32)
                 pass_a_row(
                     qk_ch,
                     scale,
@@ -423,7 +414,6 @@ class _StableOnlineSoftmaxVector:
         sm_exp = self.state_slot(self.sm_exp_tb, tile_triple)
 
         p_ub = self.p_slot(p_slot)
-        tile_n = self.tile_n
         # 布局常量：16×16 分形，带内 256 元素。
         m0, s_m1, s_m0 = 16, 256, 16
         block_stride = self.p_block_stride
@@ -437,9 +427,7 @@ class _StableOnlineSoftmaxVector:
             for row in tla.range(rows):  # 运行期行循环
                 full, _ = tla.update_mask(VL_T, dtype=tla.Float32)
                 half0_mask, _ = tla.update_mask(actual_n, dtype=tla.Float32)
-                half1_mask, _ = tla.update_mask(
-                    _clamp_nonneg(actual_n - VL_T), dtype=tla.Float32
-                )
+                half1_mask, _ = tla.update_mask(_clamp_nonneg(actual_n - VL_T), dtype=tla.Float32)
                 pass_a_row(
                     qk_ch,
                     scale,
@@ -458,14 +446,10 @@ class _StableOnlineSoftmaxVector:
             rowmask, _ = tla.update_mask(rows, dtype=tla.Float32)
             nm = tla.max(
                 tla.tile_view(sm_max, tla.make_shape(rows), tla.make_coord(0)).load(),
-                tla.tile_view(
-                    self.tmp_new_max, tla.make_shape(rows), tla.make_coord(0)
-                ).load(),
+                tla.tile_view(self.tmp_new_max, tla.make_shape(rows), tla.make_coord(0)).load(),
                 mask=rowmask,
             )
-            tla.tile_view(
-                self.tmp_new_max, tla.make_shape(rows), tla.make_coord(0)
-            ).store(nm, mask=rowmask)
+            tla.tile_view(self.tmp_new_max, tla.make_shape(rows), tla.make_coord(0)).store(nm, mask=rowmask)
         with tla.vec.func(mode="simd"):
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             rowmask, _ = tla.update_mask(rows, dtype=tla.Float32)
@@ -548,18 +532,12 @@ class _StableOnlineSoftmaxVector:
             tla.make_shape(self.tile_vec_m, tile_d),
             tla.make_coord(0, 0),
         )
-        pv = tla.tile_view(
-            pv_ch, tla.make_shape(self.tile_vec_m, tile_d), tla.make_coord(0, 0)
-        )
+        pv = tla.tile_view(pv_ch, tla.make_shape(self.tile_vec_m, tile_d), tla.make_coord(0, 0))
         with tla.vec.func(mode="simd"):
             # 行循环保留为运行期循环（`for (i<32)`），列方向由 extern 内展开。
             for row in tla.range(self.tile_vec_m):
-                exp_b = tla.tile_view(
-                    sm_exp_buf, tla.make_shape(1), tla.make_coord(row)
-                ).load(
-                    tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
+                exp_b = tla.tile_view(sm_exp_buf, tla.make_shape(1), tla.make_coord(row)).load(
+                    tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 )
                 # 整行交给 extern，内部每 64 lane 一条 `asc_madd`（单次舍入），
                 # 替代 `tla.mul` + `tla.add` 两条。res_o/pv 的视图 coord 为 (0,0)，
@@ -617,9 +595,7 @@ class _StableOnlineSoftmaxVector:
             rsum = tla.add(ve, vo, mask=full).reduce(tla.ReductionOp.ADD, mask=ve_mask)
             tla.tile_view(sum_base, tla.make_shape(1), tla.make_coord(row)).store(
                 rsum,
-                params=tla.params.NormalStoreParams(
-                    store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32
-                ),
+                params=tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32),
             )
         tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
@@ -667,26 +643,14 @@ class _StableOnlineSoftmaxVector:
         """Online-softmax running-state update."""
         rows = self.tile_vec_m
         old_max = tla.tile_view(sm_max, tla.make_shape(rows), tla.make_coord(0)).load()
-        new_max = tla.tile_view(
-            self.tmp_new_max, tla.make_shape(rows), tla.make_coord(0)
-        ).load()
-        se = tla.exp(
-            tla.sub(old_max, new_max, mask=rowmask), mask=rowmask
-        )  # exp(old-new)
-        tla.tile_view(sm_exp, tla.make_shape(rows), tla.make_coord(0)).store(
-            se, mask=rowmask
-        )
-        tla.tile_view(sm_max, tla.make_shape(rows), tla.make_coord(0)).store(
-            new_max, mask=rowmask
-        )
+        new_max = tla.tile_view(self.tmp_new_max, tla.make_shape(rows), tla.make_coord(0)).load()
+        se = tla.exp(tla.sub(old_max, new_max, mask=rowmask), mask=rowmask)  # exp(old-new)
+        tla.tile_view(sm_exp, tla.make_shape(rows), tla.make_coord(0)).store(se, mask=rowmask)
+        tla.tile_view(sm_max, tla.make_shape(rows), tla.make_coord(0)).store(new_max, mask=rowmask)
         old_sum = tla.tile_view(sm_sum, tla.make_shape(rows), tla.make_coord(0)).load()
-        new_sum = tla.tile_view(
-            self.tmp_sum, tla.make_shape(rows), tla.make_coord(0)
-        ).load()
+        new_sum = tla.tile_view(self.tmp_sum, tla.make_shape(rows), tla.make_coord(0)).load()
         ss = tla.add(tla.mul(old_sum, se, mask=rowmask), new_sum, mask=rowmask)
-        tla.tile_view(sm_sum, tla.make_shape(rows), tla.make_coord(0)).store(
-            ss, mask=rowmask
-        )
+        tla.tile_view(sm_sum, tla.make_shape(rows), tla.make_coord(0)).store(ss, mask=rowmask)
 
 
 # ---------------------------------------------------------------------------------------------
@@ -697,9 +661,7 @@ class _SFAOnlineSoftmaxVector(_StableOnlineSoftmaxVector):
 
     # --- finish_o_cast：输出归一化与类型转换 ----------------------------------------------
     @tla.jit
-    def finish_o_cast(
-        self, pv_ch, sm_sum_buf, output_heads, output_head, sm_exp_buf=None
-    ):
+    def finish_o_cast(self, pv_ch, sm_sum_buf, output_heads, output_head, sm_exp_buf=None):
         """Normalize the final PV result and cast it to the output type."""
         tile_d = self.tile_d
         res_o = tla.tile_view(
@@ -707,12 +669,8 @@ class _SFAOnlineSoftmaxVector(_StableOnlineSoftmaxVector):
             tla.make_shape(self.tile_vec_m, tile_d),
             tla.make_coord(0, 0),
         )
-        pv = tla.tile_view(
-            pv_ch, tla.make_shape(self.tile_vec_m, tile_d), tla.make_coord(0, 0)
-        )
-        o_ub = tla.tile_view(
-            self.o_ub, tla.make_shape(self.tile_vec_m, tile_d), tla.make_coord(0, 0)
-        )
+        pv = tla.tile_view(pv_ch, tla.make_shape(self.tile_vec_m, tile_d), tla.make_coord(0, 0))
+        o_ub = tla.tile_view(self.o_ub, tla.make_shape(self.tile_vec_m, tile_d), tla.make_coord(0, 0))
         # V 写 o_ub、MTE3 随后读它搬 GM；锁句柄先提为局部名。
         mtx_o = self.mtx_o
         # heads<32 的档位用运行期行循环截断；其余档位保留静态满行循环。
@@ -734,23 +692,15 @@ class _SFAOnlineSoftmaxVector(_StableOnlineSoftmaxVector):
                 zero = tla.full(0.0, tla.Float32, mask=full)
                 one = tla.full(1.0, tla.Float32, mask=full)
                 for row in tla.range(nrows):  # 只跑本 AIV 的有效 head 行
-                    sum_b = tla.tile_view(
-                        sm_sum_buf, tla.make_shape(1), tla.make_coord(row)
-                    ).load(
-                        tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
+                    sum_b = tla.tile_view(sm_sum_buf, tla.make_shape(1), tla.make_coord(row)).load(
+                        tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                     )
                     is_zero = tla.cmp(sum_b, 0.0, "eq", mask=full)
                     # vselect(one, sum_b, cond_mask=is_zero)：cond 为真取第一操作数
                     safe_sum = tla.where(is_zero, one, sum_b)
                     if tla.const_expr(sm_exp_buf is not None):
-                        exp_b = tla.tile_view(
-                            sm_exp_buf, tla.make_shape(1), tla.make_coord(row)
-                        ).load(
-                            tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
+                        exp_b = tla.tile_view(sm_exp_buf, tla.make_shape(1), tla.make_coord(row)).load(
+                            tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                         )
                     for col in tla.range_constexpr(0, tile_d, 2 * VL_T):
                         # 逐 64 列 `vload` + `vstore_pack(b32_to_b16)` 的落位等价物：
@@ -759,23 +709,15 @@ class _SFAOnlineSoftmaxVector(_StableOnlineSoftmaxVector):
                         # 跨度的偶数位/奇数位两半，再用 ZERO/ONE 各自归位后合并
                         # （与 `_softmax_fold_row` 的 p_ub 打包同一形态）。
                         cur_e, cur_o = _vec_view(pv, row, col, VL_T).load(
-                            tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                            )
+                            tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32)
                         )
                         if tla.const_expr(sm_exp_buf is not None):
                             pre_e, pre_o = _vec_view(res_o, row, col, VL_T).load(
-                                tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                                )
+                                tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32)
                             )
                             # vmadd(pre, exp_b, cur) = pre * exp_b + cur
-                            cur_e = tla.add(
-                                tla.mul(pre_e, exp_b, mask=full), cur_e, mask=full
-                            )
-                            cur_o = tla.add(
-                                tla.mul(pre_o, exp_b, mask=full), cur_o, mask=full
-                            )
+                            cur_e = tla.add(tla.mul(pre_e, exp_b, mask=full), cur_e, mask=full)
+                            cur_o = tla.add(tla.mul(pre_o, exp_b, mask=full), cur_o, mask=full)
                         val_e = tla.div(cur_e, safe_sum, mask=full)
                         val_e = tla.where(is_zero, zero, val_e)
                         lo = val_e.to(self.dtype_16, params=_CAST_EVEN, mask=full)
@@ -800,23 +742,15 @@ class _SFAOnlineSoftmaxVector(_StableOnlineSoftmaxVector):
                 zero = tla.full(0.0, tla.Float32, mask=full)
                 one = tla.full(1.0, tla.Float32, mask=full)
                 for row in tla.range(self.tile_vec_m):  # 静态满行循环
-                    sum_b = tla.tile_view(
-                        sm_sum_buf, tla.make_shape(1), tla.make_coord(row)
-                    ).load(
-                        tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
+                    sum_b = tla.tile_view(sm_sum_buf, tla.make_shape(1), tla.make_coord(row)).load(
+                        tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                     )
                     is_zero = tla.cmp(sum_b, 0.0, "eq", mask=full)
                     # vselect(one, sum_b, cond_mask=is_zero)：cond 为真取第一操作数
                     safe_sum = tla.where(is_zero, one, sum_b)
                     if tla.const_expr(sm_exp_buf is not None):
-                        exp_b = tla.tile_view(
-                            sm_exp_buf, tla.make_shape(1), tla.make_coord(row)
-                        ).load(
-                            tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
+                        exp_b = tla.tile_view(sm_exp_buf, tla.make_shape(1), tla.make_coord(row)).load(
+                            tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                         )
                     for col in tla.range_constexpr(0, tile_d, 2 * VL_T):
                         # 逐 64 列 `vload` + `vstore_pack(b32_to_b16)` 的落位等价物：
@@ -825,23 +759,15 @@ class _SFAOnlineSoftmaxVector(_StableOnlineSoftmaxVector):
                         # 跨度的偶数位/奇数位两半，再用 ZERO/ONE 各自归位后合并
                         # （与 `_softmax_fold_row` 的 p_ub 打包同一形态）。
                         cur_e, cur_o = _vec_view(pv, row, col, VL_T).load(
-                            tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                            )
+                            tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32)
                         )
                         if tla.const_expr(sm_exp_buf is not None):
                             pre_e, pre_o = _vec_view(res_o, row, col, VL_T).load(
-                                tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                                )
+                                tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32)
                             )
                             # vmadd(pre, exp_b, cur) = pre * exp_b + cur
-                            cur_e = tla.add(
-                                tla.mul(pre_e, exp_b, mask=full), cur_e, mask=full
-                            )
-                            cur_o = tla.add(
-                                tla.mul(pre_o, exp_b, mask=full), cur_o, mask=full
-                            )
+                            cur_e = tla.add(tla.mul(pre_e, exp_b, mask=full), cur_e, mask=full)
+                            cur_o = tla.add(tla.mul(pre_o, exp_b, mask=full), cur_o, mask=full)
                         val_e = tla.div(cur_e, safe_sum, mask=full)
                         val_e = tla.where(is_zero, zero, val_e)
                         lo = val_e.to(self.dtype_16, params=_CAST_EVEN, mask=full)
@@ -910,7 +836,7 @@ class _SFAOnlineSoftmaxVector(_StableOnlineSoftmaxVector):
         full_mask,
     ):
         """Scale one score row and reduce the tail-safe running max."""
-        base = row * row_stride
+        row * row_stride
         v0 = tla.mul(_vec_view(qk_ch, row, 0, VL_T).load(), scale, mask=half0_mask)
         v1 = tla.mul(
             _vec_view(qk_ch, row, vector_lanes, VL_T).load(),
@@ -922,9 +848,7 @@ class _SFAOnlineSoftmaxVector(_StableOnlineSoftmaxVector):
         neg_inf = tla.full(SOFTMAX_NEG_INF, tla.Float32, mask=full_mask)
         max0 = tla.where(half0_mask, v0, neg_inf)
         max1 = tla.where(half1_mask, v1, neg_inf)
-        rmax = tla.max(max0, max1, mask=full_mask).reduce(
-            tla.ReductionOp.MAX, mask=full_mask
-        )
+        rmax = tla.max(max0, max1, mask=full_mask).reduce(tla.ReductionOp.MAX, mask=full_mask)
         # Initialize an empty first tile without replacing later running maxima.
         if tla.const_expr(max_base is not self.tmp_new_max):
             # 分支前后操作数道数必须一致：`rmax` 是 reduce 出来的 1 道标量，
@@ -936,9 +860,7 @@ class _SFAOnlineSoftmaxVector(_StableOnlineSoftmaxVector):
             rmax = tla.where(all_masked, zeros, rmax)
         tla.tile_view(max_base, tla.make_shape(1), tla.make_coord(row)).store(
             rmax,
-            params=tla.params.NormalStoreParams(
-                store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32
-            ),
+            params=tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B32),
         )
 
 
@@ -948,9 +870,7 @@ class _SFAOnlineSoftmaxVector(_StableOnlineSoftmaxVector):
 def _l1_tensor(shape, dtype, tag=None):
     ptr = tla.allocate(shape, dtype, tla.AddressSpace.l1, 512)
     if tag is None:
-        layout = tla.make_layout(
-            tla.make_shape(shape[0], shape[1]), tla.make_stride(shape[1], 1)
-        )
+        layout = tla.make_layout(tla.make_shape(shape[0], shape[1]), tla.make_stride(shape[1], 1))
     else:
         layout = tla.make_layout_with_tag(shape, dtype, layoutTag=tag)
     return tla.make_tensor(ptr, layout)
@@ -971,10 +891,7 @@ class _SparseMatmul:
         # nd2nz / fixpipe：tla 侧由 layout tag 与目标视图承担。
 
         # QK 每槽 K；PV 最后一次 L1 读之后回收（depth=PIPELINE_SLOT_COUNT）。
-        self.right_root = [
-            _l1_tensor((TILE_S2, DIM_NOPE), dtype_16, tla.arch.zN)
-            for _ in range(PIPELINE_SLOT_COUNT)
-        ]
+        self.right_root = [_l1_tensor((TILE_S2, DIM_NOPE), dtype_16, tla.arch.zN) for _ in range(PIPELINE_SLOT_COUNT)]
         # k_rope_l1：KV 的 RoPE 列（feature 512..575）单独进一块 16 KiB L1。
         # QK 的 RoPE 尾巴从这块 L1 取 k^T（见 compute_qk）。
         self.k_rope_l1 = None
@@ -1021,9 +938,7 @@ class _SparseMatmul:
             self.l0b_ptrs.append(ptr)
         self.l0c_ptrs = []
         for _ in range(2):
-            ptr = _l0_ptr(
-                (group_size, DIM_NOPE), tla.Float32, tla.AddressSpace.l0c, 1024
-            )
+            ptr = _l0_ptr((group_size, DIM_NOPE), tla.Float32, tla.AddressSpace.l0c, 1024)
             self.l0c_ptrs.append(ptr)
 
         # 核内同步：框架的自动同步（`auto_sync="v0"`）对本 kernel 的动态槽
@@ -1111,33 +1026,25 @@ class _SparseMatmul:
         """三槽 L1 环的显式槽位。"""
         return tla.make_tensor(
             self._pick3(self.right_ptrs, slot % PIPELINE_SLOT_COUNT),
-            tla.make_layout_with_tag(
-                (TILE_S2, DIM_NOPE), self.dtype_16, layoutTag=tla.arch.zN
-            ),
+            tla.make_layout_with_tag((TILE_S2, DIM_NOPE), self.dtype_16, layoutTag=tla.arch.zN),
         )
 
     def l0a_tile(self, slot):
         return tla.make_tensor(
             self._pick3(self.l0a_ptrs, slot),
-            tla.make_layout_with_tag(
-                (self.group_size, TILE_S2), self.dtype_16, layoutTag=tla.arch.zN
-            ),
+            tla.make_layout_with_tag((self.group_size, TILE_S2), self.dtype_16, layoutTag=tla.arch.zN),
         )
 
     def l0b_tile(self, slot):
         return tla.make_tensor(
             self._pick2(self.l0b_ptrs, slot),
-            tla.make_layout_with_tag(
-                (TILE_S2, TILE_S2), self.dtype_16, layoutTag=tla.arch.nZ
-            ),
+            tla.make_layout_with_tag((TILE_S2, TILE_S2), self.dtype_16, layoutTag=tla.arch.nZ),
         )
 
     def l0c_tile(self, slot):
         return tla.make_tensor(
             self._pick2(self.l0c_ptrs, slot),
-            tla.make_layout_with_tag(
-                (self.group_size, DIM_NOPE), tla.Float32, layoutTag=tla.arch.L0Clayout
-            ),
+            tla.make_layout_with_tag((self.group_size, DIM_NOPE), tla.Float32, layoutTag=tla.arch.L0Clayout),
         )
 
     # load_q：把本 Query 的 Q / Q-RoPE 装入 L1
@@ -1153,7 +1060,7 @@ class _SparseMatmul:
 
     # load_sparse_kv：把 KV tile 装入 L1（按 feature 分段）
     def load_sparse_kv(self, workspace_tile, valid_n, slot):
-        nope = tla.get_tile(
+        tla.get_tile(
             workspace_tile,
             tla.make_coord(0, 0),
             tla.make_shape(valid_n, DIM_NOPE),
@@ -1223,9 +1130,7 @@ class _SparseMatmul:
             # valid_n 行的 L1→L0 拷贝对不上（实测 CUBE 报
             # "The set and wait instructions do not match"）。改用与
             # compute_pv 相同的 `_bounded_local(<L0 张量>, ...)` 写法。
-            a = _bounded_local(
-                self.l0a_tile(buf), (m, width), (self.group_size, TILE_S2)
-            )
+            a = _bounded_local(self.l0a_tile(buf), (m, width), (self.group_size, TILE_S2))
             # B = k^T（rhs 必须是 (K=width, N=valid_n)）。L1→L0B 的就地转置
             # 通过把同一块 L1 KV 字节按 nZ 重新解释成 (dim, token) 视图完成 ——
             # zN 的 [dim_group][token][16] 与 nZ 的 (dim, token) 是同一份字节 ——
@@ -1234,9 +1139,7 @@ class _SparseMatmul:
             # 步进施加：nZ 下一个 dim 组（16 个 feature）的跨度是 TILE_S2*16 个元素。
             kt_root = tla.make_tensor(
                 right_slot.ptr + feature * TILE_S2,
-                tla.make_layout_with_tag(
-                    (DIM_NOPE, TILE_S2), self.dtype_16, tla.arch.nZ
-                ),
+                tla.make_layout_with_tag((DIM_NOPE, TILE_S2), self.dtype_16, tla.arch.nZ),
             )
             kt = _bounded_local(kt_root, (width, valid_n), (DIM_NOPE, TILE_S2))
             b = tla.make_tensor(
@@ -1267,23 +1170,17 @@ class _SparseMatmul:
                 tla.make_coord(0, 0),
                 tla.make_shape(m, DIM_ROPE),
             )
-            a = _bounded_local(
-                self.l0a_tile(0), (m, DIM_ROPE), (self.group_size, TILE_S2)
-            )
+            a = _bounded_local(self.l0a_tile(0), (m, DIM_ROPE), (self.group_size, TILE_S2))
             # RoPE 尾巴走同一套：从 k_rope_l1 取 k^T，把这块 16 KiB L1 按 nZ
             # 重解释成 (DIM_ROPE, token) 视图。
             kt_root = tla.make_tensor(
                 self.k_rope_l1.ptr,
-                tla.make_layout_with_tag(
-                    (DIM_ROPE, TILE_S2), self.dtype_16, tla.arch.nZ
-                ),
+                tla.make_layout_with_tag((DIM_ROPE, TILE_S2), self.dtype_16, tla.arch.nZ),
             )
             kt = _bounded_local(kt_root, (DIM_ROPE, valid_n), (DIM_ROPE, TILE_S2))
             b = tla.make_tensor(
                 self._pick2(self.l0b_ptrs, 0),
-                tla.make_layout_with_tag(
-                    (DIM_ROPE, valid_n), self.dtype_16, tla.arch.nZ
-                ),
+                tla.make_layout_with_tag((DIM_ROPE, valid_n), self.dtype_16, tla.arch.nZ),
             )
             self.mtx_qr.lock(pipe=tla.pipes.MTE1)
             self.mtx_l0a[0].lock(pipe=tla.pipes.MTE1)
@@ -1377,13 +1274,9 @@ class _SparseMatmul:
                 tla.make_stride(TILE_S2, 1),
             ),
         )
-        src = _bounded_local(
-            self.l0c_tile(slot), (self.group_size, valid_n), (self.group_size, TILE_S2)
-        )
+        src = _bounded_local(self.l0c_tile(slot), (self.group_size, valid_n), (self.group_size, TILE_S2))
         # fixpipe 侧按统一 M→F 参数落盘。
-        score_params = tla.params.CopyL0C2DstParams(
-            l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-        )
+        score_params = tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M)
         self._l0c_wait_ready(slot)
         tla.copy(dst, src, score_params)
         self._l0c_signal_free(slot)
@@ -1453,12 +1346,8 @@ def _bounded_local(buffer, shape, capacity, offset=0, stride=None):
         if row_stride < 0:
             raise ValueError(f"row stride must be non-negative, got {row_stride}")
     if len(shape) == 1:
-        return tla.get_tile(
-            buffer, tla.make_coord(offset, 0), tla.make_shape(1, shape[0])
-        )
-    return tla.get_tile(
-        buffer, tla.make_coord(offset, 0), tla.make_shape(shape[0], shape[1])
-    )
+        return tla.get_tile(buffer, tla.make_coord(offset, 0), tla.make_shape(1, shape[0]))
+    return tla.get_tile(buffer, tla.make_coord(offset, 0), tla.make_shape(shape[0], shape[1]))
 
 
 # ---------------------------------------------------------------------------------------------
@@ -1582,9 +1471,7 @@ class _SparseFlashAttentionKernel:
     def qk_slot(self, slot):
         return tla.make_tensor(
             self.qk_ub_base(slot),
-            tla.make_layout(
-                tla.make_shape(self.vec_m, TILE_S2), tla.make_stride(TILE_S2, 1)
-            ),
+            tla.make_layout(tla.make_shape(self.vec_m, TILE_S2), tla.make_stride(TILE_S2, 1)),
         )
 
     def pv_slot(self):
@@ -1640,9 +1527,7 @@ class _SparseFlashAttentionKernel:
         with tla.vec.func(mode="simd"):
             mask, _ = tla.update_mask(self.vec_m, dtype=tla.Float32)
             ones = tla.full(1.0, tla.Float32, mask=mask)
-            self.vector.state_slot(self.vector.sm_sum_tb, state_slot).store(
-                ones, mask=mask
-            )
+            self.vector.state_slot(self.vector.sm_sum_tb, state_slot).store(ones, mask=mask)
 
     # --- _store_softmax_state：把 max/sum 状态经 UB 中转落 GM ------------------------------
     @tla.jit
@@ -1657,8 +1542,8 @@ class _SparseFlashAttentionKernel:
         #   声明为 `(vec_m, 1)`）。
         # * GM 侧的 32 行半段偏移由调用方 `_emit_stats` 加进 `token`，语义等于
         #   按 `split_axis=0 + part_id=subblock_idx` 切分两个 AIV。
-        stride1 = tla.make_stride(1)
-        rows = tla.make_shape(self.vector.tile_vec_m)
+        tla.make_stride(1)
+        tla.make_shape(self.vector.tile_vec_m)
         # GM 源取上面的 `lse_*_state` 中转（先 sm→lse 的 UB→UB，再由 lse 落
         # GM）。两条路径落 GM 的字节相同（32 行 f32），中转让上面的 UB→UB
         # 拷贝成为有效写，避免死代码。
@@ -1734,9 +1619,7 @@ class _SparseFlashAttentionKernel:
         把 block 0 的 KV 搬进自己的 L1（实测错位时 PV 结果与 `P(q4) @ K(q0)`
         的余弦相似度 0.90）。这里改成 ptr + 偏移的行主序视图。
         """
-        base = workspace.ptr + (self.block_idx * PIPELINE_SLOT_COUNT + task_slot) * (
-            TILE_S2 * self.qk_dim
-        )
+        base = workspace.ptr + (self.block_idx * PIPELINE_SLOT_COUNT + task_slot) * (TILE_S2 * self.qk_dim)
         return tla.make_tensor(
             base,
             tla.make_layout(
@@ -1790,7 +1673,6 @@ class _SparseFlashAttentionKernel:
         kv_row = self._kv_row
         qk_dim = self.qk_dim
         has_rope = self.has_rope
-        subblock_idx = self.subblock_idx
         block_idx = self.block_idx
         # `get_tile` 套 `get_tile` 的**动态**行偏移在落盘时会退化，三个 task
         # 槽的 gather 结果会全部落回 slot 0（实测 slot 1/2 全程全零、softmax
@@ -1839,9 +1721,7 @@ class _SparseFlashAttentionKernel:
                     else:
                         token1 = kv_address(key, table, cu_kv, batch, kv_idx1)
                     token_gap = token1 - token0 if token0 < token1 else token0 - token1
-                    source_gap_bytes = (
-                        (token_gap - 1) * DIM_NOPE * BYTES_PER_16BIT_ELEMENT
-                    )
+                    source_gap_bytes = (token_gap - 1) * DIM_NOPE * BYTES_PER_16BIT_ELEMENT
                     if source_gap_bytes >= 0 and source_gap_bytes < INT32_MAX:
                         first_token = token0 if token0 < token1 else token1
                         second_token = token1 if token0 < token1 else token0
@@ -1881,9 +1761,7 @@ class _SparseFlashAttentionKernel:
                             )
                         else:
                             _copy_kv_token_no_rope(stage, kv_token(key, token0), row)
-                            _copy_kv_token_no_rope(
-                                stage, kv_token(key, token1), row + 1
-                            )
+                            _copy_kv_token_no_rope(stage, kv_token(key, token1), row + 1)
                     row = row + SPARSE_INDEX_PAIR_SIZE
                 else:
                     if tla.const_expr(has_rope):
@@ -1979,12 +1857,8 @@ class _SparseFlashAttentionKernel:
             initial = tla.full(0.0, tla.Float32, mask=rows)
             if valid_count > 0:
                 initial = tla.full(SOFTMAX_NEG_INF, tla.Float32, mask=rows)
-            self.vector.state_slot(self.vector.sm_max_tb, state_slot).store(
-                initial, mask=rows
-            )
-            self.vector.state_slot(self.vector.sm_sum_tb, state_slot).store(
-                zero, mask=rows
-            )
+            self.vector.state_slot(self.vector.sm_max_tb, state_slot).store(initial, mask=rows)
+            self.vector.state_slot(self.vector.sm_sum_tb, state_slot).store(zero, mask=rows)
 
     # --- _query_tile / _output_tile：原生布局下的 Q / 输出二维视图 -----------------------
     @tla.jit
@@ -2000,9 +1874,7 @@ class _SparseFlashAttentionKernel:
 
     @tla.jit
     def _output_tile(self, gm, query_id, head_offset, rows):
-        return _native_head_tile(
-            gm, self.layout_query, query_id, head_offset, rows, self.head_count
-        )
+        return _native_head_tile(gm, self.layout_query, query_id, head_offset, rows, self.head_count)
 
     # --- _sequence_length：used 优先，其次 packed，最后 capacity -------------------------
     @tla.jit
@@ -2019,9 +1891,7 @@ class _SparseFlashAttentionKernel:
     @tla.jit
     def _q_length(self, query, cu, used, batch):
         capacity = self.q_seq
-        return self._sequence_length(
-            cu, used, batch, capacity, self.layout_query == "TND", self.has_used_q
-        )
+        return self._sequence_length(cu, used, batch, capacity, self.layout_query == "TND", self.has_used_q)
 
     # --- _kv_capacity / _kv_length：KV 容量与有效长度 -----------------------------------
     @tla.jit
@@ -2032,9 +1902,7 @@ class _SparseFlashAttentionKernel:
     @tla.jit
     def _kv_length(self, key, table, cu, used, batch):
         capacity = self._kv_capacity(key, table)
-        return self._sequence_length(
-            cu, used, batch, capacity, self.layout_kv == "TND", self.has_used_kv
-        )
+        return self._sequence_length(cu, used, batch, capacity, self.layout_kv == "TND", self.has_used_kv)
 
     # --- _query_coords：扁平 Query ID → (batch, position) --------------------------------
     @tla.jit
@@ -2059,9 +1927,7 @@ class _SparseFlashAttentionKernel:
                     lo = mid
                 else:
                     hi = mid - 1
-            if tla.as_numeric(cu[lo, 0]) <= query_id and query_id < tla.as_numeric(
-                cu[lo + 1, 0]
-            ):
+            if tla.as_numeric(cu[lo, 0]) <= query_id and query_id < tla.as_numeric(cu[lo + 1, 0]):
                 batch = lo
                 position = query_id - tla.as_numeric(cu[lo, 0])
         return batch, position
@@ -2082,9 +1948,7 @@ class _SparseFlashAttentionKernel:
 
     # --- _prepare_sparse_query：解析 Query 的 batch / KV 上界 / 稀疏扫描界 ---------------
     @tla.jit
-    def _prepare_sparse_query(
-        self, query, key, table, cu_q, cu_kv, used_q, used_kv, query_id
-    ):
+    def _prepare_sparse_query(self, query, key, table, cu_q, cu_kv, used_q, used_kv, query_id):
         """Resolve this Query's batch, visible KV limit, and sparse scan bound."""
         sparse_count = self.sparse_count
         sparse_mode = self.sparse_mode
@@ -2140,10 +2004,7 @@ class _SparseFlashAttentionKernel:
                         )
                         if tla.const_expr(rows > 0):
                             row_start = part * self.group_size + sub * vec_m
-                            if (
-                                head_offset == part * self.group_size
-                                and subblock_idx == sub
-                            ):
+                            if head_offset == part * self.group_size and subblock_idx == sub:
                                 # 这两次拷贝的先后必须显式建立：GM→UB 走 MTE2、
                                 # 随后并行 UB→UB 拷贝，且前面的
                                 # `_cross_init_state` 走 V pipe。实测（空 kv +
@@ -2157,9 +2018,7 @@ class _SparseFlashAttentionKernel:
                                 # GM→UB 的 sink 读同样走 1-D 连续视图：
                                 # (rows,1) f32 的二维搬运行 pitch 只有 4 B。
                                 sink_flat = state_flat(sink_state, 0)
-                                flat = tla.make_layout(
-                                    tla.make_shape(rows), tla.make_stride(1)
-                                )
+                                flat = tla.make_layout(tla.make_shape(rows), tla.make_stride(1))
                                 tla.copy(
                                     tla.make_tensor(sink_flat.ptr, flat),
                                     tla.make_tensor(sinks.ptr + row_start, flat),
@@ -2180,7 +2039,7 @@ class _SparseFlashAttentionKernel:
         if tla.const_expr(self.return_lse):
             # `maxima[query_id]` 的行宽是补齐后的 `head_chunks*TILE_M`，
             # 不是实际 head 数（head 非 64 倍数时两者不同）。
-            stats_row = query_id * (self.head_chunks * self.group_size) + head_offset
+            query_id * (self.head_chunks * self.group_size) + head_offset
             # 64 行 `max_token` 按 `split_axis=0 + part_id=subblock_idx` 拆给两个
             # AIV；这里显式把本 AIV 的半段偏移加进 GM 侧地址。
             # 地址必须从 `maxima`/`sums` 的基地址起算：`get_tile` 结果经
@@ -2193,12 +2052,8 @@ class _SparseFlashAttentionKernel:
             # 元素总数不变（每 query 仍是 head_chunks*64 个 f32）。
             half = (query_id * self.head_chunks + head_offset // self.group_size) * 2
             row = half + self.subblock_idx
-            mb = tla.get_tile(
-                maxima, tla.make_coord(row, 0), tla.make_shape(1, self.vec_m)
-            )
-            sb = tla.get_tile(
-                sums, tla.make_coord(row, 0), tla.make_shape(1, self.vec_m)
-            )
+            mb = tla.get_tile(maxima, tla.make_coord(row, 0), tla.make_shape(1, self.vec_m))
+            sb = tla.get_tile(sums, tla.make_coord(row, 0), tla.make_shape(1, self.vec_m))
             self._store_softmax_state(mb, sb, state_slot)
 
     # --- _write_empty_query：空 Query 写零输出 -------------------------------------------
@@ -2212,9 +2067,7 @@ class _SparseFlashAttentionKernel:
         dtype_16 = self.dtype_16
         zero_row_base = self.zero_row
         mtx_zero = self.mtx_zero
-        zero_row = tla.tile_view(
-            zero_row_base, tla.make_shape(1, DIM_NOPE), tla.make_coord(0, 0)
-        )
+        zero_row = tla.tile_view(zero_row_base, tla.make_shape(1, DIM_NOPE), tla.make_coord(0, 0))
         # V 写 zero_row、MTE3 随后逐行搬 GM。
         mtx_zero.lock(pipe=tla.pipes.VECTOR)
         with tla.vec.func(mode="simd"):
@@ -2368,7 +2221,7 @@ class _SparseFlashAttentionKernel:
         if query_end > self.total_queries:
             query_end = tla.as_numeric(self.total_queries)
         current_query = first_query
-        query_count = query_end - first_query
+        query_end - first_query
 
         # 动态 tick 循环体内不能出现 `self.method(...)`（前端只允许对句柄调用方法），
         # 先把所有 stage 入口提升为局部名再进循环（tla 报错原文的 "Hoist the call"）。
@@ -2413,7 +2266,7 @@ class _SparseFlashAttentionKernel:
         stage_0_active = tla.as_numeric(0)
         stage_1_active = tla.as_numeric(0)
         stage_2_active = tla.as_numeric(0)
-        stage_3_active = tla.as_numeric(0)
+        tla.as_numeric(0)
 
         # 工作段：原工作循环唯一的 1 次迭代（tick ≡ 0）。
         utick = 0
@@ -2430,7 +2283,6 @@ class _SparseFlashAttentionKernel:
         stage_3_last = stage_2_last
         stage_2_last = stage_1_last
         stage_1_last = stage_0_last
-        stage_3_active = stage_2_active
         stage_2_active = stage_1_active
         stage_1_active = stage_0_active
 
@@ -2485,9 +2337,7 @@ class _SparseFlashAttentionKernel:
                 split = pair_loops * SPARSE_INDEX_PAIR_SIZE
                 if split > tile_rows:
                     split = tile_rows
-                aligned_split = (
-                    (split + GATHER_CHUNK_ROWS - 1) // GATHER_CHUNK_ROWS
-                ) * GATHER_CHUNK_ROWS
+                aligned_split = ((split + GATHER_CHUNK_ROWS - 1) // GATHER_CHUNK_ROWS) * GATHER_CHUNK_ROWS
                 if aligned_split < tile_rows:
                     split = aligned_split
                 else:
@@ -2498,10 +2348,7 @@ class _SparseFlashAttentionKernel:
                     gather_lo = split
                 if subblock_idx == 0:
                     gather_hi = split
-                gather_mid = gather_lo + (
-                    ((gather_hi - gather_lo) // 2 // GATHER_CHUNK_ROWS)
-                    * GATHER_CHUNK_ROWS
-                )
+                gather_mid = gather_lo + (((gather_hi - gather_lo) // 2 // GATHER_CHUNK_ROWS) * GATHER_CHUNK_ROWS)
                 with tla.vector():
                     # 三槽环形工作区的空槽令牌由 AIC 在循环前预置，
                     # 因此每次 gather 都无条件等待。
@@ -2556,11 +2403,7 @@ class _SparseFlashAttentionKernel:
                         init_query_state(
                             sinks,
                             head_offset,
-                            (
-                                stage_2_valid
-                                if stage_2_active != 0
-                                else tla.as_numeric(-1)
-                            ),
+                            (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                             state_slot,
                         )
                 if stage_2_valid > 0:
@@ -2602,9 +2445,7 @@ class _SparseFlashAttentionKernel:
                     if stage_1_first != 0:
                         query_rope_tile = None
                         if tla.const_expr(self.has_rope):
-                            query_rope_tile = query_tile(
-                                query_rope, stage_1_query_id, head_offset
-                            )
+                            query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                         load_q(
                             query_tile(query, stage_1_query_id, head_offset),
                             query_rope_tile,
@@ -2658,7 +2499,6 @@ class _SparseFlashAttentionKernel:
         stage_3_last = stage_2_last
         stage_2_last = stage_1_last
         stage_1_last = stage_0_last
-        stage_3_active = stage_2_active
         stage_2_active = stage_1_active
         stage_1_active = stage_0_active
 
@@ -2680,11 +2520,7 @@ class _SparseFlashAttentionKernel:
                         init_query_state(
                             sinks,
                             head_offset,
-                            (
-                                stage_2_valid
-                                if stage_2_active != 0
-                                else tla.as_numeric(-1)
-                            ),
+                            (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                             d_state_slot,
                         )
                 if stage_2_valid > 0:
@@ -2706,9 +2542,7 @@ class _SparseFlashAttentionKernel:
                     if stage_1_first != 0:
                         d_query_rope_tile = None
                         if tla.const_expr(self.has_rope):
-                            d_query_rope_tile = query_tile(
-                                query_rope, stage_1_query_id, head_offset
-                            )
+                            d_query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                         load_q(
                             query_tile(query, stage_1_query_id, head_offset),
                             d_query_rope_tile,
@@ -2762,7 +2596,6 @@ class _SparseFlashAttentionKernel:
         stage_3_last = stage_2_last
         stage_2_last = stage_1_last
         stage_1_last = stage_0_last
-        stage_3_active = stage_2_active
         stage_2_active = stage_1_active
         stage_1_active = stage_0_active
 
@@ -2784,11 +2617,7 @@ class _SparseFlashAttentionKernel:
                         init_query_state(
                             sinks,
                             head_offset,
-                            (
-                                stage_2_valid
-                                if stage_2_active != 0
-                                else tla.as_numeric(-1)
-                            ),
+                            (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                             d_state_slot,
                         )
                 if stage_2_valid > 0:
@@ -2810,9 +2639,7 @@ class _SparseFlashAttentionKernel:
                     if stage_1_first != 0:
                         d_query_rope_tile = None
                         if tla.const_expr(self.has_rope):
-                            d_query_rope_tile = query_tile(
-                                query_rope, stage_1_query_id, head_offset
-                            )
+                            d_query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                         load_q(
                             query_tile(query, stage_1_query_id, head_offset),
                             d_query_rope_tile,
@@ -2866,7 +2693,6 @@ class _SparseFlashAttentionKernel:
         stage_3_last = stage_2_last
         stage_2_last = stage_1_last
         stage_1_last = stage_0_last
-        stage_3_active = stage_2_active
         stage_2_active = stage_1_active
         stage_1_active = stage_0_active
 
@@ -2888,11 +2714,7 @@ class _SparseFlashAttentionKernel:
                         init_query_state(
                             sinks,
                             head_offset,
-                            (
-                                stage_2_valid
-                                if stage_2_active != 0
-                                else tla.as_numeric(-1)
-                            ),
+                            (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                             d_state_slot,
                         )
                 if stage_2_valid > 0:
@@ -2914,9 +2736,7 @@ class _SparseFlashAttentionKernel:
                     if stage_1_first != 0:
                         d_query_rope_tile = None
                         if tla.const_expr(self.has_rope):
-                            d_query_rope_tile = query_tile(
-                                query_rope, stage_1_query_id, head_offset
-                            )
+                            d_query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                         load_q(
                             query_tile(query, stage_1_query_id, head_offset),
                             d_query_rope_tile,
@@ -2989,7 +2809,7 @@ class _SparseFlashAttentionKernel:
         if query_end > self.total_queries:
             query_end = tla.as_numeric(self.total_queries)
         current_query = first_query
-        query_count = query_end - first_query
+        query_end - first_query
 
         # 动态 tick 循环体内不能出现 `self.method(...)`（前端只允许对句柄调用方法），
         # 先把所有 stage 入口提升为局部名再进循环（tla 报错原文的 "Hoist the call"）。
@@ -3034,7 +2854,7 @@ class _SparseFlashAttentionKernel:
         stage_0_active = tla.as_numeric(0)
         stage_1_active = tla.as_numeric(0)
         stage_2_active = tla.as_numeric(0)
-        stage_3_active = tla.as_numeric(0)
+        tla.as_numeric(0)
 
         # 工作段 1/2：原工作循环的第 1 次迭代（tick ≡ 0）。
         if tla.const_expr(True):
@@ -3052,7 +2872,6 @@ class _SparseFlashAttentionKernel:
             stage_3_last = stage_2_last
             stage_2_last = stage_1_last
             stage_1_last = stage_0_last
-            stage_3_active = stage_2_active
             stage_2_active = stage_1_active
             stage_1_active = stage_0_active
 
@@ -3087,9 +2906,7 @@ class _SparseFlashAttentionKernel:
                         used_kv,
                         current_query,
                     )
-                    sparse_end = find_valid_end(
-                        indices, current_query, planned_sparse_end
-                    )
+                    sparse_end = find_valid_end(indices, current_query, planned_sparse_end)
 
                 # Gather at most one TILE_S2-sized block.
                 if sparse_idx < sparse_end:
@@ -3105,15 +2922,11 @@ class _SparseFlashAttentionKernel:
                     # 本 AIV 的行区间 [gather_lo, gather_hi) 与中点（按 chunk 对齐）。
                     # 切分逻辑原样保留，只是变成标量侧的两段发射。
                     rows_per_aiv_round = AIV_COUNT * SPARSE_INDEX_PAIR_SIZE
-                    pair_loops = (
-                        tile_rows + rows_per_aiv_round - 1
-                    ) // rows_per_aiv_round
+                    pair_loops = (tile_rows + rows_per_aiv_round - 1) // rows_per_aiv_round
                     split = pair_loops * SPARSE_INDEX_PAIR_SIZE
                     if split > tile_rows:
                         split = tile_rows
-                    aligned_split = (
-                        (split + GATHER_CHUNK_ROWS - 1) // GATHER_CHUNK_ROWS
-                    ) * GATHER_CHUNK_ROWS
+                    aligned_split = ((split + GATHER_CHUNK_ROWS - 1) // GATHER_CHUNK_ROWS) * GATHER_CHUNK_ROWS
                     if aligned_split < tile_rows:
                         split = aligned_split
                     else:
@@ -3124,10 +2937,7 @@ class _SparseFlashAttentionKernel:
                         gather_lo = split
                     if subblock_idx == 0:
                         gather_hi = split
-                    gather_mid = gather_lo + (
-                        ((gather_hi - gather_lo) // 2 // GATHER_CHUNK_ROWS)
-                        * GATHER_CHUNK_ROWS
-                    )
+                    gather_mid = gather_lo + (((gather_hi - gather_lo) // 2 // GATHER_CHUNK_ROWS) * GATHER_CHUNK_ROWS)
                     with tla.vector():
                         # 三槽环形工作区的空槽令牌由 AIC 在循环前预置，
                         # 因此每次 gather 都无条件等待。
@@ -3182,11 +2992,7 @@ class _SparseFlashAttentionKernel:
                             init_query_state(
                                 sinks,
                                 head_offset,
-                                (
-                                    stage_2_valid
-                                    if stage_2_active != 0
-                                    else tla.as_numeric(-1)
-                                ),
+                                (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                                 state_slot,
                             )
                     if stage_2_valid > 0:
@@ -3228,9 +3034,7 @@ class _SparseFlashAttentionKernel:
                         if stage_1_first != 0:
                             query_rope_tile = None
                             if tla.const_expr(self.has_rope):
-                                query_rope_tile = query_tile(
-                                    query_rope, stage_1_query_id, head_offset
-                                )
+                                query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                             load_q(
                                 query_tile(query, stage_1_query_id, head_offset),
                                 query_rope_tile,
@@ -3285,7 +3089,6 @@ class _SparseFlashAttentionKernel:
             stage_3_last = stage_2_last
             stage_2_last = stage_1_last
             stage_1_last = stage_0_last
-            stage_3_active = stage_2_active
             stage_2_active = stage_1_active
             stage_1_active = stage_0_active
 
@@ -3320,9 +3123,7 @@ class _SparseFlashAttentionKernel:
                         used_kv,
                         current_query,
                     )
-                    sparse_end = find_valid_end(
-                        indices, current_query, planned_sparse_end
-                    )
+                    sparse_end = find_valid_end(indices, current_query, planned_sparse_end)
 
                 # Gather at most one TILE_S2-sized block.
                 if sparse_idx < sparse_end:
@@ -3338,15 +3139,11 @@ class _SparseFlashAttentionKernel:
                     # 本 AIV 的行区间 [gather_lo, gather_hi) 与中点（按 chunk 对齐）。
                     # 切分逻辑原样保留，只是变成标量侧的两段发射。
                     rows_per_aiv_round = AIV_COUNT * SPARSE_INDEX_PAIR_SIZE
-                    pair_loops = (
-                        tile_rows + rows_per_aiv_round - 1
-                    ) // rows_per_aiv_round
+                    pair_loops = (tile_rows + rows_per_aiv_round - 1) // rows_per_aiv_round
                     split = pair_loops * SPARSE_INDEX_PAIR_SIZE
                     if split > tile_rows:
                         split = tile_rows
-                    aligned_split = (
-                        (split + GATHER_CHUNK_ROWS - 1) // GATHER_CHUNK_ROWS
-                    ) * GATHER_CHUNK_ROWS
+                    aligned_split = ((split + GATHER_CHUNK_ROWS - 1) // GATHER_CHUNK_ROWS) * GATHER_CHUNK_ROWS
                     if aligned_split < tile_rows:
                         split = aligned_split
                     else:
@@ -3357,10 +3154,7 @@ class _SparseFlashAttentionKernel:
                         gather_lo = split
                     if subblock_idx == 0:
                         gather_hi = split
-                    gather_mid = gather_lo + (
-                        ((gather_hi - gather_lo) // 2 // GATHER_CHUNK_ROWS)
-                        * GATHER_CHUNK_ROWS
-                    )
+                    gather_mid = gather_lo + (((gather_hi - gather_lo) // 2 // GATHER_CHUNK_ROWS) * GATHER_CHUNK_ROWS)
                     with tla.vector():
                         # 三槽环形工作区的空槽令牌由 AIC 在循环前预置，
                         # 因此每次 gather 都无条件等待。
@@ -3415,11 +3209,7 @@ class _SparseFlashAttentionKernel:
                             init_query_state(
                                 sinks,
                                 head_offset,
-                                (
-                                    stage_2_valid
-                                    if stage_2_active != 0
-                                    else tla.as_numeric(-1)
-                                ),
+                                (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                                 state_slot,
                             )
                     if stage_2_valid > 0:
@@ -3461,9 +3251,7 @@ class _SparseFlashAttentionKernel:
                         if stage_1_first != 0:
                             query_rope_tile = None
                             if tla.const_expr(self.has_rope):
-                                query_rope_tile = query_tile(
-                                    query_rope, stage_1_query_id, head_offset
-                                )
+                                query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                             load_q(
                                 query_tile(query, stage_1_query_id, head_offset),
                                 query_rope_tile,
@@ -3518,7 +3306,6 @@ class _SparseFlashAttentionKernel:
             stage_3_last = stage_2_last
             stage_2_last = stage_1_last
             stage_1_last = stage_0_last
-            stage_3_active = stage_2_active
             stage_2_active = stage_1_active
             stage_1_active = stage_0_active
 
@@ -3540,11 +3327,7 @@ class _SparseFlashAttentionKernel:
                             init_query_state(
                                 sinks,
                                 head_offset,
-                                (
-                                    stage_2_valid
-                                    if stage_2_active != 0
-                                    else tla.as_numeric(-1)
-                                ),
+                                (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                                 d_state_slot,
                             )
                     if stage_2_valid > 0:
@@ -3566,9 +3349,7 @@ class _SparseFlashAttentionKernel:
                         if stage_1_first != 0:
                             d_query_rope_tile = None
                             if tla.const_expr(self.has_rope):
-                                d_query_rope_tile = query_tile(
-                                    query_rope, stage_1_query_id, head_offset
-                                )
+                                d_query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                             load_q(
                                 query_tile(query, stage_1_query_id, head_offset),
                                 d_query_rope_tile,
@@ -3623,7 +3404,6 @@ class _SparseFlashAttentionKernel:
             stage_3_last = stage_2_last
             stage_2_last = stage_1_last
             stage_1_last = stage_0_last
-            stage_3_active = stage_2_active
             stage_2_active = stage_1_active
             stage_1_active = stage_0_active
 
@@ -3645,11 +3425,7 @@ class _SparseFlashAttentionKernel:
                             init_query_state(
                                 sinks,
                                 head_offset,
-                                (
-                                    stage_2_valid
-                                    if stage_2_active != 0
-                                    else tla.as_numeric(-1)
-                                ),
+                                (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                                 d_state_slot,
                             )
                     if stage_2_valid > 0:
@@ -3671,9 +3447,7 @@ class _SparseFlashAttentionKernel:
                         if stage_1_first != 0:
                             d_query_rope_tile = None
                             if tla.const_expr(self.has_rope):
-                                d_query_rope_tile = query_tile(
-                                    query_rope, stage_1_query_id, head_offset
-                                )
+                                d_query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                             load_q(
                                 query_tile(query, stage_1_query_id, head_offset),
                                 d_query_rope_tile,
@@ -3728,7 +3502,6 @@ class _SparseFlashAttentionKernel:
             stage_3_last = stage_2_last
             stage_2_last = stage_1_last
             stage_1_last = stage_0_last
-            stage_3_active = stage_2_active
             stage_2_active = stage_1_active
             stage_1_active = stage_0_active
 
@@ -3750,11 +3523,7 @@ class _SparseFlashAttentionKernel:
                             init_query_state(
                                 sinks,
                                 head_offset,
-                                (
-                                    stage_2_valid
-                                    if stage_2_active != 0
-                                    else tla.as_numeric(-1)
-                                ),
+                                (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                                 d_state_slot,
                             )
                     if stage_2_valid > 0:
@@ -3776,9 +3545,7 @@ class _SparseFlashAttentionKernel:
                         if stage_1_first != 0:
                             d_query_rope_tile = None
                             if tla.const_expr(self.has_rope):
-                                d_query_rope_tile = query_tile(
-                                    query_rope, stage_1_query_id, head_offset
-                                )
+                                d_query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                             load_q(
                                 query_tile(query, stage_1_query_id, head_offset),
                                 d_query_rope_tile,
@@ -3847,7 +3614,7 @@ class _SparseFlashAttentionKernel:
         if query_end > self.total_queries:
             query_end = tla.as_numeric(self.total_queries)
         current_query = first_query
-        query_count = query_end - first_query
+        query_end - first_query
 
         # 动态 tick 循环体内不能出现 `self.method(...)`（前端只允许对句柄调用方法），
         # 先把所有 stage 入口提升为局部名再进循环（tla 报错原文的 "Hoist the call"）。
@@ -3892,7 +3659,7 @@ class _SparseFlashAttentionKernel:
         stage_0_active = tla.as_numeric(0)
         stage_1_active = tla.as_numeric(0)
         stage_2_active = tla.as_numeric(0)
-        stage_3_active = tla.as_numeric(0)
+        tla.as_numeric(0)
 
         # Each tick gathers a new KV tile while older tiles move through
         # QK, softmax/PV, and output. The final three ticks drain the pipeline.
@@ -3904,10 +3671,7 @@ class _SparseFlashAttentionKernel:
         # 作上界：它按 `_calculate_core_partition` 的定义是所有分组的上界，
         # 多出的 tick 走 `current_query >= query_end` 的空分支，循环次数变成
         # 编译期常量。
-        total_ticks = (
-            self.queries_per_group * ((self.sparse_count + TILE_S2 - 1) // TILE_S2)
-            + PIPELINE_DRAIN_TICKS
-        )
+        total_ticks = self.queries_per_group * ((self.sparse_count + TILE_S2 - 1) // TILE_S2) + PIPELINE_DRAIN_TICKS
         # `total_ticks` 是每个 block 的 tile 数上界（每 tick 最多启动一个 tile），
         # 跑完 `work_ticks` 个 tick 后本 block 的所有 tile 都已启动，
         # `current_query >= query_end` 恒成立；原循环在最后 `PIPELINE_DRAIN_TICKS`
@@ -3988,7 +3752,6 @@ class _SparseFlashAttentionKernel:
                 stage_3_last = stage_2_last
                 stage_2_last = stage_1_last
                 stage_1_last = stage_0_last
-                stage_3_active = stage_2_active
                 stage_2_active = stage_1_active
                 stage_1_active = stage_0_active
 
@@ -4023,9 +3786,7 @@ class _SparseFlashAttentionKernel:
                             used_kv,
                             current_query,
                         )
-                        sparse_end = find_valid_end(
-                            indices, current_query, planned_sparse_end
-                        )
+                        sparse_end = find_valid_end(indices, current_query, planned_sparse_end)
 
                     # Gather at most one TILE_S2-sized block.
                     if sparse_idx < sparse_end:
@@ -4041,15 +3802,11 @@ class _SparseFlashAttentionKernel:
                         # 本 AIV 的行区间 [gather_lo, gather_hi) 与中点（按 chunk 对齐）。
                         # 切分逻辑原样保留，只是变成标量侧的两段发射。
                         rows_per_aiv_round = AIV_COUNT * SPARSE_INDEX_PAIR_SIZE
-                        pair_loops = (
-                            tile_rows + rows_per_aiv_round - 1
-                        ) // rows_per_aiv_round
+                        pair_loops = (tile_rows + rows_per_aiv_round - 1) // rows_per_aiv_round
                         split = pair_loops * SPARSE_INDEX_PAIR_SIZE
                         if split > tile_rows:
                             split = tile_rows
-                        aligned_split = (
-                            (split + GATHER_CHUNK_ROWS - 1) // GATHER_CHUNK_ROWS
-                        ) * GATHER_CHUNK_ROWS
+                        aligned_split = ((split + GATHER_CHUNK_ROWS - 1) // GATHER_CHUNK_ROWS) * GATHER_CHUNK_ROWS
                         if aligned_split < tile_rows:
                             split = aligned_split
                         else:
@@ -4061,8 +3818,7 @@ class _SparseFlashAttentionKernel:
                         if subblock_idx == 0:
                             gather_hi = split
                         gather_mid = gather_lo + (
-                            ((gather_hi - gather_lo) // 2 // GATHER_CHUNK_ROWS)
-                            * GATHER_CHUNK_ROWS
+                            ((gather_hi - gather_lo) // 2 // GATHER_CHUNK_ROWS) * GATHER_CHUNK_ROWS
                         )
                         with tla.vector():
                             # 三槽环形工作区的空槽令牌由 AIC 在循环前预置，
@@ -4118,11 +3874,7 @@ class _SparseFlashAttentionKernel:
                                 init_query_state(
                                     sinks,
                                     head_offset,
-                                    (
-                                        stage_2_valid
-                                        if stage_2_active != 0
-                                        else tla.as_numeric(-1)
-                                    ),
+                                    (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                                     state_slot,
                                 )
                         if stage_2_valid > 0:
@@ -4164,9 +3916,7 @@ class _SparseFlashAttentionKernel:
                             if stage_1_first != 0:
                                 query_rope_tile = None
                                 if tla.const_expr(self.has_rope):
-                                    query_rope_tile = query_tile(
-                                        query_rope, stage_1_query_id, head_offset
-                                    )
+                                    query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                                 load_q(
                                     query_tile(query, stage_1_query_id, head_offset),
                                     query_rope_tile,
@@ -4221,7 +3971,6 @@ class _SparseFlashAttentionKernel:
                 stage_3_last = stage_2_last
                 stage_2_last = stage_1_last
                 stage_1_last = stage_0_last
-                stage_3_active = stage_2_active
                 stage_2_active = stage_1_active
                 stage_1_active = stage_0_active
 
@@ -4243,11 +3992,7 @@ class _SparseFlashAttentionKernel:
                                 init_query_state(
                                     sinks,
                                     head_offset,
-                                    (
-                                        stage_2_valid
-                                        if stage_2_active != 0
-                                        else tla.as_numeric(-1)
-                                    ),
+                                    (stage_2_valid if stage_2_active != 0 else tla.as_numeric(-1)),
                                     d_state_slot,
                                 )
                         if stage_2_valid > 0:
@@ -4269,9 +4014,7 @@ class _SparseFlashAttentionKernel:
                             if stage_1_first != 0:
                                 d_query_rope_tile = None
                                 if tla.const_expr(self.has_rope):
-                                    d_query_rope_tile = query_tile(
-                                        query_rope, stage_1_query_id, head_offset
-                                    )
+                                    d_query_rope_tile = query_tile(query_rope, stage_1_query_id, head_offset)
                                 load_q(
                                     query_tile(query, stage_1_query_id, head_offset),
                                     d_query_rope_tile,
@@ -4451,9 +4194,7 @@ def _tla_tensor(value):
     else:
         last = int(value.shape[-1]) if value.dim() else 1
     rows = int(value.numel()) // last if last else 1
-    bound = from_dlpack(
-        value, layout_tag=tla.arch.RowMajor, origin_shape=(rows, last)
-    ).mark_layout_dynamic()
+    bound = from_dlpack(value, layout_tag=tla.arch.RowMajor, origin_shape=(rows, last)).mark_layout_dynamic()
     if key not in _BINDING_CACHE and len(_BINDING_CACHE) >= _BINDING_FIFO_CAP:
         _BINDING_CACHE.popitem(last=False)
     _BINDING_CACHE[key] = (value, bound)
@@ -4489,9 +4230,7 @@ def _calculate_core_partition(total, heads, core_num):
     head_chunks = (heads + TILE_M - 1) // TILE_M
     core_groups = core_num // head_chunks
     if core_groups == 0:
-        raise ValueError(
-            f"Head tiles ({head_chunks}) exceed available cube cores ({core_num})"
-        )
+        raise ValueError(f"Head tiles ({head_chunks}) exceed available cube cores ({core_num})")
     queries_per_group = (total + core_groups - 1) // core_groups
     used_core_groups = (total + queries_per_group - 1) // queries_per_group
     return head_chunks, queries_per_group, used_core_groups * head_chunks
@@ -4731,18 +4470,12 @@ def _native_sparse_launch(
     """Allocate outputs and workspace, then launch the configured kernel."""
     has_rope = query_rope is not None
     batch = int(query.shape[0]) if layout == "BSND" else int(cu_q.numel()) - 1
-    total = (
-        int(query.shape[0]) * int(query.shape[1])
-        if layout == "BSND"
-        else int(query.shape[0])
-    )
+    total = int(query.shape[0]) * int(query.shape[1]) if layout == "BSND" else int(query.shape[0])
     heads = int(query.shape[-2])
     index_capacity = int(sparse_indices.shape[-1])
     indices = sparse_indices.view(total, index_capacity)
     core_num = torch.npu.get_device_properties(query.device).cube_core_num
-    head_chunks, queries_per_group, block_dim = _calculate_core_partition(
-        total, heads, core_num
-    )
+    head_chunks, queries_per_group, block_dim = _calculate_core_partition(total, heads, core_num)
     # kernel M = 每个 head chunk 宽度 ceil16（封顶 64）；per-AIV half = group_rows/2。
     group_rows = _head_group_rows(heads, head_chunks)
     aiv_rows = group_rows // 2

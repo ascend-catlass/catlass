@@ -30,16 +30,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
+import catlass.tla as tla  # noqa: E402
 
 M_DIM = 32
 N_DIM = 32
@@ -89,13 +87,9 @@ def _sync_all_impl(
 
     with tla.cube():
         aic_idx = tla.arch.block_idx()
-        gm_a = tla.tile_view(
-            lhs, tla.make_shape(CUBE_TILE_M, k), tla.make_coord(aic_idx, 0)
-        )
+        gm_a = tla.tile_view(lhs, tla.make_shape(CUBE_TILE_M, k), tla.make_coord(aic_idx, 0))
         gm_b = tla.tile_view(rhs, tla.make_shape(k, n), tla.make_coord(0, 0))
-        gm_wk = tla.tile_view(
-            wk_c, tla.make_shape(CUBE_TILE_M, n), tla.make_coord(aic_idx, 0)
-        )
+        gm_wk = tla.tile_view(wk_c, tla.make_shape(CUBE_TILE_M, n), tla.make_coord(aic_idx, 0))
 
         l1_a = tla.make_tensor_like(l1a_ptr, gm_a, tla.arch.zN)
         l1_b = tla.make_tensor_like(l1b_ptr, gm_b, tla.arch.zN)
@@ -105,9 +99,7 @@ def _sync_all_impl(
         tla.set_flag(l1_loaded)
         tla.wait_flag(l1_loaded)
 
-        l1_a_l0 = tla.tile_view(
-            l1_a, tla.make_shape(CUBE_TILE_M, k), tla.make_coord(0, 0)
-        )
+        l1_a_l0 = tla.tile_view(l1_a, tla.make_shape(CUBE_TILE_M, k), tla.make_coord(0, 0))
         l1_b_l0 = tla.tile_view(l1_b, tla.make_shape(k, n), tla.make_coord(0, 0))
         l0_a = tla.make_tensor_like(l0a_ptr, l1_a_l0, tla.arch.zN)
         l0_b = tla.make_tensor_like(l0b_ptr, l1_b_l0, tla.arch.nZ)
@@ -146,12 +138,8 @@ def _sync_all_impl(
         )
 
         for tile in tla.range(aiv, AIV_TILES, aiv_total):
-            gm_wk = tla.tile_view(
-                wk_c, tla.make_shape(AIV_TILE_M, n), tla.make_coord(tile, 0)
-            )
-            gm_out = tla.tile_view(
-                out_c, tla.make_shape(AIV_TILE_M, n), tla.make_coord(tile, 0)
-            )
+            gm_wk = tla.tile_view(wk_c, tla.make_shape(AIV_TILE_M, n), tla.make_coord(tile, 0))
+            gm_out = tla.tile_view(out_c, tla.make_shape(AIV_TILE_M, n), tla.make_coord(tile, 0))
             tla.copy(ub_wk, gm_wk)
             tla.set_flag(wk_in_ub)
             tla.wait_flag(wk_in_ub)
@@ -203,10 +191,7 @@ def run(args: argparse.Namespace) -> int:
 
     torch.npu.set_device(args.device)
     torch.manual_seed(0)
-    print(
-        f"--- sync_all core_ratio={args.core_ratio} "
-        f"mnk=({M_DIM},{N_DIM},{K_DIM}) block_num={REQUIRED_BLOCK_NUM} ---"
-    )
+    print(f"--- sync_all core_ratio={args.core_ratio} mnk=({M_DIM},{N_DIM},{K_DIM}) block_num={REQUIRED_BLOCK_NUM} ---")
 
     lhs = torch.rand(M_DIM, K_DIM, dtype=torch.float32) * 10.0 - 5.0
     rhs = torch.rand(K_DIM, N_DIM, dtype=torch.float32) * 10.0 - 5.0
@@ -219,24 +204,15 @@ def run(args: argparse.Namespace) -> int:
     wk_tensor = create_tla_tensor(wk, "row")
     out_tensor = create_tla_tensor(out, "row")
 
-    kernel = (
-        basic_mixed_sync_all_c1v1
-        if args.core_ratio == "c1v1"
-        else basic_mixed_sync_all_c1v2
-    )
-    artifact = tla.compile(
-        kernel, a_tensor, b_tensor, wk_tensor, out_tensor, options="--npu-arch 3510"
-    )
+    kernel = basic_mixed_sync_all_c1v1 if args.core_ratio == "c1v1" else basic_mixed_sync_all_c1v2
+    artifact = tla.compile(kernel, a_tensor, b_tensor, wk_tensor, out_tensor, options="--npu-arch 3510")
     artifact(a_tensor, b_tensor, wk_tensor, out_tensor, block_num=REQUIRED_BLOCK_NUM)
     torch.npu.synchronize()
 
     wk_passed = compare(wk.detach().cpu(), ref, K_DIM)
     out_passed = compare(out.detach().cpu(), ref, K_DIM)
     passed = bool(wk_passed and out_passed)
-    print(
-        f"wk_passed={wk_passed} out_passed={out_passed} passed={passed} "
-        f"cache_key={artifact.cache_key}"
-    )
+    print(f"wk_passed={wk_passed} out_passed={out_passed} passed={passed} cache_key={artifact.cache_key}")
     return 0 if passed else 1
 
 

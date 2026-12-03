@@ -36,7 +36,7 @@ def scatter_row_add_kernel(
     tile_ele = ROWS_PER_TILE * V
 
     ub_ptr = tla.allocate(tile_ele, tla.Float32, tla.AddressSpace.ub, 256)
-    ub_tile = tla.make_tensor(
+    tla.make_tensor(
         ub_ptr,
         tla.make_layout(
             tla.make_shape(ROWS_PER_TILE, V),
@@ -95,9 +95,7 @@ def scatter_row_add_kernel(
                             if c >= 0:
                                 if c < V:
                                     pos = tid * V + c
-                                    ub_flat[pos] = (
-                                        ub_flat[pos] + gm_values[row0 + tid, s]
-                                    )
+                                    ub_flat[pos] = ub_flat[pos] + gm_values[row0 + tid, s]
 
             tla.pipe_barrier(tla.pipes.ALL)
             tla.copy(gm_tile, ub_tile_dyn)
@@ -141,13 +139,12 @@ def run(global_col_ids, values, num_cols, out=None):
     if v <= 0:
         raise ValueError("num_cols must be positive")
     if v % 8 != 0:
-        raise ValueError(
-            "num_cols must be a multiple of 8 so each row stays 32-byte aligned"
-        )
+        raise ValueError("num_cols must be a multiple of 8 so each row stays 32-byte aligned")
     if s > 0 and v > 0 and ROWS_PER_TILE * v * 4 > 227328:
         raise ValueError(
-            "num_cols={} exceeds the UB tile budget ({} rows x V fp32); "
-            "tile the columns before calling".format(v, ROWS_PER_TILE)
+            "num_cols={} exceeds the UB tile budget ({} rows x V fp32); tile the columns before calling".format(
+                v, ROWS_PER_TILE
+            )
         )
 
     device = values.device
@@ -157,11 +154,7 @@ def run(global_col_ids, values, num_cols, out=None):
         zero_init = 1
     else:
         if out.shape != (m, v):
-            raise ValueError(
-                "out must be [M, num_cols] = [{}, {}], got {}".format(
-                    m, v, tuple(out.shape)
-                )
-            )
+            raise ValueError("out must be [M, num_cols] = [{}, {}], got {}".format(m, v, tuple(out.shape)))
         if out.dtype != torch.float32:
             raise ValueError("out must be float32")
         if not out.is_contiguous():

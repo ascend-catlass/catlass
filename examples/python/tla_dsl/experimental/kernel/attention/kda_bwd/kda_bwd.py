@@ -63,9 +63,7 @@ def _core_count(dev, kind="vector"):
 
 def _wrap(t):
     """Flat, layout-dynamic TLA view of a GM tensor (kernels index by element offset)."""
-    return from_dlpack(
-        t.reshape(-1), layout_tag=tla.arch.RowMajor, origin_shape=(t.numel(),)
-    ).mark_layout_dynamic()
+    return from_dlpack(t.reshape(-1), layout_tag=tla.arch.RowMajor, origin_shape=(t.numel(),)).mark_layout_dynamic()
 
 
 class _Stage:
@@ -143,9 +141,7 @@ def _masks(dev):
 def _chunk_major(x, batch, length, hv):
     """``(B,T,HV,W)`` -> ``(B,HV,T/C,C,W)`` f32 chunk-major."""
     nc = length // C
-    return (
-        x.permute(0, 2, 1, 3).reshape(batch, hv, nc, C, x.shape[3]).float().contiguous()
-    )
+    return x.permute(0, 2, 1, 3).reshape(batch, hv, nc, C, x.shape[3]).float().contiguous()
 
 
 def _unchunk_into(out, x5, batch, length, hv, group=1):
@@ -207,9 +203,7 @@ def inv_chain_kernel(
             def gm_view(mem, rows, cols, off):
                 return tla.make_tensor(
                     mem.ptr + off,
-                    tla.make_layout(
-                        tla.make_shape(rows, cols), tla.make_stride(cols, 1)
-                    ),
+                    tla.make_layout(tla.make_shape(rows, cols), tla.make_stride(cols, 1)),
                 )
 
             l_gm = gm_view(gm_l, C, C, task * (C * C))
@@ -473,9 +467,7 @@ def bistates_kernel(
     l0b_s = tla.allocate(128 * 128, tla.BFloat16, tla.AddressSpace.l0b, 512)
     l0b_i = tla.allocate(128 * 128, tla.BFloat16, tla.AddressSpace.l0b, 512)
     l0c_s = tla.allocate(128 * 128, tla.Float32, tla.AddressSpace.l0c, 1024)
-    s_ref = tla.make_tensor(
-        gm_s.ptr, tla.make_layout(tla.make_shape(128, 128), tla.make_stride(128, 1))
-    )
+    s_ref = tla.make_tensor(gm_s.ptr, tla.make_layout(tla.make_shape(128, 128), tla.make_stride(128, 1)))
 
     with tla.cube():
         # the first state of each walk is the zeroed slot NC-1: mark it as published
@@ -638,22 +630,11 @@ def chunked_backward(q, k, v, g, beta, do, scale, outs):
     # about -104 in fp32; ``k / lg`` would then be inf and ``Eb = lg[-1]`` times
     # ``kt`` would be 0 * inf = NaN.  A floor keeps every factor inside the
     # fp32/bf16 range and is a no-op for ordinary gates (``lg5`` stays ~1).
-    lg5 = (
-        g.float()
-        .reshape(batch, nc, C, hv, dim)
-        .cumsum(2)
-        .exp()
-        .clamp_min(_LG_FLOOR)
-        .permute(0, 3, 1, 2, 4)
-    )
+    lg5 = g.float().reshape(batch, nc, C, hv, dim).cumsum(2).exp().clamp_min(_LG_FLOOR).permute(0, 3, 1, 2, 4)
     beta5 = beta.float().reshape(batch, nc, C, hv).permute(0, 3, 1, 2)
     Eb5 = lg5[:, :, :, -1, :]
-    q5 = _chunk_major(
-        q if group == 1 else q.repeat_interleave(group, 2), batch, length, hv
-    )
-    k5 = _chunk_major(
-        k if group == 1 else k.repeat_interleave(group, 2), batch, length, hv
-    )
+    q5 = _chunk_major(q if group == 1 else q.repeat_interleave(group, 2), batch, length, hv)
+    k5 = _chunk_major(k if group == 1 else k.repeat_interleave(group, 2), batch, length, hv)
     do5 = _chunk_major(do, batch, length, hv)
     qg5 = q5 * lg5
     kh5 = k5 * lg5
@@ -675,9 +656,7 @@ def chunked_backward(q, k, v, g, beta, do, scale, outs):
     q_m = Eb5[:, :, :, None, :] * eye - wc.transpose(-1, -2)
     b_f = torch.einsum("bhntk,bhntv->bhnkv", w5, u5)
     itd = torch.einsum("bhnts,bhntv->bhnsv", intra5, do5)
-    p_k = torch.einsum("bhntk,bhntv->bhnkv", qgs5, do5) - torch.einsum(
-        "bhntk,bhntv->bhnkv", c5, itd
-    )
+    p_k = torch.einsum("bhntk,bhntv->bhnkv", qgs5, do5) - torch.einsum("bhntk,bhntv->bhnkv", c5, itd)
     s5, ds5 = _bistates(stage, m_f, b_f, q_m, p_k, batch, hv, nc)
     s5 = s5.reshape(batch, hv, nc, dim, dim)
     ds5 = ds5.reshape(batch, hv, nc, dim, dim)
@@ -732,9 +711,7 @@ def _check_tensor(name, value, dtypes):
     if not isinstance(value, torch.Tensor):
         raise TypeError(f"{name} must be a torch.Tensor")
     if value.dtype not in dtypes:
-        raise TypeError(
-            f"{name} must be one of {[str(d).replace('torch.', '') for d in dtypes]}"
-        )
+        raise TypeError(f"{name} must be one of {[str(d).replace('torch.', '') for d in dtypes]}")
 
 
 def validate_inputs(q, k, v, g, beta, do, scale):
@@ -775,11 +752,7 @@ def validate_inputs(q, k, v, g, beta, do, scale):
         raise ValueError("all tensors must be contiguous")
     if scale is None:
         scale = 128**-0.5
-    if (
-        isinstance(scale, bool)
-        or not isinstance(scale, numbers.Real)
-        or not math.isfinite(scale)
-    ):
+    if isinstance(scale, bool) or not isinstance(scale, numbers.Real) or not math.isfinite(scale):
         raise ValueError("scale must be a finite real scalar or None")
     return float(scale)
 
@@ -796,9 +769,7 @@ def _pad_tail(x, length):
     padded = ((length + C - 1) // C) * C
     if padded == length:
         return x
-    out = torch.zeros(
-        (x.shape[0], padded) + tuple(x.shape[2:]), dtype=x.dtype, device=x.device
-    )
+    out = torch.zeros((x.shape[0], padded) + tuple(x.shape[2:]), dtype=x.dtype, device=x.device)
     out[:, :length].copy_(x)
     return out
 
@@ -832,17 +803,10 @@ def kda_bwd(q, k, v, g, beta, do, scale=None):
 
     padded = ((length + C - 1) // C) * C
     tail = padded != length
-    inputs = (
-        [_pad_tail(x, length) for x in (q, k, v, g, beta, do)]
-        if tail
-        else [q, k, v, g, beta, do]
-    )
+    inputs = [_pad_tail(x, length) for x in (q, k, v, g, beta, do)] if tail else [q, k, v, g, beta, do]
     tlen = padded if tail else length
     shapes = ((heads, 128), (heads, 128), (hv, 128), (hv, 128), (hv,))
-    outs = tuple(
-        torch.empty((batch, tlen) + shape, dtype=torch.float32, device=q.device)
-        for shape in shapes
-    )
+    outs = tuple(torch.empty((batch, tlen) + shape, dtype=torch.float32, device=q.device) for shape in shapes)
     chunked_backward(*inputs, scale, outs)
     if not tail:
         return outs

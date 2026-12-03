@@ -104,13 +104,8 @@ def run(args: argparse.Namespace) -> int:
     if args.block_dim != -1:
         block_dim = max(1, args.block_dim)
     else:
-        block_dim = max(
-            1, int(torch.npu.get_device_properties(args.device).vector_core_num)
-        )
-    print(
-        f"--- multiple_blocks_simt n={N_ELE} blocks={block_dim} "
-        f"block={THREADS} ({THREADS_TOTAL} threads/block) ---"
-    )
+        block_dim = max(1, int(torch.npu.get_device_properties(args.device).vector_core_num))
+    print(f"--- multiple_blocks_simt n={N_ELE} blocks={block_dim} block={THREADS} ({THREADS_TOTAL} threads/block) ---")
 
     a = torch.rand(N_ELE, dtype=torch.float32, device="npu") * 10.0 - 5.0
     b = torch.rand(N_ELE, dtype=torch.float32, device="npu") * 10.0 - 5.0
@@ -142,9 +137,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Compile and run the multi-block SIMT vadd."
-    )
+    parser = argparse.ArgumentParser(description="Compile and run the multi-block SIMT vadd.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--block-dim", type=int, default=-1)
     parser.add_argument("--atol", type=float, default=1e-4)

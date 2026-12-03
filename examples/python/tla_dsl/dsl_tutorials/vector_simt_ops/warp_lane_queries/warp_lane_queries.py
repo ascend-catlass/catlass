@@ -31,7 +31,7 @@ def main() -> None:
     args = parser.parse_args()
 
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     from catlass.tla.runtime import from_dlpack
 
@@ -40,9 +40,7 @@ def main() -> None:
     sizes = torch.empty_like(lanes)
     lane_tensor = from_dlpack(lanes, layout_tag=tla.arch.RowMajor)
     size_tensor = from_dlpack(sizes, layout_tag=tla.arch.RowMajor)
-    kernel = tla.compile(
-        warp_lane_queries, lane_tensor, size_tensor, options="--npu-arch 3510"
-    )
+    kernel = tla.compile(warp_lane_queries, lane_tensor, size_tensor, options="--npu-arch 3510")
     kernel(lane_tensor, size_tensor, block_num=1)
     torch.npu.synchronize()
 

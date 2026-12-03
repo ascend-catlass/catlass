@@ -45,28 +45,24 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import torch
-import torch_npu
-from helpers import TilingParams
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
+from helpers import TilingParams  # noqa: E402
 
-import catlass.tla as tla
-from catlass.params import CopyL0C2DstParams, L0C2UBMode, QuantMode
+import catlass.tla as tla  # noqa: E402
+from catlass.params import CopyL0C2DstParams, L0C2UBMode, QuantMode  # noqa: E402
 
 # Smaller than TilingParams' default (256x256): the tile has to fit UB for the
 # fixpipe, and nothing below a tile is split. 128 keeps 1-byte + unit_flag
 # extents 32-aligned (RowMajor N / ColumnMajor M).
-MIXED_TILING = TilingParams(
-    l1_tm=128, l1_tn=128, l1_tk=64, l0_tm=128, l0_tn=128, l0_tk=64
-)
+MIXED_TILING = TilingParams(l1_tm=128, l1_tn=128, l1_tk=64, l0_tm=128, l0_tn=128, l0_tk=64)
 
 
 @tla.kernel
@@ -137,23 +133,15 @@ def basic_mixed_fixpipe_per_tensor_kernel(
         tla.set_flag(l0_free)
         tla.set_flag(l0c_available)
 
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for block_linear in block_range:
             block_row = block_linear // grid_n
             block_col = block_linear % grid_n
 
             # tile_view crops at the tensor's edge; nothing is padded on GM.
-            gm_a = tla.tile_view(
-                mem_a, tla.make_shape(tm, k), tla.make_coord(block_row, c0)
-            )
-            gm_b = tla.tile_view(
-                mem_b, tla.make_shape(k, tn), tla.make_coord(c0, block_col)
-            )
-            gm_c = tla.tile_view(
-                mem_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col)
-            )
+            gm_a = tla.tile_view(mem_a, tla.make_shape(tm, k), tla.make_coord(block_row, c0))
+            gm_b = tla.tile_view(mem_b, tla.make_shape(k, tn), tla.make_coord(c0, block_col))
+            gm_c = tla.tile_view(mem_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col))
 
             l1_a = tla.make_tensor_like(l1a_ptr, gm_a, tla.arch.zN)
             l1_b = tla.make_tensor_like(l1b_ptr, gm_b, tla.arch.zN)
@@ -246,16 +234,12 @@ def basic_mixed_fixpipe_per_tensor_kernel(
         else:
             tla.cross_core_set_flag(fix_ready, tla.pipes.MTE3, aiv_id=1)
 
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for block_linear in block_range:
             block_row = block_linear // grid_n
             block_col = block_linear % grid_n
 
-            gm_c = tla.tile_view(
-                mem_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col)
-            )
+            gm_c = tla.tile_view(mem_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col))
             m_tile = gm_c.origin_shape[0]
             n_tile = gm_c.origin_shape[1]
 
@@ -380,14 +364,7 @@ def _load_encode_hif8_rna():
     here = Path(__file__).resolve()
     ref_path = None
     for parent in here.parents:
-        candidate = (
-            parent
-            / "python"
-            / "tla_dsl"
-            / "tests"
-            / "end_to_end"
-            / "_lowp_reference.py"
-        )
+        candidate = parent / "python" / "tla_dsl" / "tests" / "end_to_end" / "_lowp_reference.py"
         if candidate.is_file():
             ref_path = candidate
             break
@@ -437,9 +414,7 @@ def run(args: argparse.Namespace) -> int:
 
     dst_choices = _DST_DTYPES[acc_dtype]
     if args.dtype_c not in dst_choices:
-        raise SystemExit(
-            f"acc {acc_dtype} supports --dtype-c in {dst_choices}, got {args.dtype_c}"
-        )
+        raise SystemExit(f"acc {acc_dtype} supports --dtype-c in {dst_choices}, got {args.dtype_c}")
 
     dtype_a = _TORCH_DTYPES[args.dtype_ab]
     dtype_b = dtype_a  # the two operands share one dtype
@@ -453,8 +428,7 @@ def run(args: argparse.Namespace) -> int:
     align_extent = args.m if layout_c == "col" else args.n
     if args.dtype_c in ("i8", "u8", "f8e4m3fn", "hif8") and align_extent % 32 != 0:
         raise SystemExit(
-            f"L0C→UB 1-byte + unit_flag requires "
-            f"{'M' if layout_c == 'col' else 'N'} % 32 == 0; got {align_extent}"
+            f"L0C→UB 1-byte + unit_flag requires {'M' if layout_c == 'col' else 'N'} % 32 == 0; got {align_extent}"
         )
 
     torch.npu.set_device(args.device)
@@ -545,12 +519,8 @@ def run(args: argparse.Namespace) -> int:
     if trans_c:
         result = result.transpose(0, 1).contiguous()
     if is_hif8_dst:
-        max_delta = (
-            (result.to(torch.int32) - host_golden.to(torch.int32)).abs().max().item()
-        )
-        max_delta_cpu = (
-            (result.to(torch.int32) - host_cpu.to(torch.int32)).abs().max().item()
-        )
+        max_delta = (result.to(torch.int32) - host_golden.to(torch.int32)).abs().max().item()
+        max_delta_cpu = (result.to(torch.int32) - host_cpu.to(torch.int32)).abs().max().item()
         passed = max_delta <= 1 or max_delta_cpu <= 1
         print(
             f"passed={passed} max_abs_delta={max_delta} "
@@ -571,10 +541,7 @@ def run(args: argparse.Namespace) -> int:
             rmse_threshold=2.0,
         )
         byte_delta = (
-            (
-                result.view(torch.uint8).to(torch.int32)
-                - host_golden.view(torch.uint8).to(torch.int32)
-            )
+            (result.view(torch.uint8).to(torch.int32) - host_golden.view(torch.uint8).to(torch.int32))
             .abs()
             .max()
             .item()
@@ -583,13 +550,9 @@ def run(args: argparse.Namespace) -> int:
         print(f"passed={passed} byte_delta={byte_delta} cache_key={artifact.cache_key}")
         return 0 if passed else 1
     if dtype_c in (torch.int8, torch.uint8):
-        max_delta = (
-            (result.to(torch.int32) - host_golden.to(torch.int32)).abs().max().item()
-        )
+        max_delta = (result.to(torch.int32) - host_golden.to(torch.int32)).abs().max().item()
         passed = max_delta <= 1
-        print(
-            f"passed={passed} max_abs_delta={max_delta} cache_key={artifact.cache_key}"
-        )
+        print(f"passed={passed} max_abs_delta={max_delta} cache_key={artifact.cache_key}")
         return 0 if passed else 1
 
     passed1 = compare(result, host_golden, args.k)
@@ -618,9 +581,7 @@ def run(args: argparse.Namespace) -> int:
 
 def main() -> int:
     torch.manual_seed(0)
-    parser = argparse.ArgumentParser(
-        "basic_mixed fixpipe per-tensor quant, optionally combined with relu."
-    )
+    parser = argparse.ArgumentParser("basic_mixed fixpipe per-tensor quant, optionally combined with relu.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--m", type=int, default=MIXED_TILING.l1_tm)
     parser.add_argument("--n", type=int, default=MIXED_TILING.l1_tn)
@@ -645,9 +606,7 @@ def main() -> int:
         default=torch.randint(-5, 5, (1,), dtype=torch.int32).item(),
         help="only take effects when dst i8/u8, default randint[-5, 5)",
     )
-    parser.add_argument(
-        "--relu-enable", type=int, choices=(0, 1), default=0, help="default 0"
-    )
+    parser.add_argument("--relu-enable", type=int, choices=(0, 1), default=0, help="default 0")
     parser.add_argument("--block-num", type=int, default=-1)
     return run(parser.parse_args())
 

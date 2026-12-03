@@ -28,22 +28,20 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
-from dataclasses import dataclass
+import argparse  # noqa: E402
+from dataclasses import dataclass  # noqa: E402
 
-import catlass.tla as tla
-import gen_data
-import torch
-import torch_npu  # noqa: F401
-from catlass.tla.runtime import from_dlpack
-from gen_data import MX_SCALE_GROUP_NUM
+import catlass.tla as tla  # noqa: E402
+import gen_data  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
+from catlass.tla.runtime import from_dlpack  # noqa: E402
+from gen_data import MX_SCALE_GROUP_NUM  # noqa: E402
 
 # L1 tile extents. The problem is chunked at these widths and the kernel derives
 # the grid and the K-tile count from the operands themselves.
@@ -146,23 +144,17 @@ def mx_mmad_bias_kernel(
         # One linear pass over the M x N tiles, strided by the core count, so a
         # core picks up every block_num-th tile. Same distribution basic_matmul
         # uses; the MX path is indifferent to it.
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for block_linear in block_range:
             block_row = block_linear // grid_n
             block_col = block_linear % grid_n
 
-            gm_c_t = tla.tile_view(
-                gm_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col)
-            )
+            gm_c_t = tla.tile_view(gm_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col))
             t_l0c = tla.make_tensor_like(l0c, gm_c_t)
             # Bias is 1 x N: take the N columns this block owns. VectorLayout, not
             # RowMajor -- the bias row is one contiguous run of elements, and
             # the flat GM -> L1 / L1 -> biasbuf routes are keyed on that tag.
-            gm_bias_t = tla.tile_view(
-                gm_bias, tla.make_shape(tn), tla.make_coord(block_col)
-            )
+            gm_bias_t = tla.tile_view(gm_bias, tla.make_shape(tn), tla.make_coord(block_col))
             t_l1_bias = tla.make_tensor_like(l1_bias, gm_bias_t, tla.arch.VectorLayout)
             t_l0_bias = tla.make_tensor_like(l0_bias, t_l1_bias, tla.arch.VectorLayout)
 
@@ -182,22 +174,14 @@ def mx_mmad_bias_kernel(
                 # A walks K along its columns; B (column-major) and both scale
                 # blocks walk K along their rows. The M/N coordinate is the tile
                 # this core is on.
-                gm_a_t = tla.tile_view(
-                    gm_a, tla.make_shape(tm, tk), tla.make_coord(block_row, kk)
-                )
-                gm_b_t = tla.tile_view(
-                    gm_b, tla.make_shape(tk, tn), tla.make_coord(kk, block_col)
-                )
+                gm_a_t = tla.tile_view(gm_a, tla.make_shape(tm, tk), tla.make_coord(block_row, kk))
+                gm_b_t = tla.tile_view(gm_b, tla.make_shape(tk, tn), tla.make_coord(kk, block_col))
                 # A's scale block is the real (M, K/32) matrix, so chunk kk is a
                 # column range of it; B's is (K/32, N), so chunk kk is a row
                 # range. The M/N coordinate is shared with the operand: a scale
                 # block describes the tile it scales, row for row.
-                gm_sa_t = tla.tile_view(
-                    gm_sa, tla.make_shape(tm, sk), tla.make_coord(block_row, kk)
-                )
-                gm_sb_t = tla.tile_view(
-                    gm_sb, tla.make_shape(sk, tn), tla.make_coord(kk, block_col)
-                )
+                gm_sa_t = tla.tile_view(gm_sa, tla.make_shape(tm, sk), tla.make_coord(block_row, kk))
+                gm_sb_t = tla.tile_view(gm_sb, tla.make_shape(sk, tn), tla.make_coord(kk, block_col))
 
                 # The MX cube consumes whole 64-K tiles, but the GM copy brings
                 # only the valid K of this chunk. So the L1 tiles are built with
@@ -211,22 +195,10 @@ def mx_mmad_bias_kernel(
                 n_valid = gm_b_t.origin_shape[1]
                 k_valid = gm_a_t.origin_shape[1]
                 k_l0 = (k_valid + 63) // 64 * 64
-                a_tag = (
-                    tla.arch.zN
-                    if gm_a_t.layout_tag in ("RowMajor", "zN")
-                    else tla.arch.nZ
-                )
-                b_tag = (
-                    tla.arch.nZ
-                    if gm_b_t.layout_tag in ("ColumnMajor", "nZ")
-                    else tla.arch.zN
-                )
-                t_l1a = tla.make_tensor(
-                    l1a, tla.make_layout_with_tag((m_valid, k_l0), dtype_a, a_tag)
-                )
-                t_l1b = tla.make_tensor(
-                    l1b, tla.make_layout_with_tag((k_l0, n_valid), dtype_b, b_tag)
-                )
+                a_tag = tla.arch.zN if gm_a_t.layout_tag in ("RowMajor", "zN") else tla.arch.nZ
+                b_tag = tla.arch.nZ if gm_b_t.layout_tag in ("ColumnMajor", "nZ") else tla.arch.zN
+                t_l1a = tla.make_tensor(l1a, tla.make_layout_with_tag((m_valid, k_l0), dtype_a, a_tag))
+                t_l1b = tla.make_tensor(l1b, tla.make_layout_with_tag((k_l0, n_valid), dtype_b, b_tag))
                 t_l1sa = tla.make_tensor_like(l1sa, gm_sa_t, tla.arch.zZMxScale)
                 t_l1sb = tla.make_tensor_like(l1sb, gm_sb_t, tla.arch.nNMxScale)
 
@@ -235,15 +207,11 @@ def mx_mmad_bias_kernel(
                 # the GM tiles stop at k_valid, so a full-tile copy would read
                 # past the GM tensor.
                 tla.copy(
-                    tla.tile_view(
-                        t_l1a, tla.make_shape(m_valid, k_valid), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(t_l1a, tla.make_shape(m_valid, k_valid), tla.make_coord(0, 0)),
                     gm_a_t,
                 )
                 tla.copy(
-                    tla.tile_view(
-                        t_l1b, tla.make_shape(k_valid, n_valid), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(t_l1b, tla.make_shape(k_valid, n_valid), tla.make_coord(0, 0)),
                     gm_b_t,
                 )
                 tla.copy(t_l1sa, gm_sa_t)
@@ -350,10 +318,7 @@ def _canImplement(args: argparse.Namespace) -> None:
                 f"dtype_b={args.dtype_b!r}"
             )
     else:
-        if (
-            args.dtype_a not in gen_data.FP8_DTYPES
-            or args.dtype_b not in gen_data.FP8_DTYPES
-        ):
+        if args.dtype_a not in gen_data.FP8_DTYPES or args.dtype_b not in gen_data.FP8_DTYPES:
             raise SystemExit(
                 "fp8 dtype pair must each be one of "
                 f"{', '.join(sorted(gen_data.FP8_DTYPES))}, got "
@@ -366,10 +331,7 @@ def _canImplement(args: argparse.Namespace) -> None:
     # row-major A (M, K/2) or a column-major B (N, K/2). fp8 has no such
     # constraint -- every element is a whole byte -- so it takes all four
     # combinations.
-    if is_fp4 and (
-        getattr(args, "layout_a", "row") != "row"
-        or getattr(args, "layout_b", "col") != "col"
-    ):
+    if is_fp4 and (getattr(args, "layout_a", "row") != "row" or getattr(args, "layout_b", "col") != "col"):
         raise SystemExit(
             "packed fp4 requires --layout-a row --layout-b col: the two-per-byte "
             "packing runs along K and must be the contiguous axis"
@@ -452,12 +414,8 @@ def run(args: argparse.Namespace) -> int:
         a_t = create_tla_tensor(a_npu, layout_a, FP8_SEL[args.dtype_a])
         b_t = create_tla_tensor(b_npu, layout_b, FP8_SEL[args.dtype_b])
     c_t = create_tla_tensor(c_npu, "row")
-    tag_sa = (
-        tla.arch.RowMajorMxScaleA if layout_a == "row" else tla.arch.ColMajorMxScaleA
-    )
-    tag_sb = (
-        tla.arch.RowMajorMxScaleB if layout_b == "row" else tla.arch.ColMajorMxScaleB
-    )
+    tag_sa = tla.arch.RowMajorMxScaleA if layout_a == "row" else tla.arch.ColMajorMxScaleA
+    tag_sb = tla.arch.RowMajorMxScaleB if layout_b == "row" else tla.arch.ColMajorMxScaleB
     sk_pad = inputs.scale_groups
     sa_t = from_dlpack(
         sa_npu,
@@ -477,9 +435,7 @@ def run(args: argparse.Namespace) -> int:
     # RNG, so drawing it here keeps the operands unchanged.
     bias = torch.randn(n, dtype=torch.float32) * 2.0
     bias_npu = bias.npu()
-    bias_t = from_dlpack(
-        bias_npu, layout_tag=tla.arch.VectorLayout, origin_shape=(n,)
-    ).mark_layout_dynamic()
+    bias_t = from_dlpack(bias_npu, layout_tag=tla.arch.VectorLayout, origin_shape=(n,)).mark_layout_dynamic()
     ref = ref + bias.unsqueeze(0)
 
     artifact = tla.compile(
@@ -507,9 +463,7 @@ def run(args: argparse.Namespace) -> int:
     print(f"kernel.o={artifact.kernel_binary_path}")
     if not passed:
         d = (result - ref).abs()
-        print(
-            f"  max_abs_diff={d.max().item():.4f} ref_absmax={ref.abs().max().item():.4f}"
-        )
+        print(f"  max_abs_diff={d.max().item():.4f} ref_absmax={ref.abs().max().item():.4f}")
         print(f"  result[0,:4]={result[0, :4].tolist()}")
         print(f"  ref[0,:4]={ref[0, :4].tolist()}")
     return 0 if passed else 1

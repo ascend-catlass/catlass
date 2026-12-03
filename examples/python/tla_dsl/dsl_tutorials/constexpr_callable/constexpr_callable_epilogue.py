@@ -24,15 +24,13 @@ import argparse
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import catlass.tla as tla
-from catlass.tla.runtime import from_dlpack
+import catlass.tla as tla  # noqa: E402
+from catlass.tla.runtime import from_dlpack  # noqa: E402
 
 VECTOR_ELE = 400
 VL_ELE = 64
@@ -65,12 +63,8 @@ def transform_with_epilogue(
         tla.wait_flag(ub_loaded)
         with tla.vec.func(mode="simd"):
             for i in tla.range((n_ele + VL_ELE - 1) // VL_ELE):
-                src_tile = tla.tile_view(
-                    ub_src, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
-                dst_tile = tla.tile_view(
-                    ub_dst, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
+                src_tile = tla.tile_view(ub_src, tla.make_shape(VL_ELE), tla.make_coord(i))
+                dst_tile = tla.tile_view(ub_dst, tla.make_shape(VL_ELE), tla.make_coord(i))
                 # Staging-time Python call: epilogue body is inlined into device IR.
                 dst_tile.store(epilogue(src_tile.load()))
         tla.set_flag(vec_done)
@@ -99,9 +93,7 @@ def run(args: argparse.Namespace) -> int:
     expected = src.abs()
 
     def create_tla_tensor(dev_buf):
-        return from_dlpack(
-            dev_buf.contiguous(), layout_tag=tla.arch.RowMajor
-        ).mark_compact_shape_dynamic(0)
+        return from_dlpack(dev_buf.contiguous(), layout_tag=tla.arch.RowMajor).mark_compact_shape_dynamic(0)
 
     tla_src = create_tla_tensor(src)
     tla_dst = create_tla_tensor(dst)
@@ -124,9 +116,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Constexpr Callable epilogue (Phase-1 language boundary)."
-    )
+    parser = argparse.ArgumentParser(description="Constexpr Callable epilogue (Phase-1 language boundary).")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--n", type=int, default=VECTOR_ELE)
     parser.add_argument(

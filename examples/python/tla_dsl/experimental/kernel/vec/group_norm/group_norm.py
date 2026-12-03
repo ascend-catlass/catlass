@@ -81,17 +81,13 @@ _CAST_EVEN = tla.params.CastParams(
     sat_mode=tla.params.SatMode.NOSAT,
     round_mode=tla.params.RoundMode.CAST_ROUND,
 )
-_LOAD_UNPACK16 = tla.params.NormalLoadParams(
-    load_dist=tla.params.LoadDist.DIST_UNPACK_B16
-)
+_LOAD_UNPACK16 = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_UNPACK_B16)
 # One f32 scalar from UB broadcast into a full 64-lane register. Used for the
 # per-channel affine weight/bias: it is a *vector* load (pipelined with the
 # rest of the chunk loop) instead of a scalar load, which would otherwise put
 # a dependent ~20-cycle stall in front of every chunk.
 _LOAD_BRC32 = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
-_STORE_PACK32 = tla.params.NormalStoreParams(
-    store_dist=tla.params.StoreDist.DIST_PACK_B32
-)
+_STORE_PACK32 = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
 
 
 class _RowView:
@@ -163,9 +159,7 @@ def _reduce(total, mask, tail_total=None, tail_mask=None):
 
 def _sigmoid(value, mask):
     one = tla.full(1.0, dtype=tla.Float32)
-    return tla.div(
-        one, tla.add(one, tla.exp(tla.neg(value), mask=mask), mask=mask), mask=mask
-    )
+    return tla.div(one, tla.add(one, tla.exp(tla.neg(value), mask=mask), mask=mask), mask=mask)
 
 
 def _accum_sum(acc, tensor, k, mask):
@@ -449,9 +443,7 @@ def group_norm_kernel(
                                     cc1 * spad_chunks + n_full,
                                     tail_mask,
                                 )
-                        mean = tla.mul(
-                            _reduce(acc, mask, tacc, tail_mask), inv_l, mask=mask
-                        )
+                        mean = tla.mul(_reduce(acc, mask, tacc, tail_mask), inv_l, mask=mask)
 
                         # (2) var: sum of centred squares, same walk as pass 1
                         # (flat dense loop, or channel-wise when the row is
@@ -501,9 +493,7 @@ def group_norm_kernel(
                                     mean,
                                     tail_mask,
                                 )
-                        var = tla.mul(
-                            _reduce(sq, mask, tsq, tail_mask), inv_l, mask=mask
-                        )
+                        var = tla.mul(_reduce(sq, mask, tsq, tail_mask), inv_l, mask=mask)
                         rstd = tla.div(
                             tla.full(1.0, dtype=tla.Float32),
                             tla.sqrt(tla.add(var, EPS, mask=mask), mask=mask),
@@ -733,9 +723,7 @@ def _channel_base(rows, groups, cpg, device):
     key = (rows, groups, cpg, device.index)
     table = _CBASE.get(key)
     if table is None:
-        table = ((torch.arange(rows) % groups) * cpg).to(
-            dtype=torch.int32, device=device
-        )
+        table = ((torch.arange(rows) % groups) * cpg).to(dtype=torch.int32, device=device)
         if len(_CBASE) >= 64:
             _CBASE.clear()
         _CBASE[key] = table
@@ -773,9 +761,7 @@ def _resolve_launcher(artifact):
 
         executor = artifact._get_executor()
         module = executor.jit_module
-        if getattr(module, "uses_scalar_print", False) or getattr(
-            module, "uses_tensor_print", False
-        ):
+        if getattr(module, "uses_scalar_print", False) or getattr(module, "uses_tensor_print", False):
             return None
         return (
             execution_mod,
@@ -877,9 +863,7 @@ def run(x, num_groups, weight=None, bias=None, eps=1e-5, swish=False):
     else:
         has_affine = 1
         if weight.numel() != c or bias is None or bias.numel() != c:
-            raise ValueError(
-                "weight/bias must have C elements, and bias is required with weight"
-            )
+            raise ValueError("weight/bias must have C elements, and bias is required with weight")
         w = _affine_fp32(weight, c)
         b = _affine_fp32(bias, c)
         cb = _channel_base(rows, num_groups, cpg, device)
@@ -1000,7 +984,7 @@ def run(x, num_groups, weight=None, bias=None, eps=1e-5, swish=False):
 
 
 if __name__ == "__main__":
-    import torch_npu
+    import torch_npu  # noqa: F401
     import torch.nn.functional as F
 
     torch.npu.set_device(0)

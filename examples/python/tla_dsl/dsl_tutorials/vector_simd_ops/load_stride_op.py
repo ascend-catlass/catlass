@@ -76,12 +76,8 @@ def load_stride_op(mem_src: tla.Tensor, mem_dst: tla.Tensor) -> None:
                 # VL-wide tile view only supplies the gather base address; the
                 # coord counts VL tiles, so one loop advances ADV_DB//8 tiles
                 # (the 8 gathered DataBlocks may reach beyond the view width).
-                src_tile = tla.tile_view(
-                    src_ub, tla.make_shape(VL_ELE), tla.make_coord(i * (ADV_DB // 8))
-                )
-                dst_tile = tla.tile_view(
-                    dst_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
+                src_tile = tla.tile_view(src_ub, tla.make_shape(VL_ELE), tla.make_coord(i * (ADV_DB // 8)))
+                dst_tile = tla.tile_view(dst_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
                 stride_reg = src_tile.load(_load_params())
                 dst_tile.store(stride_reg)
 
@@ -164,9 +160,7 @@ def _expected(op_name: str, inputs: tuple[Any, ...]) -> Any:
 
     (src,) = inputs
     # Kernel writes LOOPS*VL lanes and leaves the host sentinel in the rest.
-    dst = torch.full(
-        (VECTOR_ELE,), _KERNEL_SENTINEL, dtype=src.dtype, device=src.device
-    )
+    dst = torch.full((VECTOR_ELE,), _KERNEL_SENTINEL, dtype=src.dtype, device=src.device)
     for i in range(LOOPS):
         base = i * ADV_DB * DB_ELE
         # vsldb gathers 8 DataBlocks: DataBlock j head sits at

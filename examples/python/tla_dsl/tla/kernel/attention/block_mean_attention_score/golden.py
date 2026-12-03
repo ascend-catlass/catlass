@@ -41,9 +41,7 @@ def block_mean_attention_score_golden_cpu(
         raise ValueError("q and k must have the same [H, S, D] shape")
     heads, slots, dim = q.shape
     if heads < 1 or slots < BLOCK_TOKENS or slots % BLOCK_TOKENS or dim < 1:
-        raise ValueError(
-            f"H and D must be positive; S must be a positive multiple of {BLOCK_TOKENS}"
-        )
+        raise ValueError(f"H and D must be positive; S must be a positive multiple of {BLOCK_TOKENS}")
     if q.dtype != torch.bfloat16 or k.dtype != torch.bfloat16:
         raise TypeError("q and k must be bfloat16")
     blocks = slots // BLOCK_TOKENS
@@ -57,9 +55,7 @@ def block_mean_attention_score_golden_cpu(
         or query_chunk_size < BLOCK_TOKENS
         or query_chunk_size % BLOCK_TOKENS
     ):
-        raise ValueError(
-            f"query_chunk_size must be a positive multiple of {BLOCK_TOKENS}"
-        )
+        raise ValueError(f"query_chunk_size must be a positive multiple of {BLOCK_TOKENS}")
 
     counts = variable_block_size_16.detach().cpu()
     if bool(((counts < 0) | (counts > BLOCK_TOKENS)).any()):
@@ -81,14 +77,10 @@ def block_mean_attention_score_golden_cpu(
             probability = scores.softmax(dim=-1)
             probability.masked_fill_(~pair_valid, 0.0)
 
-            block_probability = probability.reshape(
-                stop_block - first_block, BLOCK_TOKENS, blocks, BLOCK_TOKENS
-            )
+            block_probability = probability.reshape(stop_block - first_block, BLOCK_TOKENS, blocks, BLOCK_TOKENS)
             query_mean = block_probability.sum(dim=1)
             query_mean.div_(counts_f32[first_block:stop_block, None, None])
-            output[head, first_block:stop_block] = (
-                query_mean.sum(dim=-1) / counts_f32[None, :]
-            )
+            output[head, first_block:stop_block] = query_mean.sum(dim=-1) / counts_f32[None, :]
 
     return output
 
@@ -102,10 +94,7 @@ def bf16_output_rounding_bound(expected_fp32: torch.Tensor) -> torch.Tensor:
     checked separately. Keeping the reference in FP32 preserves the oracle;
     FP64 here only makes the validation bound and its propagation precise.
     """
-    if (
-        not isinstance(expected_fp32, torch.Tensor)
-        or expected_fp32.dtype != torch.float32
-    ):
+    if not isinstance(expected_fp32, torch.Tensor) or expected_fp32.dtype != torch.float32:
         raise TypeError("expected_fp32 must be a float32 tensor")
     expected = expected_fp32.detach().to(device="cpu", dtype=torch.float64)
     finite = torch.isfinite(expected)
@@ -134,15 +123,10 @@ def assert_bf16_output_matches_fp32(
     """
     if not isinstance(actual, torch.Tensor) or actual.dtype != torch.bfloat16:
         raise TypeError("actual must be a bfloat16 tensor")
-    if (
-        not isinstance(expected_fp32, torch.Tensor)
-        or expected_fp32.dtype != torch.float32
-    ):
+    if not isinstance(expected_fp32, torch.Tensor) or expected_fp32.dtype != torch.float32:
         raise TypeError("expected_fp32 must be a float32 tensor")
     if actual.shape != expected_fp32.shape:
-        raise AssertionError(
-            f"Output shapes differ: {actual.shape} != {expected_fp32.shape}"
-        )
+        raise AssertionError(f"Output shapes differ: {actual.shape} != {expected_fp32.shape}")
     if not math.isfinite(rtol) or not math.isfinite(atol) or rtol < 0 or atol < 0:
         raise ValueError("rtol and atol must be finite and nonnegative")
 
@@ -153,9 +137,7 @@ def assert_bf16_output_matches_fp32(
     expected_inf = torch.isinf(expected)
     if not torch.equal(torch.isinf(observed), expected_inf):
         raise AssertionError("Output infinity positions differ from the FP32 reference")
-    if not torch.equal(
-        torch.signbit(observed[expected_inf]), torch.signbit(expected[expected_inf])
-    ):
+    if not torch.equal(torch.signbit(observed[expected_inf]), torch.signbit(expected[expected_inf])):
         raise AssertionError("Output infinity signs differ from the FP32 reference")
 
     finite = torch.isfinite(expected)

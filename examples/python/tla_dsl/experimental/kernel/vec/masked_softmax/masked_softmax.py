@@ -100,52 +100,36 @@ def masked_softmax_kernel(
                 # happens before the max so the sum below uses the same domain.
                 mx = tla.full(MIN_VALUE, dtype=tla.Float32)
                 for c in tla.range_constexpr(n_chunks):
-                    xc = tla.tile_view(
-                        ub_x, tla.make_shape(1, VL_ELE), tla.make_coord(0, c)
-                    )
+                    xc = tla.tile_view(ub_x, tla.make_shape(1, VL_ELE), tla.make_coord(0, c))
                     reg = xc.load()
                     if tla.const_expr(HAS_ADD == 1):
-                        ac = tla.tile_view(
-                            ub_add, tla.make_shape(1, VL_ELE), tla.make_coord(0, c)
-                        )
+                        ac = tla.tile_view(ub_add, tla.make_shape(1, VL_ELE), tla.make_coord(0, c))
                         reg = tla.add(reg, ac.load(), mask=mask)
                     reg = tla.mul(reg, SCALE, mask=mask)
                     xc.store(reg)
                     mx = tla.max(mx, reg, mask=mask)
-                max_b = tla.full(
-                    mx.reduce(tla.ReductionOp.MAX, mask=mask), dtype=tla.Float32
-                )
+                max_b = tla.full(mx.reduce(tla.ReductionOp.MAX, mask=mask), dtype=tla.Float32)
 
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
                 # Pass 2: e = exp(y - max); accumulate the row sum. exp is
                 # evaluated directly from the scaled buffer, avoiding a second
                 # GM read of x.
                 acc = tla.full(0.0, dtype=tla.Float32)
                 for c in tla.range_constexpr(n_chunks):
-                    xc = tla.tile_view(
-                        ub_x, tla.make_shape(1, VL_ELE), tla.make_coord(0, c)
-                    )
+                    xc = tla.tile_view(ub_x, tla.make_shape(1, VL_ELE), tla.make_coord(0, c))
                     e = tla.exp(tla.sub(xc.load(), max_b, mask=mask), mask=mask)
                     xc.store(e)
                     acc = tla.add(acc, e, mask=mask)
-                den = tla.full(
-                    acc.reduce(tla.ReductionOp.ADD, mask=mask), dtype=tla.Float32
-                )
+                den = tla.full(acc.reduce(tla.ReductionOp.ADD, mask=mask), dtype=tla.Float32)
                 inv = tla.div(tla.full(1.0, dtype=tla.Float32), den, mask=mask)
 
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
                 # Pass 3: normalize by multiplying with one reciprocal.
                 # This replaces N divisions by N multiplies and one division.
                 for c in tla.range_constexpr(n_chunks):
-                    xc = tla.tile_view(
-                        ub_x, tla.make_shape(1, VL_ELE), tla.make_coord(0, c)
-                    )
+                    xc = tla.tile_view(ub_x, tla.make_shape(1, VL_ELE), tla.make_coord(0, c))
                     xc.store(tla.mul(xc.load(), inv, mask=mask))
 
             # Release add after its last VECTOR read. ub_x remains owned until
@@ -269,7 +253,7 @@ def main():
     import argparse
 
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     parser = argparse.ArgumentParser()
     parser.add_argument("--device", type=int, default=0)

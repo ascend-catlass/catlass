@@ -116,17 +116,11 @@ def stage_down_streamk(
         L1_SINGLE
         and (
             (buf_unified and (2 * (stage_a + stage_b) <= BUF_L1_TM))
-            or (
-                (not buf_unified)
-                and (2 * stage_a <= buf_tm * buf_tk)
-                and (2 * stage_b <= buf_tk * buf_tn)
-            )
+            or ((not buf_unified) and (2 * stage_a <= buf_tm * buf_tk) and (2 * stage_b <= buf_tk * buf_tn))
         )
     )
     # CPP StreamK / ASWT: dual only with full mL1*kL1 slots; no permanent half-K.
-    use_half_l1 = tla.const_expr(
-        buf_unified and can_split and (HALF_L1_ELEMS + stage_a + stage_b <= BUF_L1_TM)
-    )
+    use_half_l1 = tla.const_expr(buf_unified and can_split and (HALF_L1_ELEMS + stage_a + stage_b <= BUF_L1_TM))
     if tla.const_expr(can_split):
         if tla.const_expr(buf_unified):
             l1_base = l1a0_ptr
@@ -181,18 +175,10 @@ def stage_down_streamk(
     # unlike Basic — or the independent schedule hangs). Map the 4 L1 flags
     # onto ctor IDs 0..3; L0 A/B onto 4/5 + WithoutQue 6/7. Bias trio is
     # parked at L1 id=4 / L0 id=0 in the kernel (does not collide).
-    l1a0_data_ready = tla.flag(
-        "sk_l1a0_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=0
-    )
-    l1a1_data_ready = tla.flag(
-        "sk_l1a1_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=1
-    )
-    l1b0_data_ready = tla.flag(
-        "sk_l1b0_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=2
-    )
-    l1b1_data_ready = tla.flag(
-        "sk_l1b1_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=3
-    )
+    l1a0_data_ready = tla.flag("sk_l1a0_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=0)
+    l1a1_data_ready = tla.flag("sk_l1a1_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=1)
+    l1b0_data_ready = tla.flag("sk_l1b0_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=2)
+    l1b1_data_ready = tla.flag("sk_l1b1_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=3)
     l1a0_available = tla.flag("sk_l1a0_available", tla.pipes.MTE1, tla.pipes.MTE2, id=0)
     l1a1_available = tla.flag("sk_l1a1_available", tla.pipes.MTE1, tla.pipes.MTE2, id=1)
     l1b0_available = tla.flag("sk_l1b0_available", tla.pipes.MTE1, tla.pipes.MTE2, id=2)
@@ -203,9 +189,7 @@ def stage_down_streamk(
     l0b1_available = tla.flag("sk_l0b1_available", tla.pipes.CUBE, tla.pipes.MTE1, id=5)
     # Self-fence after A+B L0 copy; must NOT share WithoutQue 6/7 (or SK
     # L0 A/B available 4/5) — concurrent Set/Wait would corrupt credits.
-    l0_ab_data_ready = tla.flag(
-        "sk_l0_ab_data_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=1
-    )
+    l0_ab_data_ready = tla.flag("sk_l0_ab_data_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=1)
     l0c_available = tla.flag("sk_l0c_available", tla.pipes.FIX, tla.pipes.CUBE, id=0)
     # Cube BT SoftFlags come from the kernel (shared Up↔Down; SoftFlag budget).
     # AIC→AIV handoff (mode 2) plus an all-AIV barrier (mode 0).
@@ -218,9 +202,7 @@ def stage_down_streamk(
     aiv_pack_slots = SK_AIV_BULK_BUDGET_BYTES // (aiv_ub_tile_elems * 4)
     if tla.const_expr(aiv_pack_slots < 2):
         aiv_pack_slots = 2
-    aiv_pack_ptr = tla.allocate(
-        aiv_pack_slots * aiv_ub_tile_elems, DTYPE_C, tla.AddressSpace.ub, 256
-    )
+    aiv_pack_ptr = tla.allocate(aiv_pack_slots * aiv_ub_tile_elems, DTYPE_C, tla.AddressSpace.ub, 256)
     # Cast/out overlays pack[1] after reduce (CPP reuses packed UB).
     aiv_out_ptr = tla.allocate(aiv_ub_tile_elems, dtype_gm_c, tla.AddressSpace.ub, 256)
     aiv_ub_layout = tla.make_layout(
@@ -364,18 +346,10 @@ def stage_down_streamk(
                         _sk_bias_tn,
                         n_tile_idx * _tiling.l1_tn,
                     )
-                    cur_l1_bias_ptr = (
-                        l1_bias_ptr if bias_buf_idx == c0 else l1_bias_ptr1
-                    )
-                    cur_l0_bias_ptr = (
-                        l0_bias_ptr if bias_buf_idx == c0 else l0_bias_ptr1
-                    )
-                    l1_bias = tla.make_tensor_like(
-                        cur_l1_bias_ptr, gm_bias_by_core, tla.arch.VectorLayout
-                    )
-                    l0_bias = tla.make_tensor_like(
-                        cur_l0_bias_ptr, l1_bias, tla.arch.VectorLayout
-                    )
+                    cur_l1_bias_ptr = l1_bias_ptr if bias_buf_idx == c0 else l1_bias_ptr1
+                    cur_l0_bias_ptr = l0_bias_ptr if bias_buf_idx == c0 else l0_bias_ptr1
+                    l1_bias = tla.make_tensor_like(cur_l1_bias_ptr, gm_bias_by_core, tla.arch.VectorLayout)
+                    l0_bias = tla.make_tensor_like(cur_l0_bias_ptr, l1_bias, tla.arch.VectorLayout)
                     if k_tile_idx == 0:
                         tla.wait_flag(l1_bias_available)
                         tla.copy(l1_bias, gm_bias_by_core)
@@ -400,12 +374,8 @@ def stage_down_streamk(
                         tla.make_shape(cur_l1_k, _tiling.l1_tn),
                     )
 
-                    l1_a = tla.make_tensor_like(
-                        l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1
-                    )
-                    l1_b = tla.make_tensor_like(
-                        l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1
-                    )
+                    l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1)
+                    l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1)
                     l1_drain_pending = c0
                     if next_prefetched == c0:
                         if l1_buf_idx == c0:
@@ -439,9 +409,7 @@ def stage_down_streamk(
                             tla.wait_flag(l1b1_data_ready)
                         next_prefetched = c0
 
-                    k_l0_count = (
-                        l1_a.origin_shape[1] + _tiling.l0_tk - 1
-                    ) // _tiling.l0_tk
+                    k_l0_count = (l1_a.origin_shape[1] + _tiling.l0_tk - 1) // _tiling.l0_tk
                     k_l0_range = tla.range(c0, k_l0_count, c1)
 
                     for k_l0 in k_l0_range:
@@ -456,12 +424,8 @@ def stage_down_streamk(
                             tla.make_coord(k_l0, c0),
                         )
 
-                        l0_a = tla.make_tensor_like(
-                            l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0
-                        )
-                        l0_b = tla.make_tensor_like(
-                            l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0
-                        )
+                        l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0)
+                        l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0)
                         if k_l0 == 0 and l1_drain_pending == c1:
                             if l1_buf_idx == c0:
                                 tla.wait_flag(l1a0_data_ready)
@@ -499,11 +463,7 @@ def stage_down_streamk(
                         tla.set_flag(l0_ab_data_ready)
                         tla.wait_flag(l0_ab_data_ready)
 
-                        unit_flag = (
-                            0b11
-                            if (k_l1_i == k_l1_count - 1) and (k_l0 == k_l0_count - 1)
-                            else 0b10
-                        )
+                        unit_flag = 0b11 if (k_l1_i == k_l1_count - 1) and (k_l0 == k_l0_count - 1) else 0b10
                         init_c = True if k_l1_i == 0 and k_l0 == 0 else False
                         # CPP NeedBias: BT only on k_tile_idx==0 + first K.
                         if tla.const_expr(USE_BIAS):
@@ -547,11 +507,7 @@ def stage_down_streamk(
                             l0_buf_idx = c1 - l0_buf_idx
 
                         # Overlap next K GM→L1 with current L0/mmad (PP only).
-                        if (
-                            tla.const_expr(do_k_prefetch)
-                            and k_l0 == c0
-                            and (k_l1_i + c1) < k_l1_count
-                        ):
+                        if tla.const_expr(do_k_prefetch) and k_l0 == c0 and (k_l1_i + c1) < k_l1_count:
                             k_elem_n = k_start + (k_l1_i + c1) * l1_tk_step
                             other = c1 - l1_buf_idx
                             cur_l1_k_n = l1_tk_step
@@ -567,12 +523,8 @@ def stage_down_streamk(
                                 tla.make_coord(k_elem_n, c0),
                                 tla.make_shape(cur_l1_k_n, _tiling.l1_tn),
                             )
-                            l1_a_next = tla.make_tensor_like(
-                                l1a0_ptr if (other == c0) else l1a1_ptr, gm_a_next
-                            )
-                            l1_b_next = tla.make_tensor_like(
-                                l1b0_ptr if (other == c0) else l1b1_ptr, gm_b_next
-                            )
+                            l1_a_next = tla.make_tensor_like(l1a0_ptr if (other == c0) else l1a1_ptr, gm_a_next)
+                            l1_b_next = tla.make_tensor_like(l1b0_ptr if (other == c0) else l1b1_ptr, gm_b_next)
                             if other == c0:
                                 tla.wait_flag(l1a0_available)
                                 tla.wait_flag(l1b0_available)
@@ -739,9 +691,7 @@ def stage_down_streamk(
                                             dtype=DTYPE_C,
                                         ),
                                     ),
-                                    mask=tla.create_mask(
-                                        pattern=tla.mask.ALL, dtype=DTYPE_C
-                                    ),
+                                    mask=tla.create_mask(pattern=tla.mask.ALL, dtype=DTYPE_C),
                                 )
 
                 # Fence wave-0 Add before tail reuses pack[1] as MTE2 dst.
@@ -802,9 +752,7 @@ def stage_down_streamk(
                                             dtype=DTYPE_C,
                                         ),
                                     ),
-                                    mask=tla.create_mask(
-                                        pattern=tla.mask.ALL, dtype=DTYPE_C
-                                    ),
+                                    mask=tla.create_mask(pattern=tla.mask.ALL, dtype=DTYPE_C),
                                 )
                     if aiv_sub == c0:
                         tla.set_flag(aiv_v2m_s0)
@@ -827,9 +775,7 @@ def stage_down_streamk(
                             sat_mode=tla.params.SatMode.NOSAT,
                             round_mode=tla.params.RoundMode.CAST_ROUND,
                         )
-                    aiv_pack_store = tla.params.NormalStoreParams(
-                        store_dist=tla.params.StoreDist.DIST_PACK_B32
-                    )
+                    aiv_pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
                     aiv_cast_vl_loops = aiv_m_chunks * aiv_n_chunks
                     aiv_acc_1d = tla.make_tensor(
                         aiv_pack_ptr,
@@ -846,12 +792,8 @@ def stage_down_streamk(
                         ),
                     )
                     with tla.vec.func(mode="simd"):
-                        aiv_cast_mask = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=DTYPE_C
-                        )
-                        aiv_store_mask = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=dtype_gm_c
-                        )
+                        aiv_cast_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=DTYPE_C)
+                        aiv_store_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=dtype_gm_c)
                         for aiv_cast_vl in tla.range(0, aiv_cast_vl_loops, 1):
                             aiv_cast_src = tla.tile_view(
                                 aiv_acc_1d,

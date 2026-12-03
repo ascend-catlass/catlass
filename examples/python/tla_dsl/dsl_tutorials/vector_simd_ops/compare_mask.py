@@ -122,17 +122,13 @@ def _batch_compare_chunk(
 
 
 @tla.kernel
-def compare_mask_batch(
-    mem_a: tla.Tensor, mem_b: tla.Tensor, mem_out: tla.Tensor
-) -> None:
+def compare_mask_batch(mem_a: tla.Tensor, mem_b: tla.Tensor, mem_out: tla.Tensor) -> None:
     ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
     block_idx = tla.arch.block_idx()
     a_gm = tla.tile_view(mem_a, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
     b_gm = tla.tile_view(mem_b, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
-    out_gm = tla.tile_view(
-        mem_out, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx)
-    )
+    out_gm = tla.tile_view(mem_out, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
     a_ub = _make_ub_tensor(a_gm)
     b_ub = _make_ub_tensor(b_gm)
     out_ub = _make_ub_tensor(out_gm)
@@ -152,21 +148,13 @@ def compare_mask_batch(
                 out_tile = _chunk(out_ub, i)
                 tail, remaining = tla.update_mask(remaining, dtype=_KERNEL_DTYPE)
                 if block_idx == 0:
-                    _batch_compare_chunk(
-                        a_ref, a_tile, b_tile, out_tile, tail, _BATCH_OPS[0]
-                    )
+                    _batch_compare_chunk(a_ref, a_tile, b_tile, out_tile, tail, _BATCH_OPS[0])
                 elif block_idx == 1:
-                    _batch_compare_chunk(
-                        a_ref, a_tile, b_tile, out_tile, tail, _BATCH_OPS[1]
-                    )
+                    _batch_compare_chunk(a_ref, a_tile, b_tile, out_tile, tail, _BATCH_OPS[1])
                 elif block_idx == 2:
-                    _batch_compare_chunk(
-                        a_ref, a_tile, b_tile, out_tile, tail, _BATCH_OPS[2]
-                    )
+                    _batch_compare_chunk(a_ref, a_tile, b_tile, out_tile, tail, _BATCH_OPS[2])
                 else:
-                    _batch_compare_chunk(
-                        a_ref, a_tile, b_tile, out_tile, tail, _BATCH_OPS[3]
-                    )
+                    _batch_compare_chunk(a_ref, a_tile, b_tile, out_tile, tail, _BATCH_OPS[3])
         tla.set_flag(vec_done)
         tla.wait_flag(vec_done)
         tla.copy(out_gm, out_ub)
@@ -201,15 +189,11 @@ def _vector_vector_where(mode: str) -> Callable[[Any, Any], Any]:
 def _operator_specs() -> dict[str, dict[str, Any]]:
     specs: dict[str, dict[str, Any]] = {
         "vector_scalar_gt": {
-            "op": lambda lhs, rhs: tla.where(
-                tla.cmp(lhs, 0.0, "gt"), lhs, tla.sub(rhs, rhs)
-            ),
+            "op": lambda lhs, rhs: tla.where(tla.cmp(lhs, 0.0, "gt"), lhs, tla.sub(rhs, rhs)),
             "default_atol": 1e-5,
         },
         "vector_scalar_ge": {
-            "op": lambda lhs, rhs: tla.where(
-                tla.cmp(lhs, 0.0, "ge"), lhs, tla.sub(rhs, rhs)
-            ),
+            "op": lambda lhs, rhs: tla.where(tla.cmp(lhs, 0.0, "ge"), lhs, tla.sub(rhs, rhs)),
             "default_atol": 1e-5,
         },
         "masked_vector_vector_lt": {
@@ -274,9 +258,7 @@ def _set_kernel_config(
     specs = _operator_specs()
     if op_name not in specs:
         choices = ", ".join(sorted(specs))
-        raise SystemExit(
-            f"unknown compare-mask operator {op_name!r}; expected one of: {choices}"
-        )
+        raise SystemExit(f"unknown compare-mask operator {op_name!r}; expected one of: {choices}")
     config = vector_kernel_config(dtype_name, shape, ALL_DTYPES)
     _require_full_64bit_registers(dtype_name, config)
     VECTOR_ELE = config.vector_elements
@@ -392,17 +374,11 @@ def _expected(op_name: str, inputs: tuple[Any, ...]) -> Any:
     if op_name != "static_dynamic_lt":
         a_chunks = _iter_chunks(a_full, VL_ELE)
         b_chunks = _iter_chunks(b_full, VL_ELE)
-        out_chunks = [
-            _chunk_expected(a_chunks[i], b_chunks[i], op_name, torch)
-            for i in range(len(a_chunks))
-        ]
+        out_chunks = [_chunk_expected(a_chunks[i], b_chunks[i], op_name, torch) for i in range(len(a_chunks))]
         return torch.cat(out_chunks, dim=0)
 
     a_ref = _iter_chunks(a_full, VL_ELE)[0]
-    out_chunks = [
-        _chunk_expected(a_ref, chunk, op_name, torch)
-        for chunk in _iter_chunks(b_full, VL_ELE)
-    ]
+    out_chunks = [_chunk_expected(a_ref, chunk, op_name, torch) for chunk in _iter_chunks(b_full, VL_ELE)]
     return torch.cat(out_chunks, dim=0)
 
 

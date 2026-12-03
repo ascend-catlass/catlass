@@ -52,20 +52,12 @@ def arange_op(mem_out: tla.Tensor) -> None:
             # unroll its chunk loop; integer dtypes keep the dynamic loop.
             if tla.const_expr(_IS_FLOAT_DTYPE):
                 for i in tla.range_constexpr(LOOPS):
-                    out_tile = tla.tile_view(
-                        out_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                    )
-                    out_tile.store(
-                        tla.arange(i * VL_ELE, order=_ARANGE_ORDER, dtype=_KERNEL_DTYPE)
-                    )
+                    out_tile = tla.tile_view(out_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
+                    out_tile.store(tla.arange(i * VL_ELE, order=_ARANGE_ORDER, dtype=_KERNEL_DTYPE))
             else:
                 for i in tla.range(LOOPS):
-                    out_tile = tla.tile_view(
-                        out_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                    )
-                    out_tile.store(
-                        tla.arange(i * VL_ELE, order=_ARANGE_ORDER, dtype=_KERNEL_DTYPE)
-                    )
+                    out_tile = tla.tile_view(out_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
+                    out_tile.store(tla.arange(i * VL_ELE, order=_ARANGE_ORDER, dtype=_KERNEL_DTYPE))
 
         tla.set_flag(vec_done)
         tla.wait_flag(vec_done)
@@ -82,9 +74,7 @@ def arange_op_batch(mem_out: tla.Tensor) -> None:
     ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
     block_idx = tla.arch.block_idx()
-    out_gm = tla.tile_view(
-        mem_out, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx)
-    )
+    out_gm = tla.tile_view(mem_out, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
     out_ub_ptr = tla.allocate(VECTOR_ELE, _KERNEL_DTYPE, tla.AddressSpace.ub, 256)
     out_ub = tla.make_tensor_like(out_ub_ptr, out_gm, tla.arch.RowMajor)
 
@@ -96,9 +86,7 @@ def arange_op_batch(mem_out: tla.Tensor) -> None:
             # unroll its chunk loop; integer dtypes keep the dynamic loop.
             if tla.const_expr(_IS_FLOAT_DTYPE):
                 for i in tla.range_constexpr(LOOPS):
-                    out_tile = tla.tile_view(
-                        out_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                    )
+                    out_tile = tla.tile_view(out_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
                     chunk_start = i * VL_ELE
                     if block_idx == 0:
                         _batch_arange_store(out_tile, chunk_start, _BATCH_OPS[0])
@@ -110,9 +98,7 @@ def arange_op_batch(mem_out: tla.Tensor) -> None:
                         _batch_arange_store(out_tile, chunk_start, _BATCH_OPS[3])
             else:
                 for i in tla.range(LOOPS):
-                    out_tile = tla.tile_view(
-                        out_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                    )
+                    out_tile = tla.tile_view(out_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
                     chunk_start = i * VL_ELE
                     if block_idx == 0:
                         _batch_arange_store(out_tile, chunk_start, _BATCH_OPS[0])
@@ -144,21 +130,12 @@ def _set_kernel_config(
     dtype_name: str,
     shape: tuple[int, ...] | None = None,
 ) -> tuple[type[Any], Any, float | int]:
-    global \
-        VL_ELE, \
-        LOOPS, \
-        VECTOR_ELE, \
-        _KERNEL_DTYPE, \
-        _IS_FLOAT_DTYPE, \
-        _KERNEL_TORCH_DTYPE, \
-        _KERNEL_ELEMENT_BYTES
+    global VL_ELE, LOOPS, VECTOR_ELE, _KERNEL_DTYPE, _IS_FLOAT_DTYPE, _KERNEL_TORCH_DTYPE, _KERNEL_ELEMENT_BYTES
     global _KERNEL_SHAPE, _ARANGE_ORDER
     specs = _operator_specs()
     if op_name not in specs:
         choices = ", ".join(sorted(specs))
-        raise SystemExit(
-            f"unknown arange variant {op_name!r}; expected one of: {choices}"
-        )
+        raise SystemExit(f"unknown arange variant {op_name!r}; expected one of: {choices}")
     _ARANGE_ORDER = op_name
     config = vector_kernel_config(dtype_name, shape, ALL_DTYPES)
     VECTOR_ELE = config.vector_elements
@@ -208,9 +185,7 @@ def _expected(op_name: str, _inputs: tuple[Any, ...]) -> Any:
             start = i * VL_ELE
             end = min((i + 1) * VL_ELE, VECTOR_ELE)
             block_len = end - start
-            result[start:end] = torch.arange(
-                start + VL_ELE - 1, start + VL_ELE - 1 - block_len, -1
-            )
+            result[start:end] = torch.arange(start + VL_ELE - 1, start + VL_ELE - 1 - block_len, -1)
         idx = result
     elif op_name == "increase":
         idx = torch.arange(VECTOR_ELE, dtype=torch.int64, device="cpu")

@@ -41,20 +41,18 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import torch
-import torch_npu  # noqa: F401
-from helpers import TilingParams
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
+from helpers import TilingParams  # noqa: E402
 
-import catlass.tla as tla
+import catlass.tla as tla  # noqa: E402
 
 
 @tla.kernel
@@ -93,37 +91,19 @@ def basic_mmad_fixpipe_per_tensor_kernel(
     l0b1_available = tla.flag("l0b1_available", tla.pipes.CUBE, tla.pipes.MTE1)
     l0_ab_data_ready = tla.flag("l0_ab_data_ready", tla.pipes.MTE1, tla.pipes.CUBE)
 
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
 
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
 
     # Integer route: an i8 x i8 MMAD accumulates into an i32 L0C, not fp32.
     acc_dtype = tla.Int32 if acc_is_int else tla.Float32
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, acc_dtype, tla.AddressSpace.l0c, 1024
-    )
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, acc_dtype, tla.AddressSpace.l0c, 1024)
 
     grid_m = (m + _tiling.l1_tm - 1) // _tiling.l1_tm
     grid_n = (n + _tiling.l1_tn - 1) // _tiling.l1_tn
@@ -143,18 +123,12 @@ def basic_mmad_fixpipe_per_tensor_kernel(
         l1_buf_idx = runtime_zero
         l0_buf_idx = runtime_zero
 
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for block_linear in block_range:
             block_row = block_linear // grid_n
             block_col = block_linear % grid_n
-            gm_a_by_core = tla.tile_view(
-                gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0)
-            )
-            gm_b_by_core = tla.tile_view(
-                gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col)
-            )
+            gm_a_by_core = tla.tile_view(gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0))
+            gm_b_by_core = tla.tile_view(gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col))
             gm_c_by_core = tla.tile_view(
                 gm_c,
                 tla.make_shape(_tiling.l1_tm, _tiling.l1_tn),
@@ -179,12 +153,8 @@ def basic_mmad_fixpipe_per_tensor_kernel(
                     tla.make_coord(k_l1, c0),
                 )
 
-                l1_a = tla.make_tensor_like(
-                    l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1
-                )
-                l1_b = tla.make_tensor_like(
-                    l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1
-                )
+                l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1)
+                l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1)
                 if l1_buf_idx == c0:
                     tla.wait_flag(l1a0_available)
                 else:
@@ -220,12 +190,8 @@ def basic_mmad_fixpipe_per_tensor_kernel(
                         tla.make_coord(k_l0, c0),
                     )
 
-                    l0_a = tla.make_tensor_like(
-                        l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0
-                    )
-                    l0_b = tla.make_tensor_like(
-                        l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0
-                    )
+                    l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0)
+                    l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0)
                     if k_l0 == 0:
                         if l1_buf_idx == c0:
                             tla.wait_flag(l1a0_data_ready)
@@ -265,11 +231,7 @@ def basic_mmad_fixpipe_per_tensor_kernel(
                     # 0b10 marks every MMAD but the last of the tile, 0b11 the
                     # last one: the fixpipe reads the final flag and starts on
                     # its own, with no CUBE -> FIX round trip.
-                    unit_flag = (
-                        0b11
-                        if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1)
-                        else 0b10
-                    )
+                    unit_flag = 0b11 if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1) else 0b10
                     init_c = k_l1 == 0 and k_l0 == 0
                     tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag)
 
@@ -392,14 +354,7 @@ def _load_encode_hif8_rna():
     here = Path(__file__).resolve()
     ref_path = None
     for parent in here.parents:
-        candidate = (
-            parent
-            / "python"
-            / "tla_dsl"
-            / "tests"
-            / "end_to_end"
-            / "_lowp_reference.py"
-        )
+        candidate = parent / "python" / "tla_dsl" / "tests" / "end_to_end" / "_lowp_reference.py"
         if candidate.is_file():
             ref_path = candidate
             break
@@ -446,9 +401,7 @@ def run(args: argparse.Namespace) -> int:
 
     dst_choices = _DST_DTYPES[acc_dtype]
     if args.dtype_c not in dst_choices:
-        raise SystemExit(
-            f"acc {acc_dtype} supports --dtype-c in {dst_choices}, got {args.dtype_c}"
-        )
+        raise SystemExit(f"acc {acc_dtype} supports --dtype-c in {dst_choices}, got {args.dtype_c}")
 
     dtype_a = _TORCH_DTYPES[args.dtype_ab]
     dtype_b = dtype_a  # the two operands share one dtype
@@ -553,12 +506,8 @@ def run(args: argparse.Namespace) -> int:
         result = result.transpose(0, 1).contiguous()
     if is_hif8_dst:
         # Byte-exact vs RNA codebook; allow ±1 LSB for scale truncation ties.
-        max_delta = (
-            (result.to(torch.int32) - host_golden.to(torch.int32)).abs().max().item()
-        )
-        max_delta_cpu = (
-            (result.to(torch.int32) - host_cpu.to(torch.int32)).abs().max().item()
-        )
+        max_delta = (result.to(torch.int32) - host_golden.to(torch.int32)).abs().max().item()
+        max_delta_cpu = (result.to(torch.int32) - host_cpu.to(torch.int32)).abs().max().item()
         passed = max_delta <= 1 or max_delta_cpu <= 1
         print(
             f"passed={passed} max_abs_delta={max_delta} "
@@ -580,10 +529,7 @@ def run(args: argparse.Namespace) -> int:
             rmse_threshold=2.0,
         )
         byte_delta = (
-            (
-                result.view(torch.uint8).to(torch.int32)
-                - host_golden.view(torch.uint8).to(torch.int32)
-            )
+            (result.view(torch.uint8).to(torch.int32) - host_golden.view(torch.uint8).to(torch.int32))
             .abs()
             .max()
             .item()
@@ -592,13 +538,9 @@ def run(args: argparse.Namespace) -> int:
         print(f"passed={passed} byte_delta={byte_delta} cache_key={artifact.cache_key}")
         return 0 if passed else 1
     if dtype_c in (torch.int8, torch.uint8):
-        max_delta = (
-            (result.to(torch.int32) - host_golden.to(torch.int32)).abs().max().item()
-        )
+        max_delta = (result.to(torch.int32) - host_golden.to(torch.int32)).abs().max().item()
         passed = max_delta <= 1
-        print(
-            f"passed={passed} max_abs_delta={max_delta} cache_key={artifact.cache_key}"
-        )
+        print(f"passed={passed} max_abs_delta={max_delta} cache_key={artifact.cache_key}")
         return 0 if passed else 1
     else:
         passed1 = compare(result, host_golden, args.k)
@@ -656,9 +598,7 @@ def main() -> int:
         default=torch.randint(-5, 5, (1,), dtype=torch.int32).item(),
         help="only take effects when dst i8/u8, default randint[-5, 5)",
     )
-    parser.add_argument(
-        "--relu-enable", type=int, choices=(0, 1), default=0, help="default 0"
-    )
+    parser.add_argument("--relu-enable", type=int, choices=(0, 1), default=0, help="default 0")
     parser.add_argument("--block-num", type=int, default=-1)
     return run(parser.parse_args())
 

@@ -118,9 +118,7 @@ def simt_mixed(
     with tla.cube():
         a_tile = tla.tile_view(lhs, tla.make_shape(M_DIM, K_DIM), tla.make_coord(0, 0))
         b_tile = tla.tile_view(rhs, tla.make_shape(K_DIM, N_DIM), tla.make_coord(0, 0))
-        c_tile = tla.tile_view(
-            gm_mid, tla.make_shape(M_DIM, N_DIM), tla.make_coord(0, 0)
-        )
+        c_tile = tla.tile_view(gm_mid, tla.make_shape(M_DIM, N_DIM), tla.make_coord(0, 0))
 
         l1_a = tla.make_tensor_like(l1a_ptr, a_tile, tla.arch.zN)
         l1_b = tla.make_tensor_like(l1b_ptr, b_tile, tla.arch.zN)
@@ -130,12 +128,8 @@ def simt_mixed(
         tla.set_flag(l1_loaded)
         tla.wait_flag(l1_loaded)
 
-        l1_a_l0 = tla.tile_view(
-            l1_a, tla.make_shape(M_DIM, K_DIM), tla.make_coord(0, 0)
-        )
-        l1_b_l0 = tla.tile_view(
-            l1_b, tla.make_shape(K_DIM, N_DIM), tla.make_coord(0, 0)
-        )
+        l1_a_l0 = tla.tile_view(l1_a, tla.make_shape(M_DIM, K_DIM), tla.make_coord(0, 0))
+        l1_b_l0 = tla.tile_view(l1_b, tla.make_shape(K_DIM, N_DIM), tla.make_coord(0, 0))
         l0_a = tla.make_tensor_like(l0a_ptr, l1_a_l0, tla.arch.zN)
         l0_b = tla.make_tensor_like(l0b_ptr, l1_b_l0, tla.arch.nZ)
         l0_c = tla.make_tensor_like(l0c_ptr, c_tile, tla.arch.L0Clayout)
@@ -167,30 +161,16 @@ def simt_mixed(
     with tla.vector():
         # This sub-block's row range, matching the SPLIT_M half the cube wrote.
         vec_idx = tla.arch.sub_block_idx()
-        addend_simd_tile = tla.tile_view(
-            gm_addend_simd, tla.make_shape(SIMD_ROWS, N_DIM), tla.make_coord(vec_idx, 0)
-        )
-        addend_simt_tile = tla.tile_view(
-            gm_addend_simt, tla.make_shape(SIMD_ROWS, N_DIM), tla.make_coord(vec_idx, 0)
-        )
-        mid_tile = tla.tile_view(
-            gm_mid, tla.make_shape(SIMD_ROWS, N_DIM), tla.make_coord(vec_idx, 0)
-        )
-        out_tile = tla.tile_view(
-            gm_out, tla.make_shape(SIMD_ROWS, N_DIM), tla.make_coord(vec_idx, 0)
-        )
+        addend_simd_tile = tla.tile_view(gm_addend_simd, tla.make_shape(SIMD_ROWS, N_DIM), tla.make_coord(vec_idx, 0))
+        addend_simt_tile = tla.tile_view(gm_addend_simt, tla.make_shape(SIMD_ROWS, N_DIM), tla.make_coord(vec_idx, 0))
+        mid_tile = tla.tile_view(gm_mid, tla.make_shape(SIMD_ROWS, N_DIM), tla.make_coord(vec_idx, 0))
+        out_tile = tla.tile_view(gm_out, tla.make_shape(SIMD_ROWS, N_DIM), tla.make_coord(vec_idx, 0))
 
         ub_c = tla.make_tensor_like(c_ub_ptr, mid_tile, tla.arch.RowMajor)
-        ub_addend_simd = tla.make_tensor_like(
-            addend_simd_ub_ptr, addend_simd_tile, tla.arch.RowMajor
-        )
-        ub_addend_simt = tla.make_tensor_like(
-            addend_simt_ub_ptr, addend_simt_tile, tla.arch.RowMajor
-        )
+        ub_addend_simd = tla.make_tensor_like(addend_simd_ub_ptr, addend_simd_tile, tla.arch.RowMajor)
+        ub_addend_simt = tla.make_tensor_like(addend_simt_ub_ptr, addend_simt_tile, tla.arch.RowMajor)
         ub_result = tla.make_tensor_like(result_ub_ptr, mid_tile, tla.arch.RowMajor)
-        ub_simt_result = tla.make_tensor_like(
-            result_ub_ptr, out_tile, tla.arch.RowMajor
-        )
+        ub_simt_result = tla.make_tensor_like(result_ub_ptr, out_tile, tla.arch.RowMajor)
 
         tla.copy(ub_addend_simd, addend_simd_tile)
         tla.copy(ub_addend_simt, addend_simt_tile)
@@ -203,9 +183,7 @@ def simt_mixed(
         # ---- SIMD: mid = c + addend_simd, whole-vector, entirely in UB ----
         for row_tile in tla.range(0, SIMD_ROWS // REG_TILE_M, 1):
             with tla.vec.func(mode="simd"):
-                c_chunk = tla.tile_view(
-                    ub_c, tla.make_shape(REG_TILE_M, N_DIM), tla.make_coord(row_tile, 0)
-                )
+                c_chunk = tla.tile_view(ub_c, tla.make_shape(REG_TILE_M, N_DIM), tla.make_coord(row_tile, 0))
                 addend_chunk = tla.tile_view(
                     ub_addend_simd,
                     tla.make_shape(REG_TILE_M, N_DIM),
@@ -283,23 +261,12 @@ def run(args: argparse.Namespace) -> int:
     _apply_cache_env(args)
 
     torch.npu.set_device(args.device)
-    print(
-        f"--- simt_mixed {M_DIM}x{K_DIM}x{N_DIM} cube -> simd -> simt "
-        f"chained through UB, block={THREADS} ---"
-    )
+    print(f"--- simt_mixed {M_DIM}x{K_DIM}x{N_DIM} cube -> simd -> simt chained through UB, block={THREADS} ---")
 
-    lhs = (
-        torch.arange(M_DIM * K_DIM, dtype=torch.float32, device="npu") % 7.0 - 3.0
-    ).reshape(M_DIM, K_DIM)
-    rhs = (
-        torch.arange(K_DIM * N_DIM, dtype=torch.float32, device="npu") % 5.0 - 2.0
-    ).reshape(K_DIM, N_DIM)
-    addend_simd = (
-        torch.arange(N_ELE, dtype=torch.float32, device="npu") % 11.0
-    ).reshape(M_DIM, N_DIM)
-    addend_simt = (
-        torch.arange(N_ELE, dtype=torch.float32, device="npu") % 3.0 - 1.0
-    ).reshape(M_DIM, N_DIM)
+    lhs = (torch.arange(M_DIM * K_DIM, dtype=torch.float32, device="npu") % 7.0 - 3.0).reshape(M_DIM, K_DIM)
+    rhs = (torch.arange(K_DIM * N_DIM, dtype=torch.float32, device="npu") % 5.0 - 2.0).reshape(K_DIM, N_DIM)
+    addend_simd = (torch.arange(N_ELE, dtype=torch.float32, device="npu") % 11.0).reshape(M_DIM, N_DIM)
+    addend_simt = (torch.arange(N_ELE, dtype=torch.float32, device="npu") % 3.0 - 1.0).reshape(M_DIM, N_DIM)
     mid = torch.full((M_DIM, N_DIM), _SENTINEL, dtype=torch.float32, device="npu")
     out = torch.full((M_DIM, N_DIM), _SENTINEL, dtype=torch.float32, device="npu")
 
@@ -331,17 +298,13 @@ def run(args: argparse.Namespace) -> int:
 
     simd_ok = bool(torch.allclose(mid, expected_mid, rtol=1e-5, atol=1e-4))
     simt_ok = bool(torch.allclose(out, expected_out, rtol=1e-5, atol=1e-4))
-    untouched = int((mid.view(-1) == _SENTINEL).sum()) + int(
-        (out.view(-1) == _SENTINEL).sum()
-    )
+    untouched = int((mid.view(-1) == _SENTINEL).sum()) + int((out.view(-1) == _SENTINEL).sum())
 
     for name, got, want_t in (("simd", mid, expected_mid), ("simt", out, expected_out)):
         if not bool(torch.allclose(got, want_t, rtol=1e-5, atol=1e-4)):
             flat, want = got.view(-1), want_t.view(-1)
             k = int((flat - want).abs().argmax())
-            print(
-                f"        {name} worst at {k} (row {k // N_DIM}): got={float(flat[k])} want={float(want[k])}"
-            )
+            print(f"        {name} worst at {k} (row {k // N_DIM}): got={float(flat[k])} want={float(want[k])}")
 
     passed = simd_ok and simt_ok
     print(f"untouched={untouched}/{2 * N_ELE}")
@@ -351,9 +314,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Compile and run a kernel mixing cube, SIMD and SIMT work through UB."
-    )
+    parser = argparse.ArgumentParser(description="Compile and run a kernel mixing cube, SIMD and SIMT work through UB.")
     parser.add_argument("--device", type=int, default=0)
     # Default None, not this example's own artifacts directory: setting it
     # exports CATLASS_DSL_CACHE_DIR, and bc_compile resolves the *BC* cache

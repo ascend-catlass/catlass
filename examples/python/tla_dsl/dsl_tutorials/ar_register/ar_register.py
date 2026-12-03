@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING
 import catlass.tla as tla
 
 if TYPE_CHECKING:
-    import torch
+    pass
 
 # One VL of f32 on Ascend 950.
 LANES = 64
@@ -107,9 +107,7 @@ def clear_then_squeeze(src: tla.Tensor, dst: tla.Tensor, count_out: tla.Tensor) 
             packed = tla.squeeze(src_tile.load(), every_fourth, record_nbytes=True)
             dst_tile.store(
                 packed,
-                tla.params.UnalignStoreParams(
-                    post_mode=tla.params.PostMode.POST_MODE_UPDATE_NBYTES
-                ),
+                tla.params.UnalignStoreParams(post_mode=tla.params.PostMode.POST_MODE_UPDATE_NBYTES),
             )
 
         tla.set_flag(stored)
@@ -184,9 +182,7 @@ def _run_clear_then_squeeze(torch, device: str) -> int:
     counts = torch.full((2,), UNWRITTEN, dtype=torch.int64, device=device)
     src_t, dst_t, counts_t = _gm(src), _gm(dst), _gm(counts)
 
-    tla.compile(clear_then_squeeze, src_t, dst_t, counts_t)(
-        src_t, dst_t, counts_t, block_num=1
-    )
+    tla.compile(clear_then_squeeze, src_t, dst_t, counts_t)(src_t, dst_t, counts_t, block_num=1)
     torch.npu.synchronize()
 
     count = int(counts[0].item())
@@ -194,15 +190,10 @@ def _run_clear_then_squeeze(torch, device: str) -> int:
     actual = dst[:KEPT_LANES]
     expected_bytes = KEPT_LANES * src.element_size()
     if count != expected_bytes:
-        print(
-            f"clear_then_squeeze_failed count expected={expected_bytes} actual={count}"
-        )
+        print(f"clear_then_squeeze_failed count expected={expected_bytes} actual={count}")
         return 1
     if not torch.equal(actual, expected):
-        print(
-            f"clear_then_squeeze_failed tile expected={expected.tolist()} "
-            f"actual={actual.tolist()}"
-        )
+        print(f"clear_then_squeeze_failed tile expected={expected.tolist()} actual={actual.tolist()}")
         return 1
     print(f"clear_then_squeeze_ok=True count={count} kept={KEPT_LANES}")
     return 0
@@ -213,9 +204,7 @@ def run(args: argparse.Namespace) -> int:
     device = f"npu:{args.device}"
 
     failures = 0
-    failures += _run_count_only(
-        torch, device, "clear_in_vec_func", clear_in_vec_func, 1
-    )
+    failures += _run_count_only(torch, device, "clear_in_vec_func", clear_in_vec_func, 1)
     failures += _run_count_only(torch, device, "clear_in_scalar", clear_in_scalar, 1)
     failures += _run_clear_then_squeeze(torch, device)
     failures += _run_count_only(torch, device, "two_clears", two_clears, 2)
@@ -228,9 +217,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="AR special register: tla.arch.clear_ar / tla.arch.get_ar."
-    )
+    parser = argparse.ArgumentParser(description="AR special register: tla.arch.clear_ar / tla.arch.get_ar.")
     parser.add_argument("--device", type=int, default=0)
     return run(parser.parse_args())
 

@@ -19,9 +19,7 @@ _CAST_ACC_TO_OUT = tla.params.CastParams(
     sat_mode=tla.params.SatMode.NOSAT,
     round_mode=tla.params.RoundMode.CAST_ROUND,
 )
-_PACK_STORE = tla.params.NormalStoreParams(
-    store_dist=tla.params.StoreDist.DIST_PACK_B32
-)
+_PACK_STORE = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
 
 
 @tla.jit

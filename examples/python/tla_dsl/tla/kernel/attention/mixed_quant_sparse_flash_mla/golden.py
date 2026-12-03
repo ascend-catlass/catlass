@@ -38,20 +38,8 @@ def _decode_records(records: torch.Tensor) -> torch.Tensor:
     ``[dequantised latent (448) | RoPE (64)]``.
     """
     raw = records.detach().reshape(-1, REC_BYTES).to(device="cpu")
-    latent = (
-        raw[:, 128:576]
-        .contiguous()
-        .view(torch.float8_e4m3fn)
-        .float()
-        .reshape(-1, NOPE_DIM // 64, 64)
-    )
-    scale = (
-        raw[:, 576:590]
-        .contiguous()
-        .view(torch.bfloat16)
-        .float()
-        .reshape(-1, NOPE_DIM // 64, 1)
-    )
+    latent = raw[:, 128:576].contiguous().view(torch.float8_e4m3fn).float().reshape(-1, NOPE_DIM // 64, 64)
+    scale = raw[:, 576:590].contiguous().view(torch.bfloat16).float().reshape(-1, NOPE_DIM // 64, 1)
     rope = raw[:, :128].contiguous().view(torch.bfloat16).float()
     return torch.cat(((latent * scale).reshape(-1, NOPE_DIM), rope), dim=-1)
 
@@ -147,23 +135,13 @@ def mixed_quant_sparse_flash_mla_golden_cpu(
     batch = (
         int(q.shape[0])
         if q.ndim == 4
-        else (
-            int(cu_seqlens_q.reshape(-1).numel()) - 1 if cu_seqlens_q is not None else 1
-        )
+        else (int(cu_seqlens_q.reshape(-1).numel()) - 1 if cu_seqlens_q is not None else 1)
     )
     if layout_q == "BSND":
-        q_rows = (
-            q.detach()
-            .to(device="cpu", dtype=torch.float32)
-            .reshape(-1, q.shape[-2], HEAD_DIM)
-        )
+        q_rows = q.detach().to(device="cpu", dtype=torch.float32).reshape(-1, q.shape[-2], HEAD_DIM)
         q_len = int(q.shape[1])
     else:
-        q_rows = (
-            q.detach()
-            .to(device="cpu", dtype=torch.float32)
-            .reshape(-1, q.shape[-2], HEAD_DIM)
-        )
+        q_rows = q.detach().to(device="cpu", dtype=torch.float32).reshape(-1, q.shape[-2], HEAD_DIM)
         q_len = q_rows.shape[0] // batch
     heads = int(q_rows.shape[1])
     total = q_rows.shape[0]
@@ -180,34 +158,14 @@ def mixed_quant_sparse_flash_mla_golden_cpu(
         cmp_rows, _ = _layout_rows(cmp_kv, cmp_block_table, layout_kv)
     kv_all = torch.cat((ori, cmp), dim=0) if cmp is not None else ori
 
-    sink = (
-        sinks.detach().to(device="cpu", dtype=torch.float32).reshape(-1)
-        if sinks is not None
-        else None
-    )
+    sink = sinks.detach().to(device="cpu", dtype=torch.float32).reshape(-1) if sinks is not None else None
     out = torch.empty((total, heads, HEAD_DIM), dtype=torch.float32)
     lse = torch.empty((total, heads), dtype=torch.float32)
 
-    ori_idx_cpu = (
-        ori_sparse_indices.detach().to(device="cpu")
-        if ori_sparse_indices is not None
-        else None
-    )
-    cmp_idx_cpu = (
-        cmp_sparse_indices.detach().to(device="cpu")
-        if cmp_sparse_indices is not None
-        else None
-    )
-    ori_len_all = (
-        ori_topk_length.detach().to(device="cpu").reshape(-1)
-        if ori_topk_length is not None
-        else None
-    )
-    cmp_len_all = (
-        cmp_topk_length.detach().to(device="cpu").reshape(-1)
-        if cmp_topk_length is not None
-        else None
-    )
+    ori_idx_cpu = ori_sparse_indices.detach().to(device="cpu") if ori_sparse_indices is not None else None
+    cmp_idx_cpu = cmp_sparse_indices.detach().to(device="cpu") if cmp_sparse_indices is not None else None
+    ori_len_all = ori_topk_length.detach().to(device="cpu").reshape(-1) if ori_topk_length is not None else None
+    cmp_len_all = cmp_topk_length.detach().to(device="cpu").reshape(-1) if cmp_topk_length is not None else None
 
     for row in range(total):
         seq = row // q_len
@@ -215,11 +173,7 @@ def mixed_quant_sparse_flash_mla_golden_cpu(
         cur_q = _len_of(seqused_q, cu_seqlens_q, seq, q_len)
         n_ori = _len_of(seqused_ori_kv, cu_seqlens_ori_kv, seq, ori.shape[0])
         if ori_idx_cpu is not None:
-            ids = (
-                ori_idx_cpu[row][: int(ori_len_all[row])]
-                if ori_len_all is not None
-                else ori_idx_cpu[row]
-            )
+            ids = ori_idx_cpu[row][: int(ori_len_all[row])] if ori_len_all is not None else ori_idx_cpu[row]
             ids = ids[ids >= 0].long()
         elif int(ori_mask_mode) == 0:
             ids = _window(0, n_ori, n_ori)
@@ -227,19 +181,13 @@ def mixed_quant_sparse_flash_mla_golden_cpu(
             ids = _window(0, pos + (n_ori - cur_q) + 1, n_ori)
         else:
             end = pos + (n_ori - cur_q) + 1 + int(ori_win_right)
-            ids = _window(
-                end - (int(ori_win_left) + 1) - int(ori_win_right), end, n_ori
-            )
+            ids = _window(end - (int(ori_win_left) + 1) - int(ori_win_right), end, n_ori)
         if layout_kv == "TND" and cu_seqlens_ori_kv is not None:
             ids = ids + int(cu_seqlens_ori_kv.reshape(-1)[seq])
         columns = [ori_rows(seq, ids)]
         if cmp is not None:
             if cmp_idx_cpu is not None:
-                keep = (
-                    cmp_idx_cpu[row][: int(cmp_len_all[row])]
-                    if cmp_len_all is not None
-                    else cmp_idx_cpu[row]
-                )
+                keep = cmp_idx_cpu[row][: int(cmp_len_all[row])] if cmp_len_all is not None else cmp_idx_cpu[row]
                 keep = keep[keep >= 0].long()
             elif int(cmp_mask_mode) == 0:
                 keep = _window(
@@ -279,10 +227,7 @@ def bf16_output_rounding_bound(expected_fp32: torch.Tensor) -> torch.Tensor:
     ``2**-133``. Nonfinite reference elements get zero allowance and must be
     checked separately.
     """
-    if (
-        not isinstance(expected_fp32, torch.Tensor)
-        or expected_fp32.dtype != torch.float32
-    ):
+    if not isinstance(expected_fp32, torch.Tensor) or expected_fp32.dtype != torch.float32:
         raise TypeError("expected_fp32 must be a float32 tensor")
     expected = expected_fp32.detach().to(device="cpu", dtype=torch.float64)
     finite = torch.isfinite(expected)
@@ -316,9 +261,7 @@ def assert_bf16_output_matches_fp32(
     got = actual.detach().to(device="cpu", dtype=torch.float64)
     ref = expected_fp32.detach().to(device="cpu", dtype=torch.float64)
     if got.shape != ref.shape:
-        raise AssertionError(
-            f"shape mismatch: {tuple(got.shape)} vs {tuple(ref.shape)}"
-        )
+        raise AssertionError(f"shape mismatch: {tuple(got.shape)} vs {tuple(ref.shape)}")
     bound = bf16_output_rounding_bound(expected_fp32) + atol + rtol * ref.abs()
     bad = (~torch.isfinite(got)) | (torch.abs(got - ref) > bound)
     if bool(bad.any()):
@@ -328,6 +271,4 @@ def assert_bf16_output_matches_fp32(
         ref_l = expected_lse.detach().to(device="cpu", dtype=torch.float64)
         ok = torch.isclose(got_l, ref_l, atol=lse_atol, rtol=lse_rtol)
         if not bool(ok.all()):
-            raise AssertionError(
-                f"{int((~ok).sum())} LSE elements exceed atol={lse_atol}, rtol={lse_rtol}"
-            )
+            raise AssertionError(f"{int((~ok).sum())} LSE elements exceed atol={lse_atol}, rtol={lse_rtol}")

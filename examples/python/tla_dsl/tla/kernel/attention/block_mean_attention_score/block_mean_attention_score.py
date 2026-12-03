@@ -21,9 +21,7 @@ import math
 from pathlib import Path
 import sys
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
@@ -31,22 +29,22 @@ _REPO_PATH = str(Path(_DSL_EXAMPLE_PATH).parents[2])
 if _REPO_PATH not in sys.path:
     sys.path.append(_REPO_PATH)
 
-import catlass.tla as tla
-import torch
-import torch_npu
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
 
-from helpers import get_block_num
-from examples.python.tla_dsl.tla.kernel.attention.block_mean_attention_score.constants import (
+from helpers import get_block_num  # noqa: E402
+from examples.python.tla_dsl.tla.kernel.attention.block_mean_attention_score.constants import (  # noqa: E402
     BLOCK_TOKENS,
 )
-from examples.python.tla_dsl.tla.kernel.attention.block_mean_attention_score.golden import (
+from examples.python.tla_dsl.tla.kernel.attention.block_mean_attention_score.golden import (  # noqa: E402
     assert_bf16_output_matches_fp32,
     block_mean_attention_score_golden_cpu,
 )
-from examples.python.tla_dsl.tla.kernel.attention.block_mean_attention_score.kernel import (
+from examples.python.tla_dsl.tla.kernel.attention.block_mean_attention_score.kernel import (  # noqa: E402
     block_mean_attention_score_kernel,
 )
-from examples.python.tla_dsl.tla.kernel.attention.block_mean_attention_score.stage_qk import (
+from examples.python.tla_dsl.tla.kernel.attention.block_mean_attention_score.stage_qk import (  # noqa: E402
     TILING as _TILING,
 )
 
@@ -97,17 +95,13 @@ def _validate(q, k, counts, block_num):
         raise ValueError("q and k must have the same [H, S, D] shape")
     heads, slots, dim = q.shape
     if heads < 1 or dim < 1 or slots < BLOCK_TOKENS or slots % BLOCK_TOKENS:
-        raise ValueError(
-            f"H and D must be positive; S must be a positive multiple of {BLOCK_TOKENS}"
-        )
+        raise ValueError(f"H and D must be positive; S must be a positive multiple of {BLOCK_TOKENS}")
     if q.dtype != torch.bfloat16 or k.dtype != torch.bfloat16:
         raise TypeError("q and k must be bfloat16")
     if counts.dtype != torch.int32:
         raise TypeError("variable_block_size_16 must be int32")
     if counts.shape != (slots // BLOCK_TOKENS,):
-        raise ValueError(
-            f"variable_block_size_16 must have shape [S // {BLOCK_TOKENS}]"
-        )
+        raise ValueError(f"variable_block_size_16 must have shape [S // {BLOCK_TOKENS}]")
     if q.device.type != "npu" or k.device != q.device or counts.device != q.device:
         raise ValueError("q, k and variable_block_size_16 must be on the same NPU")
     if not all(x.is_contiguous() for x in (q, k, counts)):
@@ -118,9 +112,7 @@ def _validate(q, k, counts, block_num):
         raise ValueError("block_num must be -1 (automatic) or positive")
     host_counts = counts.detach().cpu()
     if bool(((host_counts < 0) | (host_counts > BLOCK_TOKENS)).any()):
-        raise ValueError(
-            f"variable_block_size_16 values must be in [0, {BLOCK_TOKENS}]"
-        )
+        raise ValueError(f"variable_block_size_16 values must be in [0, {BLOCK_TOKENS}]")
     return heads, slots, dim
 
 
@@ -133,9 +125,7 @@ def _workspace_floats(slots, launch_blocks):
 def _compiled(heads, dim, device):
     # Sample extents do not enter the ABI/cache key. Only D and its compact
     # stride stay static; S comes from the runtime counts extent.
-    q = tla.make_fake_tensor(
-        tla.BFloat16, (heads * BLOCK_TOKENS, dim), (dim, 1)
-    ).mark_compact_shape_dynamic(0)
+    q = tla.make_fake_tensor(tla.BFloat16, (heads * BLOCK_TOKENS, dim), (dim, 1)).mark_compact_shape_dynamic(0)
     counts = tla.make_fake_tensor(tla.Int32, (1,), (1,)).mark_compact_shape_dynamic(0)
     out = tla.make_fake_tensor(tla.BFloat16, (1,), (1,)).mark_compact_shape_dynamic(0)
     ws = tla.make_fake_tensor(tla.Float32, (1,), (1,)).mark_compact_shape_dynamic(0)
@@ -176,21 +166,15 @@ class _Runner:
         if block_num > core_count:
             raise ValueError(f"block_num exceeds the device's {core_count} Cube Cores")
         query_tiles = (slots + _TILING.l1_tn - 1) // _TILING.l1_tn
-        launch_blocks = (
-            min(core_count, heads * query_tiles) if block_num == -1 else block_num
-        )
-        output = torch.empty(
-            (heads, blocks, blocks), dtype=torch.bfloat16, device=self.device
-        )
+        launch_blocks = min(core_count, heads * query_tiles) if block_num == -1 else block_num
+        output = torch.empty((heads, blocks, blocks), dtype=torch.bfloat16, device=self.device)
         workspace = torch.empty(
             _workspace_floats(slots, launch_blocks),
             dtype=torch.float32,
             device=self.device,
         )
         tensors = tuple(
-            tla.from_dlpack(x, layout_tag=tla.arch.RowMajor).mark_compact_shape_dynamic(
-                0
-            )
+            tla.from_dlpack(x, layout_tag=tla.arch.RowMajor).mark_compact_shape_dynamic(0)
             for x in (
                 q.view(heads * slots, dim),
                 k.view(heads * slots, dim),
@@ -265,9 +249,7 @@ def block_mean_attention_score(q, k, variable_block_size_16, *, block_num=-1):
         raise ValueError("q must be an NPU tensor")
     if q.ndim != 3:
         raise ValueError("q and k must have the same [H, S, D] shape")
-    return prepare(q.shape[0], q.shape[2], q.device)(
-        q, k, variable_block_size_16, block_num=block_num
-    )
+    return prepare(q.shape[0], q.shape[2], q.device)(q, k, variable_block_size_16, block_num=block_num)
 
 
 def _build_inputs(args):
@@ -310,9 +292,7 @@ def _build_inputs(args):
 
 
 def _compile_launch(args, inputs):
-    runner = prepare(
-        inputs.query.shape[0], inputs.query.shape[2], inputs.query_2d.device
-    )
+    runner = prepare(inputs.query.shape[0], inputs.query.shape[2], inputs.query_2d.device)
     return runner._bind(
         inputs.query_2d.view(inputs.query.shape),
         inputs.key_2d.view(inputs.key.shape),
@@ -380,9 +360,7 @@ def parse_args(argv=None):
         action="store_true",
         help="fill invalid Q/K slots with NaN/Inf to check masking",
     )
-    parser.add_argument(
-        "--cases", action="store_true", help="validate the boundary-case suite"
-    )
+    parser.add_argument("--cases", action="store_true", help="validate the boundary-case suite")
     parser.add_argument(
         "--perf-only",
         action="store_true",
@@ -396,26 +374,18 @@ def parse_args(argv=None):
         or args.seqlen < BLOCK_TOKENS
         or args.seqlen % BLOCK_TOKENS
     ):
-        parser.error(
-            f"device must be nonnegative; H/D positive; S a positive multiple of {BLOCK_TOKENS}"
-        )
+        parser.error(f"device must be nonnegative; H/D positive; S a positive multiple of {BLOCK_TOKENS}")
     if args.block_num != -1 and args.block_num <= 0:
         parser.error("--block-num must be -1 or positive")
     if args.query_chunk_size < BLOCK_TOKENS or args.query_chunk_size % BLOCK_TOKENS:
-        parser.error(
-            f"--query-chunk-size must be a positive multiple of {BLOCK_TOKENS}"
-        )
+        parser.error(f"--query-chunk-size must be a positive multiple of {BLOCK_TOKENS}")
     if not math.isfinite(args.amplitude) or args.amplitude < 0:
         parser.error("--amplitude must be finite and nonnegative")
     if not math.isfinite(args.sentinel) or args.sentinel >= 0:
         parser.error("--sentinel must be finite and negative")
     if args.cases and args.perf_only:
         parser.error("--perf-only profiles exactly one case; omit --cases")
-    if (
-        not args.cases
-        and args.pattern == "first_tile_empty"
-        and args.seqlen <= _TILING.l1_tn
-    ):
+    if not args.cases and args.pattern == "first_tile_empty" and args.seqlen <= _TILING.l1_tn:
         parser.error(f"first_tile_empty requires S > {_TILING.l1_tn}")
     return args
 
@@ -424,11 +394,7 @@ def main(argv=None):
     args = parse_args(argv)
     torch.set_num_threads(4)
     torch.npu.set_device(args.device)
-    cases = (
-        _CASES
-        if args.cases
-        else ((args.headnum, args.seqlen, args.head_dim, args.pattern),)
-    )
+    cases = _CASES if args.cases else ((args.headnum, args.seqlen, args.head_dim, args.pattern),)
     for heads, slots, dim, pattern in cases:
         case_args = argparse.Namespace(**vars(args))
         case_args.headnum, case_args.seqlen, case_args.head_dim, case_args.pattern = (

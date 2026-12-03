@@ -23,24 +23,18 @@ import catlass.tla as tla
 _EXECUTORS = {}
 
 
-def _sage_score_row(
-    s_src, s_scr, kss, qpos, colsvec, key_start, row, neg, mask32, cast
-):
+def _sage_score_row(s_src, s_scr, kss, qpos, colsvec, key_start, row, neg, mask32, cast):
     """Scale and mask one key row of INT32 scores, then stash it as FP32."""
     raw = tla.tile_view(s_src, tla.make_shape(1, 64), tla.make_coord(row, 0)).load()
     v = tla.mul(raw.to(tla.Float32, cast), kss, mask=mask32)
     causal = tla.cmp(qpos, key_start + row, "ge")
     blockok = tla.cmp(tla.arange(row, dtype=tla.Int32), colsvec, "lt")
     v = tla.where(tla.bitwise_and(causal, blockok), v, neg)
-    tla.tile_view(s_scr, tla.make_shape(1, 64), tla.make_coord(row, 0)).store(
-        v, mask=mask32
-    )
+    tla.tile_view(s_scr, tla.make_shape(1, 64), tla.make_coord(row, 0)).store(v, mask=mask32)
     return v
 
 
-def _sage_pack_prob_group(
-    s_scr, p0v, p1v, group, maximum, denom, traits, mask32, mask256, m32, m_hi
-):
+def _sage_pack_prob_group(s_scr, p0v, p1v, group, maximum, denom, traits, mask32, mask256, m32, m_hi):
     """Exponentiate four key rows, accumulate the denominator, then quantize to
     E4M3 and store the two 32-lane planes of one key group.
 
@@ -66,12 +60,8 @@ def _sage_pack_prob_group(
     for q in range(4):
         row = group * 4 + q
         phase = (ph0, ph1, ph2, ph3)[q]
-        tla.tile_view(p0v, tla.make_shape(1, 64), tla.make_coord(row, 0)).store(
-            phase, mask=m32
-        )
-        tla.tile_view(p1v, tla.make_shape(1, 64), tla.make_coord(row, 0)).store(
-            phase, mask=m_hi
-        )
+        tla.tile_view(p0v, tla.make_shape(1, 64), tla.make_coord(row, 0)).store(phase, mask=m32)
+        tla.tile_view(p1v, tla.make_shape(1, 64), tla.make_coord(row, 0)).store(phase, mask=m_hi)
     return denom
 
 
@@ -168,18 +158,12 @@ def sage_attention_kernel(
         ),
     )
     q1 = tla.make_tensor_like(q1p, q1ref, tla.arch.nZ)
-    k1ref = tla.make_tensor(
-        k1p, tla.make_layout(tla.make_shape(bn, dim), tla.make_stride(dim, 1))
-    )
+    k1ref = tla.make_tensor(k1p, tla.make_layout(tla.make_shape(bn, dim), tla.make_stride(dim, 1)))
     k1 = tla.make_tensor_like(k1p, k1ref, tla.arch.zN)
-    v1ref = tla.make_tensor(
-        v1p, tla.make_layout(tla.make_shape(bn, dim), tla.make_stride(dim, 1))
-    )
+    v1ref = tla.make_tensor(v1p, tla.make_layout(tla.make_shape(bn, dim), tla.make_stride(dim, 1)))
     v1 = tla.make_tensor_like(v1p, v1ref, tla.arch.zN)
-    p1ref = tla.make_tensor(
-        p1p, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(bm, 1))
-    )
-    p1 = tla.make_tensor_like(p1p, p1ref, tla.arch.zN)
+    p1ref = tla.make_tensor(p1p, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(bm, 1)))
+    tla.make_tensor_like(p1p, p1ref, tla.arch.zN)
     p1t_ref = tla.make_tensor(
         p1p,
         tla.make_layout(
@@ -202,9 +186,7 @@ def sage_attention_kernel(
     )
     v1storage = tla.make_tensor_like(v1storagep, v1storage_ref, tla.arch.zN)
     q0 = tla.make_tensor_like(q0p, q1, tla.arch.nZ)
-    k0ref = tla.make_tensor(
-        k0p, tla.make_layout(tla.make_shape(kc, dim), tla.make_stride(dim, 1))
-    )
+    k0ref = tla.make_tensor(k0p, tla.make_layout(tla.make_shape(kc, dim), tla.make_stride(dim, 1)))
     k0 = tla.make_tensor_like(k0p, k0ref, tla.arch.zN)
     p0ref = tla.make_tensor(
         p0p,
@@ -215,70 +197,38 @@ def sage_attention_kernel(
         ),
     )
     p0 = tla.make_tensor_like(p0p, p0ref, tla.arch.zN)
-    v0ref = tla.make_tensor(
-        v0p, tla.make_layout(tla.make_shape(kc, dim), tla.make_stride(dim, 1))
-    )
+    v0ref = tla.make_tensor(v0p, tla.make_layout(tla.make_shape(kc, dim), tla.make_stride(dim, 1)))
     v0 = tla.make_tensor_like(v0p, v0ref, tla.arch.nZ)
-    sref = tla.make_tensor(
-        s0p, tla.make_layout(tla.make_shape(kc, bm), tla.make_stride(bm, 1))
-    )
+    sref = tla.make_tensor(s0p, tla.make_layout(tla.make_shape(kc, bm), tla.make_stride(bm, 1)))
     s0 = tla.make_tensor_like(s0p, sref, tla.arch.L0Clayout)
-    oref = tla.make_tensor(
-        o0p, tla.make_layout(tla.make_shape(bm, dim), tla.make_stride(dim, 1))
-    )
+    oref = tla.make_tensor(o0p, tla.make_layout(tla.make_shape(bm, dim), tla.make_stride(dim, 1)))
     o0 = tla.make_tensor_like(o0p, oref, tla.arch.L0Clayout)
-    ofix = tla.make_tensor(
-        op, tla.make_layout(tla.make_shape(bm, dim), tla.make_stride(dim, 1))
-    )
+    ofix = tla.make_tensor(op, tla.make_layout(tla.make_shape(bm, dim), tla.make_stride(dim, 1)))
     pp16 = tla.recast_ptr(pp, dtype=tla.Float16)
     pu16ref = tla.make_tensor(
         pp16,
-        tla.make_layout(
-            tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)
-        ),
+        tla.make_layout(tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)),
     )
     pu16 = tla.make_tensor_like(pp16, pu16ref, tla.arch.zNUnAlign)
     vz16p = tla.recast_ptr(vzp, dtype=tla.Float16)
     vz16ref = tla.make_tensor(
         vz16p,
-        tla.make_layout(
-            tla.make_shape(bn // 2 + 1, dim // 2), tla.make_stride(dim // 2, 1)
-        ),
+        tla.make_layout(tla.make_shape(bn // 2 + 1, dim // 2), tla.make_stride(dim // 2, 1)),
     )
     vz16 = tla.make_tensor_like(vz16p, vz16ref, tla.arch.zNUnAlign)
-    vscale = tla.make_tensor(
-        vs_ptr, tla.make_layout(tla.make_shape(1, dim), tla.make_stride(dim, 1))
-    )
-    ou = tla.make_tensor(
-        op, tla.make_layout(tla.make_shape(half, dim), tla.make_stride(dim, 1))
-    )
-    acc = tla.make_tensor(
-        ap, tla.make_layout(tla.make_shape(half, dim), tla.make_stride(dim, 1))
-    )
-    yu = tla.make_tensor(
-        yp, tla.make_layout(tla.make_shape(half, dim), tla.make_stride(dim, 1))
-    )
-    maxima = tla.make_tensor(
-        mp, tla.make_layout(tla.make_shape(half), tla.make_stride(1))
-    )
-    sums = tla.make_tensor(
-        lp, tla.make_layout(tla.make_shape(half), tla.make_stride(1))
-    )
-    rescale = tla.make_tensor(
-        rp, tla.make_layout(tla.make_shape(half), tla.make_stride(1))
-    )
+    vscale = tla.make_tensor(vs_ptr, tla.make_layout(tla.make_shape(1, dim), tla.make_stride(dim, 1)))
+    ou = tla.make_tensor(op, tla.make_layout(tla.make_shape(half, dim), tla.make_stride(dim, 1)))
+    acc = tla.make_tensor(ap, tla.make_layout(tla.make_shape(half, dim), tla.make_stride(dim, 1)))
+    yu = tla.make_tensor(yp, tla.make_layout(tla.make_shape(half, dim), tla.make_stride(dim, 1)))
+    maxima = tla.make_tensor(mp, tla.make_layout(tla.make_shape(half), tla.make_stride(1)))
+    sums = tla.make_tensor(lp, tla.make_layout(tla.make_shape(half), tla.make_stride(1)))
+    tla.make_tensor(rp, tla.make_layout(tla.make_shape(half), tla.make_stride(1)))
     elu = tla.make_tensor(ep, tla.make_layout(tla.make_shape(half), tla.make_stride(1)))
     # INT32 QK scores, their FP32 in-place rescale, and the two 32-lane FP8
     # probability planes consumed by the UB to L1 copy.
-    s_src = tla.make_tensor(
-        sp, tla.make_layout(tla.make_shape(bn, half), tla.make_stride(half, 1))
-    )
-    s_scr = tla.make_tensor(
-        bits_ptr, tla.make_layout(tla.make_shape(bn, half), tla.make_stride(half, 1))
-    )
-    pf0 = tla.make_tensor(
-        pp, tla.make_layout(tla.make_shape(bn, 64), tla.make_stride(32, 1))
-    )
+    s_src = tla.make_tensor(sp, tla.make_layout(tla.make_shape(bn, half), tla.make_stride(half, 1)))
+    s_scr = tla.make_tensor(bits_ptr, tla.make_layout(tla.make_shape(bn, half), tla.make_stride(half, 1)))
+    pf0 = tla.make_tensor(pp, tla.make_layout(tla.make_shape(bn, 64), tla.make_stride(32, 1)))
     pf1 = tla.make_tensor(
         pp + ((bn + 1) * 32 - 32),
         tla.make_layout(tla.make_shape(bn, 64), tla.make_stride(32, 1)),
@@ -297,12 +247,7 @@ def sage_attention_kernel(
         order = task
         if wave % 2 == 1:
             if (wave + 1) * tla.arch.block_num() <= total:
-                order = (
-                    wave * tla.arch.block_num()
-                    + tla.arch.block_num()
-                    - 1
-                    - task % tla.arch.block_num()
-                )
+                order = wave * tla.arch.block_num() + tla.arch.block_num() - 1 - task % tla.arch.block_num()
         order = total - 1 - order
         if packed:
             order = task
@@ -357,9 +302,7 @@ def sage_attention_kernel(
                         layoutTag=tla.arch.ColumnMajor,
                     ),
                 )
-                qdst = tla.tile_view(
-                    q1, tla.make_shape(dim, rows), tla.make_coord(0, 0)
-                )
+                qdst = tla.tile_view(q1, tla.make_shape(dim, rows), tla.make_coord(0, 0))
                 m_q1.lock(pipe=tla.pipes.MTE2)
                 tla.copy(qdst, qgm)
                 m_q1.unlock(pipe=tla.pipes.MTE2)
@@ -383,18 +326,14 @@ def sage_attention_kernel(
                     init_full = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                     zero = tla.full(0.0, dtype=tla.Float32)
                     initial_max = tla.full(-3.0e38, dtype=tla.Float32)
-                    maxima.store(
-                        initial_max, mask=tla.update_mask(half, dtype=tla.Float32)[0]
-                    )
+                    maxima.store(initial_max, mask=tla.update_mask(half, dtype=tla.Float32)[0])
                     sums.store(zero, mask=tla.update_mask(half, dtype=tla.Float32)[0])
                     for ir in tla.range(half):
                         for idim in tla.range_constexpr(dim // 64):
-                            tla.tile_view(
-                                acc, tla.make_shape(1, 64), tla.make_coord(ir, idim)
-                            ).store(zero, mask=init_full)
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                            tla.tile_view(acc, tla.make_shape(1, 64), tla.make_coord(ir, idim)).store(
+                                zero, mask=init_full
+                            )
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                 m_out.unlock(pipe=tla.pipes.VECTOR)
             # One-block lookahead: QK/softmax(t), then PV/rescale(t-1).
             # P and alpha retain their own generation until delayed consumption.
@@ -438,24 +377,18 @@ def sage_attention_kernel(
                     with tla.cube():
                         kgm = tla.make_tensor(
                             k.ptr + kbase + ki * bn * kstride,
-                            tla.make_layout(
-                                tla.make_shape(cols, dim), tla.make_stride(kstride, 1)
-                            ),
+                            tla.make_layout(tla.make_shape(cols, dim), tla.make_stride(kstride, 1)),
                         )
                         m_k1.lock(pipe=tla.pipes.MTE2)
                         tla.copy(
-                            tla.tile_view(
-                                k1, tla.make_shape(cols, dim), tla.make_coord(0, 0)
-                            ),
+                            tla.tile_view(k1, tla.make_shape(cols, dim), tla.make_coord(0, 0)),
                             kgm,
                         )
                         m_k1.unlock(pipe=tla.pipes.MTE2)
                         tla.cross_core_wait_flag(qready, tla.pipes.FIX)
                         m_k1.lock(pipe=tla.pipes.MTE1)
                         for qpart in tla.range_constexpr(bn // kc):
-                            schunk = tla.make_tensor_like(
-                                s0p + qpart * bm * kc, s0, tla.arch.L0Clayout
-                            )
+                            schunk = tla.make_tensor_like(s0p + qpart * bm * kc, s0, tla.arch.L0Clayout)
                             m_k0.lock(pipe=tla.pipes.MTE1)
                             tla.copy(
                                 k0,
@@ -479,9 +412,7 @@ def sage_attention_kernel(
                             # SPLIT_N writes 64 query columns per AIV.
                             chunk_sfix = tla.make_tensor(
                                 sp + qpart * kc * half,
-                                tla.make_layout(
-                                    tla.make_shape(kc, bm), tla.make_stride(half, 1)
-                                ),
+                                tla.make_layout(tla.make_shape(kc, bm), tla.make_stride(half, 1)),
                             )
                             schunk_lock.lock(pipe=tla.pipes.FIX)
                             tla.copy(chunk_sfix, schunk, split_s)
@@ -497,17 +428,11 @@ def sage_attention_kernel(
                             tla.make_layout(tla.make_shape(half), tla.make_stride(1)),
                         )
                         with tla.vec.func(mode="simd"):
-                            mask32 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
-                            mask256 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Int8
-                            )
+                            mask32 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                            mask256 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Int8)
                             m32, _ = tla.update_mask(32, dtype=tla.Int8)
                             m64, _ = tla.update_mask(64, dtype=tla.Int8)
-                            m_hi = tla.bitwise_and(
-                                m64, tla.bitwise_not(m32, mask=mask256), mask=mask256
-                            )
+                            m_hi = tla.bitwise_and(m64, tla.bitwise_not(m32, mask=mask256), mask=mask256)
                             trait0 = tla.params.CastParams(
                                 reg_slot=tla.params.RegSlot.ZERO,
                                 sat_mode=tla.params.SatMode.NOSAT,
@@ -556,9 +481,7 @@ def sage_attention_kernel(
                                 tla.params.MemType.VEC_STORE,
                                 tla.params.MemType.VEC_LOAD,
                             )
-                            alpha = tla.exp(
-                                tla.sub(old, maximum, mask=mask32), mask=mask32
-                            )
+                            alpha = tla.exp(tla.sub(old, maximum, mask=mask32), mask=mask32)
                             denom = tla.mul(sums.load(), alpha, mask=mask32)
                             alu.store(alpha, mask=mask32)
                             maxima.store(maximum, mask=mask32)
@@ -586,9 +509,7 @@ def sage_attention_kernel(
                         else:
                             tla.cross_core_wait_flag(pready_alt, tla.pipes.MTE3)
                         pslot_storage = tla.make_tensor_like(
-                            tla.recast_ptr(
-                                p1p + write_slot * bm * bn, dtype=tla.Float16
-                            ),
+                            tla.recast_ptr(p1p + write_slot * bm * bn, dtype=tla.Float16),
                             p1storage,
                             tla.arch.zN,
                         )
@@ -630,9 +551,7 @@ def sage_attention_kernel(
                                     ).store(
                                         vzreg,
                                         mask=vzmask,
-                                        params=tla.params.BlockStoreParams(
-                                            block_stride=bn // 2 + 1
-                                        ),
+                                        params=tla.params.BlockStoreParams(block_stride=bn // 2 + 1),
                                     )
                             m_pp.unlock(pipe=tla.pipes.VECTOR)
                             m_pp.lock(pipe=tla.pipes.MTE3)
@@ -662,9 +581,7 @@ def sage_attention_kernel(
                         )
                         m_v1.lock(pipe=tla.pipes.MTE2)
                         tla.copy(
-                            tla.tile_view(
-                                v1, tla.make_shape(pv_cols, dim), tla.make_coord(0, 0)
-                            ),
+                            tla.tile_view(v1, tla.make_shape(pv_cols, dim), tla.make_coord(0, 0)),
                             pv_vgm,
                         )
                         m_v1.unlock(pipe=tla.pipes.MTE2)
@@ -672,9 +589,7 @@ def sage_attention_kernel(
                             tla.cross_core_wait_flag(pready, tla.pipes.MTE1)
                         else:
                             tla.cross_core_wait_flag(pready_alt, tla.pipes.MTE1)
-                        pslot_read = tla.make_tensor_like(
-                            p1p + read_slot * bm * bn, p1t, tla.arch.nZ
-                        )
+                        pslot_read = tla.make_tensor_like(p1p + read_slot * bm * bn, p1t, tla.arch.nZ)
                         m_v1.lock(pipe=tla.pipes.MTE1)
                         for ppart in tla.range_constexpr(bn // kc):
                             m_v0.lock(pipe=tla.pipes.MTE1)
@@ -721,17 +636,11 @@ def sage_attention_kernel(
                             tla.make_layout(tla.make_shape(half), tla.make_stride(1)),
                         )
                         with tla.vec.func(mode="simd"):
-                            acc_full = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
+                            acc_full = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                             for ar in tla.range(valid):
-                                prev_alpha = tla.tile_view(
-                                    rread, tla.make_shape(1), tla.make_coord(ar)
-                                ).load(bcast)
+                                prev_alpha = tla.tile_view(rread, tla.make_shape(1), tla.make_coord(ar)).load(bcast)
                                 for d in tla.range_constexpr(dim // 64):
-                                    cur = tla.tile_view(
-                                        ou, tla.make_shape(1, 64), tla.make_coord(ar, d)
-                                    ).load()
+                                    cur = tla.tile_view(ou, tla.make_shape(1, 64), tla.make_coord(ar, d)).load()
                                     at = tla.tile_view(
                                         acc,
                                         tla.make_shape(1, 64),
@@ -752,61 +661,40 @@ def sage_attention_kernel(
                 with tla.vec.func(mode="simd"):
                     output_mask = tla.update_mask(64, dtype=out_dtype)[0]
                     for yr in tla.range(valid):
-                        final_den = tla.tile_view(
-                            sums, tla.make_shape(1), tla.make_coord(yr)
-                        ).load(bcast)
+                        final_den = tla.tile_view(sums, tla.make_shape(1), tla.make_coord(yr)).load(bcast)
                         for yd in tla.range_constexpr(dim // 64):
-                            y = (
-                                tla.tile_view(
-                                    acc, tla.make_shape(1, 64), tla.make_coord(yr, yd)
-                                ).load()
-                                / final_den
-                            )
-                            channel_scale = tla.tile_view(
-                                vscale, tla.make_shape(1, 64), tla.make_coord(0, yd)
-                            ).load()
+                            y = tla.tile_view(acc, tla.make_shape(1, 64), tla.make_coord(yr, yd)).load() / final_den
+                            channel_scale = tla.tile_view(vscale, tla.make_shape(1, 64), tla.make_coord(0, yd)).load()
                             y = y * (channel_scale * 0.002232142857142857)
                             if out_dtype == tla.Float32:
-                                tla.tile_view(
-                                    yu, tla.make_shape(1, 64), tla.make_coord(yr, yd)
-                                ).store(y)
+                                tla.tile_view(yu, tla.make_shape(1, 64), tla.make_coord(yr, yd)).store(y)
                             else:
                                 yh = y.to(out_dtype, narrow)
                                 ypck, unused_y = tla.deinterleave(yh, yh)
-                                tla.tile_view(
-                                    yu, tla.make_shape(1, 64), tla.make_coord(yr, yd)
-                                ).store(ypck, mask=output_mask)
+                                tla.tile_view(yu, tla.make_shape(1, 64), tla.make_coord(yr, yd)).store(
+                                    ypck, mask=output_mask
+                                )
                 m_vscale.unlock(pipe=tla.pipes.VECTOR)
                 m_out.unlock(pipe=tla.pipes.VECTOR)
                 if valid > 0:
                     ogm = tla.make_tensor(
                         out.ptr + qbase + (qb * bm + sub * half) * qstride,
-                        tla.make_layout(
-                            tla.make_shape(valid, dim), tla.make_stride(qstride, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(valid, dim), tla.make_stride(qstride, 1)),
                     )
                     m_out.lock(pipe=tla.pipes.MTE3)
                     tla.copy(
                         ogm,
-                        tla.tile_view(
-                            yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)),
                     )
                     m_out.unlock(pipe=tla.pipes.MTE3)
                     if want_lse:
                         m_out.lock(pipe=tla.pipes.VECTOR)
                         with tla.vec.func(mode="simd"):
                             for lr in tla.range(valid):
-                                m = tla.tile_view(
-                                    maxima, tla.make_shape(1), tla.make_coord(lr)
-                                ).load(bcast)
-                                psum = tla.tile_view(
-                                    sums, tla.make_shape(1), tla.make_coord(lr)
-                                ).load(bcast)
+                                m = tla.tile_view(maxima, tla.make_shape(1), tla.make_coord(lr)).load(bcast)
+                                psum = tla.tile_view(sums, tla.make_shape(1), tla.make_coord(lr)).load(bcast)
                                 e = (m + tla.log(psum)) * 1.4426950408889634
-                                tla.tile_view(
-                                    elu, tla.make_shape(1), tla.make_coord(lr)
-                                ).store(e, params=us)
+                                tla.tile_view(elu, tla.make_shape(1), tla.make_coord(lr)).store(e, params=us)
                         m_out.unlock(pipe=tla.pipes.VECTOR)
                         egm = tla.make_tensor(
                             lse.ptr + (b * hq + h) * nq + qb * bm + sub * half,
@@ -815,9 +703,7 @@ def sage_attention_kernel(
                         m_out.lock(pipe=tla.pipes.MTE3)
                         tla.copy(
                             egm,
-                            tla.tile_view(
-                                elu, tla.make_shape(valid), tla.make_coord(0)
-                            ),
+                            tla.tile_view(elu, tla.make_shape(valid), tla.make_coord(0)),
                         )
                         m_out.unlock(pipe=tla.pipes.MTE3)
     with tla.cube():
@@ -873,9 +759,7 @@ def run(
     packed = all(x is not None for x in meta)
     if any(x is not None for x in meta) != packed:
         raise ValueError("all five varlen arguments must be supplied together")
-    if tensor_layout not in ("HND", "NHD") or (
-        packed and (tensor_layout != "HND" or return_lse)
-    ):
+    if tensor_layout not in ("HND", "NHD") or (packed and (tensor_layout != "HND" or return_lse)):
         raise ValueError("invalid layout/LSE configuration")
     if q.dtype != torch.int8 or k.dtype != torch.int8 or v.dtype != torch.float8_e4m3fn:
         raise ValueError("this kernel supports INT8 Q/K and E4M3FN V")
@@ -902,12 +786,7 @@ def run(
                 or not x.is_contiguous()
             ):
                 raise ValueError("invalid prefix-sum metadata")
-        if (
-            q_scale.dim() != 2
-            or k_scale.dim() != 2
-            or q_scale.size(1) != hq
-            or k_scale.size(1) != hk
-        ):
+        if q_scale.dim() != 2 or k_scale.dim() != 2 or q_scale.size(1) != hq or k_scale.size(1) != hk:
             raise ValueError("invalid packed scale shape")
     else:
         if q.dim() != 4 or k.dim() != 4 or q.size(0) != k.size(0):
@@ -926,9 +805,7 @@ def run(
         cu_seqlens_q = cu_seqlens_k = cu_seqlens_q_scale = cu_seqlens_k_scale = q
     dim = q.size(-1)
     if dim not in (64, 128) or batch < 1 or hq < 1 or hk < 1 or hq % hk or nq < 1:
-        raise ValueError(
-            "requires D=64/128, positive batch/heads/max query length and Hq divisible by Hkv"
-        )
+        raise ValueError("requires D=64/128, positive batch/heads/max query length and Hq divisible by Hkv")
     if v_scale.shape != (batch, hk, dim):
         raise ValueError("v_scale must have shape [B, Hkv, D]")
     # Prefix values and derived offsets are bounded by these storage sizes.
@@ -962,11 +839,7 @@ def run(
     # CATLASS rejects null DLPack pointers. Empty KV has steps=0, so
     # these allocated bindings are never read; no fill or extra kernel.
     tensors = tuple(
-        x
-        if x.numel()
-        else torch.empty(
-            tuple(max(1, n) for n in x.shape), dtype=x.dtype, device=x.device
-        )
+        x if x.numel() else torch.empty(tuple(max(1, n) for n in x.shape), dtype=x.dtype, device=x.device)
         for x in tensors
     )
     args = tuple(

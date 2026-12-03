@@ -14,7 +14,6 @@ from dataclasses import dataclass
 import math
 import os
 from pathlib import Path
-import sys
 from typing import Any
 import catlass.tla as tla
 
@@ -52,9 +51,7 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
             dtype=INPUT_DTYPE,
         )
         l1b_ptr = tla.recast_ptr(
-            tla.allocate(
-                DIM * max(CHUNK, DIM) * INPUT_BYTES, tla.UInt8, tla.AddressSpace.l1, 512
-            ),
+            tla.allocate(DIM * max(CHUNK, DIM) * INPUT_BYTES, tla.UInt8, tla.AddressSpace.l1, 512),
             dtype=INPUT_DTYPE,
         )
         l0a_ptr = tla.recast_ptr(
@@ -76,9 +73,7 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
             dtype=INPUT_DTYPE,
         )
         l0c_ptr = tla.recast_ptr(
-            tla.allocate(
-                CHUNK * DIM * F32_BYTES, tla.UInt8, tla.AddressSpace.l0c, 1024
-            ),
+            tla.allocate(CHUNK * DIM * F32_BYTES, tla.UInt8, tla.AddressSpace.l0c, 1024),
             dtype=tla.Float32,
         )
         for task_id in tla.range(tla.arch.block_idx(), TASKS, tla.arch.block_num()):
@@ -110,9 +105,7 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
             mtx_l0.lock(pipe=tla.pipes.CUBE)
             tla.mmad(out_l0, q_l0, h_l0, init_c=True)
             mtx_l0.unlock(pipe=tla.pipes.CUBE)
-            a_gm = tla.make_tensor(
-                mem_a_masked.ptr + a_base, _gm_matrix(CHUNK, CHUNK, CHUNK)
-            )
+            a_gm = tla.make_tensor(mem_a_masked.ptr + a_base, _gm_matrix(CHUNK, CHUNK, CHUNK))
             v_gm = tla.make_tensor(mem_v.ptr + v_base, _gm_matrix(CHUNK, DIM, DIM))
             a_l1 = tla.make_tensor_like(l1a_ptr, a_gm)
             v_l1 = tla.make_tensor_like(l1b_ptr, v_gm)
@@ -144,21 +137,15 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
         tla.pipe_barrier(tla.pipes.ALL)
     with tla.vector():
         q_ub_ptr = tla.recast_ptr(
-            tla.allocate(
-                Q_VECTOR_ELEMS * INPUT_BYTES, tla.UInt8, tla.AddressSpace.ub, 256
-            ),
+            tla.allocate(Q_VECTOR_ELEMS * INPUT_BYTES, tla.UInt8, tla.AddressSpace.ub, 256),
             dtype=INPUT_DTYPE,
         )
         g_ub_ptr = tla.recast_ptr(
-            tla.allocate(
-                Q_VECTOR_ELEMS * INPUT_BYTES, tla.UInt8, tla.AddressSpace.ub, 256
-            ),
+            tla.allocate(Q_VECTOR_ELEMS * INPUT_BYTES, tla.UInt8, tla.AddressSpace.ub, 256),
             dtype=INPUT_DTYPE,
         )
         qg_ub_ptr = tla.recast_ptr(
-            tla.allocate(
-                Q_VECTOR_ELEMS * INPUT_BYTES, tla.UInt8, tla.AddressSpace.ub, 256
-            ),
+            tla.allocate(Q_VECTOR_ELEMS * INPUT_BYTES, tla.UInt8, tla.AddressSpace.ub, 256),
             dtype=INPUT_DTYPE,
         )
         a_ub_ptr = tla.recast_ptr(
@@ -166,9 +153,7 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
             dtype=tla.Float32,
         )
         a_masked_ub_ptr = tla.recast_ptr(
-            tla.allocate(
-                A_WORK_ELEMS * INPUT_BYTES, tla.UInt8, tla.AddressSpace.ub, 256
-            ),
+            tla.allocate(A_WORK_ELEMS * INPUT_BYTES, tla.UInt8, tla.AddressSpace.ub, 256),
             dtype=INPUT_DTYPE,
         )
         a_rne_bits_ub_ptr = tla.recast_ptr(
@@ -178,15 +163,11 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
         a_bits_ub_ptr = tla.recast_ptr(a_ub_ptr, dtype=tla.Int32)
         a_rne_ub_ptr = tla.recast_ptr(a_rne_bits_ub_ptr, dtype=tla.Float32)
         h_ub_ptr = tla.recast_ptr(
-            tla.allocate(
-                H_VECTOR_ELEMS * F32_BYTES, tla.UInt8, tla.AddressSpace.ub, 256
-            ),
+            tla.allocate(H_VECTOR_ELEMS * F32_BYTES, tla.UInt8, tla.AddressSpace.ub, 256),
             dtype=tla.Float32,
         )
         h_cast_ub_ptr = tla.recast_ptr(
-            tla.allocate(
-                H_VECTOR_ELEMS * INPUT_BYTES, tla.UInt8, tla.AddressSpace.ub, 256
-            ),
+            tla.allocate(H_VECTOR_ELEMS * INPUT_BYTES, tla.UInt8, tla.AddressSpace.ub, 256),
             dtype=INPUT_DTYPE,
         )
         sub_block = tla.arch.sub_block_idx()
@@ -201,9 +182,7 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
             qg_ub = tla.make_tensor_like(qg_ub_ptr, q_gm, tla.arch.RowMajor)
             a_ub = tla.make_tensor(a_ub_ptr, _flat_layout(A_WORK_ELEMS))
             a_bits_ub = tla.make_tensor(a_bits_ub_ptr, _flat_layout(A_WORK_ELEMS))
-            a_rne_bits_ub = tla.make_tensor(
-                a_rne_bits_ub_ptr, _flat_layout(A_WORK_ELEMS)
-            )
+            a_rne_bits_ub = tla.make_tensor(a_rne_bits_ub_ptr, _flat_layout(A_WORK_ELEMS))
             a_rne_ub = tla.make_tensor(a_rne_ub_ptr, _flat_layout(A_WORK_ELEMS))
             a_masked_ub = tla.make_tensor(a_masked_ub_ptr, _flat_layout(A_WORK_ELEMS))
             for _bt128_setup in tla.range_constexpr(0, NUM_BT_TILES - 1, 1):
@@ -211,12 +190,8 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
                 diag_start = sub_block * TILE
                 a_full_offset = task_id * A_TASK_ELEMS + full_row * CHUNK
                 a_diag_offset = task_id * A_TASK_ELEMS + diag_start * CHUNK + diag_start
-                a_full_gm = tla.make_tensor(
-                    mem_a.ptr + a_full_offset, _row_block(TILE // 2, CHUNK)
-                )
-                a_diag_gm = tla.make_tensor(
-                    mem_a.ptr + a_diag_offset, _row_block(TILE, CHUNK)
-                )
+                a_full_gm = tla.make_tensor(mem_a.ptr + a_full_offset, _row_block(TILE // 2, CHUNK))
+                a_diag_gm = tla.make_tensor(mem_a.ptr + a_diag_offset, _row_block(TILE, CHUNK))
                 a_full_masked_gm = tla.make_tensor(
                     mem_a_masked.ptr + a_full_offset,
                     _row_block(TILE // 2, CHUNK),
@@ -226,32 +201,20 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
                     _row_block(TILE, CHUNK),
                 )
                 a_full_ub = tla.make_tensor(a_ub_ptr, _row_block(TILE // 2, TILE))
-                a_diag_ub = tla.make_tensor(
-                    a_ub_ptr + (TILE // 2) * TILE, _row_block(TILE, TILE)
-                )
-                a_full_masked_ub = tla.make_tensor(
-                    a_masked_ub_ptr, _row_block(TILE // 2, TILE)
-                )
+                a_diag_ub = tla.make_tensor(a_ub_ptr + (TILE // 2) * TILE, _row_block(TILE, TILE))
+                a_full_masked_ub = tla.make_tensor(a_masked_ub_ptr, _row_block(TILE // 2, TILE))
                 a_diag_masked_ub = tla.make_tensor(
                     a_masked_ub_ptr + (TILE // 2) * TILE,
                     _row_block(TILE, TILE),
                 )
             for _bt64_setup in tla.range_constexpr(NUM_BT_TILES - 1, 1, 1):
-                a_gm = tla.make_tensor(
-                    mem_a.ptr + a_offset, _flat_layout(A_VECTOR_ELEMS)
-                )
-                a_masked_gm = tla.make_tensor(
-                    mem_a_masked.ptr + a_offset, _flat_layout(A_VECTOR_ELEMS)
-                )
+                a_gm = tla.make_tensor(mem_a.ptr + a_offset, _flat_layout(A_VECTOR_ELEMS))
+                a_masked_gm = tla.make_tensor(mem_a_masked.ptr + a_offset, _flat_layout(A_VECTOR_ELEMS))
             h_offset = task_id * DIM * DIM + sub_block * H_VECTOR_ELEMS
             h_gm = tla.make_tensor(mem_h.ptr + h_offset, _flat_layout(H_VECTOR_ELEMS))
-            h_cast_shape = tla.make_tensor(
-                mem_h_cast.ptr + h_offset, _flat_layout(H_VECTOR_ELEMS)
-            )
+            h_cast_shape = tla.make_tensor(mem_h_cast.ptr + h_offset, _flat_layout(H_VECTOR_ELEMS))
             h_ub = tla.make_tensor_like(h_ub_ptr, h_gm, tla.arch.RowMajor)
-            h_cast_ub = tla.make_tensor_like(
-                h_cast_ub_ptr, h_cast_shape, tla.arch.RowMajor
-            )
+            h_cast_ub = tla.make_tensor_like(h_cast_ub_ptr, h_cast_shape, tla.arch.RowMajor)
             mtx_qub.lock(pipe=tla.pipes.MTE2)
             tla.copy(q_ub, q_gm)
             tla.copy(g_ub, g_gm)
@@ -268,9 +231,7 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
             mtx_aub.unlock(pipe=tla.pipes.MTE2)
             mtx_qub.lock(pipe=tla.pipes.VECTOR)
             with tla.vec.func(mode="simd"):
-                for tile_id in tla.range_constexpr(
-                    0, Q_VECTOR_ELEMS // INPUT_VECTOR_ELEMS, 1
-                ):
+                for tile_id in tla.range_constexpr(0, Q_VECTOR_ELEMS // INPUT_VECTOR_ELEMS, 1):
                     q_tile = tla.tile_view(
                         q_ub,
                         tla.make_shape(INPUT_VECTOR_ELEMS),
@@ -300,8 +261,7 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
                     qg_value_1 = q_value_1 * tla.exp(g_value_1 * LN2) * SCALE
                     qg_even, qg_odd = tla.deinterleave(qg_value_0, qg_value_1)
                     qg_tile.store(
-                        qg_even.to(INPUT_DTYPE, _CAST_TO_INPUT_EVEN)
-                        + qg_odd.to(INPUT_DTYPE, _CAST_TO_INPUT_ODD)
+                        qg_even.to(INPUT_DTYPE, _CAST_TO_INPUT_EVEN) + qg_odd.to(INPUT_DTYPE, _CAST_TO_INPUT_ODD)
                     )
             mtx_qub.unlock(pipe=tla.pipes.VECTOR)
             mtx_qub.lock(pipe=tla.pipes.MTE3)
@@ -309,9 +269,7 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
             mtx_qub.unlock(pipe=tla.pipes.MTE3)
             mtx_hub.lock(pipe=tla.pipes.VECTOR)
             with tla.vec.func(mode="simd"):
-                for tile_id in tla.range_constexpr(
-                    0, H_VECTOR_ELEMS // F32_VECTOR_ELEMS, 1
-                ):
+                for tile_id in tla.range_constexpr(0, H_VECTOR_ELEMS // F32_VECTOR_ELEMS, 1):
                     h_tile = tla.tile_view(
                         h_ub,
                         tla.make_shape(F32_VECTOR_ELEMS),
@@ -325,8 +283,7 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
                     h_value = h_tile.load()
                     h_even, h_odd = tla.deinterleave(h_value, h_value)
                     h_cast_tile.store(
-                        h_even.to(INPUT_DTYPE, _CAST_TO_INPUT_EVEN)
-                        + h_odd.to(INPUT_DTYPE, _CAST_TO_INPUT_ODD)
+                        h_even.to(INPUT_DTYPE, _CAST_TO_INPUT_EVEN) + h_odd.to(INPUT_DTYPE, _CAST_TO_INPUT_ODD)
                     )
             mtx_hub.unlock(pipe=tla.pipes.VECTOR)
             mtx_hub.lock(pipe=tla.pipes.MTE3)
@@ -340,9 +297,7 @@ def chunk_gla_fwd_kernel_o_mixed_kernel(
                     midpoint_even_mask = tla.full(131071, tla.Int32)
                     midpoint = tla.full(32768, tla.Int32)
                     one_i = tla.full(1, tla.Int32)
-                    for tile_id in tla.range_constexpr(
-                        0, A_WORK_ELEMS // F32_VECTOR_ELEMS, 1
-                    ):
+                    for tile_id in tla.range_constexpr(0, A_WORK_ELEMS // F32_VECTOR_ELEMS, 1):
                         bits_tile = tla.tile_view(
                             a_bits_ub,
                             tla.make_shape(F32_VECTOR_ELEMS),
@@ -501,9 +456,7 @@ _CAST_TO_INPUT_ODD = tla.params.CastParams(
 )
 
 
-def configure_problem(
-    num_tasks: int, chunk_size: int, dim: int, input_dtype: str, scale: float
-) -> None:
+def configure_problem(num_tasks: int, chunk_size: int, dim: int, input_dtype: str, scale: float) -> None:
     """Set compile-time specialization values without changing the ABI."""
     global TASKS, CHUNK, DIM, NUM_BT_TILES, VECTOR_ROWS
     global Q_TASK_ELEMS, A_TASK_ELEMS, V_TASK_ELEMS
@@ -538,9 +491,7 @@ def configure_problem(
 
 
 def _flat_layout(elements: int):
-    return tla.make_layout(
-        tla.make_shape(elements), tla.make_stride(1), layoutTag=tla.arch.RowMajor
-    )
+    return tla.make_layout(tla.make_shape(elements), tla.make_stride(1), layoutTag=tla.arch.RowMajor)
 
 
 def _gm_row_tile(row_stride: int):
@@ -616,16 +567,12 @@ def _diff(values: tuple[int, ...]) -> tuple[int, ...]:
 
 def _validate_cu_values(values: tuple[int, ...], total_tokens: int) -> None:
     if len(values) < 2 or values[0] != 0 or values[-1] != total_tokens:
-        raise ValueError(
-            f"cu_seqlens must start at 0 and end at {total_tokens}, got {values}"
-        )
+        raise ValueError(f"cu_seqlens must start at 0 and end at {total_tokens}, got {values}")
     if any(end <= start for start, end in zip(values, values[1:])):
         raise ValueError(f"cu_seqlens must be strictly increasing: {values}")
 
 
-def _prepare_chunk_indices_values(
-    cu_values: tuple[int, ...], chunk_size: int
-) -> tuple[tuple[int, int], ...]:
+def _prepare_chunk_indices_values(cu_values: tuple[int, ...], chunk_size: int) -> tuple[tuple[int, int], ...]:
     pairs: list[tuple[int, int]] = []
     for sequence_id, length in enumerate(_diff(cu_values)):
         count = (length + chunk_size - 1) // chunk_size
@@ -633,9 +580,7 @@ def _prepare_chunk_indices_values(
     return tuple(pairs)
 
 
-def prepare_chunk_indices_compatible(
-    torch: Any, cu_seqlens: Any, chunk_size: int
-) -> Any:
+def prepare_chunk_indices_compatible(torch: Any, cu_seqlens: Any, chunk_size: int) -> Any:
     values = tuple(int(x) for x in cu_seqlens.detach().cpu().tolist())
     pairs = _prepare_chunk_indices_values(values, chunk_size)
     return torch.tensor(pairs, dtype=cu_seqlens.dtype, device=cu_seqlens.device)
@@ -648,9 +593,7 @@ def _canonicalize_chunk_indices(
     canonical = _prepare_chunk_indices_values(values, chunk_size)
     if chunk_indices is None:
         chunk_indices = prepare_chunk_indices_compatible(torch, cu_seqlens, chunk_size)
-    actual = tuple(
-        (int(row[0]), int(row[1])) for row in chunk_indices.detach().cpu().tolist()
-    )
+    actual = tuple((int(row[0]), int(row[1])) for row in chunk_indices.detach().cpu().tolist())
     if set(actual) != set(canonical):
         raise ValueError("chunk_indices must cover the canonical chunk set")
     return chunk_indices, canonical
@@ -660,14 +603,10 @@ def _validate_direct_tnd_alignment(cu_values: tuple[int, ...], chunk_size: int) 
     lengths = _diff(cu_values)
     if any(value % chunk_size for value in cu_values):
         raise ValueError(
-            "direct B=1 BNSD path requires every cu_seqlens boundary aligned "
-            f"to {chunk_size}: {cu_values}"
+            f"direct B=1 BNSD path requires every cu_seqlens boundary aligned to {chunk_size}: {cu_values}"
         )
     if any(length % chunk_size for length in lengths):
-        raise ValueError(
-            "direct B=1 BNSD path requires every sequence length divisible "
-            f"by {chunk_size}: {lengths}"
-        )
+        raise ValueError(f"direct B=1 BNSD path requires every sequence length divisible by {chunk_size}: {lengths}")
 
 
 def _parse_problem(case: dict[str, Any]) -> ProblemSpec:
@@ -783,9 +722,7 @@ def _tla_input_dtype(name: str) -> Any:
 
 
 def _type_args(spec: ProblemSpec) -> tuple[Any, ...]:
-    configure_problem(
-        spec.num_tasks, spec.chunk_size, spec.dim, spec.input_dtype, spec.scale
-    )
+    configure_problem(spec.num_tasks, spec.chunk_size, spec.dim, spec.input_dtype, spec.scale)
     input_dtype = _tla_input_dtype(spec.input_dtype)
     return (
         _meta_tensor(spec.q_elements, input_dtype),
@@ -802,16 +739,12 @@ def _type_args(spec: ProblemSpec) -> tuple[Any, ...]:
     )
 
 
-def _runtime_kwargs(
-    cache_dir: str | Path, *, force_recompile: bool, cache: bool = True
-) -> dict[str, Any]:
+def _runtime_kwargs(cache_dir: str | Path, *, force_recompile: bool, cache: bool = True) -> dict[str, Any]:
     ascend_home = os.environ.get("ASCEND_HOME_PATH")
     if ascend_home:
         bisheng_bin = str(Path(ascend_home) / "tools" / "bisheng_compiler" / "bin")
         path = os.environ.get("PATH", "")
-        if Path(bisheng_bin, "bisheng").is_file() and bisheng_bin not in path.split(
-            os.pathsep
-        ):
+        if Path(bisheng_bin, "bisheng").is_file() and bisheng_bin not in path.split(os.pathsep):
             os.environ["PATH"] = bisheng_bin + os.pathsep + path
     os.environ["CATLASS_DSL_CACHE"] = "1" if cache else "0"
     # Per-case kernel caches must not override the shared BC cache location.
@@ -867,15 +800,11 @@ def _torch_input_dtype(torch: Any, name: str) -> Any:
     return torch.float16 if name == "float16" else torch.bfloat16
 
 
-def _random_input(
-    torch: Any, shape: tuple[int, ...], dtype: Any, generator: Any
-) -> Any:
+def _random_input(torch: Any, shape: tuple[int, ...], dtype: Any, generator: Any) -> Any:
     return torch.randn(shape, generator=generator, dtype=torch.float32).to(dtype)
 
 
-def make_inputs(
-    torch: Any, spec: ProblemSpec, seed: int
-) -> tuple[tuple[Any, Any, Any, Any, Any], Any]:
+def make_inputs(torch: Any, spec: ProblemSpec, seed: int) -> tuple[tuple[Any, Any, Any, Any, Any], Any]:
     generator = torch.Generator(device="cpu")
     generator.manual_seed(seed)
     dtype = _torch_input_dtype(torch, spec.input_dtype)
@@ -913,11 +842,7 @@ def _pack_inputs(
     v_bnsd = _to_bnsd(v, spec.mode)
     a_bnsd = _to_bnsd(a, spec.mode)
     a_tasks = a_bnsd.reshape(spec.num_tasks, spec.chunk_size, spec.chunk_size)
-    h_task = (
-        _h_to_task_stream(h, spec)
-        .reshape(spec.num_tasks, spec.dim, spec.dim)
-        .contiguous()
-    )
+    h_task = _h_to_task_stream(h, spec).reshape(spec.num_tasks, spec.dim, spec.dim).contiguous()
     return (
         q_bnsd.reshape(spec.num_tasks, spec.chunk_size, spec.dim).contiguous(),
         g_bnsd.reshape(spec.num_tasks, spec.chunk_size, spec.dim).contiguous(),
@@ -927,12 +852,8 @@ def _pack_inputs(
     )
 
 
-def cpu_reference(
-    torch: Any, spec: ProblemSpec, q: Any, v: Any, g: Any, a: Any, h: Any
-) -> Any:
-    q_tasks, g_tasks, h_tasks, a_tasks, v_tasks = _pack_inputs(
-        torch, spec, q, v, g, a, h
-    )
+def cpu_reference(torch: Any, spec: ProblemSpec, q: Any, v: Any, g: Any, a: Any, h: Any) -> Any:
+    q_tasks, g_tasks, h_tasks, a_tasks, v_tasks = _pack_inputs(torch, spec, q, v, g, a, h)
     qg_tasks = (q_tasks.float() * torch.exp2(g_tasks.float())).to(q.dtype)
     causal = torch.tril(
         torch.ones(
@@ -952,9 +873,7 @@ def cpu_reference(
 
 
 def _to_tla(dev_tensor: Any) -> Any:
-    return tla.from_dlpack(
-        dev_tensor.reshape(-1).contiguous(), layout_tag=tla.arch.RowMajor
-    )
+    return tla.from_dlpack(dev_tensor.reshape(-1).contiguous(), layout_tag=tla.arch.RowMajor)
 
 
 def chunk_gla_fwd_kernel_o(
@@ -1006,14 +925,10 @@ def chunk_gla_fwd_kernel_o(
     }
     spec = _parse_problem(case)
     if chunk_indices is not None and cu_seqlens is not None:
-        actual_indices = tuple(
-            (int(row[0]), int(row[1])) for row in chunk_indices.detach().cpu().tolist()
-        )
+        actual_indices = tuple((int(row[0]), int(row[1])) for row in chunk_indices.detach().cpu().tolist())
         if set(actual_indices) != set(spec.canonical_chunk_indices):
             raise ValueError("chunk_indices must cover the canonical chunk set")
-    q_tasks, g_tasks, h_tasks, a_tasks, v_tasks = _pack_inputs(
-        torch, spec, q, v, g, A, h
-    )
+    q_tasks, g_tasks, h_tasks, a_tasks, v_tasks = _pack_inputs(torch, spec, q, v, g, A, h)
     h_cast_tmp = torch.empty(h_tasks.shape, dtype=q.dtype, device=h.device)
     qg_tmp = torch.empty_like(q_tasks)
     # BT128 leaves the upper-right 64x64 tile unwritten, but Cube reads it.
@@ -1035,9 +950,7 @@ def chunk_gla_fwd_kernel_o(
         _to_tla(intra_tmp),
         _to_tla(out_tasks),
     )
-    configure_problem(
-        spec.num_tasks, spec.chunk_size, spec.dim, spec.input_dtype, spec.scale
-    )
+    configure_problem(spec.num_tasks, spec.chunk_size, spec.dim, spec.input_dtype, spec.scale)
     artifact = tla.compile(
         KERNEL,
         *real_args,
@@ -1102,9 +1015,7 @@ def _compare(
     return passed
 
 
-def run_validation(
-    args: argparse.Namespace, uuid: str, *, manage_runtime: bool = True
-) -> int:
+def run_validation(args: argparse.Namespace, uuid: str, *, manage_runtime: bool = True) -> int:
     case = args.direct_case
     spec = _parse_problem(case)
     try:
@@ -1121,9 +1032,7 @@ def run_validation(
         q_npu, v_npu, g_npu, a_npu, h_npu = (tensor.npu() for tensor in tensors)
         cu_npu = cu_cpu.npu() if cu_cpu is not None else None
         if cu_npu is not None:
-            generated, canonical = _canonicalize_chunk_indices(
-                torch, cu_npu, None, spec.chunk_size
-            )
+            generated, canonical = _canonicalize_chunk_indices(torch, cu_npu, None, spec.chunk_size)
             print(
                 f"prepare_chunk_indices count={len(canonical)} "
                 f"first={canonical[:3]} last={canonical[-3:]} "
@@ -1149,21 +1058,10 @@ def run_validation(
         print(f"kernel_time_us={perf['catlass_kernel_us']:.3f}")
         o_actual = o_npu.cpu()
         finite = bool(torch.isfinite(o_actual).all())
-        print(
-            f"shape_dtype uuid={uuid} o={tuple(o_actual.shape)}/{o_actual.dtype} "
-            f"finite={finite}"
-        )
+        print(f"shape_dtype uuid={uuid} o={tuple(o_actual.shape)}/{o_actual.dtype} finite={finite}")
         tolerance = case.get("tolerance", {})
-        rtol = (
-            args.rtol
-            if args.rtol is not None
-            else float(tolerance.get("max_rtol", 2e-2))
-        )
-        atol = (
-            args.atol
-            if args.atol is not None
-            else float(tolerance.get("max_atol", 2e-2))
-        )
+        rtol = args.rtol if args.rtol is not None else float(tolerance.get("max_rtol", 2e-2))
+        atol = args.atol if args.atol is not None else float(tolerance.get("max_atol", 2e-2))
         o_ok = _compare(
             torch,
             o_actual,
@@ -1181,16 +1079,12 @@ def run_validation(
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Build and validate chunk_gla_fwd_kernel_o from B T H D [deviceId]."
-    )
+    parser = argparse.ArgumentParser(description="Build and validate chunk_gla_fwd_kernel_o from B T H D [deviceId].")
     parser.add_argument("batch", type=int, help="BSND batch size; use 1 for TND")
     parser.add_argument("sequence_length", type=int, help="sequence length T")
     parser.add_argument("heads", type=int, help="number of heads H")
     parser.add_argument("dim", type=int, choices=(64, 128), help="feature dimension D")
-    parser.add_argument(
-        "device_pos", nargs="?", type=int, default=0, help="NPU device ID (default: 0)"
-    )
+    parser.add_argument("device_pos", nargs="?", type=int, default=0, help="NPU device ID (default: 0)")
     parser.add_argument("--mode", choices=("bsnd", "tnd"), default="bsnd")
     parser.add_argument("--chunk-size", type=int, choices=(64, 128), default=64)
     parser.add_argument("--dtype", choices=("float16", "bfloat16"), default="float16")

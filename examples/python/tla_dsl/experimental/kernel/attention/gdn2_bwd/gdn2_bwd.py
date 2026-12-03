@@ -100,7 +100,8 @@ def gm_view(x, offset, rows, cols, pitch):
 
 def gm_view_t(x, offset, rows, cols, pitch):
     """Transposed view: logical (rows, cols) over a (cols, rows) row-major
-    buffer with the given pitch."""
+    buffer with the given pitch.
+    """
     return tla.make_tensor(
         x.ptr + offset,
         tla.make_layout(
@@ -111,9 +112,7 @@ def gm_view_t(x, offset, rows, cols, pitch):
     )
 
 
-CAST_ROUND = tla.params.CastParams(
-    sat_mode=tla.params.SatMode.NOSAT, round_mode=tla.params.RoundMode.CAST_ROUND
-)
+CAST_ROUND = tla.params.CastParams(sat_mode=tla.params.SatMode.NOSAT, round_mode=tla.params.RoundMode.CAST_ROUND)
 PLAIN_CAST = tla.params.CastParams()
 UNPACK16 = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_UNPACK_B16)
 PACK16 = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
@@ -121,9 +120,7 @@ HF32_OFF = tla.params.HF32Mode.HF32_DISABLE
 # Per-tensor fixpipe scale used by K4 to fold the ``-1`` of ``dW = -dv_new@H^T``
 # into the L0C->GM relay of ``dv_new`` (exact fp32 negation: the multiply is by
 # a power of two, so every bit pattern is preserved up to the sign bit).
-NEG_SCALE = tla.params.CopyL0C2DstParams(
-    quant_mode=tla.params.QuantMode.PER_TENSOR, quant_scale=-1.0
-)
+NEG_SCALE = tla.params.CopyL0C2DstParams(quant_mode=tla.params.QuantMode.PER_TENSOR, quant_scale=-1.0)
 # The five GVA partials (``r_dq/r_dks/r_dkt/r_dkbg/r_dr``) are stored per value
 # head into the global (b, hv, chunk) slot (``sbase``) and summed by K5 in
 # ascending hv order, so the reduction order is fixed run to run.
@@ -295,16 +292,12 @@ def prep_kernel(
                 tla.copy(
                     dst_t,
                     c_s,
-                    tla.params.CopyL0C2DstParams(
-                        l0c2ub_mode=tla.params.L0C2UBMode.NO_SPLIT_VEC_0
-                    ),
+                    tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.NO_SPLIT_VEC_0),
                 )
                 tla.copy(
                     dst_t,
                     c_s,
-                    tla.params.CopyL0C2DstParams(
-                        l0c2ub_mode=tla.params.L0C2UBMode.NO_SPLIT_VEC_1
-                    ),
+                    tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.NO_SPLIT_VEC_1),
                 )
             tla.cross_core_set_flag(cf, tla.pipes.FIX)
 
@@ -409,16 +402,13 @@ def prep_kernel(
             if valid > 64:
                 valid = 64
             goff = (
-                (tla.Int64(batch) * tla.Int64(hg) + tla.Int64(gh)) * tla.Int64(length)
-                + tla.Int64(blk) * tla.Int64(64)
+                (tla.Int64(batch) * tla.Int64(hg) + tla.Int64(gh)) * tla.Int64(length) + tla.Int64(blk) * tla.Int64(64)
             ) * tla.Int64(KD)
             boff = (
-                (tla.Int64(batch) * tla.Int64(hb) + tla.Int64(bh)) * tla.Int64(length)
-                + tla.Int64(blk) * tla.Int64(64)
+                (tla.Int64(batch) * tla.Int64(hb) + tla.Int64(bh)) * tla.Int64(length) + tla.Int64(blk) * tla.Int64(64)
             ) * tla.Int64(KD)
             qoff = (
-                (tla.Int64(batch) * tla.Int64(hk) + tla.Int64(kh)) * tla.Int64(length)
-                + tla.Int64(blk) * tla.Int64(64)
+                (tla.Int64(batch) * tla.Int64(hk) + tla.Int64(kh)) * tla.Int64(length) + tla.Int64(blk) * tla.Int64(64)
             ) * tla.Int64(KD)
 
             # --- gc = cumulative sum of g over the 64 rows ---
@@ -481,9 +471,7 @@ def prep_kernel(
                         kf = ld_f32(sub(natq, r, pc * 64, 1, 64), QMODE)
                         eng = tla.exp(tla.neg(sub(gd, r, pc * 64, 1, 64).load()))
                         sub(f1, r, pc * 64, 1, 64).store((kf * eng) * era)
-                        sub(f2, r, pc * 64, 1, 64).store(
-                            kf * tla.exp(sub(gd, r, pc * 64, 1, 64).load())
-                        )
+                        sub(f2, r, pc * 64, 1, 64).store(kf * tla.exp(sub(gd, r, pc * 64, 1, 64).load()))
             tla.copy(gm_view(t_ys, fo, 64, KD, KD), f1)
             tla.copy(gm_view(w_ke, fo, 64, KD, KD), f2)
             with tla.vec.func(mode="simd"):
@@ -526,9 +514,7 @@ def prep_kernel(
                     a = sub(s0, r, 0, 1, 64).load()
                     sub(s0, r, 0, 1, 64).store(tla.where(tla.cmp(idx, r, "gt"), z, a))
                     b = sub(s1, r, 0, 1, 64).load()
-                    sub(s1, r, 0, 1, 64).store(
-                        tla.where(tla.cmp(idx, r, "lt"), z - b, z)
-                    )
+                    sub(s1, r, 0, 1, 64).store(tla.where(tla.cmp(idx, r, "lt"), z - b, z))
             tla.copy(gm_view(w_aq, fo64, 64, 64, 64), s0)
             tla.copy(gm_view(w_nm, fo64, 64, 64, 64), s1)
             tla.cross_core_set_flag(nf, tla.pipes.MTE3)
@@ -621,9 +607,7 @@ def fwd_kernel(
             for n in tla.range(nt):
                 fi = tla.Int64(b * hf) + tla.Int64(fh)
                 fo = (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
-                fo64 = (
-                    (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(64)
-                )
+                fo64 = (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(64)
                 hbase = (n0h + tla.Int64(n)) * tla.Int64(KD) * tla.Int64(KD)
                 hnext = hbase + tla.Int64(KD) * tla.Int64(KD)
                 vnbase = (n0 + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
@@ -681,9 +665,7 @@ def fwd_kernel(
                 )
                 hp0 = tla.Int64(t) * tla.Int64(KD) * tla.Int64(KD)
                 tla.copy(gm_view(s_hp, hp0, 64, KD, KD), c_h0)
-                tla.copy(
-                    gm_view(s_hp, hp0 + tla.Int64(64) * tla.Int64(KD), 64, KD, KD), c_h1
-                )
+                tla.copy(gm_view(s_hp, hp0 + tla.Int64(64) * tla.Int64(KD), 64, KD, KD), c_h1)
                 tla.cross_core_set_flag(f4, tla.pipes.FIX)
         tla.pipe_barrier(tla.pipes.ALL)
 
@@ -712,8 +694,7 @@ def fwd_kernel(
                 vnbase = (n0 + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
                 sbase = tla.Int64(t) * tla.Int64(64) * tla.Int64(KD)
                 voff = (
-                    (tla.Int64(b) * tla.Int64(hv) + tla.Int64(vi)) * tla.Int64(length)
-                    + tla.Int64(n) * tla.Int64(64)
+                    (tla.Int64(b) * tla.Int64(hv) + tla.Int64(vi)) * tla.Int64(length) + tla.Int64(n) * tla.Int64(64)
                 ) * tla.Int64(KD)
                 valid = length - n * 64
                 if valid > 64:
@@ -722,12 +703,8 @@ def fwd_kernel(
                 # ---- w*v ----
                 zero_tail(nat_w, valid, QMODE)
                 zero_tail(nat_v, valid, QMODE)
-                tla.copy(
-                    sub(nat_w, 0, 0, valid, KD), gm_view(gm_w, voff, valid, KD, KD)
-                )
-                tla.copy(
-                    sub(nat_v, 0, 0, valid, KD), gm_view(gm_v, voff, valid, KD, KD)
-                )
+                tla.copy(sub(nat_w, 0, 0, valid, KD), gm_view(gm_w, voff, valid, KD, KD))
+                tla.copy(sub(nat_v, 0, 0, valid, KD), gm_view(gm_v, voff, valid, KD, KD))
                 with tla.vec.func(mode="simd"):
                     for r in tla.range(64):
                         for pc in tla.range_constexpr(2):
@@ -764,9 +741,7 @@ def fwd_kernel(
                 )
                 tla.copy(
                     ub_p,
-                    gm_view(
-                        s_hp, tla.Int64(t) * tla.Int64(KD) * tla.Int64(KD), KD, KD, KD
-                    ),
+                    gm_view(s_hp, tla.Int64(t) * tla.Int64(KD) * tla.Int64(KD), KD, KD, KD),
                 )
                 tla.copy(sub(ub_h, 0, 0, 64, KD), gm_view(hbuf, hbase, 64, KD, KD))
                 tla.copy(
@@ -848,7 +823,7 @@ def fwd_kernel_pair(
         refkt128 = gm_view_t(w_kt, tla.Int64(0), KD, 64, KD)
         l1_a64 = tla.make_tensor_like(lp + V2_LA64, ref64, tla.arch.zN)
         l1_a128 = tla.make_tensor_like(lp + V2_LA128, ref128, tla.arch.zN)
-        l1_kt = tla.make_tensor_like(lp + V2_LA128, refkt, tla.arch.nZ)
+        tla.make_tensor_like(lp + V2_LA128, refkt, tla.arch.nZ)
         l1_kt128 = tla.make_tensor_like(lp + V2_LA128, refkt128, tla.arch.nZ)
         l1_b = tla.make_tensor_like(lp + V2_LB, ref128, tla.arch.zN)
         l1_h = tla.make_tensor_like(lp + V2_LH, refh, tla.arch.zN)
@@ -896,15 +871,9 @@ def fwd_kernel_pair(
                     if hf == hk:
                         fh = vi // (hv // hk)
                     fi = tla.Int64(b * hf) + tla.Int64(fh)
-                    fo = (
-                        (fi * tla.Int64(nt) + tla.Int64(n))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
+                    fo = (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
                     hbase = (
-                        (tla.Int64(t) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n))
-                        * tla.Int64(KD)
-                        * tla.Int64(KD)
+                        (tla.Int64(t) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n)) * tla.Int64(KD) * tla.Int64(KD)
                     )
                     sbase = tla.Int64(t) * tla.Int64(64) * tla.Int64(KD)
                     tla.cross_core_wait_flag(fl5[j], tla.pipes.MTE2)
@@ -930,16 +899,8 @@ def fwd_kernel_pair(
                     if hf == hk:
                         fh = vi // (hv // hk)
                     fi = tla.Int64(b * hf) + tla.Int64(fh)
-                    fo = (
-                        (fi * tla.Int64(nt) + tla.Int64(n))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
-                    vnbase = (
-                        (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
+                    fo = (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
+                    vnbase = (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
                     tla.cross_core_wait_flag(fl3[j], tla.pipes.MTE2)
                     tla.copy(l1_kt128, gm_view_t(w_kt, fo, KD, 64, KD))
                     tla.copy(l1_b, gm_view(vnbuf, vnbase, 64, KD, KD))
@@ -967,16 +928,8 @@ def fwd_kernel_pair(
                     if hf == hk:
                         fh = vi // (hv // hk)
                     fi = tla.Int64(b * hf) + tla.Int64(fh)
-                    fo64 = (
-                        (fi * tla.Int64(nt) + tla.Int64(n1))
-                        * tla.Int64(64)
-                        * tla.Int64(64)
-                    )
-                    slot = (
-                        (tla.Int64(t) * tla.Int64(2) + tla.Int64(n1 % 2))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
+                    fo64 = (fi * tla.Int64(nt) + tla.Int64(n1)) * tla.Int64(64) * tla.Int64(64)
+                    slot = (tla.Int64(t) * tla.Int64(2) + tla.Int64(n1 % 2)) * tla.Int64(64) * tla.Int64(KD)
                     tla.cross_core_wait_flag(fl1[j], tla.pipes.MTE2)
                     tla.copy(l1_a64, gm_view(w_am, fo64, 64, 64, 64))
                     tla.copy(l1_b, gm_view(s_wv, slot, 64, KD, KD))
@@ -1013,12 +966,8 @@ def fwd_kernel_pair(
                 wvoff = tla.Int64(t) * tla.Int64(2) * tla.Int64(64) * tla.Int64(KD)
                 zero_tail(nat_w, valid, QMODE)
                 zero_tail(nat_v, valid, QMODE)
-                tla.copy(
-                    sub(nat_w, 0, 0, valid, KD), gm_view(gm_w, voff, valid, KD, KD)
-                )
-                tla.copy(
-                    sub(nat_v, 0, 0, valid, KD), gm_view(gm_v, voff, valid, KD, KD)
-                )
+                tla.copy(sub(nat_w, 0, 0, valid, KD), gm_view(gm_w, voff, valid, KD, KD))
+                tla.copy(sub(nat_v, 0, 0, valid, KD), gm_view(gm_v, voff, valid, KD, KD))
                 with tla.vec.func(mode="simd"):
                     for r in tla.range(64):
                         for pc in tla.range_constexpr(2):
@@ -1043,14 +992,8 @@ def fwd_kernel_pair(
                     valid1 = length - n1 * 64
                     if valid1 > 64:
                         valid1 = 64
-                    voff = (
-                        tla.Int64(t) * tla.Int64(length) + tla.Int64(n1) * tla.Int64(64)
-                    ) * tla.Int64(KD)
-                    wvoff = (
-                        (tla.Int64(t) * tla.Int64(2) + tla.Int64(n1 % 2))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
+                    voff = (tla.Int64(t) * tla.Int64(length) + tla.Int64(n1) * tla.Int64(64)) * tla.Int64(KD)
+                    wvoff = (tla.Int64(t) * tla.Int64(2) + tla.Int64(n1 % 2)) * tla.Int64(64) * tla.Int64(KD)
                     zero_tail(nat_w, valid1, QMODE)
                     zero_tail(nat_v, valid1, QMODE)
                     tla.copy(
@@ -1073,17 +1016,9 @@ def fwd_kernel_pair(
                 for j in tla.range_constexpr(2):
                     t = ta + j
                     sbase = tla.Int64(t) * tla.Int64(64) * tla.Int64(KD)
-                    vnbase = (
-                        (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
+                    vnbase = (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
                     tla.cross_core_wait_flag(fl2[j], tla.pipes.MTE2)
-                    sb_u = (
-                        (tla.Int64(t) * tla.Int64(2) + tla.Int64(n % 2))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
+                    sb_u = (tla.Int64(t) * tla.Int64(2) + tla.Int64(n % 2)) * tla.Int64(64) * tla.Int64(KD)
                     tla.copy(ub_u, gm_view(s_u, sb_u, 64, KD, KD))
                     tla.copy(ub_w, gm_view(s_wh, sbase, 64, KD, KD))
                     with tla.vec.func(mode="simd"):
@@ -1104,9 +1039,7 @@ def fwd_kernel_pair(
                         fh = vi // (hv // hk)
                     fi = tla.Int64(b * hf) + tla.Int64(fh)
                     hbase = (
-                        (tla.Int64(t) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n))
-                        * tla.Int64(KD)
-                        * tla.Int64(KD)
+                        (tla.Int64(t) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n)) * tla.Int64(KD) * tla.Int64(KD)
                     )
                     hnext = hbase + tla.Int64(KD) * tla.Int64(KD)
                     tla.cross_core_wait_flag(fl4[j], tla.pipes.MTE2)
@@ -1133,9 +1066,7 @@ def fwd_kernel_pair(
                     tla.copy(sub(ub_h, 0, 0, 64, KD), gm_view(hbuf, hbase, 64, KD, KD))
                     tla.copy(
                         sub(ub_h, 64, 0, 64, KD),
-                        gm_view(
-                            hbuf, hbase + tla.Int64(64) * tla.Int64(KD), 64, KD, KD
-                        ),
+                        gm_view(hbuf, hbase + tla.Int64(64) * tla.Int64(KD), 64, KD, KD),
                     )
                     with tla.vec.func(mode="simd"):
                         gl0 = sub(vgl, 0, 0, 1, 64).load()
@@ -1149,9 +1080,7 @@ def fwd_kernel_pair(
                             sub(ub_h, r, 64, 1, 64).store(hh1 * gl1 + pp1)
                     tla.copy(gm_view(hbuf, hnext, 64, KD, KD), sub(ub_h, 0, 0, 64, KD))
                     tla.copy(
-                        gm_view(
-                            hbuf, hnext + tla.Int64(64) * tla.Int64(KD), 64, KD, KD
-                        ),
+                        gm_view(hbuf, hnext + tla.Int64(64) * tla.Int64(KD), 64, KD, KD),
                         sub(ub_h, 64, 0, 64, KD),
                     )
                     if n + 1 < nt:
@@ -1247,12 +1176,8 @@ def bwd_kernel(
                 n = nt - 1 - step
                 fi = tla.Int64(b * hf) + tla.Int64(fh)
                 fo = (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
-                fo64 = (
-                    (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(64)
-                )
-                hprev = (
-                    (n0h + tla.Int64(n) + tla.Int64(1)) * tla.Int64(KD) * tla.Int64(KD)
-                )
+                fo64 = (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(64)
+                hprev = (n0h + tla.Int64(n) + tla.Int64(1)) * tla.Int64(KD) * tla.Int64(KD)
                 hcur = (n0h + tla.Int64(n)) * tla.Int64(KD) * tla.Int64(KD)
 
                 # ---- dv_new = Aq^T@do' + Kt@dh_out ----
@@ -1333,8 +1258,7 @@ def bwd_kernel(
                 fi = tla.Int64(b * hf) + tla.Int64(fh)
                 hcur = (n0h + tla.Int64(n)) * tla.Int64(KD) * tla.Int64(KD)
                 dooff = (
-                    (tla.Int64(b) * tla.Int64(hv) + tla.Int64(vi)) * tla.Int64(length)
-                    + tla.Int64(n) * tla.Int64(64)
+                    (tla.Int64(b) * tla.Int64(hv) + tla.Int64(vi)) * tla.Int64(length) + tla.Int64(n) * tla.Int64(64)
                 ) * tla.Int64(KD)
                 valid = length - n * 64
                 if valid > 64:
@@ -1342,9 +1266,7 @@ def bwd_kernel(
 
                 # ---- do' = scale*do ----
                 zero_tail(nat_do, valid, QMODE)
-                tla.copy(
-                    sub(nat_do, 0, 0, valid, KD), gm_view(gm_do, dooff, valid, KD, KD)
-                )
+                tla.copy(sub(nat_do, 0, 0, valid, KD), gm_view(gm_do, dooff, valid, KD, KD))
                 with tla.vec.func(mode="simd"):
                     for r in tla.range(64):
                         for pc in tla.range_constexpr(2):
@@ -1371,8 +1293,7 @@ def bwd_kernel(
                         vgl,
                         gm_view(
                             w_egl,
-                            (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(KD)
-                            + tla.Int64(half * 64),
+                            (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(KD) + tla.Int64(half * 64),
                             1,
                             64,
                             KD,
@@ -1459,31 +1380,15 @@ def bwd_kernel_pair(
                     if hf == hk:
                         fh = vi // (hv // hk)
                     fi = tla.Int64(b * hf) + tla.Int64(fh)
-                    fo = (
-                        (fi * tla.Int64(nt) + tla.Int64(n))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
-                    fo64 = (
-                        (fi * tla.Int64(nt) + tla.Int64(n))
-                        * tla.Int64(64)
-                        * tla.Int64(64)
-                    )
+                    fo = (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
+                    fo64 = (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(64)
                     hprev = (
-                        (
-                            tla.Int64(t) * (tla.Int64(nt) + tla.Int64(1))
-                            + tla.Int64(n)
-                            + tla.Int64(1)
-                        )
+                        (tla.Int64(t) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n) + tla.Int64(1))
                         * tla.Int64(KD)
                         * tla.Int64(KD)
                     )
                     sbase = tla.Int64(t) * tla.Int64(64) * tla.Int64(KD)
-                    dopbase = (
-                        (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
+                    dopbase = (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
                     tla.cross_core_wait_flag(fl1[j], tla.pipes.MTE2)
                     tla.cross_core_wait_flag(fl5[j], tla.pipes.MTE2)
                     tla.copy(l1_a64, gm_view_t(w_aq, fo64, 64, 64, 64))
@@ -1518,22 +1423,12 @@ def bwd_kernel_pair(
                     if hf == hk:
                         fh = vi // (hv // hk)
                     fi = tla.Int64(b * hf) + tla.Int64(fh)
-                    fo = (
-                        (fi * tla.Int64(nt) + tla.Int64(n))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
+                    fo = (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
                     hcur = (
-                        (tla.Int64(t) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n))
-                        * tla.Int64(KD)
-                        * tla.Int64(KD)
+                        (tla.Int64(t) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n)) * tla.Int64(KD) * tla.Int64(KD)
                     )
                     sbase = tla.Int64(t) * tla.Int64(64) * tla.Int64(KD)
-                    dopbase = (
-                        (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
+                    dopbase = (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(64) * tla.Int64(KD)
                     tla.copy(l1_aT, gm_view_t(w_qs, fo, KD, 64, KD))
                     tla.copy(l1_b, gm_view(s_dop, dopbase, 64, KD, KD))
                     tla.copy(tla.make_tensor_like(l0a, l1_aT, tla.arch.zN), l1_aT)
@@ -1577,18 +1472,10 @@ def bwd_kernel_pair(
                 valid0 = 64
             for j in tla.range_constexpr(2):
                 t = ta + j
-                dooff = (
-                    tla.Int64(t) * tla.Int64(length) + tla.Int64(n0) * tla.Int64(64)
-                ) * tla.Int64(KD)
-                dopbase = (
-                    (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n0))
-                    * tla.Int64(64)
-                    * tla.Int64(KD)
-                )
+                dooff = (tla.Int64(t) * tla.Int64(length) + tla.Int64(n0) * tla.Int64(64)) * tla.Int64(KD)
+                dopbase = (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n0)) * tla.Int64(64) * tla.Int64(KD)
                 zero_tail(nat_do, valid0, QMODE)
-                tla.copy(
-                    sub(nat_do, 0, 0, valid0, KD), gm_view(gm_do, dooff, valid0, KD, KD)
-                )
+                tla.copy(sub(nat_do, 0, 0, valid0, KD), gm_view(gm_do, dooff, valid0, KD, KD))
                 with tla.vec.func(mode="simd"):
                     for r in tla.range(64):
                         for pc in tla.range_constexpr(2):
@@ -1613,14 +1500,8 @@ def bwd_kernel_pair(
                     valid1 = 64
                 for j in tla.range_constexpr(2):
                     t = ta + j
-                    dooff = (
-                        tla.Int64(t) * tla.Int64(length) + tla.Int64(n1) * tla.Int64(64)
-                    ) * tla.Int64(KD)
-                    dopbase = (
-                        (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n1))
-                        * tla.Int64(64)
-                        * tla.Int64(KD)
-                    )
+                    dooff = (tla.Int64(t) * tla.Int64(length) + tla.Int64(n1) * tla.Int64(64)) * tla.Int64(KD)
+                    dopbase = (tla.Int64(t) * tla.Int64(nt) + tla.Int64(n1)) * tla.Int64(64) * tla.Int64(KD)
                     zero_tail(nat_do, valid1, QMODE)
                     tla.copy(
                         sub(nat_do, 0, 0, valid1, KD),
@@ -1644,9 +1525,7 @@ def bwd_kernel_pair(
                         fh = vi // (hv // hk)
                     fi = tla.Int64(b * hf) + tla.Int64(fh)
                     hcur = (
-                        (tla.Int64(t) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n))
-                        * tla.Int64(KD)
-                        * tla.Int64(KD)
+                        (tla.Int64(t) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n)) * tla.Int64(KD) * tla.Int64(KD)
                     )
                     tla.cross_core_wait_flag(fl4[j], tla.pipes.MTE2)
                     for half in tla.range_constexpr(2):
@@ -1659,8 +1538,7 @@ def bwd_kernel_pair(
                             vgl,
                             gm_view(
                                 w_egl,
-                                (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(KD)
-                                + tla.Int64(half * 64),
+                                (fi * tla.Int64(nt) + tla.Int64(n)) * tla.Int64(KD) + tla.Int64(half * 64),
                                 1,
                                 64,
                                 KD,
@@ -1830,10 +1708,7 @@ def grad_kernel(
             sbase = tt * tla.Int64(64) * tla.Int64(KD)
             sbase64 = tt * tla.Int64(64) * tla.Int64(64)
             hbase = (
-                (
-                    (tla.Int64(b * hv) + tla.Int64(vi)) * (tla.Int64(nt) + tla.Int64(1))
-                    + tla.Int64(n)
-                )
+                ((tla.Int64(b * hv) + tla.Int64(vi)) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n))
                 * tla.Int64(KD)
                 * tla.Int64(KD)
             )
@@ -2068,8 +1943,7 @@ def grad_kernel(
             sbase = tt * tla.Int64(64) * tla.Int64(KD)
             sbase64 = tt * tla.Int64(64) * tla.Int64(64)
             boff = (
-                (tla.Int64(b) * tla.Int64(hv) + tla.Int64(vi)) * tla.Int64(length)
-                + tla.Int64(n) * tla.Int64(64)
+                (tla.Int64(b) * tla.Int64(hv) + tla.Int64(vi)) * tla.Int64(length) + tla.Int64(n) * tla.Int64(64)
             ) * tla.Int64(KD)
             valid = length - n * 64
             if valid > 64:
@@ -2117,9 +1991,7 @@ def grad_kernel(
                 z2 = tla.full(0.0, tla.Float32)
                 for r in tla.range(64):
                     b2 = sub(smat, r, 0, 1, 64).load()
-                    sub(smat, r, 0, 1, 64).store(
-                        tla.where(tla.cmp(idx2, r, "lt"), z2 - b2, z2)
-                    )
+                    sub(smat, r, 0, 1, 64).store(tla.where(tla.cmp(idx2, r, "lt"), z2 - b2, z2))
             tla.copy(gm_view(s_dl, sbase64, 64, 64, 64), smat)
             tla.copy(ub_b, gm_view(r_duv, sbase, 64, KD, KD))
             with tla.vec.func(mode="simd"):
@@ -2283,9 +2155,7 @@ def reduce_kernel(
                             sub(t2, row_L1422, 0, 1, 64).store(z2)
                             sub(t3, row_L1422, 0, 1, 64).store(z2)
                         sub(t10, 0, 0, 1, 64).store(z2)
-                    fc_L1400 = (tla.Int64(b * hf) + tla.Int64(khi)) * tla.Int64(
-                        nt
-                    ) + tla.Int64(n)
+                    fc_L1400 = (tla.Int64(b * hf) + tla.Int64(khi)) * tla.Int64(nt) + tla.Int64(n)
                     fb_L1400 = fc_L1400 * tla.Int64(64) * tla.Int64(KD) + tla.Int64(c0)
                     tla.copy(feg, gm_view(w_eg, fb_L1400, 64, 64, KD))
                     tla.copy(fqs, gm_view(w_qs, fb_L1400, 64, 64, KD))
@@ -2297,9 +2167,7 @@ def reduce_kernel(
                     tla.copy(fkb, gm_view(w_kb, fb_L1400, 64, 64, KD))
                     tla.copy(
                         vgl,
-                        gm_view(
-                            w_egl, fc_L1400 * tla.Int64(KD) + tla.Int64(c0), 1, 64, KD
-                        ),
+                        gm_view(w_egl, fc_L1400 * tla.Int64(KD) + tla.Int64(c0), 1, 64, KD),
                     )
 
                 for j_L1427 in tla.range(nratio):
@@ -2307,23 +2175,15 @@ def reduce_kernel(
                     fh = hvi
                     if tla.const_expr(REDGB == 1):
                         fh = khi
-                    fchunk = (tla.Int64(b * hf) + tla.Int64(fh)) * tla.Int64(
-                        nt
-                    ) + tla.Int64(n)
+                    fchunk = (tla.Int64(b * hf) + tla.Int64(fh)) * tla.Int64(nt) + tla.Int64(n)
                     fbase = fchunk * tla.Int64(64) * tla.Int64(KD) + tla.Int64(c0)
-                    hvchunk = (tla.Int64(b * hv) + tla.Int64(hvi)) * tla.Int64(
-                        nt
-                    ) + tla.Int64(n)
+                    hvchunk = (tla.Int64(b * hv) + tla.Int64(hvi)) * tla.Int64(nt) + tla.Int64(n)
                     hbase = hvchunk * tla.Int64(64) * tla.Int64(KD) + tla.Int64(c0)
                     # H (chunk-start state, slot n) and dH (this chunk's
                     # dh_out, slot n+1) at row 0 / column 0: this half's K
                     # channels c0..c0+63 are added as a row offset below.
                     hrow63 = (
-                        (
-                            (tla.Int64(b * hv) + tla.Int64(hvi))
-                            * (tla.Int64(nt) + tla.Int64(1))
-                            + tla.Int64(n)
-                        )
+                        ((tla.Int64(b * hv) + tla.Int64(hvi)) * (tla.Int64(nt) + tla.Int64(1)) + tla.Int64(n))
                         * tla.Int64(KD)
                         * tla.Int64(KD)
                     )
@@ -2346,9 +2206,7 @@ def reduce_kernel(
                         tla.copy(fkb, gm_view(w_kb, fbase, 64, 64, KD))
                         tla.copy(
                             vgl,
-                            gm_view(
-                                w_egl, fchunk * tla.Int64(KD) + tla.Int64(c0), 1, 64, KD
-                            ),
+                            gm_view(w_egl, fchunk * tla.Int64(KD) + tla.Int64(c0), 1, 64, KD),
                         )
 
                     # accumulate the dq and dgc contributions (q is qs times eng)
@@ -2357,12 +2215,10 @@ def reduce_kernel(
                         for rowq in tla.range(64):
                             aq = sub(t4, rowq, 0, 1, 64).load()
                             sub(t0, rowq, 0, 1, 64).store(
-                                sub(t0, rowq, 0, 1, 64).load()
-                                + aq * sub(feg, rowq, 0, 1, 64).load()
+                                sub(t0, rowq, 0, 1, 64).load() + aq * sub(feg, rowq, 0, 1, 64).load()
                             )
                             sub(t3, rowq, 0, 1, 64).store(
-                                sub(t3, rowq, 0, 1, 64).load()
-                                + sub(fqs, rowq, 0, 1, 64).load() * aq
+                                sub(t3, rowq, 0, 1, 64).load() + sub(fqs, rowq, 0, 1, 64).load() * aq
                             )
                     # dk_score = eng * dks ; dk += ; dgc -= ks * dk_score
                     tla.copy(t4, gm_view(r_dks, hbase, 64, 64, KD))
@@ -2370,12 +2226,10 @@ def reduce_kernel(
                         for rowk in tla.range(64):
                             ak = sub(t4, rowk, 0, 1, 64).load()
                             sub(t1, rowk, 0, 1, 64).store(
-                                sub(t1, rowk, 0, 1, 64).load()
-                                + ak * sub(feng, rowk, 0, 1, 64).load()
+                                sub(t1, rowk, 0, 1, 64).load() + ak * sub(feng, rowk, 0, 1, 64).load()
                             )
                             sub(t3, rowk, 0, 1, 64).store(
-                                sub(t3, rowk, 0, 1, 64).load()
-                                - sub(fks, rowk, 0, 1, 64).load() * ak
+                                sub(t3, rowk, 0, 1, 64).load() - sub(fks, rowk, 0, 1, 64).load() * ak
                             )
                     # dk_tail contributes through exp(gl-gc), i.e. eng times egl,
                     # and dgc loses the dk_tail times k_tail term
@@ -2388,12 +2242,9 @@ def reduce_kernel(
                             at = dt * sub(fkt, rowt, 0, 1, 64).load()
                             rsum = rsum + at
                             sub(t1, rowt, 0, 1, 64).store(
-                                sub(t1, rowt, 0, 1, 64).load()
-                                + dt * (sub(feng, rowt, 0, 1, 64).load() * gl_L1500)
+                                sub(t1, rowt, 0, 1, 64).load() + dt * (sub(feng, rowt, 0, 1, 64).load() * gl_L1500)
                             )
-                            sub(t3, rowt, 0, 1, 64).store(
-                                sub(t3, rowt, 0, 1, 64).load() - at
-                            )
+                            sub(t3, rowt, 0, 1, 64).store(sub(t3, rowt, 0, 1, 64).load() - at)
                         sub(t10, 0, 0, 1, 64).store(sub(t10, 0, 0, 1, 64).load() + rsum)
                     # dkbg terms: dk += be*., db += ke*., dgc += kb*.
                     tla.copy(t4, gm_view(r_dkbg, hbase, 64, 64, KD))
@@ -2401,16 +2252,13 @@ def reduce_kernel(
                         for row_L1491 in tla.range(64):
                             ab = sub(t4, row_L1491, 0, 1, 64).load()
                             sub(t1, row_L1491, 0, 1, 64).store(
-                                sub(t1, row_L1491, 0, 1, 64).load()
-                                + ab * sub(fbe, row_L1491, 0, 1, 64).load()
+                                sub(t1, row_L1491, 0, 1, 64).load() + ab * sub(fbe, row_L1491, 0, 1, 64).load()
                             )
                             sub(t2, row_L1491, 0, 1, 64).store(
-                                sub(t2, row_L1491, 0, 1, 64).load()
-                                + ab * sub(fke, row_L1491, 0, 1, 64).load()
+                                sub(t2, row_L1491, 0, 1, 64).load() + ab * sub(fke, row_L1491, 0, 1, 64).load()
                             )
                             sub(t3, row_L1491, 0, 1, 64).store(
-                                sub(t3, row_L1491, 0, 1, 64).load()
-                                + ab * sub(fkb, row_L1491, 0, 1, 64).load()
+                                sub(t3, row_L1491, 0, 1, 64).load() + ab * sub(fkb, row_L1491, 0, 1, 64).load()
                             )
                     # dR terms: dk += eng*r_dr ; dgc -= ks*r_dr
                     tla.copy(t4, gm_view(r_dr, hbase, 64, 64, KD))
@@ -2418,12 +2266,10 @@ def reduce_kernel(
                         for row_L1515 in tla.range(64):
                             ad = sub(t4, row_L1515, 0, 1, 64).load()
                             sub(t1, row_L1515, 0, 1, 64).store(
-                                sub(t1, row_L1515, 0, 1, 64).load()
-                                + ad * sub(feng, row_L1515, 0, 1, 64).load()
+                                sub(t1, row_L1515, 0, 1, 64).load() + ad * sub(feng, row_L1515, 0, 1, 64).load()
                             )
                             sub(t3, row_L1515, 0, 1, 64).store(
-                                sub(t3, row_L1515, 0, 1, 64).load()
-                                - sub(fks, row_L1515, 0, 1, 64).load() * ad
+                                sub(t3, row_L1515, 0, 1, 64).load() - sub(fks, row_L1515, 0, 1, 64).load() * ad
                             )
                     # row 63: dgc[L-1, k] += exp(gl[k]) * sum_v H[k, v] * dH[k, v]
                     # H is the chunk-start state (slot n), dH is *this chunk's*
@@ -2439,9 +2285,7 @@ def reduce_kernel(
                             th63,
                             gm_view(
                                 hbuf,
-                                hrow63
-                                + (tla.Int64(c0) + tla.Int64(sb_L1527 * 32))
-                                * tla.Int64(KD),
+                                hrow63 + (tla.Int64(c0) + tla.Int64(sb_L1527 * 32)) * tla.Int64(KD),
                                 32,
                                 KD,
                                 KD,
@@ -2451,27 +2295,19 @@ def reduce_kernel(
                             tdh63,
                             gm_view(
                                 dhbuf,
-                                dhrow63
-                                + (tla.Int64(c0) + tla.Int64(sb_L1527 * 32))
-                                * tla.Int64(KD),
+                                dhrow63 + (tla.Int64(c0) + tla.Int64(sb_L1527 * 32)) * tla.Int64(KD),
                                 32,
                                 KD,
                                 KD,
                             ),
                         )
                         with tla.vec.func(mode="simd"):
-                            all63 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
+                            all63 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                             for rr_L1536 in tla.range(32):
-                                acc2 = (
-                                    sub(th63, rr_L1536, 0, 1, 64).load()
-                                    * sub(tdh63, rr_L1536, 0, 1, 64).load()
-                                )
+                                acc2 = sub(th63, rr_L1536, 0, 1, 64).load() * sub(tdh63, rr_L1536, 0, 1, 64).load()
                                 acc2 = (
                                     acc2
-                                    + sub(th63, rr_L1536, 64, 1, 64).load()
-                                    * sub(tdh63, rr_L1536, 64, 1, 64).load()
+                                    + sub(th63, rr_L1536, 64, 1, 64).load() * sub(tdh63, rr_L1536, 64, 1, 64).load()
                                 )
                                 sc63 = acc2.reduce(tla.ReductionOp.ADD, mask=all63)
                                 tla.tile_view(
@@ -2484,27 +2320,21 @@ def reduce_kernel(
                                 )
                     with tla.vec.func(mode="simd"):
                         # order the unaligned lane stores above against this load
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                        )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                         sub(t10, 0, 0, 1, 64).store(
                             sub(t10, 0, 0, 1, 64).load()
                             + sub(vgl, 0, 0, 1, 64).load()
-                            * tla.tile_view(
-                                s63v, tla.make_shape(64), tla.make_coord(0)
-                            ).load()
+                            * tla.tile_view(s63v, tla.make_shape(64), tla.make_coord(0)).load()
                         )
                     if tla.const_expr(REDGB == 0):
                         goff = (
-                            (tla.Int64(b) * tla.Int64(hg) + tla.Int64(hvi))
-                            * tla.Int64(length)
+                            (tla.Int64(b) * tla.Int64(hg) + tla.Int64(hvi)) * tla.Int64(length)
                             + tla.Int64(n) * tla.Int64(64)
                         ) * tla.Int64(KD) + tla.Int64(c0)
                         k5_finish(t3, t10, t2, t9, gm_db, gm_dg, goff, valid, DBMODE)
                 # dq / dk outputs
                 qoff = (
-                    (tla.Int64(b) * tla.Int64(hk) + tla.Int64(khi)) * tla.Int64(length)
-                    + tla.Int64(n) * tla.Int64(64)
+                    (tla.Int64(b) * tla.Int64(hk) + tla.Int64(khi)) * tla.Int64(length) + tla.Int64(n) * tla.Int64(64)
                 ) * tla.Int64(KD) + tla.Int64(c0)
                 with tla.vec.func(mode="simd"):
                     for srowq in tla.range(64):
@@ -2524,8 +2354,7 @@ def reduce_kernel(
                 tla.copy(gm_view(gm_dk, qoff, valid, 64, KD), sub(t12, 0, 0, valid, 64))
                 if tla.const_expr(REDGB == 1):
                     goff2 = (
-                        (tla.Int64(b) * tla.Int64(hg) + tla.Int64(khi))
-                        * tla.Int64(length)
+                        (tla.Int64(b) * tla.Int64(hg) + tla.Int64(khi)) * tla.Int64(length)
                         + tla.Int64(n) * tla.Int64(64)
                     ) * tla.Int64(KD) + tla.Int64(c0)
                     k5_finish(t3, t10, t2, t9, gm_db, gm_dg, goff2, valid, DBMODE)
@@ -2579,18 +2408,14 @@ def _mode(t):
 
 
 def _bind(t):
-    return tla.from_dlpack(
-        t.detach().reshape(-1)[:KD].reshape(1, KD), layout_tag=tla.arch.RowMajor
-    )
+    return tla.from_dlpack(t.detach().reshape(-1)[:KD].reshape(1, KD), layout_tag=tla.arch.RowMajor)
 
 
 def _artifact(kernel, key, bindings, scalars, consts=()):
     with _ARTIFACT_CACHE_LOCK:
         art = _ARTIFACT_CACHE.get(key)
         if art is None:
-            art = tla.compile(
-                kernel, *bindings, *scalars, *consts, options="--npu-arch 3510"
-            )
+            art = tla.compile(kernel, *bindings, *scalars, *consts, options="--npu-arch 3510")
             _ARTIFACT_CACHE[key] = art
             if len(_ARTIFACT_CACHE) > _ARTIFACT_CACHE_LIMIT:
                 _ARTIFACT_CACHE.popitem(last=False)
@@ -2641,11 +2466,7 @@ def validate(q, k, v, g, b, w_gate, do, scale, initial_state):
             raise ValueError("initial_state must be [B, HV, 128, 128]")
     if scale is None:
         scale = KD**-0.5
-    if (
-        isinstance(scale, bool)
-        or not isinstance(scale, numbers.Real)
-        or not math.isfinite(scale)
-    ):
+    if isinstance(scale, bool) or not isinstance(scale, numbers.Real) or not math.isfinite(scale):
         raise ValueError("scale must be a finite real scalar or None")
     return float(scale)
 
@@ -3044,15 +2865,9 @@ def _alloc_ws(ctx, dev):
         ws[name] = torch.empty((nhvc * BT, KD), dtype=torch.float32, device=dev)
     for name in ("daqr", "daq", "dlr", "dl"):
         ws[name] = torch.empty((nhvc * BT, 64), dtype=torch.float32, device=dev)
-    ws["h"] = torch.empty(
-        (ctx.B * ctx.HV * (ctx.NT + 1) * KD, KD), dtype=torch.float32, device=dev
-    )
-    ws["vn"] = torch.empty(
-        (ctx.B * ctx.HV * ctx.NT * BT, KD), dtype=torch.float32, device=dev
-    )
-    ws["dh"] = torch.empty(
-        (ctx.B * ctx.HV * (ctx.NT + 1) * KD, KD), dtype=torch.float32, device=dev
-    )
+    ws["h"] = torch.empty((ctx.B * ctx.HV * (ctx.NT + 1) * KD, KD), dtype=torch.float32, device=dev)
+    ws["vn"] = torch.empty((ctx.B * ctx.HV * ctx.NT * BT, KD), dtype=torch.float32, device=dev)
+    ws["dh"] = torch.empty((ctx.B * ctx.HV * (ctx.NT + 1) * KD, KD), dtype=torch.float32, device=dev)
     ws["ident"] = torch.eye(64, dtype=torch.float32, device=dev)
     ws["nid"] = -torch.eye(KD, dtype=torch.float32, device=dev)
     # R11: the pair kernel indexes ``wv`` (w*v relay) and ``u`` (U relay)
@@ -3060,9 +2875,7 @@ def _alloc_ws(ctx, dev):
     # by v_new inside the same chunk and keeps one.  The non-pair kernel
     # keeps addressing slot 0 of each task, so its layout is unchanged.
     for name in ("wv", "u"):
-        ws[name] = torch.empty(
-            (2 * ctx.B * ctx.HV * BT, KD), dtype=torch.float32, device=dev
-        )
+        ws[name] = torch.empty((2 * ctx.B * ctx.HV * BT, KD), dtype=torch.float32, device=dev)
     ws["wh"] = torch.empty((ctx.B * ctx.HV * BT, KD), dtype=torch.float32, device=dev)
     # ``dvn``/``dvnk`` are addressed once per *task* (K2/K3 use
     # ``sbase = t*BT*KD`` with ``t < B*HV``), so this B*HV slot layout is all
@@ -3073,9 +2886,7 @@ def _alloc_ws(ctx, dev):
     # (= (NT-1)*B*HV*BT*KD*4 bytes) past the end of the tensor and trample
     # whatever the allocator had placed next (a workspace-overlap bug).
     for name in ("dvn", "dvnk"):
-        ws[name] = torch.empty(
-            (ctx.B * ctx.HV * BT, KD), dtype=torch.float32, device=dev
-        )
+        ws[name] = torch.empty((ctx.B * ctx.HV * BT, KD), dtype=torch.float32, device=dev)
     # K3 relays the 128x128 L0C tiles through GM at dh-slot index
     # ``(t*(NT+1) + n) * KD*KD`` (one slot per (task, chunk)), so these buffers
     # need the same NT+1 slot layout as ``h``/``dh``.  Allocating only B*HV slots

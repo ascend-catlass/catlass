@@ -136,9 +136,7 @@ def _declare_flags():
     ub_p_available_0 = tla.flag("ub_p_available_0", tla.pipes.MTE3, tla.pipes.VECTOR)
     ub_p_available_1 = tla.flag("ub_p_available_1", tla.pipes.MTE3, tla.pipes.VECTOR)
     # --- rescale
-    mte3_ready_rescale = tla.flag(
-        "mte3_ready_rescale", tla.pipes.MTE3, tla.pipes.VECTOR
-    )
+    mte3_ready_rescale = tla.flag("mte3_ready_rescale", tla.pipes.MTE3, tla.pipes.VECTOR)
     ub_p_data_ready_0 = tla.flag("ub_p_data_ready_0", tla.pipes.VECTOR, tla.pipes.MTE3)
     ub_p_data_ready_1 = tla.flag("ub_p_data_ready_1", tla.pipes.VECTOR, tla.pipes.MTE3)
     ub_s_cross_ready_0 = tla.cross_flag("ub_s_cross_ready_0")
@@ -233,36 +231,20 @@ def _alloc_buffers(ctx):
     """缓冲分配。"""
     # 片上内存分配
     l1Q_ptrs = [
-        tla.allocate(
-            ctx.qBaseTile_ * ctx.embed_, ctx.DTYPE_Q, tla.AddressSpace.l1, 512
-        ),
+        tla.allocate(ctx.qBaseTile_ * ctx.embed_, ctx.DTYPE_Q, tla.AddressSpace.l1, 512),
     ]
     l1K_ptrs = [
-        tla.allocate(
-            ctx.embed_ * ctx.kvBaseTile_, ctx.DTYPE_K, tla.AddressSpace.l1, 512
-        ),
-        tla.allocate(
-            ctx.embed_ * ctx.kvBaseTile_, ctx.DTYPE_K, tla.AddressSpace.l1, 512
-        ),
+        tla.allocate(ctx.embed_ * ctx.kvBaseTile_, ctx.DTYPE_K, tla.AddressSpace.l1, 512),
+        tla.allocate(ctx.embed_ * ctx.kvBaseTile_, ctx.DTYPE_K, tla.AddressSpace.l1, 512),
     ]
     l1P_ptrs = [
-        tla.allocate(
-            ctx.qBaseTile_ * ctx.kvBaseTile_, ctx.DTYPE_P, tla.AddressSpace.l1, 512
-        ),
-        tla.allocate(
-            ctx.qBaseTile_ * ctx.kvBaseTile_, ctx.DTYPE_P, tla.AddressSpace.l1, 512
-        ),
-        tla.allocate(
-            ctx.qBaseTile_ * ctx.kvBaseTile_, ctx.DTYPE_P, tla.AddressSpace.l1, 512
-        ),
+        tla.allocate(ctx.qBaseTile_ * ctx.kvBaseTile_, ctx.DTYPE_P, tla.AddressSpace.l1, 512),
+        tla.allocate(ctx.qBaseTile_ * ctx.kvBaseTile_, ctx.DTYPE_P, tla.AddressSpace.l1, 512),
+        tla.allocate(ctx.qBaseTile_ * ctx.kvBaseTile_, ctx.DTYPE_P, tla.AddressSpace.l1, 512),
     ]
     l1V_ptrs = [
-        tla.allocate(
-            ctx.kvBaseTile_ * ctx.embedV_, ctx.DTYPE_V, tla.AddressSpace.l1, 512
-        ),
-        tla.allocate(
-            ctx.kvBaseTile_ * ctx.embedV_, ctx.DTYPE_V, tla.AddressSpace.l1, 512
-        ),
+        tla.allocate(ctx.kvBaseTile_ * ctx.embedV_, ctx.DTYPE_V, tla.AddressSpace.l1, 512),
+        tla.allocate(ctx.kvBaseTile_ * ctx.embedV_, ctx.DTYPE_V, tla.AddressSpace.l1, 512),
     ]
     l0a_ptrs = [
         tla.allocate(L0_TILE_M * L0_TILE_K, ctx.DTYPE_Q, tla.AddressSpace.l0a, 512),
@@ -279,12 +261,8 @@ def _alloc_buffers(ctx):
         tla.allocate(L0_TILE_M * L0_TILE_N, DTYPE_ACC, tla.AddressSpace.l0c, 1024),
     ]
     ubS_ptrs = [
-        tla.allocate(
-            ctx.qBaseTile_ // 2 * ctx.kvBaseTile_, DTYPE_S, tla.AddressSpace.ub, 256
-        ),
-        tla.allocate(
-            ctx.qBaseTile_ // 2 * ctx.kvBaseTile_, DTYPE_S, tla.AddressSpace.ub, 256
-        ),
+        tla.allocate(ctx.qBaseTile_ // 2 * ctx.kvBaseTile_, DTYPE_S, tla.AddressSpace.ub, 256),
+        tla.allocate(ctx.qBaseTile_ // 2 * ctx.kvBaseTile_, DTYPE_S, tla.AddressSpace.ub, 256),
     ]
     ubP_ptrs = [
         tla.allocate(
@@ -301,35 +279,21 @@ def _alloc_buffers(ctx):
         ),
     ]
     ubOTmp_ptrs = [
-        tla.allocate(
-            ctx.qBaseTile_ // 2 * ctx.embed_, DTYPE_OTMP, tla.AddressSpace.ub, 256
-        ),
-        tla.allocate(
-            ctx.qBaseTile_ // 2 * ctx.embed_, DTYPE_OTMP, tla.AddressSpace.ub, 256
-        ),
+        tla.allocate(ctx.qBaseTile_ // 2 * ctx.embed_, DTYPE_OTMP, tla.AddressSpace.ub, 256),
+        tla.allocate(ctx.qBaseTile_ // 2 * ctx.embed_, DTYPE_OTMP, tla.AddressSpace.ub, 256),
     ]
     # O 累加器 + 行统计标量
-    ubO_ptr = tla.allocate(
-        ctx.qBaseTile_ // 2 * ctx.embed_, DTYPE_OTMP, tla.AddressSpace.ub, 256
-    )
+    ubO_ptr = tla.allocate(ctx.qBaseTile_ // 2 * ctx.embed_, DTYPE_OTMP, tla.AddressSpace.ub, 256)
     ubO16_ptr = tla.recast_ptr(ubO_ptr, dtype=ctx.DTYPE_Q)
-    nowMax_ptr = tla.allocate(
-        ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256
-    )
+    nowMax_ptr = tla.allocate(ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256)
     expMax_ptrs = [
         tla.allocate(ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256),
         tla.allocate(ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256),
         tla.allocate(ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256),
     ]
-    nowSum_ptr = tla.allocate(
-        ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256
-    )
-    lastMax_ptr = tla.allocate(
-        ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256
-    )
-    lastSum_ptr = tla.allocate(
-        ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256
-    )
+    nowSum_ptr = tla.allocate(ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256)
+    lastMax_ptr = tla.allocate(ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256)
+    lastSum_ptr = tla.allocate(ctx.qBaseTile_ // 2, tla.Float32, tla.AddressSpace.ub, 256)
     return FaBufs(
         l1Q_ptrs,
         l1K_ptrs,
@@ -409,16 +373,9 @@ def _qk_cube_stage(
         l1_q = tla.make_tensor_like(bufs.l1Q_ptrs[0], gmQTensorTla, tla.arch.zN)
         if tla.const_expr(ctx.paged):
             # PA: 每 tile 读块表页号, 直接以物理页为基址
-            phys_k = blockTable[
-                task.curBatch * ctx.max_blocks_per_batch + gatheredKvSTileIdx
-            ]
+            phys_k = blockTable[task.curBatch * ctx.max_blocks_per_batch + gatheredKvSTileIdx]
             k_tile_base = (
-                key.ptr
-                + (
-                    phys_k * ctx.kvHeads_ * ctx.kvBaseTile_
-                    + task.kvHeadIdx * ctx.kvBaseTile_
-                )
-                * ctx.embed_
+                key.ptr + (phys_k * ctx.kvHeads_ * ctx.kvBaseTile_ + task.kvHeadIdx * ctx.kvBaseTile_) * ctx.embed_
             )
         else:
             gm_k = tla.make_tensor(
@@ -432,18 +389,12 @@ def _qk_cube_stage(
         prefixSumL0AStages = (
             (validIdx * ctx.mm1L0ATotalStages_)
             if validIdx <= PRE_LAUNCH
-            else (
-                validIdx * ctx.mm1L0ATotalStages_
-                + (validIdx - PRE_LAUNCH) * ctx.mm2L0ATotalStages_
-            )
+            else (validIdx * ctx.mm1L0ATotalStages_ + (validIdx - PRE_LAUNCH) * ctx.mm2L0ATotalStages_)
         )
         prefixSumL0BStages = (
             (validIdx * ctx.mm1L0BTotalStages_)
             if validIdx <= PRE_LAUNCH
-            else (
-                validIdx * ctx.mm1L0BTotalStages_
-                + (validIdx - PRE_LAUNCH) * ctx.mm2L0BTotalStages_
-            )
+            else (validIdx * ctx.mm1L0BTotalStages_ + (validIdx - PRE_LAUNCH) * ctx.mm2L0BTotalStages_)
         )
         # -----------------QK-----------------
         nLoopCounterL1 = validIdx

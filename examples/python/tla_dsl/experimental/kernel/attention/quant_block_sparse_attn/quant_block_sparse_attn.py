@@ -102,9 +102,7 @@ def _mx_score_copy(dst, src, scale, unit_flag: tla.Constexpr[int]):
                 quant_mode=tla.params.QuantMode.PER_TENSOR,
                 quant_scale=scale,
                 l0c2ub_mode=(
-                    tla.params.L0C2UBMode.NO_SPLIT_VEC_0
-                    if part == 0
-                    else tla.params.L0C2UBMode.NO_SPLIT_VEC_1
+                    tla.params.L0C2UBMode.NO_SPLIT_VEC_0 if part == 0 else tla.params.L0C2UBMode.NO_SPLIT_VEC_1
                 ),
             ),
         )
@@ -149,11 +147,7 @@ def _mx_prob_lane(scores, row, snap, mf, mh, e4):
     # One key row of 64 queries, cast into the byte slot of every 32-bit lane
     # selected by `e4`. The saturating FP8 cast caps the value at the E4M3
     # maximum.
-    return (
-        _mx_prob_value(scores, row, snap, mh)
-        .to(tla.Float8E4M3FN, e4, mask=mf)
-        .bitcast(tla.Int8)
-    )
+    return _mx_prob_value(scores, row, snap, mh).to(tla.Float8E4M3FN, e4, mask=mf).bitcast(tla.Int8)
 
 
 @tla.jit
@@ -161,9 +155,7 @@ def _mx_softmax_encode(score, prob, maximum, scratch, cols):
     # Group32 softmax over the FP16 scores: [128 keys, 64 queries] in, the
     # E4M3 probabilities as two [128 keys, 32 queries] planes out, and one
     # E8M0 exponent per 32-key group per query.
-    scores = tla.make_tensor(
-        score, tla.make_layout(tla.make_shape(128 * 64), tla.make_stride(1))
-    )
+    scores = tla.make_tensor(score, tla.make_layout(tla.make_shape(128 * 64), tla.make_stride(1)))
     prob0 = tla.make_tensor(
         tla.recast_ptr(prob, dtype=tla.Int8),
         tla.make_layout(tla.make_shape(128, 32), tla.make_stride(32, 1)),
@@ -209,9 +201,7 @@ def _mx_softmax_encode(score, prob, maximum, scratch, cols):
         m128, _ = tla.update_mask(128, dtype=tla.Int8)
         u8 = tla.arange(0, dtype=tla.Int8)
         ilo = tla.bitwise_or(
-            tla.shift_left(
-                tla.bitwise_and(u8, tla.full(31, tla.Int8), mask=m8), 2, mask=m8
-            ),
+            tla.shift_left(tla.bitwise_and(u8, tla.full(31, tla.Int8), mask=m8), 2, mask=m8),
             tla.shift_right(u8, 5, mask=m8),
             mask=m8,
         )
@@ -226,9 +216,7 @@ def _mx_softmax_encode(score, prob, maximum, scratch, cols):
             parked = tla.full(-65504.0, tla.Float16)
             mh64, _ = tla.update_mask(64, dtype=tla.Float16)
             for pad in tla.range(cols, 128):
-                tla.tile_view(scores, tla.make_shape(64), tla.make_coord(pad)).store(
-                    parked, mask=mh64
-                )
+                tla.tile_view(scores, tla.make_shape(64), tla.make_coord(pad)).store(parked, mask=mh64)
             tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
         for grid in tla.range_constexpr(4):
             best = tla.full(-65504.0, tla.Float16)
@@ -278,19 +266,17 @@ def _mx_softmax_encode(score, prob, maximum, scratch, cols):
                     ),
                     mask=m8,
                 )
-                tla.tile_view(
-                    prob0, tla.make_shape(4, 32), tla.make_coord(grid * 8 + quad, 0)
-                ).store(tla.gather(pack, ilo), mask=m128)
-                tla.tile_view(
-                    prob1, tla.make_shape(4, 32), tla.make_coord(grid * 8 + quad, 0)
-                ).store(tla.gather(pack, ihi), mask=m128)
+                tla.tile_view(prob0, tla.make_shape(4, 32), tla.make_coord(grid * 8 + quad, 0)).store(
+                    tla.gather(pack, ilo), mask=m128
+                )
+                tla.tile_view(prob1, tla.make_shape(4, 32), tla.make_coord(grid * 8 + quad, 0)).store(
+                    tla.gather(pack, ihi), mask=m128
+                )
         maxt.store(current)
 
 
 @tla.jit
-def mx_softmax(
-    score, prob, ps, maximum, denominator, rescale, scratch, scale, cols, saved
-):
+def mx_softmax(score, prob, ps, maximum, denominator, rescale, scratch, scale, cols, saved):
     # Single-tile path: keep the previous maximum for the PV rescale, emit the
     # scale bytes around the refreshed probabilities.
     _mx_group_scales_basic(ps, maximum, saved, rescale, scratch, -1)
@@ -309,9 +295,7 @@ def mx_pad(v, s):
             tla.make_layout(tla.make_shape(2048), tla.make_stride(1)),
         )
         for i in tla.range_constexpr(8):
-            tla.tile_view(values, tla.make_shape(256), tla.make_coord(i)).store(
-                one_e4m3
-            )
+            tla.tile_view(values, tla.make_shape(256), tla.make_coord(i)).store(one_e4m3)
         scales = tla.make_tensor(
             tla.recast_ptr(s, dtype=tla.Int8),
             tla.make_layout(tla.make_shape(64), tla.make_stride(1)),
@@ -328,25 +312,18 @@ def mx_pad(v, s):
 def _mx_vector_tile(ptr, lanes: tla.Constexpr[int]):
     return tla.make_tensor(
         ptr,
-        tla.make_layout(
-            tla.make_shape(lanes), tla.make_stride(1), layoutTag=tla.arch.VectorLayout
-        ),
+        tla.make_layout(tla.make_shape(lanes), tla.make_stride(1), layoutTag=tla.arch.VectorLayout),
     )
 
 
 @tla.jit
 def _mx_scale_bits(groups, index, current, mask):
-    value = (
-        tla.tile_view(groups, tla.make_shape(64), tla.make_coord(index)).load()
-        - current
-    )
+    value = tla.tile_view(groups, tla.make_shape(64), tla.make_coord(index)).load() - current
     value = tla.max(value + 119.0, 0.0)
     # Both exponents are integral, so FLOOR and RINT coincide here.
     return value.to(
         tla.Int32,
-        tla.params.CastParams(
-            sat_mode=tla.params.SatMode.SAT, round_mode=tla.params.RoundMode.CAST_FLOOR
-        ),
+        tla.params.CastParams(sat_mode=tla.params.SatMode.SAT, round_mode=tla.params.RoundMode.CAST_FLOOR),
         mask=mask,
     )
 
@@ -396,17 +373,11 @@ def _mx_group_scales_dsl(
                 u = tla.arange(0, dtype=tla.Int8)
                 # Mask before signed shifts; preserve the original byte permutation.
                 ix = tla.bitwise_and(u, tla.full(1, tla.Int8), mask=mb)
-                a = tla.shift_left(
-                    tla.bitwise_and(u, tla.full(30, tla.Int8), mask=mb), 1, mask=mb
-                )
+                a = tla.shift_left(tla.bitwise_and(u, tla.full(30, tla.Int8), mask=mb), 1, mask=mb)
                 ix = tla.bitwise_or(ix, a, mask=mb)
-                a = tla.shift_right(
-                    tla.bitwise_and(u, tla.full(32, tla.Int8), mask=mb), 4, mask=mb
-                )
+                a = tla.shift_right(tla.bitwise_and(u, tla.full(32, tla.Int8), mask=mb), 4, mask=mb)
                 ix = tla.bitwise_or(ix, a, mask=mb)
-                ix = tla.bitwise_or(
-                    ix, tla.bitwise_and(u, tla.full(-64, tla.Int8), mask=mb), mask=mb
-                )
+                ix = tla.bitwise_or(ix, tla.bitwise_and(u, tla.full(-64, tla.Int8), mask=mb), mask=mb)
                 for t in tla.range(count):
                     b0 = (
                         _mx_scale_bits(gt, t * 4, current, mf)
@@ -465,18 +436,14 @@ def _mx_group_scales_dsl(
                         b3,
                         mask=mb,
                     )
-                    tla.tile_view(pt, tla.make_shape(256), tla.make_coord(t)).store(
-                        tla.gather(packed, ix), mask=mb
-                    )
+                    tla.tile_view(pt, tla.make_shape(256), tla.make_coord(t)).store(tla.gather(packed, ix), mask=mb)
             else:
                 mh = tla.create_mask(pattern=tla.mask.VL64, dtype=tla.Int16)
                 for t in tla.range(count):
                     for pair in tla.range_constexpr(2):
                         lo = _mx_scale_bits(gt, t * 4 + pair * 2, current, mf)
                         hi = _mx_scale_bits(gt, t * 4 + pair * 2 + 1, current, mf)
-                        joined = tla.bitwise_or(
-                            lo, tla.shift_left(hi, 8, mask=mf), mask=mf
-                        )
+                        joined = tla.bitwise_or(lo, tla.shift_left(hi, 8, mask=mf), mask=mf)
                         words = joined.to(
                             tla.Int16,
                             tla.params.CastParams(sat_mode=tla.params.SatMode.SAT),
@@ -484,17 +451,13 @@ def _mx_group_scales_dsl(
                         )
                         packed, unused = tla.deinterleave(words, words)
                         if pair == 0:
-                            tla.tile_view(
-                                ph0, tla.make_shape(128), tla.make_coord(t)
-                            ).store(
+                            tla.tile_view(ph0, tla.make_shape(128), tla.make_coord(t)).store(
                                 packed,
                                 tla.params.BlockStoreParams(block_stride=2),
                                 mask=mh,
                             )
                         else:
-                            tla.tile_view(
-                                ph1, tla.make_shape(128), tla.make_coord(t)
-                            ).store(
+                            tla.tile_view(ph1, tla.make_shape(128), tla.make_coord(t)).store(
                                 packed,
                                 tla.params.BlockStoreParams(block_stride=2),
                                 mask=mh,
@@ -520,16 +483,10 @@ def _mx_group_scales_bounded(ps, maximum, saved, alpha, groups, count):
 def _mx_finish_pair(at, db, i, inv, mask, od, slot0, slot1):
     # Normalize a feature pair and pack both columns' 16-bit values into one
     # 32-bit lane, ready for the interleave transpose network.
-    lo = (
-        tla.tile_view(at, tla.make_shape(64), tla.make_coord(db * 16 + 2 * i)).load()
-        * inv
-    ).to(od, slot0, mask=mask)
-    hi = (
-        tla.tile_view(
-            at, tla.make_shape(64), tla.make_coord(db * 16 + 2 * i + 1)
-        ).load()
-        * inv
-    ).to(od, slot1, mask=mask)
+    lo = (tla.tile_view(at, tla.make_shape(64), tla.make_coord(db * 16 + 2 * i)).load() * inv).to(od, slot0, mask=mask)
+    hi = (tla.tile_view(at, tla.make_shape(64), tla.make_coord(db * 16 + 2 * i + 1)).load() * inv).to(
+        od, slot1, mask=mask
+    )
     return tla.bitwise_or(lo.bitcast(tla.Int32), hi.bitcast(tla.Int32), mask=mask)
 
 
@@ -537,9 +494,7 @@ def _mx_finish_pair(at, db, i, inv, mask, od, slot0, slot1):
 def _mx_finish_store(o16, reg, k, db, params, mask):
     # One transposed register holds eight query rows of sixteen features; the
     # block store walks the padded output rows on their 32-byte pitch.
-    tla.tile_view(o16, tla.make_shape(8, 16), tla.make_coord(k, db)).store(
-        reg.bitcast(tla.Int16), params, mask=mask
-    )
+    tla.tile_view(o16, tla.make_shape(8, 16), tla.make_coord(k, db)).store(reg.bitcast(tla.Int16), params, mask=mask)
 
 
 @tla.jit
@@ -576,9 +531,7 @@ def mx_epilogue(
             for d in tla.range(dim + 1):
                 tile = tla.tile_view(at, tla.make_shape(64), tla.make_coord(d))
                 old = tile.load()
-                current = tla.tile_view(
-                    pt, tla.make_shape(64), tla.make_coord(d)
-                ).load()
+                current = tla.tile_view(pt, tla.make_shape(64), tla.make_coord(d)).load()
                 scaled = old * alpha
                 tile.store(current + scaled)
     else:
@@ -600,10 +553,8 @@ def mx_epilogue(
         )
         with tla.vec.func():
             mf = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-            plain = tla.params.CastParams(sat_mode=tla.params.SatMode.NOSAT)
-            den = tla.tile_view(
-                at, tla.make_shape(64), tla.make_coord(tla.as_numeric(dim))
-            ).load()
+            tla.params.CastParams(sat_mode=tla.params.SatMode.NOSAT)
+            den = tla.tile_view(at, tla.make_shape(64), tla.make_coord(tla.as_numeric(dim))).load()
             total = tla.log(den) + mt.load() * 0.6931471805599453 + 0.13538030870311432
             lt.store(total, mask=mf)
             inv = tla.div(
@@ -614,14 +565,9 @@ def mx_epilogue(
             if dtype == 0:
                 # Four-byte output: scatter each feature column on its stride.
                 for d in tla.range(dim):
-                    value = (
-                        tla.tile_view(at, tla.make_shape(64), tla.make_coord(d)).load()
-                        * inv
-                    )
+                    value = tla.tile_view(at, tla.make_shape(64), tla.make_coord(d)).load() * inv
                     # Offsets are non-negative, so the bit pattern is the value.
-                    index = (tla.arange(0, dtype=tla.Int32) * ostride + d).bitcast(
-                        tla.UInt32
-                    )
+                    index = (tla.arange(0, dtype=tla.Int32) * ostride + d).bitcast(tla.UInt32)
                     tla.scatter(values, value, index, mask=mf)
             else:
                 od = tla.Float16 if dtype == 1 else tla.BFloat16
@@ -669,18 +615,14 @@ def mx_epilogue(
 
 
 @tla.jit
-def _mx_group_softmax_store_basic(
-    score, prob, ps, maximum, denominator, rescale, scratch, scale, cols
-):
+def _mx_group_softmax_store_basic(score, prob, ps, maximum, denominator, rescale, scratch, scale, cols):
     # Group pipelines emit the scale bytes from the group helper, so the
     # softmax only refreshes the probabilities and the running maximum.
     _mx_softmax_encode(score, prob, maximum, scratch, cols)
 
 
 @tla.jit
-def _mx_group_softmax_store_fast(
-    score, prob, ps, maximum, denominator, rescale, scratch, scale, cols
-):
+def _mx_group_softmax_store_fast(score, prob, ps, maximum, denominator, rescale, scratch, scale, cols):
     _mx_softmax_encode(score, prob, maximum, scratch, cols)
 
 
@@ -756,39 +698,21 @@ def quant_block_sparse_attention_kernel(
     k1 = tla.make_tensor(k1p, tla.make_layout_with_tag((bn, dim), fp8, tla.arch.zN))
     v1 = tla.make_tensor(v1p, tla.make_layout_with_tag((dv, bn), fp8, tla.arch.nZ))
     p1 = tla.make_tensor(p1p, tla.make_layout_with_tag((bn, bm), fp8, tla.arch.zN))
-    qs1 = tla.make_tensor(
-        qs1p, tla.make_layout_with_tag((dim // 32, bm), e8m0, tla.arch.nNMxScale)
-    )
-    ks1 = tla.make_tensor(
-        ks1p, tla.make_layout_with_tag((bn, dim // 32), e8m0, tla.arch.zZMxScale)
-    )
-    vs1 = tla.make_tensor(
-        vs1p, tla.make_layout_with_tag((dv, bn // 32), e8m0, tla.arch.zZMxScale)
-    )
-    ps1 = tla.make_tensor(
-        ps1p, tla.make_layout_with_tag((bn // 32, bm), e8m0, tla.arch.nNMxScale)
-    )
+    qs1 = tla.make_tensor(qs1p, tla.make_layout_with_tag((dim // 32, bm), e8m0, tla.arch.nNMxScale))
+    ks1 = tla.make_tensor(ks1p, tla.make_layout_with_tag((bn, dim // 32), e8m0, tla.arch.zZMxScale))
+    vs1 = tla.make_tensor(vs1p, tla.make_layout_with_tag((dv, bn // 32), e8m0, tla.arch.zZMxScale))
+    ps1 = tla.make_tensor(ps1p, tla.make_layout_with_tag((bn // 32, bm), e8m0, tla.arch.nNMxScale))
     q0 = tla.make_tensor(q0p, tla.make_layout_with_tag((dim, bm), fp8, tla.arch.nZ))
     k0 = tla.make_tensor(k0p, tla.make_layout_with_tag((bn, dim), fp8, tla.arch.zN))
     p0 = tla.make_tensor(p0p, tla.make_layout_with_tag((bn, bm), fp8, tla.arch.nZ))
     v0 = tla.make_tensor(v0p, tla.make_layout_with_tag((dv, bn), fp8, tla.arch.zN))
-    s0 = tla.make_tensor(
-        s0p, tla.make_layout_with_tag((bn, bm), tla.Float32, tla.arch.L0Clayout)
-    )
-    o0 = tla.make_tensor(
-        o0p, tla.make_layout_with_tag((dv, bm), tla.Float32, tla.arch.L0Clayout)
-    )
-    sfix = tla.make_tensor(
-        sp, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(half, 1))
-    )
-    ofix = tla.make_tensor(
-        op, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1))
-    )
+    s0 = tla.make_tensor(s0p, tla.make_layout_with_tag((bn, bm), tla.Float32, tla.arch.L0Clayout))
+    o0 = tla.make_tensor(o0p, tla.make_layout_with_tag((dv, bm), tla.Float32, tla.arch.L0Clayout))
+    tla.make_tensor(sp, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(half, 1)))
+    ofix = tla.make_tensor(op, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1)))
     p16ref = tla.make_tensor(
         tla.recast_ptr(pp, dtype=tla.Float16),
-        tla.make_layout(
-            tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)
-        ),
+        tla.make_layout(tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)),
     )
     pu = tla.make_tensor_like(p16ref.ptr, p16ref, tla.arch.zNUnAlign)
     p1storage = tla.make_tensor(
@@ -850,11 +774,7 @@ def quant_block_sparse_attention_kernel(
     split_o = tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_N)
     padready = tla.cross_flag("pad_ready")
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         # Partial Q/K/V copies leave some MX scale bytes untouched. E8M0
         # 0xff is NaN, so zero data alone does not make padding harmless.
         m_p1.lock(pipe=tla.pipes.VECTOR)
@@ -941,13 +861,9 @@ def quant_block_sparse_attention_kernel(
                     tla.tile_view(q1, tla.make_shape(dim, rows), tla.make_coord(0, 0)),
                     qgm,
                 )
-                qsgm = tla.get_tile(
-                    qs, tla.make_coord(0, qbase // dim), tla.make_shape(dim // 32, rows)
-                )
+                qsgm = tla.get_tile(qs, tla.make_coord(0, qbase // dim), tla.make_shape(dim // 32, rows))
                 tla.copy(
-                    tla.tile_view(
-                        qs1, tla.make_shape(dim // 32, rows), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(qs1, tla.make_shape(dim // 32, rows), tla.make_coord(0, 0)),
                     qsgm,
                 )
                 m_q1.unlock(pipe=tla.pipes.MTE2)
@@ -1062,16 +978,12 @@ def quant_block_sparse_attention_kernel(
                                 else:
                                     tla.cross_core_wait_flag(pr_alt, tla.pipes.MTE3)
                                 write_p = tla.make_tensor_like(
-                                    tla.recast_ptr(
-                                        p1p + (count % 2) * bm * bn, dtype=tla.Float16
-                                    ),
+                                    tla.recast_ptr(p1p + (count % 2) * bm * bn, dtype=tla.Float16),
                                     p1storage,
                                     tla.arch.zN,
                                 )
                                 write_ps = tla.make_tensor_like(
-                                    tla.recast_ptr(
-                                        ps1p + (count % 2) * bm * 4, dtype=tla.Float16
-                                    ),
+                                    tla.recast_ptr(ps1p + (count % 2) * bm * 4, dtype=tla.Float16),
                                     psflat,
                                     tla.arch.zN,
                                 )
@@ -1129,9 +1041,7 @@ def quant_block_sparse_attention_kernel(
                                     vgroups_pv = ((pending_cols + 63) // 64) * 2
                                     vsgm_pv = tla.get_tile(
                                         vs,
-                                        tla.make_coord(
-                                            0, vb // dim + pending_start // 32
-                                        ),
+                                        tla.make_coord(0, vb // dim + pending_start // 32),
                                         tla.make_shape(dim, vgroups_pv),
                                     )
                                     tla.copy(
@@ -1150,9 +1060,7 @@ def quant_block_sparse_attention_kernel(
                                         tla.cross_core_wait_flag(pr, tla.pipes.MTE1)
                                     else:
                                         tla.cross_core_wait_flag(pr_alt, tla.pipes.MTE1)
-                                    read_p = tla.make_tensor_like(
-                                        p1p + read_slot * bm * bn, p1, tla.arch.zN
-                                    )
+                                    read_p = tla.make_tensor_like(p1p + read_slot * bm * bn, p1, tla.arch.zN)
                                     read_ps = tla.make_tensor_like(
                                         ps1p + read_slot * bm * 4,
                                         ps1,
@@ -1200,9 +1108,7 @@ def quant_block_sparse_attention_kernel(
                 with tla.cube():
                     m_v1.lock(pipe=tla.pipes.MTE2)
                     if pending_cols < bn:
-                        tla.get_tile(
-                            v1, tla.make_coord(0, 0), tla.make_shape(dim, bn)
-                        ).fill(0)
+                        tla.get_tile(v1, tla.make_coord(0, 0), tla.make_shape(dim, bn)).fill(0)
                     vgm_drain = tla.make_tensor(
                         v.ptr + kbase + pending_start * dim,
                         tla.make_layout(
@@ -1212,9 +1118,7 @@ def quant_block_sparse_attention_kernel(
                         ),
                     )
                     tla.copy(
-                        tla.tile_view(
-                            v1, tla.make_shape(dim, pending_cols), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(v1, tla.make_shape(dim, pending_cols), tla.make_coord(0, 0)),
                         vgm_drain,
                     )
                     vgroups_drain = ((pending_cols + 63) // 64) * 2
@@ -1239,12 +1143,8 @@ def quant_block_sparse_attention_kernel(
                         tla.cross_core_wait_flag(pr, tla.pipes.MTE1)
                     else:
                         tla.cross_core_wait_flag(pr_alt, tla.pipes.MTE1)
-                    drain_p = tla.make_tensor_like(
-                        p1p + drain_slot * bm * bn, p1, tla.arch.zN
-                    )
-                    drain_ps = tla.make_tensor_like(
-                        ps1p + drain_slot * bm * 4, ps1, tla.arch.nNMxScale
-                    )
+                    drain_p = tla.make_tensor_like(p1p + drain_slot * bm * bn, p1, tla.arch.zN)
+                    drain_ps = tla.make_tensor_like(ps1p + drain_slot * bm * 4, ps1, tla.arch.nNMxScale)
                     tla.copy(p0, drain_p, scale=drain_ps)
                     tla.copy(v0, v1, scale=vs1)
                     if drain_slot == 0:
@@ -1299,15 +1199,11 @@ def quant_block_sparse_attention_kernel(
                     m_out.lock(pipe=tla.pipes.MTE3)
                     ogm = tla.make_tensor(
                         out.ptr + qbase + sub * half * dim,
-                        tla.make_layout(
-                            tla.make_shape(valid, dim), tla.make_stride(dim, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(valid, dim), tla.make_stride(dim, 1)),
                     )
                     tla.copy(
                         ogm,
-                        tla.tile_view(
-                            yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)),
                     )
                     if want_lse:
                         egm = tla.make_tensor(
@@ -1363,7 +1259,7 @@ def quant_block_sparse_attention_mxfp8_kernel(
     dv = dim + 32
     pv_m = dim + 16
     half = 64
-    qm = 64 if xb % 128 != 0 else 128
+    64 if xb % 128 != 0 else 128
     fp8 = tla.Float8E4M3FN
     e8m0 = tla.Float8E8M0
     od = out.ptr.dtype
@@ -1404,42 +1300,22 @@ def quant_block_sparse_attention_mxfp8_kernel(
     k1 = tla.make_tensor(k1p, tla.make_layout_with_tag((bn, dim), fp8, tla.arch.zN))
     v1 = tla.make_tensor(v1p, tla.make_layout_with_tag((dv, bn), fp8, tla.arch.nZ))
     p1 = tla.make_tensor(p1p, tla.make_layout_with_tag((bn, bm), fp8, tla.arch.zN))
-    qs1 = tla.make_tensor(
-        qs1p, tla.make_layout_with_tag((dim // 32, bm), e8m0, tla.arch.nNMxScale)
-    )
-    ks1 = tla.make_tensor(
-        ks1p, tla.make_layout_with_tag((bn, dim // 32), e8m0, tla.arch.zZMxScale)
-    )
-    vs1 = tla.make_tensor(
-        vs1p, tla.make_layout_with_tag((dv, bn // 32), e8m0, tla.arch.zZMxScale)
-    )
-    ps1 = tla.make_tensor(
-        ps1p, tla.make_layout_with_tag((bn // 32, bm), e8m0, tla.arch.nNMxScale)
-    )
+    qs1 = tla.make_tensor(qs1p, tla.make_layout_with_tag((dim // 32, bm), e8m0, tla.arch.nNMxScale))
+    ks1 = tla.make_tensor(ks1p, tla.make_layout_with_tag((bn, dim // 32), e8m0, tla.arch.zZMxScale))
+    vs1 = tla.make_tensor(vs1p, tla.make_layout_with_tag((dv, bn // 32), e8m0, tla.arch.zZMxScale))
+    ps1 = tla.make_tensor(ps1p, tla.make_layout_with_tag((bn // 32, bm), e8m0, tla.arch.nNMxScale))
     q0 = tla.make_tensor(q0p, tla.make_layout_with_tag((dim, bm), fp8, tla.arch.nZ))
     k0 = tla.make_tensor(k0p, tla.make_layout_with_tag((bn, dim), fp8, tla.arch.zN))
     p0 = tla.make_tensor(p0p, tla.make_layout_with_tag((bn, bm), fp8, tla.arch.nZ))
     v0 = tla.make_tensor(v0p, tla.make_layout_with_tag((pv_m, bn), fp8, tla.arch.zN))
-    s0 = tla.make_tensor(
-        s0p, tla.make_layout_with_tag((bn, bm), tla.Float32, tla.arch.L0Clayout)
-    )
-    o0 = tla.make_tensor(
-        o0p, tla.make_layout_with_tag((pv_m, bm), tla.Float32, tla.arch.L0Clayout)
-    )
-    sfix = tla.make_tensor(
-        sp, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(half, 1))
-    )
-    afix = tla.make_tensor(
-        ap, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1))
-    )
-    ofix = tla.make_tensor(
-        op, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1))
-    )
+    s0 = tla.make_tensor(s0p, tla.make_layout_with_tag((bn, bm), tla.Float32, tla.arch.L0Clayout))
+    o0 = tla.make_tensor(o0p, tla.make_layout_with_tag((pv_m, bm), tla.Float32, tla.arch.L0Clayout))
+    tla.make_tensor(sp, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(half, 1)))
+    afix = tla.make_tensor(ap, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1)))
+    ofix = tla.make_tensor(op, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1)))
     p16ref = tla.make_tensor(
         tla.recast_ptr(pp, dtype=tla.Float16),
-        tla.make_layout(
-            tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)
-        ),
+        tla.make_layout(tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)),
     )
     pu = tla.make_tensor_like(p16ref.ptr, p16ref, tla.arch.zNUnAlign)
     p1storage = tla.make_tensor(
@@ -1450,8 +1326,8 @@ def quant_block_sparse_attention_mxfp8_kernel(
         tla.recast_ptr(psp, dtype=tla.Float16),
         tla.make_layout(tla.make_shape(8, 16), tla.make_stride(16, 1)),
     )
-    psu = tla.make_tensor_like(psuref.ptr, psuref, tla.arch.zNUnAlign)
-    psflat = tla.make_tensor(
+    tla.make_tensor_like(psuref.ptr, psuref, tla.arch.zNUnAlign)
+    tla.make_tensor(
         tla.recast_ptr(ps1p, dtype=tla.Float16),
         tla.make_layout_with_tag((16, 16), tla.Float16, tla.arch.zN),
     )
@@ -1522,30 +1398,22 @@ def quant_block_sparse_attention_mxfp8_kernel(
             mx_zero_scale_l1(vs1p, pp, vring * dv * 4)
             for seed_slot in tla.range(vring):
                 seed_v1 = tla.make_tensor_like(
-                    tla.recast_ptr(
-                        v1p + seed_slot * bn * dv + dim * bn, dtype=tla.Float16
-                    ),
+                    tla.recast_ptr(v1p + seed_slot * bn * dv + dim * bn, dtype=tla.Float16),
                     pad1,
                     tla.arch.zN,
                 )
                 seed_vs1 = tla.make_tensor_like(
-                    tla.recast_ptr(
-                        vs1p + seed_slot * dv * 4 + dim * 4, dtype=tla.Float16
-                    ),
+                    tla.recast_ptr(vs1p + seed_slot * dv * 4 + dim * 4, dtype=tla.Float16),
                     pads1,
                     tla.arch.zN,
                 )
                 for seed_sub in tla.range(2):
                     tla.copy(
-                        tla.tile_view(
-                            seed_v1, tla.make_shape(64, 16), tla.make_coord(seed_sub, 0)
-                        ),
+                        tla.tile_view(seed_v1, tla.make_shape(64, 16), tla.make_coord(seed_sub, 0)),
                         padu,
                     )
                     tla.copy(
-                        tla.tile_view(
-                            seed_vs1, tla.make_shape(2, 16), tla.make_coord(seed_sub, 0)
-                        ),
+                        tla.tile_view(seed_vs1, tla.make_shape(2, 16), tla.make_coord(seed_sub, 0)),
                         padsu,
                     )
         m_pad.unlock(pipe=tla.pipes.MTE3)
@@ -1636,9 +1504,7 @@ def quant_block_sparse_attention_mxfp8_kernel(
                         ),
                     )
                     tla.copy(
-                        tla.tile_view(
-                            q1, tla.make_shape(dim, rows), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(q1, tla.make_shape(dim, rows), tla.make_coord(0, 0)),
                         qgm,
                     )
                     qsgm = tla.get_tile(
@@ -1647,9 +1513,7 @@ def quant_block_sparse_attention_mxfp8_kernel(
                         tla.make_shape(dim // 32, rows),
                     )
                     tla.copy(
-                        tla.tile_view(
-                            qs1, tla.make_shape(dim // 32, rows), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(qs1, tla.make_shape(dim // 32, rows), tla.make_coord(0, 0)),
                         qsgm,
                     )
                     m_q1.unlock(pipe=tla.pipes.MTE2)
@@ -1709,21 +1573,15 @@ def quant_block_sparse_attention_mxfp8_kernel(
                     m_k1_0.lock(pipe=tla.pipes.MTE2)
                 else:
                     m_k1_1.lock(pipe=tla.pipes.MTE2)
-                current_k1 = tla.make_tensor_like(
-                    k1p + (step % 2) * bn * dim, k1, tla.arch.zN
-                )
-                current_ks1 = tla.make_tensor_like(
-                    ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale
-                )
+                current_k1 = tla.make_tensor_like(k1p + (step % 2) * bn * dim, k1, tla.arch.zN)
+                current_ks1 = tla.make_tensor_like(ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale)
                 if qcols < bn:
                     current_k1.fill(0)
                 if qcols > 0:
                     k_copy_cols = bn if nk % bn == 0 else qcols
                     kgm = tla.make_tensor(
                         k.ptr + kbase + qstart_k * dim,
-                        tla.make_layout(
-                            tla.make_shape(k_copy_cols, dim), tla.make_stride(dim, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(k_copy_cols, dim), tla.make_stride(dim, 1)),
                     )
                     ksgm = tla.get_tile(
                         ks,
@@ -1755,16 +1613,10 @@ def quant_block_sparse_attention_mxfp8_kernel(
                     m_v1_0.lock(pipe=tla.pipes.MTE2)
                 else:
                     m_v1_1.lock(pipe=tla.pipes.MTE2)
-                preload_vlong = tla.make_tensor_like(
-                    v1p + (pi % 2) * bn * dv, v1, tla.arch.nZ
-                )
-                preload_vslong = tla.make_tensor_like(
-                    vs1p + (pi % 2) * dv * 4, vs1, tla.arch.zZMxScale
-                )
+                preload_vlong = tla.make_tensor_like(v1p + (pi % 2) * bn * dv, v1, tla.arch.nZ)
+                preload_vslong = tla.make_tensor_like(vs1p + (pi % 2) * dv * 4, vs1, tla.arch.zZMxScale)
                 if vcols < bn:
-                    tla.get_tile(
-                        preload_vlong, tla.make_coord(0, 0), tla.make_shape(dim, bn)
-                    ).fill(0)
+                    tla.get_tile(preload_vlong, tla.make_coord(0, 0), tla.make_shape(dim, bn)).fill(0)
                 if vcols > 0:
                     v_copy_cols = bn if nk % bn == 0 else vcols
                     long_vgm = tla.make_tensor(
@@ -1808,12 +1660,8 @@ def quant_block_sparse_attention_mxfp8_kernel(
                     m_k1_1.lock(pipe=tla.pipes.MTE1)
                 m_k0.lock(pipe=tla.pipes.MTE1)
                 current_k0 = tla.make_tensor_like(k0p, k0, tla.arch.zN)
-                read_k1 = tla.make_tensor_like(
-                    k1p + (step % 2) * bn * dim, k1, tla.arch.zN
-                )
-                read_ks1 = tla.make_tensor_like(
-                    ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale
-                )
+                read_k1 = tla.make_tensor_like(k1p + (step % 2) * bn * dim, k1, tla.arch.zN)
+                read_ks1 = tla.make_tensor_like(ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale)
                 tla.copy(current_k0, read_k1, scale=read_ks1)
                 if step % 2 == 0:
                     m_k1_0.unlock(pipe=tla.pipes.MTE1)
@@ -1821,9 +1669,7 @@ def quant_block_sparse_attention_mxfp8_kernel(
                     m_k1_1.unlock(pipe=tla.pipes.MTE1)
                 m_k0.unlock(pipe=tla.pipes.MTE1)
                 m_k0.lock(pipe=tla.pipes.CUBE)
-                current_s0 = tla.make_tensor_like(
-                    s0p + (step % 2) * bm * bn, s0, tla.arch.L0Clayout
-                )
+                current_s0 = tla.make_tensor_like(s0p + (step % 2) * bm * bn, s0, tla.arch.L0Clayout)
                 # Matched with unitFlag=3 in mx_score_unit; synchronization
                 # is per L0C unit instead of a whole-tile CUBE/FIX event.
                 tla.mmad_mx(current_s0, current_k0, q0, init_c=True, unit_flag=3)
@@ -1841,28 +1687,16 @@ def quant_block_sparse_attention_mxfp8_kernel(
                     m_pv_1.lock(pipe=tla.pipes.MTE1)
                 pv_v0 = tla.make_tensor_like(v0p + (pi % 2) * bn * dv, v0, tla.arch.zN)
                 pv_p0 = tla.make_tensor_like(p0p + (pi % 2) * bm * bn, p0, tla.arch.nZ)
-                read_v1 = tla.make_tensor_like(
-                    v1p + (pi % vring) * bn * dv, v1, tla.arch.nZ
-                )
-                read_vs1 = tla.make_tensor_like(
-                    vs1p + (pi % vring) * dv * 4, vs1, tla.arch.zZMxScale
-                )
-                read_p1 = tla.make_tensor_like(
-                    p1p + (pi % ring) * bm * bn, p1, tla.arch.zN
-                )
-                read_ps1 = tla.make_tensor_like(
-                    ps1p + (pi % ring) * bm * 4, ps1, tla.arch.nNMxScale
-                )
+                read_v1 = tla.make_tensor_like(v1p + (pi % vring) * bn * dv, v1, tla.arch.nZ)
+                read_vs1 = tla.make_tensor_like(vs1p + (pi % vring) * dv * 4, vs1, tla.arch.zZMxScale)
+                read_p1 = tla.make_tensor_like(p1p + (pi % ring) * bm * bn, p1, tla.arch.zN)
+                read_ps1 = tla.make_tensor_like(ps1p + (pi % ring) * bm * 4, ps1, tla.arch.nNMxScale)
                 # V does not depend on P scales. Release its L1 slot immediately
                 # after MTE1 has read it, before waiting for the group scales.
                 tla.copy(
                     pv_v0,
-                    tla.get_tile(
-                        read_v1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn)
-                    ),
-                    scale=tla.get_tile(
-                        read_vs1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn // 32)
-                    ),
+                    tla.get_tile(read_v1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn)),
+                    scale=tla.get_tile(read_vs1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn // 32)),
                 )
                 if pi % 2 == 0:
                     m_v1_0.unlock(pipe=tla.pipes.MTE1)
@@ -1892,9 +1726,7 @@ def quant_block_sparse_attention_mxfp8_kernel(
                     tla.cross_core_wait_flag(sr, tla.pipes.FIX)
                 else:
                     tla.cross_core_wait_flag(sr_second, tla.pipes.FIX)
-                mx_score_unit(
-                    sp + (step % 2) * 2 * half * bn, s0p + (step % 2) * bm * bn, scale
-                )
+                mx_score_unit(sp + (step % 2) * 2 * half * bn, s0p + (step % 2) * bm * bn, scale)
                 if step % 2 == 0:
                     tla.cross_core_set_flag(sr, tla.pipes.FIX)
                 else:
@@ -1961,9 +1793,7 @@ def quant_block_sparse_attention_mxfp8_kernel(
                         tla.make_shape(bn, half // 2),
                         tla.make_coord(0, sub),
                     ),
-                    tla.tile_view(
-                        puc, tla.make_shape(bn, half // 2), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(puc, tla.make_shape(bn, half // 2), tla.make_coord(0, 0)),
                 )
                 if step % 2 == 0:
                     m_pp_0.unlock(pipe=tla.pipes.MTE3)
@@ -1977,15 +1807,7 @@ def quant_block_sparse_attention_mxfp8_kernel(
                         psp,
                         qmp,
                         lp,
-                        rp
-                        + (
-                            (
-                                (step // selected) * ((selected + group - 1) // group)
-                                + qtile // group
-                            )
-                            % 2
-                        )
-                        * half,
+                        rp + (((step // selected) * ((selected + group - 1) // group) + qtile // group) % 2) * half,
                         gp,
                         group_count,
                     )
@@ -2003,15 +1825,7 @@ def quant_block_sparse_attention_mxfp8_kernel(
                             op,
                             pmp,
                             lp,
-                            rp
-                            + (
-                                (
-                                    (pi // selected) * ((selected + group - 1) // group)
-                                    + ptile // group
-                                )
-                                % 2
-                            )
-                            * half,
+                            rp + (((pi // selected) * ((selected + group - 1) // group) + ptile // group) % 2) * half,
                             tla.recast_ptr(yp, dtype=tla.UInt8),
                             ep,
                             dim,
@@ -2039,28 +1853,20 @@ def quant_block_sparse_attention_mxfp8_kernel(
                             m_out.lock(pipe=tla.pipes.MTE3)
                             ogm = tla.make_tensor(
                                 out.ptr + pqbase + sub * half * dim,
-                                tla.make_layout(
-                                    tla.make_shape(valid, dim), tla.make_stride(dim, 1)
-                                ),
+                                tla.make_layout(tla.make_shape(valid, dim), tla.make_stride(dim, 1)),
                             )
                             tla.copy(
                                 ogm,
-                                tla.tile_view(
-                                    yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)
-                                ),
+                                tla.tile_view(yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)),
                             )
                             if want_lse:
                                 egm = tla.make_tensor(
                                     lse.ptr + pqbase // dim + sub * half,
-                                    tla.make_layout(
-                                        tla.make_shape(valid), tla.make_stride(1)
-                                    ),
+                                    tla.make_layout(tla.make_shape(valid), tla.make_stride(1)),
                                 )
                                 tla.copy(
                                     egm,
-                                    tla.tile_view(
-                                        eu, tla.make_shape(valid), tla.make_coord(0)
-                                    ),
+                                    tla.tile_view(eu, tla.make_shape(valid), tla.make_coord(0)),
                                 )
                             m_out.unlock(pipe=tla.pipes.MTE3)
                     tla.cross_core_set_flag(ore, tla.pipes.VECTOR)
@@ -2106,7 +1912,7 @@ def quant_block_sparse_attention_bounded_kernel(
     dv = dim + 32
     pv_m = dim + 16
     half = 64
-    qm = 64 if xb % 128 != 0 else 128
+    64 if xb % 128 != 0 else 128
     fp8 = tla.Float8E4M3FN
     e8m0 = tla.Float8E8M0
     od = out.ptr.dtype
@@ -2147,42 +1953,22 @@ def quant_block_sparse_attention_bounded_kernel(
     k1 = tla.make_tensor(k1p, tla.make_layout_with_tag((bn, dim), fp8, tla.arch.zN))
     v1 = tla.make_tensor(v1p, tla.make_layout_with_tag((dv, bn), fp8, tla.arch.nZ))
     p1 = tla.make_tensor(p1p, tla.make_layout_with_tag((bn, bm), fp8, tla.arch.zN))
-    qs1 = tla.make_tensor(
-        qs1p, tla.make_layout_with_tag((dim // 32, bm), e8m0, tla.arch.nNMxScale)
-    )
-    ks1 = tla.make_tensor(
-        ks1p, tla.make_layout_with_tag((bn, dim // 32), e8m0, tla.arch.zZMxScale)
-    )
-    vs1 = tla.make_tensor(
-        vs1p, tla.make_layout_with_tag((dv, bn // 32), e8m0, tla.arch.zZMxScale)
-    )
-    ps1 = tla.make_tensor(
-        ps1p, tla.make_layout_with_tag((bn // 32, bm), e8m0, tla.arch.nNMxScale)
-    )
+    qs1 = tla.make_tensor(qs1p, tla.make_layout_with_tag((dim // 32, bm), e8m0, tla.arch.nNMxScale))
+    ks1 = tla.make_tensor(ks1p, tla.make_layout_with_tag((bn, dim // 32), e8m0, tla.arch.zZMxScale))
+    vs1 = tla.make_tensor(vs1p, tla.make_layout_with_tag((dv, bn // 32), e8m0, tla.arch.zZMxScale))
+    ps1 = tla.make_tensor(ps1p, tla.make_layout_with_tag((bn // 32, bm), e8m0, tla.arch.nNMxScale))
     q0 = tla.make_tensor(q0p, tla.make_layout_with_tag((dim, bm), fp8, tla.arch.nZ))
     k0 = tla.make_tensor(k0p, tla.make_layout_with_tag((bn, dim), fp8, tla.arch.zN))
     p0 = tla.make_tensor(p0p, tla.make_layout_with_tag((bn, bm), fp8, tla.arch.nZ))
     v0 = tla.make_tensor(v0p, tla.make_layout_with_tag((pv_m, bn), fp8, tla.arch.zN))
-    s0 = tla.make_tensor(
-        s0p, tla.make_layout_with_tag((bn, bm), tla.Float32, tla.arch.L0Clayout)
-    )
-    o0 = tla.make_tensor(
-        o0p, tla.make_layout_with_tag((pv_m, bm), tla.Float32, tla.arch.L0Clayout)
-    )
-    sfix = tla.make_tensor(
-        sp, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(half, 1))
-    )
-    afix = tla.make_tensor(
-        ap, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1))
-    )
-    ofix = tla.make_tensor(
-        op, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1))
-    )
+    s0 = tla.make_tensor(s0p, tla.make_layout_with_tag((bn, bm), tla.Float32, tla.arch.L0Clayout))
+    o0 = tla.make_tensor(o0p, tla.make_layout_with_tag((pv_m, bm), tla.Float32, tla.arch.L0Clayout))
+    tla.make_tensor(sp, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(half, 1)))
+    afix = tla.make_tensor(ap, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1)))
+    tla.make_tensor(op, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1)))
     p16ref = tla.make_tensor(
         tla.recast_ptr(pp, dtype=tla.Float16),
-        tla.make_layout(
-            tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)
-        ),
+        tla.make_layout(tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)),
     )
     pu = tla.make_tensor_like(p16ref.ptr, p16ref, tla.arch.zNUnAlign)
     p1storage = tla.make_tensor(
@@ -2193,8 +1979,8 @@ def quant_block_sparse_attention_bounded_kernel(
         tla.recast_ptr(psp, dtype=tla.Float16),
         tla.make_layout(tla.make_shape(8, 16), tla.make_stride(16, 1)),
     )
-    psu = tla.make_tensor_like(psuref.ptr, psuref, tla.arch.zNUnAlign)
-    psflat = tla.make_tensor(
+    tla.make_tensor_like(psuref.ptr, psuref, tla.arch.zNUnAlign)
+    tla.make_tensor(
         tla.recast_ptr(ps1p, dtype=tla.Float16),
         tla.make_layout_with_tag((16, 16), tla.Float16, tla.arch.zN),
     )
@@ -2265,30 +2051,22 @@ def quant_block_sparse_attention_bounded_kernel(
             mx_zero_scale_l1(vs1p, pp, vring * dv * 4)
             for seed_slot in tla.range(vring):
                 seed_v1 = tla.make_tensor_like(
-                    tla.recast_ptr(
-                        v1p + seed_slot * bn * dv + dim * bn, dtype=tla.Float16
-                    ),
+                    tla.recast_ptr(v1p + seed_slot * bn * dv + dim * bn, dtype=tla.Float16),
                     pad1,
                     tla.arch.zN,
                 )
                 seed_vs1 = tla.make_tensor_like(
-                    tla.recast_ptr(
-                        vs1p + seed_slot * dv * 4 + dim * 4, dtype=tla.Float16
-                    ),
+                    tla.recast_ptr(vs1p + seed_slot * dv * 4 + dim * 4, dtype=tla.Float16),
                     pads1,
                     tla.arch.zN,
                 )
                 for seed_sub in tla.range(2):
                     tla.copy(
-                        tla.tile_view(
-                            seed_v1, tla.make_shape(64, 16), tla.make_coord(seed_sub, 0)
-                        ),
+                        tla.tile_view(seed_v1, tla.make_shape(64, 16), tla.make_coord(seed_sub, 0)),
                         padu,
                     )
                     tla.copy(
-                        tla.tile_view(
-                            seed_vs1, tla.make_shape(2, 16), tla.make_coord(seed_sub, 0)
-                        ),
+                        tla.tile_view(seed_vs1, tla.make_shape(2, 16), tla.make_coord(seed_sub, 0)),
                         padsu,
                     )
         m_pad.unlock(pipe=tla.pipes.MTE3)
@@ -2379,9 +2157,7 @@ def quant_block_sparse_attention_bounded_kernel(
                         ),
                     )
                     tla.copy(
-                        tla.tile_view(
-                            q1, tla.make_shape(dim, rows), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(q1, tla.make_shape(dim, rows), tla.make_coord(0, 0)),
                         qgm,
                     )
                     qsgm = tla.get_tile(
@@ -2390,9 +2166,7 @@ def quant_block_sparse_attention_bounded_kernel(
                         tla.make_shape(dim // 32, rows),
                     )
                     tla.copy(
-                        tla.tile_view(
-                            qs1, tla.make_shape(dim // 32, rows), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(qs1, tla.make_shape(dim // 32, rows), tla.make_coord(0, 0)),
                         qsgm,
                     )
                     m_q1.unlock(pipe=tla.pipes.MTE2)
@@ -2452,21 +2226,15 @@ def quant_block_sparse_attention_bounded_kernel(
                     m_k1_0.lock(pipe=tla.pipes.MTE2)
                 else:
                     m_k1_1.lock(pipe=tla.pipes.MTE2)
-                current_k1 = tla.make_tensor_like(
-                    k1p + (step % 2) * bn * dim, k1, tla.arch.zN
-                )
-                current_ks1 = tla.make_tensor_like(
-                    ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale
-                )
+                current_k1 = tla.make_tensor_like(k1p + (step % 2) * bn * dim, k1, tla.arch.zN)
+                current_ks1 = tla.make_tensor_like(ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale)
                 if qcols < bn:
                     current_k1.fill(0)
                 if qcols > 0:
                     k_copy_cols = bn if nk % bn == 0 else qcols
                     kgm = tla.make_tensor(
                         k.ptr + kbase + qstart_k * dim,
-                        tla.make_layout(
-                            tla.make_shape(k_copy_cols, dim), tla.make_stride(dim, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(k_copy_cols, dim), tla.make_stride(dim, 1)),
                     )
                     ksgm = tla.get_tile(
                         ks,
@@ -2498,16 +2266,10 @@ def quant_block_sparse_attention_bounded_kernel(
                     m_v1_0.lock(pipe=tla.pipes.MTE2)
                 else:
                     m_v1_1.lock(pipe=tla.pipes.MTE2)
-                preload_vlong = tla.make_tensor_like(
-                    v1p + (pi % 2) * bn * dv, v1, tla.arch.nZ
-                )
-                preload_vslong = tla.make_tensor_like(
-                    vs1p + (pi % 2) * dv * 4, vs1, tla.arch.zZMxScale
-                )
+                preload_vlong = tla.make_tensor_like(v1p + (pi % 2) * bn * dv, v1, tla.arch.nZ)
+                preload_vslong = tla.make_tensor_like(vs1p + (pi % 2) * dv * 4, vs1, tla.arch.zZMxScale)
                 if vcols < bn:
-                    tla.get_tile(
-                        preload_vlong, tla.make_coord(0, 0), tla.make_shape(dim, bn)
-                    ).fill(0)
+                    tla.get_tile(preload_vlong, tla.make_coord(0, 0), tla.make_shape(dim, bn)).fill(0)
                 if vcols > 0:
                     v_copy_cols = bn if nk % bn == 0 else vcols
                     long_vgm = tla.make_tensor(
@@ -2551,12 +2313,8 @@ def quant_block_sparse_attention_bounded_kernel(
                     m_k1_1.lock(pipe=tla.pipes.MTE1)
                 m_k0.lock(pipe=tla.pipes.MTE1)
                 current_k0 = tla.make_tensor_like(k0p, k0, tla.arch.zN)
-                read_k1 = tla.make_tensor_like(
-                    k1p + (step % 2) * bn * dim, k1, tla.arch.zN
-                )
-                read_ks1 = tla.make_tensor_like(
-                    ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale
-                )
+                read_k1 = tla.make_tensor_like(k1p + (step % 2) * bn * dim, k1, tla.arch.zN)
+                read_ks1 = tla.make_tensor_like(ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale)
                 tla.copy(current_k0, read_k1, scale=read_ks1)
                 if step % 2 == 0:
                     m_k1_0.unlock(pipe=tla.pipes.MTE1)
@@ -2564,9 +2322,7 @@ def quant_block_sparse_attention_bounded_kernel(
                     m_k1_1.unlock(pipe=tla.pipes.MTE1)
                 m_k0.unlock(pipe=tla.pipes.MTE1)
                 m_k0.lock(pipe=tla.pipes.CUBE)
-                current_s0 = tla.make_tensor_like(
-                    s0p + (step % 2) * bm * bn, s0, tla.arch.L0Clayout
-                )
+                current_s0 = tla.make_tensor_like(s0p + (step % 2) * bm * bn, s0, tla.arch.L0Clayout)
                 # Matched with unitFlag=3 in mx_score_unit; synchronization
                 # is per L0C unit instead of a whole-tile CUBE/FIX event.
                 tla.mmad_mx(current_s0, current_k0, q0, init_c=True, unit_flag=3)
@@ -2584,28 +2340,16 @@ def quant_block_sparse_attention_bounded_kernel(
                     m_pv_1.lock(pipe=tla.pipes.MTE1)
                 pv_v0 = tla.make_tensor_like(v0p + (pi % 2) * bn * dv, v0, tla.arch.zN)
                 pv_p0 = tla.make_tensor_like(p0p + (pi % 2) * bm * bn, p0, tla.arch.nZ)
-                read_v1 = tla.make_tensor_like(
-                    v1p + (pi % vring) * bn * dv, v1, tla.arch.nZ
-                )
-                read_vs1 = tla.make_tensor_like(
-                    vs1p + (pi % vring) * dv * 4, vs1, tla.arch.zZMxScale
-                )
-                read_p1 = tla.make_tensor_like(
-                    p1p + (pi % ring) * bm * bn, p1, tla.arch.zN
-                )
-                read_ps1 = tla.make_tensor_like(
-                    ps1p + (pi % ring) * bm * 4, ps1, tla.arch.nNMxScale
-                )
+                read_v1 = tla.make_tensor_like(v1p + (pi % vring) * bn * dv, v1, tla.arch.nZ)
+                read_vs1 = tla.make_tensor_like(vs1p + (pi % vring) * dv * 4, vs1, tla.arch.zZMxScale)
+                read_p1 = tla.make_tensor_like(p1p + (pi % ring) * bm * bn, p1, tla.arch.zN)
+                read_ps1 = tla.make_tensor_like(ps1p + (pi % ring) * bm * 4, ps1, tla.arch.nNMxScale)
                 # V does not depend on P scales. Release its L1 slot immediately
                 # after MTE1 has read it, before waiting for the group scales.
                 tla.copy(
                     pv_v0,
-                    tla.get_tile(
-                        read_v1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn)
-                    ),
-                    scale=tla.get_tile(
-                        read_vs1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn // 32)
-                    ),
+                    tla.get_tile(read_v1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn)),
+                    scale=tla.get_tile(read_vs1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn // 32)),
                 )
                 if pi % 2 == 0:
                     m_v1_0.unlock(pipe=tla.pipes.MTE1)
@@ -2635,9 +2379,7 @@ def quant_block_sparse_attention_bounded_kernel(
                     tla.cross_core_wait_flag(sr, tla.pipes.FIX)
                 else:
                     tla.cross_core_wait_flag(sr_second, tla.pipes.FIX)
-                mx_score_unit(
-                    sp + (step % 2) * 2 * half * bn, s0p + (step % 2) * bm * bn, scale
-                )
+                mx_score_unit(sp + (step % 2) * 2 * half * bn, s0p + (step % 2) * bm * bn, scale)
                 if step % 2 == 0:
                     tla.cross_core_set_flag(sr, tla.pipes.FIX)
                 else:
@@ -2701,9 +2443,7 @@ def quant_block_sparse_attention_bounded_kernel(
                         tla.make_shape(bn, half // 2),
                         tla.make_coord(0, sub),
                     ),
-                    tla.tile_view(
-                        puc, tla.make_shape(bn, half // 2), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(puc, tla.make_shape(bn, half // 2), tla.make_coord(0, 0)),
                 )
                 if step % 2 == 0:
                     m_pp_0.unlock(pipe=tla.pipes.MTE3)
@@ -2717,15 +2457,7 @@ def quant_block_sparse_attention_bounded_kernel(
                         psp,
                         qmp,
                         lp,
-                        rp
-                        + (
-                            (
-                                (step // selected) * ((selected + group - 1) // group)
-                                + qtile // group
-                            )
-                            % 2
-                        )
-                        * half,
+                        rp + (((step // selected) * ((selected + group - 1) // group) + qtile // group) % 2) * half,
                         gp,
                         group_count,
                     )
@@ -2757,28 +2489,20 @@ def quant_block_sparse_attention_bounded_kernel(
                             m_out.lock(pipe=tla.pipes.MTE3)
                             ogm = tla.make_tensor(
                                 out.ptr + pqbase + sub * half * dim,
-                                tla.make_layout(
-                                    tla.make_shape(valid, dim), tla.make_stride(dim, 1)
-                                ),
+                                tla.make_layout(tla.make_shape(valid, dim), tla.make_stride(dim, 1)),
                             )
                             tla.copy(
                                 ogm,
-                                tla.tile_view(
-                                    yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)
-                                ),
+                                tla.tile_view(yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)),
                             )
                             if want_lse:
                                 egm = tla.make_tensor(
                                     lse.ptr + pqbase // dim + sub * half,
-                                    tla.make_layout(
-                                        tla.make_shape(valid), tla.make_stride(1)
-                                    ),
+                                    tla.make_layout(tla.make_shape(valid), tla.make_stride(1)),
                                 )
                                 tla.copy(
                                     egm,
-                                    tla.tile_view(
-                                        eu, tla.make_shape(valid), tla.make_coord(0)
-                                    ),
+                                    tla.tile_view(eu, tla.make_shape(valid), tla.make_coord(0)),
                                 )
                             m_out.unlock(pipe=tla.pipes.MTE3)
                     tla.cross_core_set_flag(ore, tla.pipes.VECTOR)
@@ -2824,7 +2548,7 @@ def quant_block_sparse_attention_continuous_kernel(
     dv = dim + 32
     pv_m = dim + 16
     half = 64
-    qm = 64 if xb % 128 != 0 else 128
+    64 if xb % 128 != 0 else 128
     fp8 = tla.Float8E4M3FN
     e8m0 = tla.Float8E8M0
     od = out.ptr.dtype
@@ -2864,42 +2588,22 @@ def quant_block_sparse_attention_continuous_kernel(
     k1 = tla.make_tensor(k1p, tla.make_layout_with_tag((bn, dim), fp8, tla.arch.zN))
     v1 = tla.make_tensor(v1p, tla.make_layout_with_tag((dv, bn), fp8, tla.arch.nZ))
     p1 = tla.make_tensor(p1p, tla.make_layout_with_tag((bn, bm), fp8, tla.arch.zN))
-    qs1 = tla.make_tensor(
-        qs1p, tla.make_layout_with_tag((dim // 32, bm), e8m0, tla.arch.nNMxScale)
-    )
-    ks1 = tla.make_tensor(
-        ks1p, tla.make_layout_with_tag((bn, dim // 32), e8m0, tla.arch.zZMxScale)
-    )
-    vs1 = tla.make_tensor(
-        vs1p, tla.make_layout_with_tag((dv, bn // 32), e8m0, tla.arch.zZMxScale)
-    )
-    ps1 = tla.make_tensor(
-        ps1p, tla.make_layout_with_tag((bn // 32, bm), e8m0, tla.arch.nNMxScale)
-    )
+    qs1 = tla.make_tensor(qs1p, tla.make_layout_with_tag((dim // 32, bm), e8m0, tla.arch.nNMxScale))
+    ks1 = tla.make_tensor(ks1p, tla.make_layout_with_tag((bn, dim // 32), e8m0, tla.arch.zZMxScale))
+    vs1 = tla.make_tensor(vs1p, tla.make_layout_with_tag((dv, bn // 32), e8m0, tla.arch.zZMxScale))
+    ps1 = tla.make_tensor(ps1p, tla.make_layout_with_tag((bn // 32, bm), e8m0, tla.arch.nNMxScale))
     q0 = tla.make_tensor(q0p, tla.make_layout_with_tag((dim, bm), fp8, tla.arch.nZ))
     k0 = tla.make_tensor(k0p, tla.make_layout_with_tag((bn, dim), fp8, tla.arch.zN))
     p0 = tla.make_tensor(p0p, tla.make_layout_with_tag((bn, bm), fp8, tla.arch.nZ))
     v0 = tla.make_tensor(v0p, tla.make_layout_with_tag((pv_m, bn), fp8, tla.arch.zN))
-    s0 = tla.make_tensor(
-        s0p, tla.make_layout_with_tag((bn, bm), tla.Float32, tla.arch.L0Clayout)
-    )
-    o0 = tla.make_tensor(
-        o0p, tla.make_layout_with_tag((pv_m, bm), tla.Float32, tla.arch.L0Clayout)
-    )
-    sfix = tla.make_tensor(
-        sp, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(half, 1))
-    )
-    afix = tla.make_tensor(
-        ap, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1))
-    )
-    ofix = tla.make_tensor(
-        op, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1))
-    )
+    s0 = tla.make_tensor(s0p, tla.make_layout_with_tag((bn, bm), tla.Float32, tla.arch.L0Clayout))
+    o0 = tla.make_tensor(o0p, tla.make_layout_with_tag((pv_m, bm), tla.Float32, tla.arch.L0Clayout))
+    tla.make_tensor(sp, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(half, 1)))
+    afix = tla.make_tensor(ap, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1)))
+    ofix = tla.make_tensor(op, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1)))
     p16ref = tla.make_tensor(
         tla.recast_ptr(pp, dtype=tla.Float16),
-        tla.make_layout(
-            tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)
-        ),
+        tla.make_layout(tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)),
     )
     pu = tla.make_tensor_like(p16ref.ptr, p16ref, tla.arch.zNUnAlign)
     p1storage = tla.make_tensor(
@@ -2910,8 +2614,8 @@ def quant_block_sparse_attention_continuous_kernel(
         tla.recast_ptr(psp, dtype=tla.Float16),
         tla.make_layout(tla.make_shape(8, 16), tla.make_stride(16, 1)),
     )
-    psu = tla.make_tensor_like(psuref.ptr, psuref, tla.arch.zNUnAlign)
-    psflat = tla.make_tensor(
+    tla.make_tensor_like(psuref.ptr, psuref, tla.arch.zNUnAlign)
+    tla.make_tensor(
         tla.recast_ptr(ps1p, dtype=tla.Float16),
         tla.make_layout_with_tag((16, 16), tla.Float16, tla.arch.zN),
     )
@@ -2979,30 +2683,22 @@ def quant_block_sparse_attention_continuous_kernel(
             mx_zero_scale_l1(vs1p, pp, vring * dv * 4)
             for seed_slot in tla.range(vring):
                 seed_v1 = tla.make_tensor_like(
-                    tla.recast_ptr(
-                        v1p + seed_slot * bn * dv + dim * bn, dtype=tla.Float16
-                    ),
+                    tla.recast_ptr(v1p + seed_slot * bn * dv + dim * bn, dtype=tla.Float16),
                     pad1,
                     tla.arch.zN,
                 )
                 seed_vs1 = tla.make_tensor_like(
-                    tla.recast_ptr(
-                        vs1p + seed_slot * dv * 4 + dim * 4, dtype=tla.Float16
-                    ),
+                    tla.recast_ptr(vs1p + seed_slot * dv * 4 + dim * 4, dtype=tla.Float16),
                     pads1,
                     tla.arch.zN,
                 )
                 for seed_sub in tla.range(2):
                     tla.copy(
-                        tla.tile_view(
-                            seed_v1, tla.make_shape(64, 16), tla.make_coord(seed_sub, 0)
-                        ),
+                        tla.tile_view(seed_v1, tla.make_shape(64, 16), tla.make_coord(seed_sub, 0)),
                         padu,
                     )
                     tla.copy(
-                        tla.tile_view(
-                            seed_vs1, tla.make_shape(2, 16), tla.make_coord(seed_sub, 0)
-                        ),
+                        tla.tile_view(seed_vs1, tla.make_shape(2, 16), tla.make_coord(seed_sub, 0)),
                         padsu,
                     )
         m_pp.unlock(pipe=tla.pipes.MTE3)
@@ -3079,9 +2775,7 @@ def quant_block_sparse_attention_continuous_kernel(
                         ),
                     )
                     tla.copy(
-                        tla.tile_view(
-                            q1, tla.make_shape(dim, rows), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(q1, tla.make_shape(dim, rows), tla.make_coord(0, 0)),
                         qgm,
                     )
                     qsgm = tla.get_tile(
@@ -3090,9 +2784,7 @@ def quant_block_sparse_attention_continuous_kernel(
                         tla.make_shape(dim // 32, rows),
                     )
                     tla.copy(
-                        tla.tile_view(
-                            qs1, tla.make_shape(dim // 32, rows), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(qs1, tla.make_shape(dim // 32, rows), tla.make_coord(0, 0)),
                         qsgm,
                     )
                     m_q1.unlock(pipe=tla.pipes.MTE2)
@@ -3152,21 +2844,15 @@ def quant_block_sparse_attention_continuous_kernel(
                     m_k1_0.lock(pipe=tla.pipes.MTE2)
                 else:
                     m_k1_1.lock(pipe=tla.pipes.MTE2)
-                current_k1 = tla.make_tensor_like(
-                    k1p + (step % 2) * bn * dim, k1, tla.arch.zN
-                )
-                current_ks1 = tla.make_tensor_like(
-                    ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale
-                )
+                current_k1 = tla.make_tensor_like(k1p + (step % 2) * bn * dim, k1, tla.arch.zN)
+                current_ks1 = tla.make_tensor_like(ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale)
                 if qcols < bn:
                     current_k1.fill(0)
                 if qcols > 0:
                     k_copy_cols = bn if nk % bn == 0 else qcols
                     kgm = tla.make_tensor(
                         k.ptr + kbase + qstart_k * dim,
-                        tla.make_layout(
-                            tla.make_shape(k_copy_cols, dim), tla.make_stride(dim, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(k_copy_cols, dim), tla.make_stride(dim, 1)),
                     )
                     ksgm = tla.get_tile(
                         ks,
@@ -3198,16 +2884,10 @@ def quant_block_sparse_attention_continuous_kernel(
                     m_v1_0.lock(pipe=tla.pipes.MTE2)
                 else:
                     m_v1_1.lock(pipe=tla.pipes.MTE2)
-                preload_vlong = tla.make_tensor_like(
-                    v1p + (pi % 2) * bn * dv, v1, tla.arch.nZ
-                )
-                preload_vslong = tla.make_tensor_like(
-                    vs1p + (pi % 2) * dv * 4, vs1, tla.arch.zZMxScale
-                )
+                preload_vlong = tla.make_tensor_like(v1p + (pi % 2) * bn * dv, v1, tla.arch.nZ)
+                preload_vslong = tla.make_tensor_like(vs1p + (pi % 2) * dv * 4, vs1, tla.arch.zZMxScale)
                 if vcols < bn:
-                    tla.get_tile(
-                        preload_vlong, tla.make_coord(0, 0), tla.make_shape(dim, bn)
-                    ).fill(0)
+                    tla.get_tile(preload_vlong, tla.make_coord(0, 0), tla.make_shape(dim, bn)).fill(0)
                 if vcols > 0:
                     v_copy_cols = bn if nk % bn == 0 else vcols
                     long_vgm = tla.make_tensor(
@@ -3251,12 +2931,8 @@ def quant_block_sparse_attention_continuous_kernel(
                     m_k1_1.lock(pipe=tla.pipes.MTE1)
                 m_k0.lock(pipe=tla.pipes.MTE1)
                 current_k0 = tla.make_tensor_like(k0p, k0, tla.arch.zN)
-                read_k1 = tla.make_tensor_like(
-                    k1p + (step % 2) * bn * dim, k1, tla.arch.zN
-                )
-                read_ks1 = tla.make_tensor_like(
-                    ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale
-                )
+                read_k1 = tla.make_tensor_like(k1p + (step % 2) * bn * dim, k1, tla.arch.zN)
+                read_ks1 = tla.make_tensor_like(ks1p + (step % 2) * bn * (dim // 32), ks1, tla.arch.zZMxScale)
                 tla.copy(current_k0, read_k1, scale=read_ks1)
                 if step % 2 == 0:
                     m_k1_0.unlock(pipe=tla.pipes.MTE1)
@@ -3268,9 +2944,7 @@ def quant_block_sparse_attention_continuous_kernel(
                     m_s0_0.lock(pipe=tla.pipes.CUBE)
                 else:
                     m_s0_1.lock(pipe=tla.pipes.CUBE)
-                current_s0 = tla.make_tensor_like(
-                    s0p + (step % 2) * bm * bn, s0, tla.arch.L0Clayout
-                )
+                current_s0 = tla.make_tensor_like(s0p + (step % 2) * bm * bn, s0, tla.arch.L0Clayout)
                 tla.mmad_mx(current_s0, current_k0, q0, init_c=True)
                 m_k0.unlock(pipe=tla.pipes.CUBE)
                 if step % 2 == 0:
@@ -3293,26 +2967,14 @@ def quant_block_sparse_attention_continuous_kernel(
                     m_pv_1.lock(pipe=tla.pipes.MTE1)
                 pv_v0 = tla.make_tensor_like(v0p + (pi % 2) * bn * dv, v0, tla.arch.zN)
                 pv_p0 = tla.make_tensor_like(p0p + (pi % 2) * bm * bn, p0, tla.arch.nZ)
-                read_v1 = tla.make_tensor_like(
-                    v1p + (pi % vring) * bn * dv, v1, tla.arch.nZ
-                )
-                read_vs1 = tla.make_tensor_like(
-                    vs1p + (pi % vring) * dv * 4, vs1, tla.arch.zZMxScale
-                )
-                read_p1 = tla.make_tensor_like(
-                    p1p + (pi % ring) * bm * bn, p1, tla.arch.zN
-                )
-                read_ps1 = tla.make_tensor_like(
-                    ps1p + (pi % ring) * bm * 4, ps1, tla.arch.nNMxScale
-                )
+                read_v1 = tla.make_tensor_like(v1p + (pi % vring) * bn * dv, v1, tla.arch.nZ)
+                read_vs1 = tla.make_tensor_like(vs1p + (pi % vring) * dv * 4, vs1, tla.arch.zZMxScale)
+                read_p1 = tla.make_tensor_like(p1p + (pi % ring) * bm * bn, p1, tla.arch.zN)
+                read_ps1 = tla.make_tensor_like(ps1p + (pi % ring) * bm * 4, ps1, tla.arch.nNMxScale)
                 tla.copy(
                     pv_v0,
-                    tla.get_tile(
-                        read_v1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn)
-                    ),
-                    scale=tla.get_tile(
-                        read_vs1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn // 32)
-                    ),
+                    tla.get_tile(read_v1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn)),
+                    scale=tla.get_tile(read_vs1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn // 32)),
                 )
                 tla.copy(pv_p0, read_p1, scale=read_ps1)
                 if pi % 2 == 0:
@@ -3344,9 +3006,7 @@ def quant_block_sparse_attention_continuous_kernel(
                     tla.cross_core_wait_flag(sr, tla.pipes.FIX)
                 else:
                     tla.cross_core_wait_flag(sr_second, tla.pipes.FIX)
-                mx_score_fix(
-                    sp + (step % 2) * 2 * half * bn, s0p + (step % 2) * bm * bn, scale
-                )
+                mx_score_fix(sp + (step % 2) * 2 * half * bn, s0p + (step % 2) * bm * bn, scale)
                 if step % 2 == 0:
                     tla.cross_core_set_flag(sr, tla.pipes.FIX)
                 else:
@@ -3405,9 +3065,7 @@ def quant_block_sparse_attention_continuous_kernel(
                         tla.make_shape(bn, half // 2),
                         tla.make_coord(0, sub),
                     ),
-                    tla.tile_view(
-                        pu, tla.make_shape(bn, half // 2), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(pu, tla.make_shape(bn, half // 2), tla.make_coord(0, 0)),
                 )
                 m_pp.unlock(pipe=tla.pipes.MTE3)
                 if qtile % group == group - 1 or qtile == selected - 1:
@@ -3418,15 +3076,7 @@ def quant_block_sparse_attention_continuous_kernel(
                         psp,
                         qmp,
                         lp,
-                        rp
-                        + (
-                            (
-                                (step // selected) * ((selected + group - 1) // group)
-                                + qtile // group
-                            )
-                            % 2
-                        )
-                        * half,
+                        rp + (((step // selected) * ((selected + group - 1) // group) + qtile // group) % 2) * half,
                         gp,
                         group_count,
                     )
@@ -3444,15 +3094,7 @@ def quant_block_sparse_attention_continuous_kernel(
                             op,
                             pmp,
                             lp,
-                            rp
-                            + (
-                                (
-                                    (pi // selected) * ((selected + group - 1) // group)
-                                    + ptile // group
-                                )
-                                % 2
-                            )
-                            * half,
+                            rp + (((pi // selected) * ((selected + group - 1) // group) + ptile // group) % 2) * half,
                             tla.recast_ptr(yp, dtype=tla.UInt8),
                             ep,
                             dim,
@@ -3480,28 +3122,20 @@ def quant_block_sparse_attention_continuous_kernel(
                             m_out.lock(pipe=tla.pipes.MTE3)
                             ogm = tla.make_tensor(
                                 out.ptr + pqbase + sub * half * dim,
-                                tla.make_layout(
-                                    tla.make_shape(valid, dim), tla.make_stride(dim, 1)
-                                ),
+                                tla.make_layout(tla.make_shape(valid, dim), tla.make_stride(dim, 1)),
                             )
                             tla.copy(
                                 ogm,
-                                tla.tile_view(
-                                    yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)
-                                ),
+                                tla.tile_view(yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)),
                             )
                             if want_lse:
                                 egm = tla.make_tensor(
                                     lse.ptr + pqbase // dim + sub * half,
-                                    tla.make_layout(
-                                        tla.make_shape(valid), tla.make_stride(1)
-                                    ),
+                                    tla.make_layout(tla.make_shape(valid), tla.make_stride(1)),
                                 )
                                 tla.copy(
                                     egm,
-                                    tla.tile_view(
-                                        eu, tla.make_shape(valid), tla.make_coord(0)
-                                    ),
+                                    tla.tile_view(eu, tla.make_shape(valid), tla.make_coord(0)),
                                 )
                             m_out.unlock(pipe=tla.pipes.MTE3)
                     tla.cross_core_set_flag(ore, tla.pipes.VECTOR)
@@ -3587,42 +3221,22 @@ def quant_block_sparse_attention_short_kernel(
     k1 = tla.make_tensor(k1p, tla.make_layout_with_tag((bn, dim), fp8, tla.arch.zN))
     v1 = tla.make_tensor(v1p, tla.make_layout_with_tag((dv, bn), fp8, tla.arch.nZ))
     p1 = tla.make_tensor(p1p, tla.make_layout_with_tag((bn, bm), fp8, tla.arch.zN))
-    qs1 = tla.make_tensor(
-        qs1p, tla.make_layout_with_tag((dim // 32, bm), e8m0, tla.arch.nNMxScale)
-    )
-    ks1 = tla.make_tensor(
-        ks1p, tla.make_layout_with_tag((bn, dim // 32), e8m0, tla.arch.zZMxScale)
-    )
-    vs1 = tla.make_tensor(
-        vs1p, tla.make_layout_with_tag((dv, bn // 32), e8m0, tla.arch.zZMxScale)
-    )
-    ps1 = tla.make_tensor(
-        ps1p, tla.make_layout_with_tag((bn // 32, bm), e8m0, tla.arch.nNMxScale)
-    )
+    qs1 = tla.make_tensor(qs1p, tla.make_layout_with_tag((dim // 32, bm), e8m0, tla.arch.nNMxScale))
+    ks1 = tla.make_tensor(ks1p, tla.make_layout_with_tag((bn, dim // 32), e8m0, tla.arch.zZMxScale))
+    vs1 = tla.make_tensor(vs1p, tla.make_layout_with_tag((dv, bn // 32), e8m0, tla.arch.zZMxScale))
+    ps1 = tla.make_tensor(ps1p, tla.make_layout_with_tag((bn // 32, bm), e8m0, tla.arch.nNMxScale))
     q0 = tla.make_tensor(q0p, tla.make_layout_with_tag((dim, bm), fp8, tla.arch.nZ))
     k0 = tla.make_tensor(k0p, tla.make_layout_with_tag((bn, dim), fp8, tla.arch.zN))
     p0 = tla.make_tensor(p0p, tla.make_layout_with_tag((bn, bm), fp8, tla.arch.nZ))
     v0 = tla.make_tensor(v0p, tla.make_layout_with_tag((pv_m, bn), fp8, tla.arch.zN))
-    s0 = tla.make_tensor(
-        s0p, tla.make_layout_with_tag((bn, bm), tla.Float32, tla.arch.L0Clayout)
-    )
-    o0 = tla.make_tensor(
-        o0p, tla.make_layout_with_tag((pv_m, bm), tla.Float32, tla.arch.L0Clayout)
-    )
-    sfix = tla.make_tensor(
-        sp, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(half, 1))
-    )
-    afix = tla.make_tensor(
-        ap, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1))
-    )
-    ofix = tla.make_tensor(
-        op, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1))
-    )
+    s0 = tla.make_tensor(s0p, tla.make_layout_with_tag((bn, bm), tla.Float32, tla.arch.L0Clayout))
+    o0 = tla.make_tensor(o0p, tla.make_layout_with_tag((pv_m, bm), tla.Float32, tla.arch.L0Clayout))
+    tla.make_tensor(sp, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(half, 1)))
+    afix = tla.make_tensor(ap, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1)))
+    ofix = tla.make_tensor(op, tla.make_layout(tla.make_shape(pv_m, bm), tla.make_stride(half, 1)))
     p16ref = tla.make_tensor(
         tla.recast_ptr(pp, dtype=tla.Float16),
-        tla.make_layout(
-            tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)
-        ),
+        tla.make_layout(tla.make_shape(bn + 1, half // 2), tla.make_stride(half // 2, 1)),
     )
     pu = tla.make_tensor_like(p16ref.ptr, p16ref, tla.arch.zNUnAlign)
     p1storage = tla.make_tensor(
@@ -3701,30 +3315,22 @@ def quant_block_sparse_attention_short_kernel(
             mx_zero_scale_l1(vs1p, pp, vring * dv * 4)
             for seed_slot in tla.range(vring):
                 seed_v1 = tla.make_tensor_like(
-                    tla.recast_ptr(
-                        v1p + seed_slot * bn * dv + dim * bn, dtype=tla.Float16
-                    ),
+                    tla.recast_ptr(v1p + seed_slot * bn * dv + dim * bn, dtype=tla.Float16),
                     pad1,
                     tla.arch.zN,
                 )
                 seed_vs1 = tla.make_tensor_like(
-                    tla.recast_ptr(
-                        vs1p + seed_slot * dv * 4 + dim * 4, dtype=tla.Float16
-                    ),
+                    tla.recast_ptr(vs1p + seed_slot * dv * 4 + dim * 4, dtype=tla.Float16),
                     pads1,
                     tla.arch.zN,
                 )
                 for seed_sub in tla.range(2):
                     tla.copy(
-                        tla.tile_view(
-                            seed_v1, tla.make_shape(64, 16), tla.make_coord(seed_sub, 0)
-                        ),
+                        tla.tile_view(seed_v1, tla.make_shape(64, 16), tla.make_coord(seed_sub, 0)),
                         padu,
                     )
                     tla.copy(
-                        tla.tile_view(
-                            seed_vs1, tla.make_shape(2, 16), tla.make_coord(seed_sub, 0)
-                        ),
+                        tla.tile_view(seed_vs1, tla.make_shape(2, 16), tla.make_coord(seed_sub, 0)),
                         padsu,
                     )
         m_pp.unlock(pipe=tla.pipes.MTE3)
@@ -3779,13 +3385,9 @@ def quant_block_sparse_attention_short_kernel(
                     tla.tile_view(q1, tla.make_shape(dim, rows), tla.make_coord(0, 0)),
                     qgm,
                 )
-                qsgm = tla.get_tile(
-                    qs, tla.make_coord(0, qbase // dim), tla.make_shape(dim // 32, rows)
-                )
+                qsgm = tla.get_tile(qs, tla.make_coord(0, qbase // dim), tla.make_shape(dim // 32, rows))
                 tla.copy(
-                    tla.tile_view(
-                        qs1, tla.make_shape(dim // 32, rows), tla.make_coord(0, 0)
-                    ),
+                    tla.tile_view(qs1, tla.make_shape(dim // 32, rows), tla.make_coord(0, 0)),
                     qsgm,
                 )
                 m_q1.unlock(pipe=tla.pipes.MTE2)
@@ -3841,9 +3443,7 @@ def quant_block_sparse_attention_short_kernel(
                             m_k1_0.lock(pipe=tla.pipes.MTE2)
                         else:
                             m_k1_1.lock(pipe=tla.pipes.MTE2)
-                        current_k1 = tla.make_tensor_like(
-                            k1p + (step % 2) * bn * dim, k1, tla.arch.zN
-                        )
+                        current_k1 = tla.make_tensor_like(k1p + (step % 2) * bn * dim, k1, tla.arch.zN)
                         current_ks1 = tla.make_tensor_like(
                             ks1p + (step % 2) * bn * (dim // 32),
                             ks1,
@@ -3887,12 +3487,8 @@ def quant_block_sparse_attention_short_kernel(
                             m_k1_1.unlock(pipe=tla.pipes.MTE2)
                     if selected <= 1:
                         if step < selected:
-                            preload_v = tla.make_tensor_like(
-                                v1p + step * bn * dv, v1, tla.arch.nZ
-                            )
-                            preload_vs = tla.make_tensor_like(
-                                vs1p + step * dv * 4, vs1, tla.arch.zZMxScale
-                            )
+                            preload_v = tla.make_tensor_like(v1p + step * bn * dv, v1, tla.arch.nZ)
+                            preload_vs = tla.make_tensor_like(vs1p + step * dv * 4, vs1, tla.arch.zZMxScale)
                             if qcols < bn:
                                 tla.get_tile(
                                     preload_v,
@@ -3938,12 +3534,8 @@ def quant_block_sparse_attention_short_kernel(
                                 m_v1_0.lock(pipe=tla.pipes.MTE2)
                             else:
                                 m_v1_1.lock(pipe=tla.pipes.MTE2)
-                            preload_vlong = tla.make_tensor_like(
-                                v1p + (pi % 2) * bn * dv, v1, tla.arch.nZ
-                            )
-                            preload_vslong = tla.make_tensor_like(
-                                vs1p + (pi % 2) * dv * 4, vs1, tla.arch.zZMxScale
-                            )
+                            preload_vlong = tla.make_tensor_like(v1p + (pi % 2) * bn * dv, v1, tla.arch.nZ)
+                            preload_vslong = tla.make_tensor_like(vs1p + (pi % 2) * dv * 4, vs1, tla.arch.zZMxScale)
                             if vcols < bn:
                                 tla.get_tile(
                                     preload_vlong,
@@ -3995,12 +3587,8 @@ def quant_block_sparse_attention_short_kernel(
                             m_k0_0.lock(pipe=tla.pipes.MTE1)
                         else:
                             m_k0_1.lock(pipe=tla.pipes.MTE1)
-                        current_k0 = tla.make_tensor_like(
-                            k0p + (step % 2) * bn * dim, k0, tla.arch.zN
-                        )
-                        read_k1 = tla.make_tensor_like(
-                            k1p + (step % 2) * bn * dim, k1, tla.arch.zN
-                        )
+                        current_k0 = tla.make_tensor_like(k0p + (step % 2) * bn * dim, k0, tla.arch.zN)
+                        read_k1 = tla.make_tensor_like(k1p + (step % 2) * bn * dim, k1, tla.arch.zN)
                         read_ks1 = tla.make_tensor_like(
                             ks1p + (step % 2) * bn * (dim // 32),
                             ks1,
@@ -4039,23 +3627,13 @@ def quant_block_sparse_attention_short_kernel(
                         if pi % group == 0:
                             tla.cross_core_wait_flag(psready, tla.pipes.MTE1)
                         m_pv.lock(pipe=tla.pipes.MTE1)
-                        read_v1 = tla.make_tensor_like(
-                            v1p + (pi % vring) * bn * dv, v1, tla.arch.nZ
-                        )
-                        read_vs1 = tla.make_tensor_like(
-                            vs1p + (pi % vring) * dv * 4, vs1, tla.arch.zZMxScale
-                        )
-                        read_p1 = tla.make_tensor_like(
-                            p1p + (pi % ring) * bm * bn, p1, tla.arch.zN
-                        )
-                        read_ps1 = tla.make_tensor_like(
-                            ps1p + (pi % ring) * bm * 4, ps1, tla.arch.nNMxScale
-                        )
+                        read_v1 = tla.make_tensor_like(v1p + (pi % vring) * bn * dv, v1, tla.arch.nZ)
+                        read_vs1 = tla.make_tensor_like(vs1p + (pi % vring) * dv * 4, vs1, tla.arch.zZMxScale)
+                        read_p1 = tla.make_tensor_like(p1p + (pi % ring) * bm * bn, p1, tla.arch.zN)
+                        read_ps1 = tla.make_tensor_like(ps1p + (pi % ring) * bm * 4, ps1, tla.arch.nNMxScale)
                         tla.copy(
                             v0,
-                            tla.get_tile(
-                                read_v1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn)
-                            ),
+                            tla.get_tile(read_v1, tla.make_coord(0, 0), tla.make_shape(pv_m, bn)),
                             scale=tla.get_tile(
                                 read_vs1,
                                 tla.make_coord(0, 0),
@@ -4119,9 +3697,7 @@ def quant_block_sparse_attention_short_kernel(
                         m_pp.unlock(pipe=tla.pipes.VECTOR)
                         m_pp.lock(pipe=tla.pipes.MTE3)
                         write_p = tla.make_tensor_like(
-                            tla.recast_ptr(
-                                p1p + (step % ring) * bm * bn, dtype=tla.Float16
-                            ),
+                            tla.recast_ptr(p1p + (step % ring) * bm * bn, dtype=tla.Float16),
                             p1storage,
                             tla.arch.zN,
                         )
@@ -4155,17 +3731,14 @@ def quant_block_sparse_attention_short_kernel(
                             for scale_slot in tla.range(group_count):
                                 write_ps = tla.make_tensor_like(
                                     tla.recast_ptr(
-                                        ps1p
-                                        + ((group_start + scale_slot) % ring) * bm * 4,
+                                        ps1p + ((group_start + scale_slot) % ring) * bm * 4,
                                         dtype=tla.Float16,
                                     ),
                                     psflat,
                                     tla.arch.zN,
                                 )
                                 read_ps = tla.make_tensor_like(
-                                    tla.recast_ptr(
-                                        psp + scale_slot * 256, dtype=tla.Float16
-                                    ),
+                                    tla.recast_ptr(psp + scale_slot * 256, dtype=tla.Float16),
                                     psu,
                                     tla.arch.zNUnAlign,
                                 )
@@ -4231,15 +3804,11 @@ def quant_block_sparse_attention_short_kernel(
                     m_out.lock(pipe=tla.pipes.MTE3)
                     ogm = tla.make_tensor(
                         out.ptr + qbase + sub * half * dim,
-                        tla.make_layout(
-                            tla.make_shape(valid, dim), tla.make_stride(dim, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(valid, dim), tla.make_stride(dim, 1)),
                     )
                     tla.copy(
                         ogm,
-                        tla.tile_view(
-                            yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)
-                        ),
+                        tla.tile_view(yu, tla.make_shape(valid, dim), tla.make_coord(0, 0)),
                     )
                     if want_lse:
                         egm = tla.make_tensor(
@@ -4273,12 +3842,8 @@ def mx_guard_load(dst, src, bytes):
 @tla.jit
 def mx_guard_store(dst, src):
     # A one-element row keeps the GM write at four bytes, including the tail.
-    target = tla.make_tensor(
-        dst, tla.make_layout(tla.make_shape(1, 1), tla.make_stride(1, 1))
-    )
-    source = tla.make_tensor(
-        src, tla.make_layout(tla.make_shape(1, 1), tla.make_stride(8, 1))
-    )
+    target = tla.make_tensor(dst, tla.make_layout(tla.make_shape(1, 1), tla.make_stride(1, 1)))
+    source = tla.make_tensor(src, tla.make_layout(tla.make_shape(1, 1), tla.make_stride(8, 1)))
     tla.copy(target, source)
 
 
@@ -4300,9 +3865,7 @@ def _mx_row_norm(xp, sp, op, count):
         mf = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
         plain = tla.params.CastParams()
         brc = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
-        unpack = tla.params.NormalLoadParams(
-            load_dist=tla.params.LoadDist.DIST_UNPACK4_B8
-        )
+        unpack = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_UNPACK4_B8)
         # Byte offset of a lane's group inside the packed scale word; the upper
         # half of a row uses the two groups sixteen bits further up.
         lane = tla.arange(0, dtype=tla.Int32)
@@ -4312,16 +3875,12 @@ def _mx_row_norm(xp, sp, op, count):
         one_e = tla.full(0x00400000, tla.Int32)
         best = tla.full(0.0, tla.Float32)
         for r in tla.range(count):
-            bits = tla.tile_view(words, tla.make_shape(1), tla.make_coord(r)).load(
-                params=brc
-            )
+            bits = tla.tile_view(words, tla.make_shape(1), tla.make_coord(r)).load(params=brc)
             # 2**(byte-127) straight into the float exponent field, floored at
             # 2**-126 so a zero byte cannot collapse the bound.
             lo_scale = tla.max(
                 tla.shift_left(
-                    tla.bitwise_and(
-                        tla.shift_right(bits, shift_lo, mask=mf), byte, mask=mf
-                    ),
+                    tla.bitwise_and(tla.shift_right(bits, shift_lo, mask=mf), byte, mask=mf),
                     23,
                     mask=mf,
                 ),
@@ -4330,9 +3889,7 @@ def _mx_row_norm(xp, sp, op, count):
             ).bitcast(tla.Float32)
             hi_scale = tla.max(
                 tla.shift_left(
-                    tla.bitwise_and(
-                        tla.shift_right(bits, shift_hi, mask=mf), byte, mask=mf
-                    ),
+                    tla.bitwise_and(tla.shift_right(bits, shift_hi, mask=mf), byte, mask=mf),
                     23,
                     mask=mf,
                 ),
@@ -4353,18 +3910,14 @@ def _mx_row_norm(xp, sp, op, count):
             )
             lo = tla.mul(lo, lo_scale, mask=mf)
             hi = tla.mul(hi, hi_scale, mask=mf)
-            square = tla.add(
-                tla.mul(lo, lo, mask=mf), tla.mul(hi, hi, mask=mf), mask=mf
-            )
+            square = tla.add(tla.mul(lo, lo, mask=mf), tla.mul(hi, hi, mask=mf), mask=mf)
             total = square.reduce(tla.ReductionOp.ADD, mask=mf)
             best = tla.max(best, tla.full(total, tla.Float32), mask=mf)
         outt.store(best)
 
 
 @tla.kernel
-def row_norm_kernel(
-    x: tla.Tensor, scales: tla.Tensor, out: tla.Tensor, rows: tla.Constexpr[int]
-):
+def row_norm_kernel(x: tla.Tensor, scales: tla.Tensor, out: tla.Tensor, rows: tla.Constexpr[int]):
     xp = tla.allocate(_NORM_TILE * 128 + 256, tla.UInt8, tla.AddressSpace.ub, 512)
     sp = tla.allocate(_NORM_TILE * 4 + 256, tla.UInt8, tla.AddressSpace.ub, 512)
     op = tla.allocate(64, tla.Float32, tla.AddressSpace.ub, 256)
@@ -4377,11 +3930,7 @@ def row_norm_kernel(
             (rows + _NORM_TILE - 1) // _NORM_TILE,
             tla.arch.block_num(),
         ):
-            count = (
-                _NORM_TILE
-                if rows - t * _NORM_TILE >= _NORM_TILE
-                else rows - t * _NORM_TILE
-            )
+            count = _NORM_TILE if rows - t * _NORM_TILE >= _NORM_TILE else rows - t * _NORM_TILE
             mutex_x.lock(pipe=tla.pipes.MTE2)
             mutex_s.lock(pipe=tla.pipes.MTE2)
             mx_guard_load(xp, x.ptr + t * _NORM_TILE * 128, count * 128)
@@ -4415,20 +3964,14 @@ def max_squared_norm(x, scales):
     if x.shape[-1] != 128:
         raise ValueError("row norm bound expects 128-channel rows")
     rows = x.numel() // 128
-    out = torch.empty(
-        ((rows + _NORM_ROWS - 1) // _NORM_ROWS,), dtype=torch.float32, device=x.device
-    )
+    out = torch.empty(((rows + _NORM_ROWS - 1) // _NORM_ROWS,), dtype=torch.float32, device=x.device)
     args = [
-        tla.from_dlpack(
-            t.view(torch.uint8).flatten() if i < 2 else t, layout_tag=tla.arch.RowMajor
-        )
+        tla.from_dlpack(t.view(torch.uint8).flatten() if i < 2 else t, layout_tag=tla.arch.RowMajor)
         for i, t in enumerate((x, scales, out))
     ]
     key = (str(x.device), rows)
     if key not in _NORM_EXECUTORS:
-        _NORM_EXECUTORS[key] = tla.compile(
-            row_norm_kernel, *args, rows, options="--npu-arch 3510"
-        )
+        _NORM_EXECUTORS[key] = tla.compile(row_norm_kernel, *args, rows, options="--npu-arch 3510")
     _NORM_EXECUTORS[key](
         *args,
         block_num=min(
@@ -4497,10 +4040,7 @@ def _run_layouts(
     if (actual_seq_lengths is None) != (actual_seq_lengths_kv is None):
         raise ValueError("both sequence-length arguments must be supplied together")
     packed = layout == "TND"
-    if any(
-        t.ndim != (3 if packed else 4) or t.dtype != torch.float8_e4m3fn
-        for t in (q, k, v)
-    ):
+    if any(t.ndim != (3 if packed else 4) or t.dtype != torch.float8_e4m3fn for t in (q, k, v)):
         raise ValueError("invalid Q/K/V rank or FP8 dtype")
     if k.shape != v.shape or q.shape[-1] != k.shape[-1]:
         raise ValueError("incompatible Q/K/V shapes")
@@ -4519,9 +4059,7 @@ def _run_layouts(
         raise ValueError("invalid heads/head dimension")
     qlens = _sequence_lengths(actual_seq_lengths, q.shape[sa], batch, packed)
     klens = _sequence_lengths(actual_seq_lengths_kv, k.shape[sa], batch, packed)
-    if len(block_shape) != 2 or any(
-        x <= 0 or int(x) != x or x % 64 for x in block_shape
-    ):
+    if len(block_shape) != 2 or any(x <= 0 or int(x) != x or x % 64 for x in block_shape):
         raise ValueError("block dimensions must be positive multiples of 64")
     xb = int(block_shape[0])
     qmax = max(qlens) if packed else q.shape[sa]
@@ -4555,11 +4093,7 @@ def _run_layouts(
     )
     if q.device.type != "npu" or any(t.device != q.device for t in tensors):
         raise ValueError("all inputs must be on one NPU")
-    od = (
-        getattr(torch, output_dtype, None)
-        if isinstance(output_dtype, str)
-        else output_dtype
-    )
+    od = getattr(torch, output_dtype, None) if isinstance(output_dtype, str) else output_dtype
     if od not in (torch.float16, torch.bfloat16, torch.float32):
         raise ValueError("unsupported output dtype")
     if (
@@ -4583,17 +4117,8 @@ def _run_layouts(
             return_lse=return_lse,
         )
     out = torch.zeros(q.shape, dtype=od, device=q.device)
-    lse = (
-        torch.full(
-            q.shape[:-1] + (1,), -torch.inf, dtype=torch.float32, device=q.device
-        )
-        if return_lse
-        else None
-    )
-    raw = [
-        t.view(torch.uint8)
-        for t in (q, k, v, q_dequant_scale, k_dequant_scale, v_dequant_scale)
-    ]
+    lse = torch.full(q.shape[:-1] + (1,), -torch.inf, dtype=torch.float32, device=q.device) if return_lse else None
+    raw = [t.view(torch.uint8) for t in (q, k, v, q_dequant_scale, k_dequant_scale, v_dequant_scale)]
     qo = ko = vo = 0
     for b, (qn, kn) in enumerate(zip(qlens, klens)):
         if qn and kn:
@@ -4613,22 +4138,9 @@ def _run_layouts(
                     parts = [t[b] for t in raw]
                 else:
                     parts = [t[b].transpose(0, 1) for t in raw]
-                parts = [
-                    t[:, :n]
-                    for t, n in zip(parts, (qn, kn, kn, qn, kn, (kn + 63) // 64))
-                ]
-                target = (
-                    out[b, :, :qn] if layout == "BNSD" else out[b, :qn].transpose(0, 1)
-                )
-                lt = (
-                    (
-                        lse[b, :, :qn]
-                        if layout == "BNSD"
-                        else lse[b, :qn].transpose(0, 1)
-                    )
-                    if return_lse
-                    else None
-                )
+                parts = [t[:, :n] for t, n in zip(parts, (qn, kn, kn, qn, kn, (kn + 63) // 64))]
+                target = out[b, :, :qn] if layout == "BNSD" else out[b, :qn].transpose(0, 1)
+                lt = (lse[b, :, :qn] if layout == "BNSD" else lse[b, :qn].transpose(0, 1)) if return_lse else None
             parts = [t.unsqueeze(0).contiguous() for t in parts]
             qq, kk, vv = [t.view(torch.float8_e4m3fn) for t in parts[:3]]
             bi = block_indices[b : b + 1, ..., : (qn + xb - 1) // xb, :].contiguous()
@@ -4689,9 +4201,7 @@ def _run_bnsd(
         raise ValueError("variable lengths are not yet supported")
     if actual_seq_lengths_kv is not None and list(actual_seq_lengths_kv) != [nk] * b:
         raise ValueError("variable lengths are not yet supported")
-    if len(block_shape) != 2 or any(
-        x <= 0 or int(x) != x or x % 64 for x in block_shape
-    ):
+    if len(block_shape) != 2 or any(x <= 0 or int(x) != x or x % 64 for x in block_shape):
         raise ValueError("block_shape must be two positive multiples of 64")
     xb, yb = map(int, block_shape)
     if block_indices.ndim not in (3, 4) or block_indices.dtype not in (
@@ -4700,11 +4210,7 @@ def _run_bnsd(
     ):
         raise ValueError("block_indices must be 3D/4D int32/int64")
     mh = 1 if block_indices.ndim == 3 else block_indices.shape[1]
-    if (
-        block_indices.shape[0] != b
-        or mh not in (1, hq)
-        or block_indices.shape[-2] != (nq + xb - 1) // xb
-    ):
+    if block_indices.shape[0] != b or mh not in (1, hq) or block_indices.shape[-2] != (nq + xb - 1) // xb:
         raise ValueError("invalid block_indices shape")
     if isinstance(output_dtype, str):
         output_dtype = getattr(torch, output_dtype, None)
@@ -4722,26 +4228,18 @@ def _run_bnsd(
         if x.shape != shape or x.dtype not in (torch.uint8, torch.float8_e8m0fnu):
             raise ValueError("invalid scale shape/dtype")
     inputs = (q, k, v, *scales, block_indices)
-    if q.device.type != "npu" or any(
-        x.device != q.device or not x.is_contiguous() for x in inputs
-    ):
+    if q.device.type != "npu" or any(x.device != q.device or not x.is_contiguous() for x in inputs):
         raise ValueError("inputs must be contiguous on one NPU")
     scale = dim**-0.5 if softmax_scale is None else float(softmax_scale)
     if not math.isfinite(scale):
         raise ValueError("softmax_scale must be finite")
     out = torch.empty(q.shape, dtype=output_dtype, device=q.device)
-    lse = (
-        torch.empty(q.shape[:-1] + (1,), dtype=torch.float32, device=q.device)
-        if return_lse
-        else out
-    )
+    lse = torch.empty(q.shape[:-1] + (1,), dtype=torch.float32, device=q.device) if return_lse else out
     tensors = (q, k, v, out, *scales, block_indices, lse)
     grouped = xb == 128 and yb == 128
     bindings = []
     for i, x in enumerate(tensors):
-        element = (
-            tla.Float8E4M3FN if i < 3 else (tla.Float8E8M0 if 4 <= i <= 6 else None)
-        )
+        element = tla.Float8E4M3FN if i < 3 else (tla.Float8E8M0 if 4 <= i <= 6 else None)
         if not x.numel():
             x = torch.empty((1,), dtype=x.dtype, device=x.device)
         raw = x.view(torch.uint8) if element is not None else x
@@ -4756,27 +4254,15 @@ def _run_bnsd(
         elif i == 6:
             tag = tla.arch.ColMajorMxScaleA
             shape = (dim, raw.numel() // dim)
-        binding = tla.from_dlpack(
-            raw, element_type=element, origin_shape=shape, layout_tag=tag
-        )
+        binding = tla.from_dlpack(raw, element_type=element, origin_shape=shape, layout_tag=tag)
         # MX scale slicing currently requires dynamic layout metadata in TLA.
-        bindings.append(
-            binding if grouped and not 4 <= i <= 6 else binding.mark_layout_dynamic()
-        )
-    scalars = tuple(
-        tla.Int32(x) for x in (b, hq, hk, nq, nk, mh, block_indices.shape[-1])
-    )
+        bindings.append(binding if grouped and not 4 <= i <= 6 else binding.mark_layout_dynamic())
+    scalars = tuple(tla.Int32(x) for x in (b, hq, hk, nq, nk, mh, block_indices.shape[-1]))
     grouped = xb == 128 and yb == 128
     if grouped:
         scalars = (b, hq, hk, nq, nk, mh, block_indices.shape[-1])
     bounded = False
-    if (
-        grouped
-        and dim == 128
-        and nq >= 8192
-        and nk > 0
-        and block_indices.shape[-1] >= 64
-    ):
+    if grouped and dim == 128 and nq >= 8192 and nk > 0 and block_indices.shape[-1] >= 64:
         bounded = scores_are_bounded(q, k, *scales[:2], scale)
     key = (
         str(q.device),
@@ -4816,9 +4302,7 @@ def _run_bnsd(
         _EXECUTORS[key] = executor
     tasks = b * hq * ((nq + xb - 1) // xb) * (xb // (64 if xb % 128 else 128))
     cores = int(torch_npu.npu.get_device_properties(q.device).cube_core_num)
-    executor(
-        *bindings, *(() if grouped else scalars), block_num=min(cores, max(1, tasks))
-    )
+    executor(*bindings, *(() if grouped else scalars), block_num=min(cores, max(1, tasks)))
     return (out, lse) if return_lse else out
 
 

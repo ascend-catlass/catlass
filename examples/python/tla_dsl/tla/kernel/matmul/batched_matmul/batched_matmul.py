@@ -19,20 +19,18 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
 
-from helpers import TilingParams
+from helpers import TilingParams  # noqa: E402
 
 
 def _batch_tensor(tensor, batch_idx, rows, cols) -> tla.Tensor:
@@ -47,9 +45,7 @@ def _batch_tensor(tensor, batch_idx, rows, cols) -> tla.Tensor:
             tla.make_shape(rows, cols),
             tla.make_stride(tensor.stride[0], tensor.stride[1]),
             origin_shape=tla.make_shape(rows, cols),
-            layoutTag=(
-                tla.arch.ColumnMajor if tag == "ColumnMajor" else tla.arch.RowMajor
-            ),
+            layoutTag=(tla.arch.ColumnMajor if tag == "ColumnMajor" else tla.arch.RowMajor),
         ),
     )
 
@@ -91,33 +87,15 @@ def batched_matmul_kernel(
     l0b1_copy_start = tla.flag("l0b1_copy_start", tla.pipes.CUBE, tla.pipes.MTE1)
     l0_copy_end = tla.flag("l0_copy_end", tla.pipes.MTE1, tla.pipes.CUBE)
 
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024)
 
     grid_m = (m_dim + _tiling.l1_tm - 1) // _tiling.l1_tm
     grid_n = (n_dim + _tiling.l1_tn - 1) // _tiling.l1_tn
@@ -137,9 +115,7 @@ def batched_matmul_kernel(
         l1_buf_idx = c0
         l0_buf_idx = c0
 
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for loop_idx in block_range:
             batch_idx = loop_idx // mn_blocks
             mn_linear = loop_idx % mn_blocks
@@ -186,12 +162,8 @@ def batched_matmul_kernel(
                     tla.make_coord(k_l1, c0),
                 )
 
-                l1_a = tla.make_tensor_like(
-                    l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1
-                )
-                l1_b = tla.make_tensor_like(
-                    l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1
-                )
+                l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1)
+                l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1)
                 if l1_buf_idx == c0:
                     tla.wait_flag(l1a0_copy_start)
                 else:
@@ -225,12 +197,8 @@ def batched_matmul_kernel(
                         tla.make_shape(_tiling.l0_tk, _tiling.l0_tn),
                         tla.make_coord(k_l0, c0),
                     )
-                    l0_a = tla.make_tensor_like(
-                        l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0
-                    )
-                    l0_b = tla.make_tensor_like(
-                        l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0
-                    )
+                    l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0)
+                    l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0)
                     if k_l0 == 0:
                         if l1_buf_idx == c0:
                             tla.wait_flag(l1a0_copy_end)
@@ -267,11 +235,7 @@ def batched_matmul_kernel(
                     tla.set_flag(l0_copy_end)
                     tla.wait_flag(l0_copy_end)
 
-                    unit_flag = (
-                        0b11
-                        if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1)
-                        else 0b10
-                    )
+                    unit_flag = 0b11 if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1) else 0b10
                     init_c = True if k_l1 == 0 and k_l0 == 0 else False
                     tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag)
                     if l0_buf_idx == c0:
@@ -330,12 +294,8 @@ def run(args: argparse.Namespace) -> int:
     b = b.reshape(args.batch * args.k, args.n)
     c = c.reshape(args.batch * args.m, args.n)
 
-    a = (
-        a.contiguous() if args.layout_a == "row" else a.permute(1, 0).contiguous()
-    ).npu()
-    b = (
-        b.contiguous() if args.layout_b == "row" else b.permute(1, 0).contiguous()
-    ).npu()
+    a = (a.contiguous() if args.layout_a == "row" else a.permute(1, 0).contiguous()).npu()
+    b = (b.contiguous() if args.layout_b == "row" else b.permute(1, 0).contiguous()).npu()
     c = c.contiguous().npu()
     a_tensor = create_tla_tensor(a, args.layout_a)
     b_tensor = create_tla_tensor(b, args.layout_b)

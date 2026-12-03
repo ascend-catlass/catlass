@@ -79,7 +79,7 @@ def qli_scores(
     pages = block_table.origin_shape[1]
     max_blocks = pages * page_size
     sk_cols = (head_dim // MX_SCALE_GROUP_NUM + 1) // 2 * 2
-    k_tiles = (head_dim + 128 - 1) // 128
+    (head_dim + 128 - 1) // 128
 
     # --- On-chip buffers ---------------------------------------------------
     # L1/L0 tiles are single buffered: one MMAD is in flight at a time and the
@@ -150,21 +150,15 @@ def qli_scores(
     task_count = tiles_q * groups
 
     with tla.cube():
-        for cube_task in tla.range(
-            tla.arch.block_idx(), task_count, tla.arch.block_num()
-        ):
+        for cube_task in tla.range(tla.arch.block_idx(), task_count, tla.arch.block_num()):
             cube_qt = cube_task // groups
             cube_pg = cube_task % groups
             page_begin = cube_pg * per_group
             page_end = page_begin + per_group
             if page_end > pages:
                 page_end = pages
-            gm_q = tla.tile_view(
-                q, tla.make_shape(tile_m, head_dim), tla.make_coord(cube_qt, 0)
-            )
-            gm_sq = tla.tile_view(
-                sq, tla.make_shape(tile_m, sk_cols), tla.make_coord(cube_qt, 0)
-            )
+            gm_q = tla.tile_view(q, tla.make_shape(tile_m, head_dim), tla.make_coord(cube_qt, 0))
+            gm_sq = tla.tile_view(sq, tla.make_shape(tile_m, sk_cols), tla.make_coord(cube_qt, 0))
             l1_q_t = tla.make_tensor_like(l1_q, gm_q, tla.arch.zN)
             l1_sq_t = tla.make_tensor_like(l1_sq, gm_sq, tla.arch.zZMxScale)
             mutex_l1q.lock(pipe=tla.pipes.MTE2)
@@ -248,9 +242,7 @@ def qli_scores(
                     tla.copy(
                         raw_ub_t,
                         l0_c_t,
-                        tla.params.CopyL0C2DstParams(
-                            l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                        ),
+                        tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                     )
                     mutex_l0c.unlock(pipe=tla.pipes.FIX)
                     tla.cross_core_set_flag(ready_flags[slot], tla.pipes.FIX, aiv_id=0)
@@ -258,19 +250,13 @@ def qli_scores(
         tla.pipe_barrier(tla.pipes.ALL)
 
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         sub = tla.arch.sub_block_idx()
         # Both slots start free, matching the first two AIC waits.
         for prime_slot in (0, 1):
             tla.cross_core_set_flag(free_flags[prime_slot], tla.pipes.VECTOR, aiv_id=0)
             tla.cross_core_set_flag(free_flags[prime_slot], tla.pipes.VECTOR, aiv_id=1)
-        for vector_task in tla.range(
-            tla.arch.block_idx(), task_count, tla.arch.block_num()
-        ):
+        for vector_task in tla.range(tla.arch.block_idx(), task_count, tla.arch.block_num()):
             vector_qt = vector_task // groups
             vector_pg = vector_task % groups
             page_begin = vector_pg * per_group
@@ -307,9 +293,7 @@ def qli_scores(
             mutex_w.unlock(pipe=tla.pipes.MTE2)
             w_flat = tla.make_tensor(
                 w_ub,
-                tla.make_layout(
-                    tla.make_shape(tile_rows * query_heads), tla.make_stride(1)
-                ),
+                tla.make_layout(tla.make_shape(tile_rows * query_heads), tla.make_stride(1)),
             )
             # Hold the weight tile on VECTOR for the whole task: it is read
             # (broadcast) by every page of this task, so MTE2 must not reload
@@ -327,12 +311,8 @@ def qli_scores(
                 )
                 w_mask_f, _ = tla.update_mask(64, tla.Float32)
                 w_mask_b, _ = tla.update_mask(128, tla.BFloat16)
-                for w_chunk in tla.range_constexpr(
-                    0, (tile_rows * query_heads + 63) // 64, 1
-                ):
-                    wv_t = tla.tile_view(
-                        w_flat, tla.make_shape(64), tla.make_coord(w_chunk)
-                    )
+                for w_chunk in tla.range_constexpr(0, (tile_rows * query_heads + 63) // 64, 1):
+                    wv_t = tla.tile_view(w_flat, tla.make_shape(64), tla.make_coord(w_chunk))
                     wv = wv_t.load()
                     wv_bf = wv.to(tla.BFloat16, w_cast_rint, w_mask_f)
                     wv = wv_bf.to(tla.Float32, w_cast_wide, w_mask_b)
@@ -344,12 +324,8 @@ def qli_scores(
                     vector_page = page_begin + pair_i * 2 + slot
                     if vector_page >= page_end:
                         vector_page = page_end - 1
-                    tla.cross_core_wait_flag(
-                        ready_flags[slot], tla.pipes.VECTOR, aiv_id=0
-                    )
-                    tla.cross_core_wait_flag(
-                        ready_flags[slot], tla.pipes.VECTOR, aiv_id=1
-                    )
+                    tla.cross_core_wait_flag(ready_flags[slot], tla.pipes.VECTOR, aiv_id=0)
+                    tla.cross_core_wait_flag(ready_flags[slot], tla.pipes.VECTOR, aiv_id=1)
                     raw_aiv = tla.make_tensor(
                         raw_slots[slot],
                         tla.make_layout(
@@ -381,9 +357,7 @@ def qli_scores(
                             reg_slot=tla.params.RegSlot.ZERO,
                             round_mode=tla.params.RoundMode.CAST_NONE,
                         )
-                        pack_store = tla.params.NormalStoreParams(
-                            store_dist=tla.params.StoreDist.DIST_PACK_B32
-                        )
+                        pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
                         mask_f0, _ = tla.update_mask(64, tla.Float32)
                         mask_b0, _ = tla.update_mask(128, tla.BFloat16)
                         if (page_size + 63) // 64 == 2:
@@ -403,16 +377,12 @@ def qli_scores(
                                         tla.make_shape(1),
                                         tla.make_coord(score_row * query_heads + head),
                                     ).load(
-                                        params=tla.params.NormalLoadParams(
-                                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                        )
+                                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                     )
                                     h0 = tla.tile_view(
                                         raw_aiv,
                                         tla.make_shape(1, 64),
-                                        tla.make_coord(
-                                            score_row * query_heads + head, 0
-                                        ),
+                                        tla.make_coord(score_row * query_heads + head, 0),
                                     )
                                     qk0 = h0.load()
                                     qk0_bf = qk0.to(tla.BFloat16, cast_rint, mask_f0)
@@ -428,9 +398,7 @@ def qli_scores(
                                     h1 = tla.tile_view(
                                         raw_aiv,
                                         tla.make_shape(1, 64),
-                                        tla.make_coord(
-                                            score_row * query_heads + head, 1
-                                        ),
+                                        tla.make_coord(score_row * query_heads + head, 1),
                                     )
                                     qk1 = h1.load()
                                     qk1_bf = qk1.to(tla.BFloat16, cast_rint, mask_f1)
@@ -470,16 +438,12 @@ def qli_scores(
                                         tla.make_shape(1),
                                         tla.make_coord(score_row * query_heads + head),
                                     ).load(
-                                        params=tla.params.NormalLoadParams(
-                                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                        )
+                                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                     )
                                     h0 = tla.tile_view(
                                         raw_aiv,
                                         tla.make_shape(1, 64),
-                                        tla.make_coord(
-                                            score_row * query_heads + head, 0
-                                        ),
+                                        tla.make_coord(score_row * query_heads + head, 0),
                                     )
                                     qk0 = h0.load()
                                     qk0_bf = qk0.to(tla.BFloat16, cast_rint, mask_f0)
@@ -504,16 +468,10 @@ def qli_scores(
                     mutex_score.unlock(pipe=tla.pipes.VECTOR)
                     # raw_ub[slot] is no longer read past this point: release
                     # the slot before the slower UB->GM copy of score_ub.
-                    tla.cross_core_set_flag(
-                        free_flags[slot], tla.pipes.VECTOR, aiv_id=0
-                    )
-                    tla.cross_core_set_flag(
-                        free_flags[slot], tla.pipes.VECTOR, aiv_id=1
-                    )
+                    tla.cross_core_set_flag(free_flags[slot], tla.pipes.VECTOR, aiv_id=0)
+                    tla.cross_core_set_flag(free_flags[slot], tla.pipes.VECTOR, aiv_id=1)
                     score_gm = tla.make_tensor(
-                        scores.ptr
-                        + aiv_row_start * max_blocks
-                        + vector_page * page_size,
+                        scores.ptr + aiv_row_start * max_blocks + vector_page * page_size,
                         tla.make_layout(
                             tla.make_shape(aiv_m, page_size),
                             tla.make_stride(max_blocks, 1),
@@ -592,9 +550,7 @@ def qli_topk(
 
     scores_ub_1 = tla.allocate(block_elems_1, tla.BFloat16, tla.AddressSpace.ub, 256)
     keys_ub_1 = tla.allocate(block_elems_1, tla.UInt16, tla.AddressSpace.ub, 256)
-    hist_ub_1 = tla.allocate(
-        n_blocks_1 * N_BINS + 64, tla.Int16, tla.AddressSpace.ub, 256
-    )
+    hist_ub_1 = tla.allocate(n_blocks_1 * N_BINS + 64, tla.Int16, tla.AddressSpace.ub, 256)
     shard_ub_1 = tla.allocate(N_BINS + 16, tla.Int32, tla.AddressSpace.ub, 256)
 
     flat_layout_1 = tla.make_layout(tla.make_shape(block_elems_1), tla.make_stride(1))
@@ -615,15 +571,11 @@ def qli_topk(
     n_blocks_2 = n_chunks_2 // block_chunks_2
 
     keys_ub_2 = tla.allocate(block_elems_2, tla.UInt16, tla.AddressSpace.ub, 256)
-    hist_ub_2 = tla.allocate(
-        n_blocks_2 * N_BINS + 64, tla.Int16, tla.AddressSpace.ub, 256
-    )
+    hist_ub_2 = tla.allocate(n_blocks_2 * N_BINS + 64, tla.Int16, tla.AddressSpace.ub, 256)
     cdf_ub_2 = tla.allocate(N_BINS + 16, tla.Int32, tla.AddressSpace.ub, 256)
     shard_ub_2 = tla.allocate(N_BINS + 16, tla.Int32, tla.AddressSpace.ub, 256)
 
-    keys_flat_2 = tla.make_tensor(
-        keys_ub_2, tla.make_layout(tla.make_shape(block_elems_2), tla.make_stride(1))
-    )
+    keys_flat_2 = tla.make_tensor(keys_ub_2, tla.make_layout(tla.make_shape(block_elems_2), tla.make_stride(1)))
     hist_t_2 = tla.make_tensor(
         hist_ub_2,
         tla.make_layout(tla.make_shape(n_blocks_2 * N_BINS + 64), tla.make_stride(1)),
@@ -656,9 +608,7 @@ def qli_topk(
     cdf_ub_3 = tla.allocate(N_BINS + 16, tla.Int32, tla.AddressSpace.ub, 256)
     hist_ub_3 = tla.allocate(2 * n_chunks_3 + 64, tla.Int16, tla.AddressSpace.ub, 256)
 
-    keys_flat_3 = tla.make_tensor(
-        keys_ub_3, tla.make_layout(tla.make_shape(block_elems_3), tla.make_stride(1))
-    )
+    keys_flat_3 = tla.make_tensor(keys_ub_3, tla.make_layout(tla.make_shape(block_elems_3), tla.make_stride(1)))
     cdf_t_3 = tla.make_tensor(
         cdf_ub_3,
         tla.make_layout(tla.make_shape(N_BINS + 16), tla.make_stride(1)),
@@ -714,32 +664,20 @@ def qli_topk(
         tla.recast_ptr(count_ub_4, dtype=tla.UInt16),
         tla.make_layout(tla.make_shape(8 * n_chunks_4 + 64), tla.make_stride(1)),
     )
-    partg_t_4 = tla.make_tensor(
-        part_ub_4, tla.make_layout(tla.make_shape(258), tla.make_stride(1))
-    )
+    partg_t_4 = tla.make_tensor(part_ub_4, tla.make_layout(tla.make_shape(258), tla.make_stride(1)))
     parte_t_4 = tla.make_tensor(
         tla.recast_ptr(part_ub_4 + 258, dtype=tla.Int32),
         tla.make_layout(tla.make_shape(258), tla.make_stride(1)),
     )
-    thr_i32_t_4 = tla.make_tensor(
-        thr_ub_4, tla.make_layout(tla.make_shape(8), tla.make_stride(1))
-    )
+    thr_i32_t_4 = tla.make_tensor(thr_ub_4, tla.make_layout(tla.make_shape(8), tla.make_stride(1)))
     thr_u16_t_4 = tla.make_tensor(
         tla.recast_ptr(thr_ub_4, dtype=tla.UInt16),
         tla.make_layout(tla.make_shape(16), tla.make_stride(1)),
     )
-    ekeys_flat_4 = tla.make_tensor(
-        ekeys_ub_4, tla.make_layout(tla.make_shape(block_elems_4), tla.make_stride(1))
-    )
-    escore_flat_4 = tla.make_tensor(
-        escore_ub_4, tla.make_layout(tla.make_shape(block_elems_4), tla.make_stride(1))
-    )
-    tmp_idx_t_4 = tla.make_tensor(
-        tmp_idx_ub_4, tla.make_layout(tla.make_shape(block_elems_4), tla.make_stride(1))
-    )
-    tmp_val_t_4 = tla.make_tensor(
-        tmp_val_ub_4, tla.make_layout(tla.make_shape(block_elems_4), tla.make_stride(1))
-    )
+    ekeys_flat_4 = tla.make_tensor(ekeys_ub_4, tla.make_layout(tla.make_shape(block_elems_4), tla.make_stride(1)))
+    escore_flat_4 = tla.make_tensor(escore_ub_4, tla.make_layout(tla.make_shape(block_elems_4), tla.make_stride(1)))
+    tmp_idx_t_4 = tla.make_tensor(tmp_idx_ub_4, tla.make_layout(tla.make_shape(block_elems_4), tla.make_stride(1)))
+    tmp_val_t_4 = tla.make_tensor(tmp_val_ub_4, tla.make_layout(tla.make_shape(block_elems_4), tla.make_stride(1)))
     idx_stage_t_4 = tla.make_tensor(
         idx_stage_ub_4,
         tla.make_layout(tla.make_shape(topk + PAD_4), tla.make_stride(1)),
@@ -753,9 +691,7 @@ def qli_topk(
     plan_per_4 = (n_chunks_4 + plan_threads_4 - 1) // plan_threads_4
 
     scal_ub_f = tla.allocate(16, tla.Int32, tla.AddressSpace.ub, 256)
-    scal_t_f = tla.make_tensor(
-        scal_ub_f, tla.make_layout(tla.make_shape(16), tla.make_stride(1))
-    )
+    scal_t_f = tla.make_tensor(scal_ub_f, tla.make_layout(tla.make_shape(16), tla.make_stride(1)))
 
     with tla.vector():
         share_1 = tla.arch.block_num() // rows
@@ -772,7 +708,7 @@ def qli_topk(
         b_end_1 = b_begin_1 + per_shard_1
         if b_end_1 > n_blocks_1:
             b_end_1 = n_blocks_1
-        c_begin_1 = b_begin_1 * block_chunks_1
+        b_begin_1 * block_chunks_1
         c_end_1 = b_end_1 * block_chunks_1
         if c_end_1 > n_chunks_1:
             c_end_1 = n_chunks_1
@@ -788,9 +724,7 @@ def qli_topk(
         if tla.arch.block_idx() < rows * share_1:
             for blk_1 in tla.range(b_begin_1, b_end_1, 1):
                 tla.copy(
-                    tla.tile_view(
-                        scores_flat_1, tla.make_shape(block_elems_1), tla.make_coord(0)
-                    ),
+                    tla.tile_view(scores_flat_1, tla.make_shape(block_elems_1), tla.make_coord(0)),
                     tla.tile_view(
                         scores_row_1,
                         tla.make_shape(block_elems_1),
@@ -859,26 +793,14 @@ def qli_topk(
                             part=tla.RegPart.HIGH,
                         )
                         high_1 = tla.where(low_half_1, hb0_1, hb1_1)
-                        hist_lo_1 = tla.histograms(
-                            high_1, hist_lo_1, acc_lo_1, mask=all_u8_1
-                        )
-                        hist_hi_1 = tla.histograms(
-                            high_1, hist_hi_1, acc_hi_1, mask=all_u8_1
-                        )
-                    tla.tile_view(
-                        hist_t_1, tla.make_shape(128), tla.make_coord(blk_1 * 2)
-                    ).store(hist_lo_1)
-                    tla.tile_view(
-                        hist_t_1, tla.make_shape(128), tla.make_coord(blk_1 * 2 + 1)
-                    ).store(hist_hi_1)
+                        hist_lo_1 = tla.histograms(high_1, hist_lo_1, acc_lo_1, mask=all_u8_1)
+                        hist_hi_1 = tla.histograms(high_1, hist_hi_1, acc_hi_1, mask=all_u8_1)
+                    tla.tile_view(hist_t_1, tla.make_shape(128), tla.make_coord(blk_1 * 2)).store(hist_lo_1)
+                    tla.tile_view(hist_t_1, tla.make_shape(128), tla.make_coord(blk_1 * 2 + 1)).store(hist_hi_1)
                 tla.pipe_barrier(tla.pipes.ALL)
                 tla.copy(
-                    tla.tile_view(
-                        keys_row_1, tla.make_shape(block_elems_1), tla.make_coord(blk_1)
-                    ),
-                    tla.tile_view(
-                        keys_flat_1, tla.make_shape(block_elems_1), tla.make_coord(0)
-                    ),
+                    tla.tile_view(keys_row_1, tla.make_shape(block_elems_1), tla.make_coord(blk_1)),
+                    tla.tile_view(keys_flat_1, tla.make_shape(block_elems_1), tla.make_coord(0)),
                 )
                 tla.pipe_barrier(tla.pipes.ALL)
             with tla.vec.func(mode="simt", thread_block_dim=SIMT_THREADS):
@@ -916,7 +838,7 @@ def qli_topk(
         b_end_2 = b_begin_2 + per_shard_2
         if b_end_2 > n_blocks_2:
             b_end_2 = n_blocks_2
-        c_begin_2 = b_begin_2 * block_chunks_2
+        b_begin_2 * block_chunks_2
         c_end_2 = b_end_2 * block_chunks_2
         if c_end_2 > n_chunks_2:
             c_end_2 = n_chunks_2
@@ -933,9 +855,7 @@ def qli_topk(
                 tid_2, _, _ = tla.arch.thread_idx()
                 acc_2 = tla.Int32(0)
                 for sh_2 in tla.range(0, share_2, 1):
-                    acc_2 = (
-                        acc_2 + rpart_flat_2[(row_2 * MAX_SHARE + sh_2) * 512 + tid_2]
-                    )
+                    acc_2 = acc_2 + rpart_flat_2[(row_2 * MAX_SHARE + sh_2) * 512 + tid_2]
                 cdf_t_2[tid_2] = acc_2
                 tla.arch.sync_threads()
                 if tid_2 == 0:
@@ -962,12 +882,8 @@ def qli_topk(
             tla.pipe_barrier(tla.pipes.ALL)
             for blk_2 in tla.range(b_begin_2, b_end_2, 1):
                 tla.copy(
-                    tla.tile_view(
-                        keys_flat_2, tla.make_shape(block_elems_2), tla.make_coord(0)
-                    ),
-                    tla.tile_view(
-                        keys_row_2, tla.make_shape(block_elems_2), tla.make_coord(blk_2)
-                    ),
+                    tla.tile_view(keys_flat_2, tla.make_shape(block_elems_2), tla.make_coord(0)),
+                    tla.tile_view(keys_row_2, tla.make_shape(block_elems_2), tla.make_coord(blk_2)),
                 )
                 tla.pipe_barrier(tla.pipes.ALL)
                 with tla.vec.func(mode="simd"):
@@ -984,11 +900,7 @@ def qli_topk(
                         cdf_u16_t_2,
                         tla.make_shape(1),
                         tla.make_coord((N_BINS + 1) * 2),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B16
-                        )
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B16))
                     hb_low_2 = tla.pack(h_scalar_2, part=tla.RegPart.LOW)
                     hb_high_2 = tla.pack(h_scalar_2, part=tla.RegPart.HIGH)
                     hb_2 = tla.where(low_half_2, hb_low_2, hb_high_2)
@@ -1018,18 +930,10 @@ def qli_topk(
                         lb1_2 = tla.pack(k1_2.bitcast(tla.Int16), part=tla.RegPart.HIGH)
                         low_2 = tla.where(low_half_2, lb0_2, lb1_2)
                         match_2 = tla.cmp(high_2, hb_2, "eq")
-                        hist_lo_2 = tla.histograms(
-                            low_2, hist_lo_2, acc_lo_2, mask=match_2
-                        )
-                        hist_hi_2 = tla.histograms(
-                            low_2, hist_hi_2, acc_hi_2, mask=match_2
-                        )
-                    tla.tile_view(
-                        hist_t_2, tla.make_shape(128), tla.make_coord(blk_2 * 2)
-                    ).store(hist_lo_2)
-                    tla.tile_view(
-                        hist_t_2, tla.make_shape(128), tla.make_coord(blk_2 * 2 + 1)
-                    ).store(hist_hi_2)
+                        hist_lo_2 = tla.histograms(low_2, hist_lo_2, acc_lo_2, mask=match_2)
+                        hist_hi_2 = tla.histograms(low_2, hist_hi_2, acc_hi_2, mask=match_2)
+                    tla.tile_view(hist_t_2, tla.make_shape(128), tla.make_coord(blk_2 * 2)).store(hist_lo_2)
+                    tla.tile_view(hist_t_2, tla.make_shape(128), tla.make_coord(blk_2 * 2 + 1)).store(hist_hi_2)
                 tla.pipe_barrier(tla.pipes.ALL)
             with tla.vec.func(mode="simt", thread_block_dim=SIMT_THREADS):
                 tid2_2, _, _ = tla.arch.thread_idx()
@@ -1087,12 +991,7 @@ def qli_topk(
                 tid_3, _, _ = tla.arch.thread_idx()
                 acc_3 = tla.Int32(0)
                 for sh_3 in tla.range(0, share_3, 1):
-                    acc_3 = (
-                        acc_3
-                        + rpart_flat_3[
-                            (row_3 * MAX_SHARE + sh_3) * 512 + N_BINS + tid_3
-                        ]
-                    )
+                    acc_3 = acc_3 + rpart_flat_3[(row_3 * MAX_SHARE + sh_3) * 512 + N_BINS + tid_3]
                 cdf_t_3[tid_3] = acc_3
                 tla.arch.sync_threads()
                 if tid_3 == 0:
@@ -1114,30 +1013,20 @@ def qli_topk(
             tla.pipe_barrier(tla.pipes.ALL)
             for blk_3 in tla.range(b_begin_3, b_end_3, 1):
                 tla.copy(
-                    tla.tile_view(
-                        keys_flat_3, tla.make_shape(block_elems_3), tla.make_coord(0)
-                    ),
-                    tla.tile_view(
-                        keys_row_3, tla.make_shape(block_elems_3), tla.make_coord(blk_3)
-                    ),
+                    tla.tile_view(keys_flat_3, tla.make_shape(block_elems_3), tla.make_coord(0)),
+                    tla.tile_view(keys_row_3, tla.make_shape(block_elems_3), tla.make_coord(blk_3)),
                 )
                 tla.pipe_barrier(tla.pipes.ALL)
                 with tla.vec.func(mode="simd"):
                     all_i16_3 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Int16)
-                    first_i16_3 = tla.params.NormalStoreParams(
-                        store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B16
-                    )
+                    first_i16_3 = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_FIRST_ELEMENT_B16)
                     one_3 = tla.full(1, tla.Int16)
                     zero_3 = tla.full(0, tla.Int16)
                     thr_reg_3 = tla.tile_view(
                         cdf_u16_t_3,
                         tla.make_shape(1),
                         tla.make_coord((N_BINS + 4) * 2),
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B16
-                        )
-                    )
+                    ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B16))
                     for ch_3 in tla.range(0, block_chunks_3, 1):
                         k_3 = tla.tile_view(
                             keys_flat_3,
@@ -1146,12 +1035,8 @@ def qli_topk(
                         ).load()
                         gt_3 = tla.cmp(k_3, thr_reg_3, "gt")
                         eq_3 = tla.cmp(k_3, thr_reg_3, "eq")
-                        gcnt_3 = tla.where(gt_3, one_3, zero_3).reduce(
-                            tla.ReductionOp.ADD, mask=all_i16_3
-                        )
-                        ecnt_3 = tla.where(eq_3, one_3, zero_3).reduce(
-                            tla.ReductionOp.ADD, mask=all_i16_3
-                        )
+                        gcnt_3 = tla.where(gt_3, one_3, zero_3).reduce(tla.ReductionOp.ADD, mask=all_i16_3)
+                        ecnt_3 = tla.where(eq_3, one_3, zero_3).reduce(tla.ReductionOp.ADD, mask=all_i16_3)
                         slot_3 = blk_3 * block_chunks_3 + ch_3
                         tla.tile_view(
                             hist_t_3,
@@ -1167,12 +1052,8 @@ def qli_topk(
             with tla.vec.func(mode="simt", thread_block_dim=SIMT_THREADS):
                 tid2_3, _, _ = tla.arch.thread_idx()
                 for ch2_3 in tla.range(c_begin_3 + tid2_3, c_end_3, SIMT_THREADS):
-                    cpart_flat_3[row_3 * 2 * n_chunks_3 + gt_slot_3 + ch2_3] = hist_t_3[
-                        gt_slot_3 + ch2_3
-                    ]
-                    cpart_flat_3[row_3 * 2 * n_chunks_3 + eq_slot_3 + ch2_3] = hist_t_3[
-                        eq_slot_3 + ch2_3
-                    ]
+                    cpart_flat_3[row_3 * 2 * n_chunks_3 + gt_slot_3 + ch2_3] = hist_t_3[gt_slot_3 + ch2_3]
+                    cpart_flat_3[row_3 * 2 * n_chunks_3 + eq_slot_3 + ch2_3] = hist_t_3[eq_slot_3 + ch2_3]
         tla.pipe_barrier(tla.pipes.ALL)
         # Third hand-off: per-chunk gt/eq counts and their shard partials are
         # complete, so the emit stage can compute the global prefix.
@@ -1196,9 +1077,7 @@ def qli_topk(
                 tla.make_layout(tla.make_shape(N_SCAL), tla.make_stride(1)),
             )
             tla.copy(
-                tla.tile_view(
-                    cbuf_t_4, tla.make_shape(2 * n_chunks_4), tla.make_coord(0)
-                ),
+                tla.tile_view(cbuf_t_4, tla.make_shape(2 * n_chunks_4), tla.make_coord(0)),
                 tla.make_tensor(
                     cpart.ptr + row_4 * 2 * n_chunks_4,
                     tla.make_layout(tla.make_shape(2 * n_chunks_4), tla.make_stride(1)),
@@ -1261,13 +1140,9 @@ def qli_topk(
                 pad_i32_4 = tla.full(-1, tla.Int32)
                 pad_bf_4 = tla.full(-128, tla.Int16).bitcast(tla.BFloat16)
                 for fp_4 in tla.range_constexpr(0, (topk + 63) // 64, 1):
-                    tla.tile_view(
-                        idx_stage_t_4, tla.make_shape(64), tla.make_coord(fp_4)
-                    ).store(pad_i32_4)
+                    tla.tile_view(idx_stage_t_4, tla.make_shape(64), tla.make_coord(fp_4)).store(pad_i32_4)
                 for fq_4 in tla.range_constexpr(0, (topk + 127) // 128, 1):
-                    tla.tile_view(
-                        val_stage_t_4, tla.make_shape(128), tla.make_coord(fq_4)
-                    ).store(pad_bf_4)
+                    tla.tile_view(val_stage_t_4, tla.make_shape(128), tla.make_coord(fq_4)).store(pad_bf_4)
             tla.pipe_barrier(tla.pipes.ALL)
             if vis_4 <= topk:
                 with tla.vec.func(mode="simt", thread_block_dim=SIMT_THREADS):
@@ -1304,20 +1179,14 @@ def qli_topk(
                     )
                     tla.pipe_barrier(tla.pipes.ALL)
                     with tla.vec.func(mode="simd"):
-                        thr16_4 = tla.tile_view(
-                            thr_u16_t_4, tla.make_shape(1), tla.make_coord(0)
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B16
-                            )
+                        thr16_4 = tla.tile_view(thr_u16_t_4, tla.make_shape(1), tla.make_coord(0)).load(
+                            params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B16)
                         )
                         lane16_4 = tla.arange(dtype=tla.Int16)
                         lane_f16_4 = lane16_4.bitcast(tla.Float16)
                         fill255_4 = tla.full(255, tla.Int16)
                         low_u8_4 = tla.create_mask(pattern=tla.mask.H, dtype=tla.UInt8)
-                        all_u8_4 = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.UInt8
-                        )
+                        all_u8_4 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.UInt8)
                         acc_bin0_4 = tla.params.HistogramsParams(
                             mode=tla.params.HistogramsBinType.BIN0,
                             type=tla.params.HistogramsType.ACCUMULATE,
@@ -1328,11 +1197,7 @@ def qli_topk(
                                 cnt_u16_t_4,
                                 tla.make_shape(1),
                                 tla.make_coord((quo_slot_4 + gch_4) * 2),
-                            ).load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B16
-                                )
-                            )
+                            ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B16))
                             kreg_4 = tla.tile_view(
                                 ekeys_flat_4,
                                 tla.make_shape(CHUNK),
@@ -1364,20 +1229,12 @@ def qli_topk(
                             ).bitcast(tla.UInt16)
                             take16_4 = tla.bitwise_or(
                                 gt16_4,
-                                tla.bitwise_and(
-                                    eq16_4, tla.cmp(rank16_4, quota16_4, "le")
-                                ),
+                                tla.bitwise_and(eq16_4, tla.cmp(rank16_4, quota16_4, "le")),
                             )
-                            tla.tile_view(
-                                tmp_val_t_4, tla.make_shape(128), tla.make_coord(ch_4)
-                            ).store(
-                                tla.squeeze(
-                                    sreg_4.bitcast(tla.Float16), take16_4
-                                ).bitcast(tla.BFloat16)
+                            tla.tile_view(tmp_val_t_4, tla.make_shape(128), tla.make_coord(ch_4)).store(
+                                tla.squeeze(sreg_4.bitcast(tla.Float16), take16_4).bitcast(tla.BFloat16)
                             )
-                            tla.tile_view(
-                                tmp_idx_t_4, tla.make_shape(128), tla.make_coord(ch_4)
-                            ).store(
+                            tla.tile_view(tmp_idx_t_4, tla.make_shape(128), tla.make_coord(ch_4)).store(
                                 tla.squeeze(lane_f16_4, take16_4).bitcast(tla.Int16)
                             )
 
@@ -1390,12 +1247,8 @@ def qli_topk(
                             cpos_4 = cnt_t_4[off_slot_4 + gch2_4]
                             gbase2_4 = idx_offset_4 + gch2_4 * CHUNK
                             for i0_4 in tla.range(0, ccnt_4, 1):
-                                idx_stage_t_4[cpos_4 + i0_4] = gbase2_4 + tmp_idx_t_4[
-                                    tc_4 * CHUNK + i0_4
-                                ].to(tla.Int32)
-                                val_stage_t_4[cpos_4 + i0_4] = tmp_val_t_4[
-                                    tc_4 * CHUNK + i0_4
-                                ]
+                                idx_stage_t_4[cpos_4 + i0_4] = gbase2_4 + tmp_idx_t_4[tc_4 * CHUNK + i0_4].to(tla.Int32)
+                                val_stage_t_4[cpos_4 + i0_4] = tmp_val_t_4[tc_4 * CHUNK + i0_4]
                     tla.pipe_barrier(tla.pipes.ALL)
             tla.pipe_barrier(tla.pipes.ALL)
             out_idx_row_4 = tla.make_tensor(
@@ -1410,21 +1263,13 @@ def qli_topk(
             val_full_4 = (topk // 16) * 16
             if idx_full_4 > 0:
                 tla.copy(
-                    tla.tile_view(
-                        out_idx_row_4, tla.make_shape(idx_full_4), tla.make_coord(0)
-                    ),
-                    tla.tile_view(
-                        idx_stage_t_4, tla.make_shape(idx_full_4), tla.make_coord(0)
-                    ),
+                    tla.tile_view(out_idx_row_4, tla.make_shape(idx_full_4), tla.make_coord(0)),
+                    tla.tile_view(idx_stage_t_4, tla.make_shape(idx_full_4), tla.make_coord(0)),
                 )
             if val_full_4 > 0:
                 tla.copy(
-                    tla.tile_view(
-                        out_val_row_4, tla.make_shape(val_full_4), tla.make_coord(0)
-                    ),
-                    tla.tile_view(
-                        val_stage_t_4, tla.make_shape(val_full_4), tla.make_coord(0)
-                    ),
+                    tla.tile_view(out_val_row_4, tla.make_shape(val_full_4), tla.make_coord(0)),
+                    tla.tile_view(val_stage_t_4, tla.make_shape(val_full_4), tla.make_coord(0)),
                 )
             if idx_full_4 < topk or val_full_4 < topk:
                 with tla.vec.func(mode="simt", thread_block_dim=SIMT_THREADS):

@@ -162,9 +162,7 @@ def nll_loss_kernel(
                             ),
                             mask=mask,
                         )
-                    sum_b = tla.full(
-                        acc.reduce(tla.ReductionOp.ADD, mask=mask), dtype=tla.Float32
-                    )
+                    sum_b = tla.full(acc.reduce(tla.ReductionOp.ADD, mask=mask), dtype=tla.Float32)
                     if tla.const_expr(TAIL != 0):
                         xc_tail = tla.tile_view(
                             ub_x,
@@ -186,9 +184,7 @@ def nll_loss_kernel(
                     loss = tla.neg(tla.full(gm_x[r, gm_t[r]], dtype=tla.Float32))
 
                 if tla.const_expr(HAS_WEIGHT == 1):
-                    loss = tla.mul(
-                        loss, tla.full(gm_w[gm_t[r]], dtype=tla.Float32), mask=mask
-                    )
+                    loss = tla.mul(loss, tla.full(gm_w[gm_t[r]], dtype=tla.Float32), mask=mask)
 
                 ub_loss.store(loss.reduce(tla.ReductionOp.MAX, mask=mask))
             loss_mutex.unlock(pipe=tla.pipes.VECTOR)
@@ -303,11 +299,7 @@ def _prepare_target(target, c, ignore_index):
     if torch.any(invalid):
         raise ValueError("target values must be in [0, C) or equal ignore_index")
     has_ignored = bool((~valid).any().item())
-    t_safe = (
-        torch.where(valid, t_valid, torch.zeros_like(t_valid))
-        if has_ignored
-        else t_valid
-    )
+    t_safe = torch.where(valid, t_valid, torch.zeros_like(t_valid)) if has_ignored else t_valid
 
     if len(_TARGET_SAFE) >= _MAX_TARGET_SAFE:
         _TARGET_SAFE.clear()
@@ -353,9 +345,7 @@ def _resolve_launcher(artifact):
 
         executor = artifact._get_executor()
         module = executor.jit_module
-        if getattr(module, "uses_scalar_print", False) or getattr(
-            module, "uses_tensor_print", False
-        ):
+        if getattr(module, "uses_scalar_print", False) or getattr(module, "uses_tensor_print", False):
             return None
         return (
             execution_mod,
@@ -384,10 +374,7 @@ def _make_launcher(artifact, tensors, block_num, stream):
     try:
         global _LAUNCH_ACCEPTS_PRINT
         if _LAUNCH_ACCEPTS_PRINT is None:
-            _LAUNCH_ACCEPTS_PRINT = (
-                "uses_scalar_print"
-                in inspect.signature(execution_mod.launch_kernel).parameters
-            )
+            _LAUNCH_ACCEPTS_PRINT = "uses_scalar_print" in inspect.signature(execution_mod.launch_kernel).parameters
     except Exception:
         return None
     kwargs = {
@@ -474,14 +461,8 @@ def run(x, target, weight=None, ignore_index=-100, reduction="mean", from_logits
             return loss.sum() if not last["has_ignored"] else loss[last["valid"]].sum()
         if reduction == "mean":
             if not last["has_weight"]:
-                return (
-                    loss.mean()
-                    if not last["has_ignored"]
-                    else loss[last["valid"]].mean()
-                )
-            numerator = (
-                loss.sum() if not last["has_ignored"] else loss[last["valid"]].sum()
-            )
+                return loss.mean() if not last["has_ignored"] else loss[last["valid"]].mean()
+            numerator = loss.sum() if not last["has_ignored"] else loss[last["valid"]].sum()
             target_weights = (
                 last["weight"][last["t_safe"]]
                 if not last["has_ignored"]
@@ -665,7 +646,7 @@ def run(x, target, weight=None, ignore_index=-100, reduction="mean", from_logits
 
 if __name__ == "__main__":
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
     import torch.nn.functional as F
 
     torch.npu.set_device(0)
@@ -688,9 +669,7 @@ if __name__ == "__main__":
     # Repeated calls exercise _LAST_RUN and _FAST_RUNS with the same buffers.
     y_again = run(logits, target, from_logits=True)
     y_sum = run(logits, target, from_logits=True, reduction="sum")
-    ref_sum = F.cross_entropy(
-        logits.cpu(), target.cpu(), ignore_index=-100, reduction="sum"
-    )
+    ref_sum = F.cross_entropy(logits.cpu(), target.cpu(), ignore_index=-100, reduction="sum")
     y_cached = run(logits, target, from_logits=True)
     torch.npu.synchronize()
     check_error(
@@ -717,9 +696,7 @@ if __name__ == "__main__":
     x_view.copy_(torch.randn_like(x_view))
     w_half.copy_(torch.randn_like(w_half))
     y_updated = run(x_view, target, weight=w_half, from_logits=True)
-    ref_updated = F.cross_entropy(
-        x_view.cpu(), target.cpu(), weight=w_half.float().cpu()
-    )
+    ref_updated = F.cross_entropy(x_view.cpu(), target.cpu(), weight=w_half.float().cpu())
     torch.npu.synchronize()
     check_error("source-update initial err", abs(y.item() - ref.item()), 2e-5)
     check_error(
@@ -735,9 +712,7 @@ if __name__ == "__main__":
 
     w = torch.randn(c, dtype=torch.float32, device="npu")
     y = run(logits, target, weight=w, from_logits=True, reduction="sum")
-    ref = F.cross_entropy(
-        logits.cpu(), target.cpu(), weight=w.cpu(), ignore_index=-100, reduction="sum"
-    )
+    ref = F.cross_entropy(logits.cpu(), target.cpu(), weight=w.cpu(), ignore_index=-100, reduction="sum")
     check_error("cross_entropy weighted sum err", abs(y.item() - ref.item()), 1e-3)
 
     y = run(logits, target, weight=w, from_logits=True)
@@ -745,9 +720,7 @@ if __name__ == "__main__":
     check_error("cross_entropy weighted mean err", abs(y.item() - ref.item()), 2e-5)
 
     y = run(logits, target, from_logits=True, reduction="none")
-    ref = F.cross_entropy(
-        logits.cpu(), target.cpu(), ignore_index=-100, reduction="none"
-    )
+    ref = F.cross_entropy(logits.cpu(), target.cpu(), ignore_index=-100, reduction="none")
     check_error(
         "cross_entropy none err",
         (y.cpu() - ref).abs().max().item(),

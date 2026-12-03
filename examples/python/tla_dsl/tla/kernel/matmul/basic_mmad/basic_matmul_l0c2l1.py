@@ -13,16 +13,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
+import catlass.tla as tla  # noqa: E402
 
 M_DIM = 50
 N_DIM = 60
@@ -133,9 +131,7 @@ def basic_matmul_l0c2l1(
         tla.set_flag(l0_loaded)
         tla.wait_flag(l0_loaded)
 
-        l0c_e = tla.make_tensor_like(
-            l0c_ptr, l0c_c, tla.arch.L0Clayout
-        )  # two-mmad out shapes are same
+        l0c_e = tla.make_tensor_like(l0c_ptr, l0c_c, tla.arch.L0Clayout)  # two-mmad out shapes are same
         tla.mmad(l0c_e, l0a_c, l0b_d, init_c=True)
         tla.set_flag(mmad_done)
         tla.wait_flag(mmad_done)
@@ -166,7 +162,7 @@ def prepare_npu(buf, layout: str):
 
 def run(args: argparse.Namespace) -> int:
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     from helpers import (
         create_tla_tensor,

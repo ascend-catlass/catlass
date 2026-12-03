@@ -123,11 +123,7 @@ def prepare_metadata_kernel(
                     if has_residual:
                         residual = cmp_residual_k[batch]
                     visible = (
-                        seqused_k[batch] * cmp_ratio
-                        + residual
-                        - seqused_q[batch]
-                        + row_in_batch
-                        + one
+                        seqused_k[batch] * cmp_ratio + residual - seqused_q[batch] + row_in_batch + one
                     ) // cmp_ratio
                     if visible < zero:
                         visible = zero
@@ -219,9 +215,7 @@ def pack_candidates_kernel(
     threads = 256
     k_u32 = tla.make_tensor(
         tla.recast_ptr(k_flat.ptr, dtype=tla.Int32),
-        tla.make_layout(
-            tla.make_shape(k_flat.origin_shape[0] // 4), tla.make_stride(1)
-        ),
+        tla.make_layout(tla.make_shape(k_flat.origin_shape[0] // 4), tla.make_stride(1)),
     )
     dk_u32 = tla.make_tensor(
         tla.recast_ptr(descale_k_flat.ptr, dtype=tla.Int32),
@@ -274,13 +268,9 @@ def pack_candidates_kernel(
                     page_offset = logical % page_size
                     physical_page = block_table[batch, logical_page]
                     record = page_offset // TOKEN_BLOCK
-                    record_start = (
-                        physical_page * records_per_page + record
-                    ) * RECORD_BYTES
+                    record_start = (physical_page * records_per_page + record) * RECORD_BYTES
                     source = record_start + tail * PACKED_DIM
-                    scale_source = (
-                        record_start + PACKED_DIM * TOKEN_BLOCK + tail * SCALE_GROUPS
-                    )
+                    scale_source = record_start + PACKED_DIM * TOKEN_BLOCK + tail * SCALE_GROUPS
                 else:
                     physical = cu_seqlens_k[batch] + logical
                     source = physical * PACKED_DIM
@@ -291,11 +281,7 @@ def pack_candidates_kernel(
                 source_word = source // 4
                 for word in tla.range_constexpr(0, PACKED_DIM // 4, 1):
                     token_k_u32[destination_word + word] = k_u32[source_word + word]
-                token_scale_u32[flat_token] = (
-                    dk_u32[scale_source // 4]
-                    if not is_paged
-                    else k_u32[scale_source // 4]
-                )
+                token_scale_u32[flat_token] = dk_u32[scale_source // 4] if not is_paged else k_u32[scale_source // 4]
 
         tla.pipe_barrier(tla.pipes.ALL)
 
@@ -313,7 +299,6 @@ def qk_kernel(
 ) -> None:
     """Odd-row QK; explicit mutexes own L1, L0 and L0C staging lifetimes."""
     zero = 0
-    one = 1
     tiles_per_row = tokens_per_row // BN
     total_tasks = rows * tiles_per_row
     dtype_a = q_pack.ptr.dtype
@@ -364,12 +349,8 @@ def qk_kernel(
                 )
 
                 n_valid = gm_b.origin_shape[1]
-                t_l1a = tla.make_tensor(
-                    l1a, tla.make_layout_with_tag((BM, BK), dtype_a, tla.arch.zN)
-                )
-                t_l1b = tla.make_tensor(
-                    l1b, tla.make_layout_with_tag((BK, n_valid), dtype_b, tla.arch.nZ)
-                )
+                t_l1a = tla.make_tensor(l1a, tla.make_layout_with_tag((BM, BK), dtype_a, tla.arch.zN))
+                t_l1b = tla.make_tensor(l1b, tla.make_layout_with_tag((BK, n_valid), dtype_b, tla.arch.nZ))
                 t_l1sa = tla.make_tensor_like(l1sa, gm_sa, tla.arch.zZMxScale)
                 t_l1sb = tla.make_tensor_like(l1sb, gm_sb, tla.arch.nNMxScale)
                 t_l0a = tla.make_tensor_like(l0a, t_l1a, tla.arch.zN)
@@ -452,8 +433,7 @@ def qk2_kernel(
         ),
     )
     q_row1_ptr = tla.recast_ptr(
-        tla.recast_ptr(q_pack.ptr, dtype=tla.UInt8)
-        + (pair_base + 1) * Q_HEADS * PACKED_DIM,
+        tla.recast_ptr(q_pack.ptr, dtype=tla.UInt8) + (pair_base + 1) * Q_HEADS * PACKED_DIM,
         dtype=tla.Float4E2M1,
     )
     q_row1 = tla.make_tensor(
@@ -650,8 +630,7 @@ def qk2_stream_kernel(
         ),
     )
     q_row1_ptr = tla.recast_ptr(
-        tla.recast_ptr(q_pack.ptr, dtype=tla.UInt8)
-        + (pair_base + 1) * Q_HEADS * PACKED_DIM,
+        tla.recast_ptr(q_pack.ptr, dtype=tla.UInt8) + (pair_base + 1) * Q_HEADS * PACKED_DIM,
         dtype=tla.Float4E2M1,
     )
     q_row1 = tla.make_tensor(
@@ -864,8 +843,7 @@ def reduce_topk_kernel(
                     acc = summed.to(tla.BFloat16).to(tla.Float32)
                 scores[score_token] = acc.to(tla.BFloat16)
                 sort_tokens[score_token] = (
-                    block_ids[row, score_token // TOKEN_BLOCK] * TOKEN_BLOCK
-                    + score_token % TOKEN_BLOCK
+                    block_ids[row, score_token // TOKEN_BLOCK] * TOKEN_BLOCK + score_token % TOKEN_BLOCK
                 )
 
             neg_inf = tla.Float32(float("-inf"))
@@ -962,9 +940,7 @@ def reduce_chunk_topk_kernel(
         with tla.vec.func(mode="simt", thread_block_dim=lanes):
             tid, _, _ = tla.arch.thread_idx()
             thread_count, _, _ = tla.arch.thread_block_dim()
-            for task in tla.range(
-                tla.arch.block_idx(), total_tasks, tla.arch.block_num()
-            ):
+            for task in tla.range(tla.arch.block_idx(), total_tasks, tla.arch.block_num()):
                 row = task // chunk_count
                 chunk = task % chunk_count
                 chunk_start = chunk * chunk_size
@@ -981,22 +957,13 @@ def reduce_chunk_topk_kernel(
                             relu = qk_f32
                             if relu < tla.Float32(0.0):
                                 relu = tla.Float32(0.0)
-                            acc = (
-                                (acc + relu * weight_f32)
-                                .to(tla.BFloat16)
-                                .to(tla.Float32)
-                            )
+                            acc = (acc + relu * weight_f32).to(tla.BFloat16).to(tla.Float32)
                         reduction_bits = acc.to(tla.BFloat16).bitcast(tla.Int16)
                         reduction_order = reduction_bits.to(tla.Int32)
                         if reduction_bits < tla.Int16(0):
                             reduction_order = tla.Int32(-32768) - reduction_order
-                        reduction_token = (
-                            block_ids[row, token // TOKEN_BLOCK] * TOKEN_BLOCK
-                            + token % TOKEN_BLOCK
-                        )
-                        sort_keys[local_token] = (reduction_order << 16) | (
-                            tla.Int32(65535) - reduction_token
-                        )
+                        reduction_token = block_ids[row, token // TOKEN_BLOCK] * TOKEN_BLOCK + token % TOKEN_BLOCK
+                        sort_keys[local_token] = (reduction_order << 16) | (tla.Int32(65535) - reduction_token)
                     else:
                         sort_keys[local_token] = padding_key
                 tla.arch.sync_threads()
@@ -1098,9 +1065,7 @@ def merge_topk_kernel(
                     for load_pos in tla.range(tid, chunk_size, thread_count):
                         work_keys[load_pos] = keys[left_base + load_pos]
                         reverse_pos = chunk_size - one - load_pos
-                        work_keys[chunk_size + load_pos] = keys[
-                            right_base + reverse_pos
-                        ]
+                        work_keys[chunk_size + load_pos] = keys[right_base + reverse_pos]
                     tla.arch.sync_threads()
 
                     for step in tla.range_constexpr(0, log_chunk + 1, 1):
@@ -1135,9 +1100,7 @@ def merge_topk_kernel(
                 if token != tla.Int32(65535):
                     indices_out[row * topk + rank] = token + row_offset
                     if write_values:
-                        values_out[row * topk + rank] = tla.Int16(score_bits).bitcast(
-                            tla.BFloat16
-                        )
+                        values_out[row * topk + rank] = tla.Int16(score_bits).bitcast(tla.BFloat16)
 
         tla.pipe_barrier(tla.pipes.ALL)
 
@@ -1180,9 +1143,7 @@ def merge_stage_topk_kernel(
         with tla.vec.func(mode="simt", thread_block_dim=lanes):
             tid, _, _ = tla.arch.thread_idx()
             thread_count, _, _ = tla.arch.thread_block_dim()
-            for task in tla.range(
-                tla.arch.block_idx(), total_tasks, tla.arch.block_num()
-            ):
+            for task in tla.range(tla.arch.block_idx(), total_tasks, tla.arch.block_num()):
                 row = task // pair_count
                 pair = task % pair_count
                 left_base = row * source_chunks * chunk_size + pair * merge_width
@@ -1190,9 +1151,7 @@ def merge_stage_topk_kernel(
                 for load_pos in tla.range(tid, chunk_size, thread_count):
                     work_keys[load_pos] = input_keys[left_base + load_pos]
                     reverse_pos = chunk_size - one - load_pos
-                    work_keys[chunk_size + load_pos] = input_keys[
-                        right_base + reverse_pos
-                    ]
+                    work_keys[chunk_size + load_pos] = input_keys[right_base + reverse_pos]
                 tla.arch.sync_threads()
 
                 for step in tla.range_constexpr(0, log_chunk + 1, 1):
@@ -1206,9 +1165,7 @@ def merge_stage_topk_kernel(
                             work_keys[partner] = key_a
                     tla.arch.sync_threads()
 
-                output_base = (
-                    row * pair_count * output_chunk_size + pair * output_chunk_size
-                )
+                output_base = row * pair_count * output_chunk_size + pair * output_chunk_size
                 for store_pos in tla.range(tid, output_chunk_size, thread_count):
                     keys[store_pos] = work_keys[store_pos]
                     output_keys[output_base + store_pos] = work_keys[store_pos]
@@ -1231,9 +1188,7 @@ def merge_stage_topk_kernel(
                         if token != tla.Int32(65535):
                             indices_out[row * topk + rank] = token + row_offset
                             if write_values:
-                                values_out[row * topk + rank] = tla.Int16(
-                                    score_bits
-                                ).bitcast(tla.BFloat16)
+                                values_out[row * topk + rank] = tla.Int16(score_bits).bitcast(tla.BFloat16)
 
         tla.pipe_barrier(tla.pipes.ALL)
 
@@ -1348,24 +1303,14 @@ def run(
         # Shape-stable scratch storage is reused to avoid allocator churn and
         # keeps cached descriptors/artifacts valid across calls.
         workspace = {
-            "token_k": torch.zeros(
-                (flat_tokens, PACKED_DIM), dtype=torch.uint8, device=device
-            ),
-            "token_scale": torch.zeros(
-                (flat_tokens, SCALE_GROUPS), dtype=torch.uint8, device=device
-            ),
-            "bitmap": torch.empty(
-                (rows, block_capacity), dtype=torch.int8, device=device
-            ),
-            "block_ids": torch.empty(
-                (rows, block_capacity), dtype=torch.int32, device=device
-            ),
+            "token_k": torch.zeros((flat_tokens, PACKED_DIM), dtype=torch.uint8, device=device),
+            "token_scale": torch.zeros((flat_tokens, SCALE_GROUPS), dtype=torch.uint8, device=device),
+            "bitmap": torch.empty((rows, block_capacity), dtype=torch.int8, device=device),
+            "block_ids": torch.empty((rows, block_capacity), dtype=torch.int32, device=device),
             "block_count": torch.empty((rows,), dtype=torch.int32, device=device),
             "token_count": torch.empty((rows,), dtype=torch.int32, device=device),
             "visible": torch.empty((rows,), dtype=torch.int32, device=device),
-            "qk": torch.empty(
-                (rows * Q_HEADS, max_tokens), dtype=torch.float32, device=device
-            ),
+            "qk": torch.empty((rows * Q_HEADS, max_tokens), dtype=torch.float32, device=device),
             "dummy_i32": torch.zeros((1,), dtype=torch.int32, device=device),
             "dummy_bt": torch.zeros((1, 1), dtype=torch.int32, device=device),
             "dummy_off": torch.zeros((1, 1), dtype=torch.int32, device=device),
@@ -1432,9 +1377,7 @@ def run(
         }
         workspace["static_descriptors"] = cached
     descale_k_flat = (
-        descale_k.reshape(-1)
-        if descale_k is not None
-        else torch.zeros((4,), dtype=torch.uint8, device=device)
+        descale_k.reshape(-1) if descale_k is not None else torch.zeros((4,), dtype=torch.uint8, device=device)
     )
     k_flat = k.reshape(-1)
 
@@ -1502,12 +1445,8 @@ def run(
     ]
     prep = _PREP_CACHE.get(prep_key)
     if prep is None:
-        metadata = tla.compile(
-            prepare_metadata_kernel, *metadata_args, options="--npu-arch 3510"
-        )
-        pack = tla.compile(
-            pack_candidates_kernel, *pack_args, options="--npu-arch 3510"
-        )
+        metadata = tla.compile(prepare_metadata_kernel, *metadata_args, options="--npu-arch 3510")
+        pack = tla.compile(pack_candidates_kernel, *pack_args, options="--npu-arch 3510")
         prep = (metadata, pack)
         _PREP_CACHE[prep_key] = prep
 
@@ -1547,9 +1486,7 @@ def run(
         qk_artifact = _QK_CACHE.get(qk_key)
         qk_compile_args = qk_row_tensors(0) + [1, max_tokens]
         if qk_artifact is None:
-            qk_artifact = tla.compile(
-                qk_kernel, *qk_compile_args, options="--npu-arch 3510"
-            )
+            qk_artifact = tla.compile(qk_kernel, *qk_compile_args, options="--npu-arch 3510")
             _QK_CACHE[qk_key] = qk_artifact
 
     q_pack_descriptor = _tensor(
@@ -1639,15 +1576,9 @@ def run(
         merge_log_capacity = topk_capacity.bit_length() - 1
         chunk_buffers = _CHUNK_CACHE.get((rows, sort_size, device_index))
         if chunk_buffers is None:
-            chunk_keys = torch.empty(
-                (rows * sort_size,), dtype=torch.int32, device=device
-            )
-            merge_keys_a = torch.empty(
-                (rows * sort_size,), dtype=torch.int32, device=device
-            )
-            merge_keys_b = torch.empty(
-                (rows * sort_size,), dtype=torch.int32, device=device
-            )
+            chunk_keys = torch.empty((rows * sort_size,), dtype=torch.int32, device=device)
+            merge_keys_a = torch.empty((rows * sort_size,), dtype=torch.int32, device=device)
+            merge_keys_b = torch.empty((rows * sort_size,), dtype=torch.int32, device=device)
             chunk_buffers = {
                 "keys": chunk_keys,
                 "key_descriptor": _tensor(chunk_keys, tla.arch.RowMajor),
@@ -1671,9 +1602,7 @@ def run(
         # Expose merge-tree levels only where extra AIV parallelism amortizes
         # the additional launches; launch-bound shapes use the serial kernel.
         use_parallel_merge = small_tree or (
-            (chunk_count <= 4 and rows <= 5)
-            or (chunk_count >= 8 and rows <= 4)
-            or (chunk_count >= 8 and rows == 8)
+            (chunk_count <= 4 and rows <= 5) or (chunk_count >= 8 and rows <= 4) or (chunk_count >= 8 and rows == 8)
         )
         merge_arg_lists = []
         merge_block_nums = []
@@ -1690,9 +1619,7 @@ def run(
                 merge_arg_lists.append(
                     [
                         source_key_descriptor,
-                        chunk_buffers[
-                            "merge_keys_{}_descriptor".format(destination_suffix)
-                        ],
+                        chunk_buffers["merge_keys_{}_descriptor".format(destination_suffix)],
                         offset_descriptor,
                         indices_descriptor,
                         values_descriptor,
@@ -1708,9 +1635,7 @@ def run(
                     ]
                 )
                 merge_block_nums.append(rows * (source_chunks // 2))
-                source_key_descriptor = chunk_buffers[
-                    "merge_keys_{}_descriptor".format(destination_suffix)
-                ]
+                source_key_descriptor = chunk_buffers["merge_keys_{}_descriptor".format(destination_suffix)]
                 source_chunks //= 2
                 stage += 1
                 if small_tree:
@@ -1781,9 +1706,7 @@ def run(
             write_values,
         ]
         if topk_artifacts is None:
-            topk_artifacts = tla.compile(
-                reduce_topk_kernel, *topk_tensors, options="--npu-arch 3510"
-            )
+            topk_artifacts = tla.compile(reduce_topk_kernel, *topk_tensors, options="--npu-arch 3510")
             _TOPK_CACHE[topk_key] = topk_artifacts
         topk_artifact = topk_artifacts
     metadata, pack = prep

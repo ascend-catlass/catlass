@@ -75,9 +75,7 @@ _ATOMIC_ADD = tla.params.CopyUbToGmParams(atomic_mode=tla.params.AtomicMode.ADD)
 
 
 def _ub(ptr, count):
-    return tla.make_tensor(
-        ptr, tla.make_layout(tla.make_shape(count), tla.make_stride(1))
-    )
+    return tla.make_tensor(ptr, tla.make_layout(tla.make_shape(count), tla.make_stride(1)))
 
 
 def _row_tensor(base_tensor, offset, length):
@@ -124,9 +122,7 @@ def _load_f32_f16(x_tile, sub):
 def _load_f32(x_tile, sub, is_f16):
     """取第 sub 个 64-lane f32 子寄存器（f16 输入按 2x 展宽，组内顺序无关）。"""
     if is_f16:
-        reg = tla.tile_view(
-            x_tile, tla.make_shape(128), tla.make_coord(sub // 2)
-        ).load()
+        reg = tla.tile_view(x_tile, tla.make_shape(128), tla.make_coord(sub // 2)).load()
         slot = tla.params.RegSlot.ZERO if sub % 2 == 0 else tla.params.RegSlot.ONE
         return reg.to(
             tla.Float32,
@@ -188,14 +184,10 @@ def _emit_keys(
             k = tla.where(m_ge, k, trash)
         k = tla.where(m_le, k, trash)
         if valid_v is not None:
-            lane = tla.arange(
-                base=(group_index * 4 + sub) * 64, order="increase", dtype=tla.Int32
-            )
+            lane = tla.arange(base=(group_index * 4 + sub) * 64, order="increase", dtype=tla.Int32)
             k = tla.where(tla.cmp(lane, valid_v, mode="lt"), k, trash)
         k8 = k.to(tla.Int8, _CAST_INT8)
-        tla.tile_view(
-            ub_keys, tla.make_shape(64), tla.make_coord(group_index * 4 + sub)
-        ).store(k8, _PACK4)
+        tla.tile_view(ub_keys, tla.make_shape(64), tla.make_coord(group_index * 4 + sub)).store(k8, _PACK4)
 
 
 def _hist_groups(ub_keys, ngroups):
@@ -203,9 +195,7 @@ def _hist_groups(ub_keys, ngroups):
     hist_lo = tla.full(0, dtype=tla.Int16)
     hist_hi = tla.full(0, dtype=tla.Int16)
     for g in tla.range(ngroups):
-        keys = tla.tile_view(
-            ub_keys, tla.make_shape(GROUP_ELE), tla.make_coord(g)
-        ).load()
+        keys = tla.tile_view(ub_keys, tla.make_shape(GROUP_ELE), tla.make_coord(g)).load()
         hist_lo = tla.histograms(keys, hist_lo, _HIST_BIN0)
         hist_hi = tla.histograms(keys, hist_hi, _HIST_BIN1)
     return hist_lo, hist_hi
@@ -220,9 +210,7 @@ def _store_h16(hist_lo, hist_hi, ub_h16):
 def _acc_from_h16(ub_h16, ub_acc):
     """UB 上的 i16 直方图 → `DIST_UNPACK_B16` 零扩展成 i32 → 累加到 UB 累加器。"""
     for i in range(4):
-        reg16 = tla.tile_view(ub_h16, tla.make_shape(64), tla.make_coord(i)).load(
-            _UNPACK16
-        )
+        reg16 = tla.tile_view(ub_h16, tla.make_shape(64), tla.make_coord(i)).load(_UNPACK16)
         wide = reg16.bitcast(tla.Int32)
         acc_t = tla.tile_view(ub_acc, tla.make_shape(64), tla.make_coord(i))
         acc_t.store(tla.add(acc_t.load(), wide))
@@ -239,9 +227,7 @@ def _store_acc_f32(ub_acc, ub_out, nreg=4):
     """i32 计数 → f32 → UB 输出 tile（自然顺序）。"""
     for i in range(nreg):
         reg = tla.tile_view(ub_acc, tla.make_shape(64), tla.make_coord(i)).load()
-        tla.tile_view(ub_out, tla.make_shape(64), tla.make_coord(i)).store(
-            reg.to(tla.Float32, _CAST_RINT)
-        )
+        tla.tile_view(ub_out, tla.make_shape(64), tla.make_coord(i)).store(reg.to(tla.Float32, _CAST_RINT))
 
 
 def _cast_to_out(ub_acc, ub_out, nreg, dtype_out):
@@ -249,9 +235,7 @@ def _cast_to_out(ub_acc, ub_out, nreg, dtype_out):
     params = _CAST_OUTPUT_F16 if dtype_out is tla.Float16 else _CAST_OUTPUT
     for i in range(nreg):
         reg = tla.tile_view(ub_acc, tla.make_shape(64), tla.make_coord(i)).load()
-        tla.tile_view(ub_out, tla.make_shape(64), tla.make_coord(i)).store(
-            reg.to(dtype_out, params)
-        )
+        tla.tile_view(ub_out, tla.make_shape(64), tla.make_coord(i)).store(reg.to(dtype_out, params))
 
 
 @tla.kernel
@@ -358,9 +342,7 @@ def histc_hist(
                     hist_lo = tla.full(0, dtype=tla.Int16)
                     hist_hi = tla.full(0, dtype=tla.Int16)
                     for g in tla.range(ngroups):
-                        keys = tla.tile_view(
-                            ub_keys, tla.make_shape(group_ele), tla.make_coord(g)
-                        ).load()
+                        keys = tla.tile_view(ub_keys, tla.make_shape(group_ele), tla.make_coord(g)).load()
                         hist_lo = tla.histograms(keys, hist_lo, _HIST_BIN0)
                         hist_hi = tla.histograms(keys, hist_hi, _HIST_BIN1)
                     _store_h16(hist_lo, hist_hi, ub_h16)
@@ -405,9 +387,7 @@ def histc_tail(
         tla.allocate(group_ele, dtype_x, tla.AddressSpace.ub, 256),
         tla.make_layout(tla.make_shape(group_ele), tla.make_stride(1)),
     )
-    ub_keys = _ub(
-        tla.allocate(group_ele, tla.Int8, tla.AddressSpace.ub, 256), group_ele
-    )
+    ub_keys = _ub(tla.allocate(group_ele, tla.Int8, tla.AddressSpace.ub, 256), group_ele)
     ub_h16 = _ub(tla.allocate(256, tla.Int16, tla.AddressSpace.ub, 256), 256)
     ub_acc = _ub(tla.allocate(256, tla.Int32, tla.AddressSpace.ub, 256), 256)
     ub_out = _ub(tla.allocate(256, tla.Float32, tla.AddressSpace.ub, 256), 256)
@@ -419,15 +399,11 @@ def histc_tail(
         # staging 在宿主侧是 (1, 256) 的 2-D 张量，这里用 2-D 视图搬运
         gm2 = tla.make_tensor(
             gm_stage.ptr,
-            tla.make_layout(
-                tla.make_shape(1, group_ele), tla.make_stride(group_ele, 1)
-            ),
+            tla.make_layout(tla.make_shape(1, group_ele), tla.make_stride(group_ele, 1)),
         )
         ub2 = tla.make_tensor(
             ub_tail.ptr,
-            tla.make_layout(
-                tla.make_shape(1, group_ele), tla.make_stride(group_ele, 1)
-            ),
+            tla.make_layout(tla.make_shape(1, group_ele), tla.make_stride(group_ele, 1)),
         )
         mtx_stage.lock(pipe=tla.pipes.MTE2)
         tla.copy(ub2, gm2)
@@ -458,9 +434,7 @@ def histc_tail(
             with tla.vec.func(mode="simd"):
                 hist_lo = tla.full(0, dtype=tla.Int16)
                 hist_hi = tla.full(0, dtype=tla.Int16)
-                keys = tla.tile_view(
-                    ub_keys, tla.make_shape(group_ele), tla.make_coord(0)
-                ).load()
+                keys = tla.tile_view(ub_keys, tla.make_shape(group_ele), tla.make_coord(0)).load()
                 hist_lo = tla.histograms(keys, hist_lo, _HIST_BIN0)
                 hist_hi = tla.histograms(keys, hist_hi, _HIST_BIN1)
                 _store_h16(hist_lo, hist_hi, ub_h16)
@@ -520,12 +494,8 @@ def histc_range(gm_x: tla.Tensor, gm_pm: tla.Tensor) -> None:
             for i in range(tile_ele // 64):
                 tla.tile_view(ub_x, tla.make_shape(64), tla.make_coord(i)).store(seed_x)
             # 空核（无 tile）也要写出恒等值，避免 ub_pair 未初始化
-            tla.tile_view(ub_pair, tla.make_shape(64), tla.make_coord(0)).store(
-                tla.full(big, dtype=tla.Float32)
-            )
-            tla.tile_view(ub_pair, tla.make_shape(64), tla.make_coord(1)).store(
-                tla.full(-big, dtype=tla.Float32)
-            )
+            tla.tile_view(ub_pair, tla.make_shape(64), tla.make_coord(0)).store(tla.full(big, dtype=tla.Float32))
+            tla.tile_view(ub_pair, tla.make_shape(64), tla.make_coord(1)).store(tla.full(-big, dtype=tla.Float32))
         tla.pipe_barrier(tla.pipes.ALL)
         mtx_x.unlock(pipe=tla.pipes.VECTOR)
         for ti in tla.range(n_tiles):
@@ -550,18 +520,14 @@ def histc_range(gm_x: tla.Tensor, gm_pm: tla.Tensor) -> None:
                 acc_max = tla.full(-big, dtype=tla.Float32)
                 acc_min = tla.full(big, dtype=tla.Float32)
                 for g in tla.range(nregs):
-                    xr = tla.tile_view(
-                        ub_tile, tla.make_shape(64), tla.make_coord(g)
-                    ).load()
+                    xr = tla.tile_view(ub_tile, tla.make_shape(64), tla.make_coord(g)).load()
                     acc_max = tla.max(acc_max, xr)
                     acc_min = tla.min(acc_min, xr)
                 tla.tile_view(ub_pair, tla.make_shape(64), tla.make_coord(0)).store(
                     tla.full(
                         acc_min.reduce(
                             tla.ReductionOp.MIN,
-                            mask=tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            ),
+                            mask=tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32),
                         ),
                         dtype=tla.Float32,
                     )
@@ -570,9 +536,7 @@ def histc_range(gm_x: tla.Tensor, gm_pm: tla.Tensor) -> None:
                     tla.full(
                         acc_max.reduce(
                             tla.ReductionOp.MAX,
-                            mask=tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            ),
+                            mask=tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32),
                         ),
                         dtype=tla.Float32,
                     )
@@ -596,9 +560,7 @@ def _sum_rows(ub_blk, ub_acc, nrow, nsub):
     for j in range(nsub):
         acc = tla.full(0.0, dtype=tla.Float32)
         for r in range(nrow):
-            reg = tla.tile_view(
-                ub_blk, tla.make_shape(1, 64), tla.make_coord(r, j)
-            ).load()
+            reg = tla.tile_view(ub_blk, tla.make_shape(1, 64), tla.make_coord(r, j)).load()
             acc = tla.add(acc, reg)
         tla.tile_view(ub_acc, tla.make_shape(64), tla.make_coord(j)).store(acc)
 
@@ -699,9 +661,7 @@ def histc_reduce(
             with tla.vec.func(mode="simd"):
                 hist_lo = tla.full(0, dtype=tla.Int16)
                 hist_hi = tla.full(0, dtype=tla.Int16)
-                keys = tla.tile_view(
-                    ub_tkeys, tla.make_shape(ch), tla.make_coord(0)
-                ).load()
+                keys = tla.tile_view(ub_tkeys, tla.make_shape(ch), tla.make_coord(0)).load()
                 hist_lo = tla.histograms(keys, hist_lo, _HIST_BIN0)
                 hist_hi = tla.histograms(keys, hist_hi, _HIST_BIN1)
                 _store_h16(hist_lo, hist_hi, ub_th16)
@@ -977,9 +937,7 @@ def run(x, bins, min, max):
 
     if autorange:
         t_range = _buffer(("range", dev_index), (2,), torch.float32, x.device)
-        t_pm = _buffer(
-            ("pm", nblk, dev_index), (2, nblk * nblk), torch.float32, x.device
-        )
+        t_pm = _buffer(("pm", nblk, dev_index), (2, nblk * nblk), torch.float32, x.device)
         if is_f16:
             raise NotImplementedError("autorange 暂只支持 float32")
         art = _artifact("range", histc_range, [t_x, t_pm])
@@ -1002,9 +960,7 @@ def run(x, bins, min, max):
 
     if has_tail and not merged_tail:
         # 多趟窗口（bins > 255）或 n < 256：仍用独立尾核 + 宿主 staging
-        t_stage = _buffer(
-            ("tail_stage", is_f16, dev_index), (1, GROUP_ELE), x.dtype, x.device
-        )
+        t_stage = _buffer(("tail_stage", is_f16, dev_index), (1, GROUP_ELE), x.dtype, x.device)
         stage_host = _CACHED[("tail_stage", is_f16, dev_index)][0].view(-1)
         n_tail = n - n_main
         # 填充只需在「lo 或尾块长度变化」时做一次（热循环里同一 shape 可跳过）

@@ -18,22 +18,20 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-from dataclasses import dataclass
-import argparse
+from dataclasses import dataclass  # noqa: E402
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
-from catlass.params import NormalStoreParams, StoreDist
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
+from catlass.params import NormalStoreParams, StoreDist  # noqa: E402
 
-from helpers import (
+from helpers import (  # noqa: E402
     TilingParams,
     SwizzleParams,
 )
@@ -113,41 +111,21 @@ def tail_multi_core_splitk_mmad_kernel(
     reduce_v_mte3 = tla.flag("reduce_v_mte3", tla.pipes.VECTOR, tla.pipes.MTE3)
 
     # L1 ping-pong tiles for A (M×K) and B (K×N)
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
     # L0 ping-pong tiles inside Cube
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024
-    )
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024)
 
     # UB: split-K gather rows for tail-tile reduce.
     ub_reduce_ptr = tla.allocate(COMPUTE_LENGTH, dtype_w, tla.AddressSpace.ub, 256)
     if tla.const_expr(dtype_gm_c != tla.Float32):
-        ub_cast_ptr = tla.allocate(
-            _tail_splitk.chunk_elems, dtype_gm_c, tla.AddressSpace.ub, 256
-        )
+        ub_cast_ptr = tla.allocate(_tail_splitk.chunk_elems, dtype_gm_c, tla.AddressSpace.ub, 256)
 
     # Narrowing cast to GM C: f16 uses floor rounding, bf16 uses round-to-nearest.
     if tla.const_expr(dtype_gm_c != tla.Float32):
@@ -205,10 +183,7 @@ def tail_multi_core_splitk_mmad_kernel(
             # Remap loop index: normal tiles first, then tail tiles per split-K slice.
             actual = loop_idx
             if _tail_splitk.normal_block_num > 0:
-                if (
-                    loop_idx == _tail_splitk.normal_block_num - bdim + bid
-                    and bid < tail_cores
-                ):
+                if loop_idx == _tail_splitk.normal_block_num - bdim + bid and bid < tail_cores:
                     actual = _tail_splitk.normal_block_num + bid
                 elif loop_idx >= _tail_splitk.normal_block_num:
                     actual = _tail_splitk.normal_block_num - bdim + bid
@@ -225,12 +200,9 @@ def tail_multi_core_splitk_mmad_kernel(
             if is_tail == 1:
                 base_block = (
                     _tail_splitk.normal_block_num
-                    + (inner - _tail_splitk.normal_block_num)
-                    // _tail_splitk.splitk_factor
+                    + (inner - _tail_splitk.normal_block_num) // _tail_splitk.splitk_factor
                 )
-                slice_in_group = (
-                    inner - _tail_splitk.normal_block_num
-                ) % _tail_splitk.splitk_factor
+                slice_in_group = (inner - _tail_splitk.normal_block_num) % _tail_splitk.splitk_factor
                 k_start = slice_in_group * quot + rem
                 slice_tiles = quot
                 if slice_in_group < rem:
@@ -241,44 +213,28 @@ def tail_multi_core_splitk_mmad_kernel(
             # _swizzle.SWIZZLE_DIRECTION is host-set before compile (0=Zn when m>n, else Nz).
             if tla.const_expr(_swizzle.SWIZZLE_DIRECTION == 0):
                 # Zn: bands along M, serpentine N
-                tile_block_loop = (
-                    grid_m + _swizzle.SWIZZLE_OFFSET - 1
-                ) // _swizzle.SWIZZLE_OFFSET
+                tile_block_loop = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
                 tile_block_idx = base_block // (_swizzle.SWIZZLE_OFFSET * grid_n)
                 in_tile = base_block % (_swizzle.SWIZZLE_OFFSET * grid_n)
-                n_row = (
-                    last_n_row
-                    if tile_block_idx == tile_block_loop - 1
-                    else _swizzle.SWIZZLE_OFFSET
-                )
+                n_row = last_n_row if tile_block_idx == tile_block_loop - 1 else _swizzle.SWIZZLE_OFFSET
                 block_row = tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_row
                 block_col = in_tile // n_row
                 odd = tile_block_idx % 2
                 block_col = block_col + odd * (grid_n - 1 - 2 * block_col)
             else:
                 # Nz: bands along N, serpentine M
-                tile_block_loop = (
-                    grid_n + _swizzle.SWIZZLE_OFFSET - 1
-                ) // _swizzle.SWIZZLE_OFFSET
+                tile_block_loop = (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
                 tile_block_idx = base_block // (_swizzle.SWIZZLE_OFFSET * grid_m)
                 in_tile = base_block % (_swizzle.SWIZZLE_OFFSET * grid_m)
-                n_col = (
-                    last_n_col
-                    if tile_block_idx == tile_block_loop - 1
-                    else _swizzle.SWIZZLE_OFFSET
-                )
+                n_col = last_n_col if tile_block_idx == tile_block_loop - 1 else _swizzle.SWIZZLE_OFFSET
                 block_row = in_tile // n_col
                 block_col = tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_col
                 odd = tile_block_idx % 2
                 block_row = block_row + odd * (grid_m - 1 - 2 * block_row)
 
             # GM views for this M×N tile.
-            gm_a_by_core = tla.tile_view(
-                gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0)
-            )
-            gm_b_by_core = tla.tile_view(
-                gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col)
-            )
+            gm_a_by_core = tla.tile_view(gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0))
+            gm_b_by_core = tla.tile_view(gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col))
             gm_c_by_core = tla.tile_view(
                 gm_c,
                 tla.make_shape(_tiling.l1_tm, _tiling.l1_tn),
@@ -292,9 +248,7 @@ def tail_multi_core_splitk_mmad_kernel(
             )
             gm_w_by_tile = tla.tile_view(
                 gm_w_by_core,
-                tla.make_shape(
-                    gm_c_by_core.origin_shape[0], gm_c_by_core.origin_shape[1]
-                ),
+                tla.make_shape(gm_c_by_core.origin_shape[0], gm_c_by_core.origin_shape[1]),
                 tla.make_coord(c0, c0),
             )
 
@@ -315,12 +269,8 @@ def tail_multi_core_splitk_mmad_kernel(
                     tla.make_coord(k_l1, c0),
                 )
 
-                l1_a = tla.make_tensor_like(
-                    l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1
-                )
-                l1_b = tla.make_tensor_like(
-                    l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1
-                )
+                l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1)
+                l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1)
 
                 # L1 A: wait for free buffer, GM→L1, release load-done flag.
                 if l1_buf_idx == c0:
@@ -359,12 +309,8 @@ def tail_multi_core_splitk_mmad_kernel(
                         tla.make_coord(k_l0, c0),
                     )
 
-                    l0_a = tla.make_tensor_like(
-                        l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0
-                    )
-                    l0_b = tla.make_tensor_like(
-                        l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0
-                    )
+                    l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0)
+                    l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0)
 
                     if k_l0 == 0:
                         if l1_buf_idx == c0:
@@ -401,11 +347,7 @@ def tail_multi_core_splitk_mmad_kernel(
                     tla.set_flag(l0_ab_data_ready)
                     tla.wait_flag(l0_ab_data_ready)
 
-                    unit_flag = (
-                        0b11
-                        if (k_local == slice_tiles - 1) and (k_l0 == k_l0_count - 1)
-                        else 0b10
-                    )
+                    unit_flag = 0b11 if (k_local == slice_tiles - 1) and (k_l0 == k_l0_count - 1) else 0b10
                     init_c = True if k_local == 0 and k_l0 == 0 else False
                     tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag)
 
@@ -466,42 +408,26 @@ def tail_multi_core_splitk_mmad_kernel(
 
         do_reduce = 1 if aic_id < tail_limit else 0
         if do_reduce == 1:
-            start_core = (
-                aic_id // _tail_splitk.splitk_factor
-            ) * _tail_splitk.splitk_factor
-            base_mn = (
-                _tail_splitk.normal_block_num + start_core // _tail_splitk.splitk_factor
-            )
+            start_core = (aic_id // _tail_splitk.splitk_factor) * _tail_splitk.splitk_factor
+            base_mn = _tail_splitk.normal_block_num + start_core // _tail_splitk.splitk_factor
             labor_core_num = _tail_splitk.splitk_factor * SUB_BLOCK_NUM
             loop_start = aiv_id - start_core * SUB_BLOCK_NUM
 
             # Swizzle for the tail M×N tile (same Zn/Nz as cube path).
             if tla.const_expr(_swizzle.SWIZZLE_DIRECTION == 0):
-                tile_block_loop = (
-                    grid_m + _swizzle.SWIZZLE_OFFSET - 1
-                ) // _swizzle.SWIZZLE_OFFSET
+                tile_block_loop = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
                 tile_block_idx = base_mn // (_swizzle.SWIZZLE_OFFSET * grid_n)
                 in_tile = base_mn % (_swizzle.SWIZZLE_OFFSET * grid_n)
-                n_row = (
-                    last_n_row
-                    if tile_block_idx == tile_block_loop - 1
-                    else _swizzle.SWIZZLE_OFFSET
-                )
+                n_row = last_n_row if tile_block_idx == tile_block_loop - 1 else _swizzle.SWIZZLE_OFFSET
                 block_row = tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_row
                 block_col = in_tile // n_row
                 odd = tile_block_idx % 2
                 block_col = block_col + odd * (grid_n - 1 - 2 * block_col)
             else:
-                tile_block_loop = (
-                    grid_n + _swizzle.SWIZZLE_OFFSET - 1
-                ) // _swizzle.SWIZZLE_OFFSET
+                tile_block_loop = (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
                 tile_block_idx = base_mn // (_swizzle.SWIZZLE_OFFSET * grid_m)
                 in_tile = base_mn % (_swizzle.SWIZZLE_OFFSET * grid_m)
-                n_col = (
-                    last_n_col
-                    if tile_block_idx == tile_block_loop - 1
-                    else _swizzle.SWIZZLE_OFFSET
-                )
+                n_col = last_n_col if tile_block_idx == tile_block_loop - 1 else _swizzle.SWIZZLE_OFFSET
                 block_row = in_tile // n_col
                 block_col = tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_col
                 odd = tile_block_idx % 2
@@ -529,15 +455,11 @@ def tail_multi_core_splitk_mmad_kernel(
 
             ub_reduce_acc = tla.make_tensor(
                 ub_reduce_ptr,
-                tla.make_layout(
-                    tla.make_shape(_tail_splitk.chunk_elems), tla.make_stride(1)
-                ),
+                tla.make_layout(tla.make_shape(_tail_splitk.chunk_elems), tla.make_stride(1)),
             )
 
             tla.set_flag(reduce_mte3_mte2)
-            loops_num = (
-                m_act + _tail_splitk.tile_per_core - 1
-            ) // _tail_splitk.tile_per_core
+            loops_num = (m_act + _tail_splitk.tile_per_core - 1) // _tail_splitk.tile_per_core
             chunk_range = tla.range(loop_start, loops_num, labor_core_num)
             for loop_idx in chunk_range:
                 row_off = loop_idx * _tail_splitk.tile_per_core
@@ -556,9 +478,7 @@ def tail_multi_core_splitk_mmad_kernel(
                     origin_shape=tla.make_shape(tiles_actual, n_act),
                 )
                 ub_ws_row_layout = tla.make_layout(
-                    tla.make_shape(
-                        _tail_splitk.tile_per_core, _tail_splitk.ub_row_stride
-                    ),
+                    tla.make_shape(_tail_splitk.tile_per_core, _tail_splitk.ub_row_stride),
                     tla.make_stride(_tail_splitk.ub_row_stride, 1),
                     origin_shape=tla.make_shape(tiles_actual, n_act),
                 )
@@ -579,9 +499,7 @@ def tail_multi_core_splitk_mmad_kernel(
                 ub_ws_gather = tla.make_tensor(
                     ub_reduce_ptr,
                     tla.make_layout(
-                        tla.make_shape(
-                            _tail_splitk.splitk_factor, _tail_splitk.chunk_elems
-                        ),
+                        tla.make_shape(_tail_splitk.splitk_factor, _tail_splitk.chunk_elems),
                         tla.make_stride(_tail_splitk.chunk_elems, 1),
                     ),
                 )
@@ -608,22 +526,14 @@ def tail_multi_core_splitk_mmad_kernel(
                             reduce_acc_chunk.store(
                                 reduce_acc_chunk.load() + reduce_src_chunk.load(),
                             )
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                        )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
                     if tla.const_expr(dtype_gm_c != tla.Float32):
                         # f32→f16/bf16 cast leaves values in low-16 of each B32 slot;
                         # DIST_PACK_B32 packs those halves densely (replaces deinterleave).
-                        cast_mask = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
-                        store_mask = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=dtype_gm_c
-                        )
-                        pack_store = NormalStoreParams(
-                            store_dist=StoreDist.DIST_PACK_B32
-                        )
+                        cast_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                        store_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=dtype_gm_c)
+                        pack_store = NormalStoreParams(store_dist=StoreDist.DIST_PACK_B32)
                         ub_out_1d = tla.make_tensor(
                             ub_cast_ptr,
                             tla.make_layout(
@@ -661,14 +571,11 @@ def tail_multi_core_splitk_mmad_kernel(
                 l1_tn_i64 = tla.as_numeric(_tiling.l1_tn).to(tla.Int64)
                 gm_out_ptr = (
                     c_base_ptr
-                    + (block_row.to(tla.Int64) * l1_tm_i64 + row_off.to(tla.Int64))
-                    * n.to(tla.Int64)
+                    + (block_row.to(tla.Int64) * l1_tm_i64 + row_off.to(tla.Int64)) * n.to(tla.Int64)
                     + block_col.to(tla.Int64) * l1_tn_i64
                 )
                 ub_row_layout = tla.make_layout(
-                    tla.make_shape(
-                        _tail_splitk.tile_per_core, _tail_splitk.ub_row_stride
-                    ),
+                    tla.make_shape(_tail_splitk.tile_per_core, _tail_splitk.ub_row_stride),
                     tla.make_stride(_tail_splitk.ub_row_stride, 1),
                     origin_shape=tla.make_shape(tiles_actual, n_act),
                 )
@@ -713,9 +620,7 @@ def compute_tail_scheduler(
 
     # Tail tile row-chunk size, UB stride, and vector loop count per AIV.
     labor = factor * 2
-    tile_len_align = (
-        (tiling_params.l1_tn + ELE_NUM_ALIGN - 1) // ELE_NUM_ALIGN
-    ) * ELE_NUM_ALIGN
+    tile_len_align = ((tiling_params.l1_tn + ELE_NUM_ALIGN - 1) // ELE_NUM_ALIGN) * ELE_NUM_ALIGN
     tile_per_core_max = (COMPUTE_LENGTH // labor) // tile_len_align
     if tile_per_core_max == 0:
         tile_per_core_max = 1
@@ -732,10 +637,7 @@ def compute_tail_scheduler(
         tpc -= 1
         chunk = tpc * ub_stride
     if factor * chunk > COMPUTE_LENGTH:
-        raise ValueError(
-            f"tail reduce UB overflow: factor={factor} chunk={chunk} "
-            f"compute_length={COMPUTE_LENGTH}"
-        )
+        raise ValueError(f"tail reduce UB overflow: factor={factor} chunk={chunk} compute_length={COMPUTE_LENGTH}")
 
     return TailSplitKParams(
         normal_block_num=n_num,
@@ -789,9 +691,7 @@ def run(args: argparse.Namespace) -> int:
 
     # Prepare tail splitk arguments
     block_num = get_block_num(args.block_num, args.device, kind="cube")
-    _tail_splitk_params = compute_tail_scheduler(
-        args.m, args.n, args.k, _tiling_params, block_num
-    )
+    _tail_splitk_params = compute_tail_scheduler(args.m, args.n, args.k, _tiling_params, block_num)
 
     a = torch.rand(args.m, args.k, dtype=dtype_a, device="cpu") * 10.0 - 5.0
     b = torch.rand(args.k, args.n, dtype=dtype_b, device="cpu") * 10.0 - 5.0
@@ -803,12 +703,8 @@ def run(args: argparse.Namespace) -> int:
     ws_rows, ws_cols = workspace_shape(_tiling_params, block_num)
     w = torch.zeros(ws_rows, ws_cols, dtype=torch.float32, device="cpu")
 
-    a = (
-        a.contiguous() if args.layout_a == "row" else a.permute(1, 0).contiguous()
-    ).npu()
-    b = (
-        b.contiguous() if args.layout_b == "row" else b.permute(1, 0).contiguous()
-    ).npu()
+    a = (a.contiguous() if args.layout_a == "row" else a.permute(1, 0).contiguous()).npu()
+    b = (b.contiguous() if args.layout_b == "row" else b.permute(1, 0).contiguous()).npu()
     c = c.contiguous().npu()
     w = w.contiguous().npu()
     a_tensor = create_tla_tensor(a, args.layout_a)

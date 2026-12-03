@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import catlass.tla as tla
 
-from ffn.config import ACT_GELU, ACT_RAW, ACT_SILU, ACT_SWIGLU, ACT_SWIGLU_DUAL
+from ffn.config import ACT_RAW, ACT_SILU, ACT_SWIGLU, ACT_SWIGLU_DUAL
 from ffn.gm_l1 import gm_l1_abs, gm_l1_abs_1d, gm_l1_tile
 from ffn.stages.epi_apply import (
     epi_apply_swiglu_dual_vl_1d,
@@ -226,9 +226,7 @@ def swiglu_b_cpp_eligible(
     tk = int(l1_tk_step)
     n_cols = int(n_cols)
     if tn < 32 or tn % 32 != 0:
-        raise ValueError(
-            f"SwiGLU single requires 32-aligned tile N (CPP); got l1_tn={tn}"
-        )
+        raise ValueError(f"SwiGLU single requires 32-aligned tile N (CPP); got l1_tn={tn}")
     half = tn // 2
     if half % _NZ_C0_F16 != 0:
         raise ValueError(f"SwiGLU single half-N must be C0-aligned; half={half}")
@@ -324,11 +322,7 @@ def stage_up_l0c2ub_silu(
     _fp = "upl0c" if FLAG_TAG == 0 else "upl0cB"
     _dual_phase = tla.const_expr(ACT == ACT_RAW or ACT == ACT_SWIGLU_DUAL)
     # RAW float FixPipe: C0=8; act paths: fp16 C0=16 (CPP need16Align).
-    _fixpipe_align = (
-        _FIXPIPE_DST_ALIGN_F32
-        if tla.const_expr(ACT == ACT_RAW)
-        else _FIXPIPE_DST_ALIGN_F16
-    )
+    _fixpipe_align = _FIXPIPE_DST_ALIGN_F32 if tla.const_expr(ACT == ACT_RAW) else _FIXPIPE_DST_ALIGN_F16
 
     m = gm_a.origin_shape[0]
     n = gm_b.origin_shape[1]
@@ -337,12 +331,8 @@ def stage_up_l0c2ub_silu(
     # ``kL1_ = Min(K, kL1)`` for MTE2 quantum. Buffers keep published ``l1_tk``.
     # Host ``work_l1_tk`` is that Min; SWIGLU_K backs it when work field is 0.
     _pub_l1_tk = _tiling.l1_tk
-    _work_l1_tk = (
-        _tiling.work_l1_tk if tla.const_expr(_tiling.work_l1_tk > 0) else _pub_l1_tk
-    )
-    if tla.const_expr(
-        _tiling.work_l1_tk == 0 and SWIGLU_K > 0 and SWIGLU_K < _pub_l1_tk
-    ):
+    _work_l1_tk = _tiling.work_l1_tk if tla.const_expr(_tiling.work_l1_tk > 0) else _pub_l1_tk
+    if tla.const_expr(_tiling.work_l1_tk == 0 and SWIGLU_K > 0 and SWIGLU_K < _pub_l1_tk):
         _work_l1_tk = SWIGLU_K
     # Bake SwiGLU mask. CPP RegSwigluSingleB16 always UpdateMask (plt).
     # Do NOT bake ALL from full-tile l1_tn//2: N-rem half_raw may still be
@@ -359,19 +349,11 @@ def stage_up_l0c2ub_silu(
     # only uses l1BufId 0/1 (A+B under one ID); IDs 2/3 are credit-only.
     # Explicit ids: Up ~drain → Down reuses same HW events (CPP sequential
     # BlockMmad lifetimes).
-    l1_0_data_ready = tla.flag(
-        _fp + "_l1_0_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=0
-    )
-    l1_0_available = tla.flag(
-        _fp + "_l1_0_available", tla.pipes.MTE1, tla.pipes.MTE2, id=0
-    )
+    l1_0_data_ready = tla.flag(_fp + "_l1_0_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=0)
+    l1_0_available = tla.flag(_fp + "_l1_0_available", tla.pipes.MTE1, tla.pipes.MTE2, id=0)
     # Credit-only (CPP SECOND/THIRD); never Wait in the L1 loop.
-    l1_2_available = tla.flag(
-        _fp + "_l1_2_available", tla.pipes.MTE1, tla.pipes.MTE2, id=2
-    )
-    l1_3_available = tla.flag(
-        _fp + "_l1_3_available", tla.pipes.MTE1, tla.pipes.MTE2, id=3
-    )
+    l1_2_available = tla.flag(_fp + "_l1_2_available", tla.pipes.MTE1, tla.pipes.MTE2, id=2)
+    l1_3_available = tla.flag(_fp + "_l1_3_available", tla.pipes.MTE1, tla.pipes.MTE2, id=3)
     if tla.const_expr(_dual_phase):
         # Single-buffer loop: alias slot-1 → slot-0. ID 1 still primed in ctor
         # via a distinct SoftFlag (CPP always Sets FIRST_FLAG).
@@ -379,48 +361,28 @@ def stage_up_l0c2ub_silu(
         l1_1_available = l1_0_available
         l1_1_ctor = tla.flag(_fp + "_l1_1_ctor", tla.pipes.MTE1, tla.pipes.MTE2, id=1)
     else:
-        l1_1_data_ready = tla.flag(
-            _fp + "_l1_1_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=1
-        )
-        l1_1_available = tla.flag(
-            _fp + "_l1_1_available", tla.pipes.MTE1, tla.pipes.MTE2, id=1
-        )
+        l1_1_data_ready = tla.flag(_fp + "_l1_1_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=1)
+        l1_1_available = tla.flag(_fp + "_l1_1_available", tla.pipes.MTE1, tla.pipes.MTE2, id=1)
         l1_1_ctor = l1_1_available
-    l0_0_available = tla.flag(
-        _fp + "_l0_0_available", tla.pipes.CUBE, tla.pipes.MTE1, id=6
-    )
-    l0_0_data_ready = tla.flag(
-        _fp + "_l0_0_data_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=6
-    )
+    l0_0_available = tla.flag(_fp + "_l0_0_available", tla.pipes.CUBE, tla.pipes.MTE1, id=6)
+    l0_0_data_ready = tla.flag(_fp + "_l0_0_data_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=6)
     if tla.const_expr(_dual_phase):
         l0_1_available = l0_0_available
         l0_1_data_ready = l0_0_data_ready
         l0_1_ctor = tla.flag(_fp + "_l0_1_ctor", tla.pipes.CUBE, tla.pipes.MTE1, id=7)
     else:
-        l0_1_available = tla.flag(
-            _fp + "_l0_1_available", tla.pipes.CUBE, tla.pipes.MTE1, id=7
-        )
-        l0_1_data_ready = tla.flag(
-            _fp + "_l0_1_data_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=7
-        )
+        l0_1_available = tla.flag(_fp + "_l0_1_available", tla.pipes.CUBE, tla.pipes.MTE1, id=7)
+        l0_1_data_ready = tla.flag(_fp + "_l0_1_data_ready", tla.pipes.MTE1, tla.pipes.CUBE, id=7)
         l0_1_ctor = l0_1_available
     # CPP ctor always Sets FIX_M(0) and FIX_M(1) (even if dbL0C=1 at runtime).
     _l0c_db = tla.const_expr(_tiling.l0c_db > 1)
     _l0c_slot_elems = _tiling.l0_tm * _tiling.l0_tn
-    l0c0_data_ready = tla.flag(
-        _fp + "_l0c0_data_ready", tla.pipes.CUBE, tla.pipes.FIX, id=0
-    )
-    l0c0_available = tla.flag(
-        _fp + "_l0c0_available", tla.pipes.FIX, tla.pipes.CUBE, id=0
-    )
+    l0c0_data_ready = tla.flag(_fp + "_l0c0_data_ready", tla.pipes.CUBE, tla.pipes.FIX, id=0)
+    l0c0_available = tla.flag(_fp + "_l0c0_available", tla.pipes.FIX, tla.pipes.CUBE, id=0)
     # id=1 always allocated (ctor/dtor). Loop only toggles it when dbL0C=2;
     # when dbL0C=1 the loop stays on slot0 (CPP still primes FIX_M(1)).
-    l0c1_data_ready = tla.flag(
-        _fp + "_l0c1_data_ready", tla.pipes.CUBE, tla.pipes.FIX, id=1
-    )
-    l0c1_available = tla.flag(
-        _fp + "_l0c1_available", tla.pipes.FIX, tla.pipes.CUBE, id=1
-    )
+    l0c1_data_ready = tla.flag(_fp + "_l0c1_data_ready", tla.pipes.CUBE, tla.pipes.FIX, id=1)
+    l0c1_available = tla.flag(_fp + "_l0c1_available", tla.pipes.FIX, tla.pipes.CUBE, id=1)
     # Cube BT SoftFlags come from the kernel (shared Up↔Down; SoftFlag budget).
 
     # UB comes from caller (kernel allocates once). No allocate here —
@@ -431,26 +393,16 @@ def stage_up_l0c2ub_silu(
     _ub_pp_sf = tla.const_expr(use_out_pp)
 
     # ---- UB SoftFlags: CPP self-fences id=0; optional out-PP on 1/2 ----
-    mte3_v_fence = tla.flag(
-        _fp + "_mte3_v_fence", tla.pipes.MTE3, tla.pipes.VECTOR, id=0
-    )
-    ub_out0_data_ready = tla.flag(
-        _fp + "_ub_out0_data_ready", tla.pipes.VECTOR, tla.pipes.MTE3, id=0
-    )
+    mte3_v_fence = tla.flag(_fp + "_mte3_v_fence", tla.pipes.MTE3, tla.pipes.VECTOR, id=0)
+    ub_out0_data_ready = tla.flag(_fp + "_ub_out0_data_ready", tla.pipes.VECTOR, tla.pipes.MTE3, id=0)
     if tla.const_expr(_ub_pp_sf):
-        ub_out0_available = tla.flag(
-            _fp + "_ub_out0_available", tla.pipes.MTE3, tla.pipes.VECTOR, id=1
-        )
+        ub_out0_available = tla.flag(_fp + "_ub_out0_available", tla.pipes.MTE3, tla.pipes.VECTOR, id=1)
         if tla.const_expr(_dual_phase):
             ub_out1_data_ready = ub_out0_data_ready
             ub_out1_available = ub_out0_available
         else:
-            ub_out1_data_ready = tla.flag(
-                _fp + "_ub_out1_data_ready", tla.pipes.VECTOR, tla.pipes.MTE3, id=1
-            )
-            ub_out1_available = tla.flag(
-                _fp + "_ub_out1_available", tla.pipes.MTE3, tla.pipes.VECTOR, id=2
-            )
+            ub_out1_data_ready = tla.flag(_fp + "_ub_out1_data_ready", tla.pipes.VECTOR, tla.pipes.MTE3, id=1)
+            ub_out1_available = tla.flag(_fp + "_ub_out1_available", tla.pipes.MTE3, tla.pipes.VECTOR, id=2)
     else:
         # Alias to V_MTE3(0) so dead branches type-check; never Wait/Set as credit.
         ub_out0_available = ub_out0_data_ready
@@ -495,17 +447,11 @@ def stage_up_l0c2ub_silu(
         L1_SINGLE
         and (
             (buf_unified and (2 * (stage_a + stage_b) <= BUF_L1_TM))
-            or (
-                (not buf_unified)
-                and (2 * stage_a <= buf_tm * buf_tk)
-                and (2 * stage_b <= buf_tk * buf_tn)
-            )
+            or ((not buf_unified) and (2 * stage_a <= buf_tm * buf_tk) and (2 * stage_b <= buf_tk * buf_tn))
         )
     )
     slot_pad = 0
-    use_half_l1 = tla.const_expr(
-        buf_unified and can_split and (HALF_L1_ELEMS + stage_a + stage_b <= BUF_L1_TM)
-    )
+    use_half_l1 = tla.const_expr(buf_unified and can_split and (HALF_L1_ELEMS + stage_a + stage_b <= BUF_L1_TM))
     if tla.const_expr(
         buf_unified
         and can_split
@@ -534,9 +480,7 @@ def stage_up_l0c2ub_silu(
 
     # CPP enableSwigluSingle: always dual half-N B (+ CopyInC1). No pack path.
     _swiglu_half_tn = _tiling.l1_tn // 2
-    _swiglu_b_cpp = tla.const_expr(
-        (ACT == ACT_SWIGLU) and (SWIGLU_H > 0) and (SWIGLU_K > 0)
-    )
+    _swiglu_b_cpp = tla.const_expr((ACT == ACT_SWIGLU) and (SWIGLU_H > 0) and (SWIGLU_K > 0))
     # MTE2 K step = CPP curKL1: working quantum (post-Min), then Min(K, ·).
     # Prefer host SWIGLU_K so step is constexpr (kills runtime Min/sdiv).
     if tla.const_expr(_swiglu_b_cpp and SWIGLU_K > 0):
@@ -558,13 +502,9 @@ def stage_up_l0c2ub_silu(
         grid_n = (n + _tiling.l1_tn - 1) // _tiling.l1_tn
         total_blocks = grid_m * grid_n
     if tla.const_expr(_swizzle.SWIZZLE_DIRECTION == 0):
-        swizzle_tile_count = (
-            grid_m + _swizzle.SWIZZLE_OFFSET - 1
-        ) // _swizzle.SWIZZLE_OFFSET
+        swizzle_tile_count = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
     else:
-        swizzle_tile_count = (
-            grid_n + _swizzle.SWIZZLE_OFFSET - 1
-        ) // _swizzle.SWIZZLE_OFFSET
+        swizzle_tile_count = (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
     # CPP ASWT last-wave mTail: expand task count; split MN on last round.
     m_tail = _swizzle.M_TAIL_CNT
     n_tail = _swizzle.N_TAIL_CNT
@@ -574,9 +514,7 @@ def stage_up_l0c2ub_silu(
     # Host M_TAIL_SPLIT is debug/fallback only.
     # Single K-L1 when work covers full K (CPP curKL1Iter==1). SwiGLU: host
     # publishes SWIGLU_K; work=Min(K,kL1). Kill L1 SoftFlag if/else → slot0.
-    _single_kl1 = tla.const_expr(
-        _swiglu_b_cpp and (SWIGLU_K > 0) and (_work_l1_tk >= SWIGLU_K)
-    )
+    _single_kl1 = tla.const_expr(_swiglu_b_cpp and (SWIGLU_K > 0) and (_work_l1_tk >= SWIGLU_K))
     # Exactly 2 L0 under one L1 (CPP baseK=128, work=256 → 2×128). SoftFlag-fixed
     # straight line — same as CPP ``l0PingPong_&1`` without TLA if/else.
     _dual_l0 = tla.const_expr(
@@ -593,25 +531,16 @@ def stage_up_l0c2ub_silu(
         _swiglu_b_cpp
         and (SWIGLU_M > 0)
         and (SWIGLU_H > 0)
-        and (
-            (_cv_tasks <= _CV_COUNT_ID_MAX)
-            or ((BLOCK_DIM > 0) and (_cv_tasks <= BLOCK_DIM))
-        )
+        and ((_cv_tasks <= _CV_COUNT_ID_MAX) or ((BLOCK_DIM > 0) and (_cv_tasks <= BLOCK_DIM)))
     )
     # ≤1 tile/core: L0C DB unused (CPP still ctor-primes both ids). Lock slot0.
     _l0c_slot0_only = tla.const_expr(_cv_id0_only)
     # Host grid fits in one swizzle group → kill last-tile rem + zigzag SSA.
     if tla.const_expr(_swizzle.SWIZZLE_DIRECTION == 0):
-        _cv_swizzle_count = (
-            _cv_grid_m + _swizzle.SWIZZLE_OFFSET - 1
-        ) // _swizzle.SWIZZLE_OFFSET
+        _cv_swizzle_count = (_cv_grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
     else:
-        _cv_swizzle_count = (
-            _cv_grid_n + _swizzle.SWIZZLE_OFFSET - 1
-        ) // _swizzle.SWIZZLE_OFFSET
-    _swizzle_one = tla.const_expr(
-        _swiglu_b_cpp and (SWIGLU_M > 0) and (SWIGLU_H > 0) and (_cv_swizzle_count == 1)
-    )
+        _cv_swizzle_count = (_cv_grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
+    _swizzle_one = tla.const_expr(_swiglu_b_cpp and (SWIGLU_M > 0) and (SWIGLU_H > 0) and (_cv_swizzle_count == 1))
     # AIC always uses origin_shape extents (former ``_exact_l1`` bake removed).
     # M divides l1_tm (N may still rem): bake AIV M extents. Prior AIC-side
     # ``_exact_m`` did not move aic_s; AIV origin_shape tax still shows in
@@ -704,16 +633,9 @@ def stage_up_l0c2ub_silu(
                     if swizzle_tile_idx != (swizzle_tile_count - 1)
                     else (grid_m - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
-                block_row = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_rows
-                )
+                block_row = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_rows
                 block_col = in_tile_idx // swizzle_n_rows
-                block_col = (
-                    (grid_n - block_col - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_col
-                )
+                block_col = (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
             else:
                 swizzle_tile_idx = block_linear // (_swizzle.SWIZZLE_OFFSET * grid_m)
                 in_tile_idx = block_linear % (_swizzle.SWIZZLE_OFFSET * grid_m)
@@ -723,15 +645,8 @@ def stage_up_l0c2ub_silu(
                     else (grid_n - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
                 block_row = in_tile_idx // swizzle_n_cols
-                block_col = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_cols
-                )
-                block_row = (
-                    (grid_m - block_row - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_row
-                )
+                block_col = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_cols
+                block_row = (grid_m - block_row - 1) if (swizzle_tile_idx % 2 == 1) else block_row
             # Geometric tile extent (edge M/N may be < L1).
             blk_m = m - block_row * _tiling.l1_tm
             blk_n = n - block_col * _tiling.l1_tn
@@ -832,9 +747,7 @@ def stage_up_l0c2ub_silu(
                 # takes caller extent (same pattern as MX 64-K pad).
                 l0_c = tla.make_tensor(
                     cur_l0c_ptr,
-                    tla.make_layout_with_tag(
-                        (work_tm, cube_tn), tla.Float32, tla.arch.L0Clayout
-                    ),
+                    tla.make_layout_with_tag((work_tm, cube_tn), tla.Float32, tla.arch.L0Clayout),
                 )
             else:
                 l0_c = tla.make_tensor_like(cur_l0c_ptr, gm_c_by_core)
@@ -904,18 +817,12 @@ def stage_up_l0c2ub_silu(
                 # first kL1 (CPP DoAllLoc2UbAswt: A → bias → B).
                 # Slot = abL1LoopCnt&1 (bias_buf_idx); stride = baseN (=l1_tn).
                 if tla.const_expr(USE_BIAS):
-                    cur_l1_bias_ptr = (
-                        l1_bias_ptr if bias_buf_idx == c0 else l1_bias_ptr1
-                    )
-                    cur_l0_bias_ptr = (
-                        l0_bias_ptr if bias_buf_idx == c0 else l0_bias_ptr1
-                    )
+                    cur_l1_bias_ptr = l1_bias_ptr if bias_buf_idx == c0 else l1_bias_ptr1
+                    cur_l0_bias_ptr = l0_bias_ptr if bias_buf_idx == c0 else l0_bias_ptr1
                     if tla.const_expr(_swiglu_b_cpp):
                         # Absolute half-col from full bias (gate @0, up @H).
                         gm_bias_gate = gm_l1_abs_1d(gm_bias, half_raw, _half_col0)
-                        gm_bias_up = gm_l1_abs_1d(
-                            gm_bias, half_raw, SWIGLU_H + _half_col0
-                        )
+                        gm_bias_up = gm_l1_abs_1d(gm_bias, half_raw, SWIGLU_H + _half_col0)
                         l1_bias = tla.make_tensor(
                             cur_l1_bias_ptr,
                             tla.make_layout(
@@ -952,19 +859,13 @@ def stage_up_l0c2ub_silu(
                     else:
                         _bias_col0 = block_col * _tiling.l1_tn
                         if tla.const_expr(use_mtail):
-                            gm_bias_by_core = gm_l1_abs_1d(
-                                gm_bias, cur_tn, _bias_col0 + n_idx * cur_tn
-                            )
+                            gm_bias_by_core = gm_l1_abs_1d(gm_bias, cur_tn, _bias_col0 + n_idx * cur_tn)
                         else:
                             # Use clipped work_tn (not full l1_tn) so N-tail
                             # GM→L1 bias DMA stays inside the allocated vector.
                             gm_bias_by_core = gm_l1_abs_1d(gm_bias, work_tn, _bias_col0)
-                        l1_bias = tla.make_tensor_like(
-                            cur_l1_bias_ptr, gm_bias_by_core, tla.arch.VectorLayout
-                        )
-                        l0_bias = tla.make_tensor_like(
-                            cur_l0_bias_ptr, l1_bias, tla.arch.VectorLayout
-                        )
+                        l1_bias = tla.make_tensor_like(cur_l1_bias_ptr, gm_bias_by_core, tla.arch.VectorLayout)
+                        l0_bias = tla.make_tensor_like(cur_l0_bias_ptr, l1_bias, tla.arch.VectorLayout)
                 if tla.const_expr(_dual_l0):
                     # trip-1 kL1: no scf.for shell (CPP curKL1Iter==1).
                     k_l1 = c0
@@ -1113,9 +1014,7 @@ def stage_up_l0c2ub_silu(
                         tla.set_flag(l0_1_available)
                         l0_buf_idx = c0
                     else:
-                        k_l0_count = (
-                            l1_a.origin_shape[1] + _tiling.l0_tk - 1
-                        ) // _tiling.l0_tk
+                        k_l0_count = (l1_a.origin_shape[1] + _tiling.l0_tk - 1) // _tiling.l0_tk
                         for k_l0 in tla.range(c0, k_l0_count, c1):
                             # CPP: curK = Min(baseK, remainK). get_tile crops.
                             l1_a_l0 = gm_l1_tile(l1_a, work_tm, _tiling.l0_tk, c0, k_l0)
@@ -1183,9 +1082,7 @@ def stage_up_l0c2ub_silu(
                         tla.set_flag(l1_0_available)
                     else:
                         tla.set_flag(l1_1_available)
-                    if tla.const_expr(
-                        (not l1_single) and (not _dual_phase) and (not _single_kl1)
-                    ):
+                    if tla.const_expr((not l1_single) and (not _dual_phase) and (not _single_kl1)):
                         l1_buf_idx = c1 - l1_buf_idx
                     # CPP abL1LoopCnt_++ → next tile/kL1 uses other BT slot.
                     if tla.const_expr(USE_BIAS):
@@ -1193,12 +1090,8 @@ def stage_up_l0c2ub_silu(
 
                 else:
                     for k_l1 in k_l1_range:
-                        gm_a_l1 = gm_l1_tile(
-                            gm_a_by_core, work_tm, l1_tk_step, c0, k_l1
-                        )
-                        gm_b_l1 = gm_l1_tile(
-                            gm_b_by_core, l1_tk_step, work_tn, k_l1, c0
-                        )
+                        gm_a_l1 = gm_l1_tile(gm_a_by_core, work_tm, l1_tk_step, c0, k_l1)
+                        gm_b_l1 = gm_l1_tile(gm_b_by_core, l1_tk_step, work_tn, k_l1, c0)
                         if tla.const_expr(_single_kl1):
                             _l1a_ptr = l1a0_ptr
                             _l1b_ptr = l1b0_ptr
@@ -1342,17 +1235,11 @@ def stage_up_l0c2ub_silu(
                             tla.set_flag(l0_1_available)
                             l0_buf_idx = c0
                         else:
-                            k_l0_count = (
-                                l1_a.origin_shape[1] + _tiling.l0_tk - 1
-                            ) // _tiling.l0_tk
+                            k_l0_count = (l1_a.origin_shape[1] + _tiling.l0_tk - 1) // _tiling.l0_tk
                             for k_l0 in tla.range(c0, k_l0_count, c1):
                                 # CPP: curK = Min(baseK, remainK). get_tile crops.
-                                l1_a_l0 = gm_l1_tile(
-                                    l1_a, work_tm, _tiling.l0_tk, c0, k_l0
-                                )
-                                l1_b_l0 = gm_l1_tile(
-                                    l1_b, _tiling.l0_tk, cube_tn, k_l0, c0
-                                )
+                                l1_a_l0 = gm_l1_tile(l1_a, work_tm, _tiling.l0_tk, c0, k_l0)
+                                l1_b_l0 = gm_l1_tile(l1_b, _tiling.l0_tk, cube_tn, k_l0, c0)
 
                                 l0_a = tla.make_tensor_like(
                                     l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr,
@@ -1401,16 +1288,12 @@ def stage_up_l0c2ub_silu(
                                             unit_flag=0,
                                         )
                                 else:
-                                    tla.mmad(
-                                        l0_c, l0_a, l0_b, init_c=init_c, unit_flag=0
-                                    )
+                                    tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=0)
                                 if l0_buf_idx == c0:
                                     tla.set_flag(l0_0_available)
                                 else:
                                     tla.set_flag(l0_1_available)
-                                if tla.const_expr(
-                                    (not L0_SINGLE) and (not _dual_phase)
-                                ):
+                                if tla.const_expr((not L0_SINGLE) and (not _dual_phase)):
                                     l0_buf_idx = c1 - l0_buf_idx
 
                         # CPP DoAllLoc2UbAswt: Set MTE1_MTE2(l1BufId) after full kL0Iter.
@@ -1420,9 +1303,7 @@ def stage_up_l0c2ub_silu(
                             tla.set_flag(l1_0_available)
                         else:
                             tla.set_flag(l1_1_available)
-                        if tla.const_expr(
-                            (not l1_single) and (not _dual_phase) and (not _single_kl1)
-                        ):
+                        if tla.const_expr((not l1_single) and (not _dual_phase) and (not _single_kl1)):
                             l1_buf_idx = c1 - l1_buf_idx
                         # CPP abL1LoopCnt_++ → next tile/kL1 uses other BT slot.
                         if tla.const_expr(USE_BIAS):
@@ -1432,9 +1313,7 @@ def stage_up_l0c2ub_silu(
                 actual_m = gm_c_by_core.origin_shape[0]
                 # FixPipe N follows cube frame (padded for SwiGLU B_CPP tail).
                 actual_n = cube_tn
-                ub_pitch = (
-                    (actual_n + (_fixpipe_align - 1)) // _fixpipe_align
-                ) * _fixpipe_align
+                ub_pitch = ((actual_n + (_fixpipe_align - 1)) // _fixpipe_align) * _fixpipe_align
                 ub_c = tla.make_tensor(
                     ub_acc_ptr,
                     tla.make_layout(
@@ -1456,9 +1335,7 @@ def stage_up_l0c2ub_silu(
                 tla.copy(
                     ub_c,
                     l0_c,
-                    tla.params.CopyL0C2DstParams(
-                        l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                    ),
+                    tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                 )
                 if tla.const_expr(_l0c_slot0_only):
                     tla.set_flag(l0c0_available)
@@ -1485,9 +1362,7 @@ def stage_up_l0c2ub_silu(
         # Must stay dynamic: idle cores (tiles < block_dim) never Set aic_finish
         # / aiv_finish — unconditional Wait deadlocks (aicore timeout).
         if enable_cv_sync != c0:
-            _cv_wait_aiv(
-                aiv_finish0, aiv_finish1, aiv_finish2, cv_count, _wp, _cv_id0_only
-            )
+            _cv_wait_aiv(aiv_finish0, aiv_finish1, aiv_finish2, cv_count, _wp, _cv_id0_only)
 
         # CPP ~BlockMmad: Wait MTE1_MTE2(0..3), M_MTE1(6/7), FIX_M(0/1).
         # Bias trio is DSL credit-only (CPP folds CopyInC under A/B).
@@ -1553,16 +1428,9 @@ def stage_up_l0c2ub_silu(
                     if swizzle_tile_idx != (swizzle_tile_count - 1)
                     else (grid_m - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
-                block_row = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_rows
-                )
+                block_row = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_rows
                 block_col = in_tile_idx // swizzle_n_rows
-                block_col = (
-                    (grid_n - block_col - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_col
-                )
+                block_col = (grid_n - block_col - 1) if (swizzle_tile_idx % 2 == 1) else block_col
             else:
                 swizzle_tile_idx = block_linear // (_swizzle.SWIZZLE_OFFSET * grid_m)
                 in_tile_idx = block_linear % (_swizzle.SWIZZLE_OFFSET * grid_m)
@@ -1572,15 +1440,8 @@ def stage_up_l0c2ub_silu(
                     else (grid_n - _swizzle.SWIZZLE_OFFSET * swizzle_tile_idx)
                 )
                 block_row = in_tile_idx // swizzle_n_cols
-                block_col = (
-                    swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET
-                    + in_tile_idx % swizzle_n_cols
-                )
-                block_row = (
-                    (grid_m - block_row - 1)
-                    if (swizzle_tile_idx % 2 == 1)
-                    else block_row
-                )
+                block_col = swizzle_tile_idx * _swizzle.SWIZZLE_OFFSET + in_tile_idx % swizzle_n_cols
+                block_row = (grid_m - block_row - 1) if (swizzle_tile_idx % 2 == 1) else block_row
 
             blk_m = m - block_row * _tiling.l1_tm
             blk_n = n - block_col * _tiling.l1_tn
@@ -1687,14 +1548,10 @@ def stage_up_l0c2ub_silu(
                     actual_m = _tiling.l1_tm
                     aiv_m_req = _tiling.l1_tm // 2
                     if tla.const_expr(_has_n_rem):
-                        actual_n = (
-                            _tiling.l1_tn if block_col != (grid_n - 1) else _n_rem
-                        )
+                        actual_n = _tiling.l1_tn if block_col != (grid_n - 1) else _n_rem
                     else:
                         actual_n = gm_c_by_core.origin_shape[1]
-                    out_n_tile = (
-                        actual_n // 2 if tla.const_expr(ACT == ACT_SWIGLU) else actual_n
-                    )
+                    out_n_tile = actual_n // 2 if tla.const_expr(ACT == ACT_SWIGLU) else actual_n
                 else:
                     actual_m = gm_c_by_core.origin_shape[0]
                     actual_n = gm_c_by_core.origin_shape[1]
@@ -1729,9 +1586,7 @@ def stage_up_l0c2ub_silu(
                 if tla.const_expr(ACT == ACT_SWIGLU):
                     aiv_out_store_stride = aiv_half_pad
 
-                ub_pitch = (
-                    (aiv_n + (_fixpipe_align - 1)) // _fixpipe_align
-                ) * _fixpipe_align
+                ub_pitch = ((aiv_n + (_fixpipe_align - 1)) // _fixpipe_align) * _fixpipe_align
                 ub_c_full = tla.make_tensor(
                     ub_acc_ptr,
                     tla.make_layout(
@@ -1749,16 +1604,13 @@ def stage_up_l0c2ub_silu(
                 # flag 0 after oneshot store and publish on VECTOR while MTE3 copy
                 # still runs (aic_mte2/-scalar bubble; aiv_mte3_instr −1 vs CPP).
                 if aiv_n <= UB_SLOT_ELEMS:
-                    out_row_stride = (
-                        (aiv_out_n + BYTE_PER_C0 - 1) // BYTE_PER_C0
-                    ) * BYTE_PER_C0
+                    out_row_stride = ((aiv_out_n + BYTE_PER_C0 - 1) // BYTE_PER_C0) * BYTE_PER_C0
                     # CPP FusionSwiglu: curAivNAlign = Align(N, fp16_C0=16) for
                     # gate LocalTensor pitch (not out-slot's 32B/elem align).
                     # Compact dual acc/gate slots are only half_m×l0_tn — a
                     # stride-96 gate view OOB'd (swiglu#0044 M≥512 H%16≠0).
                     gate_n_align = (
-                        (aiv_out_n + _FIXPIPE_DST_ALIGN_F16 - 1)
-                        // _FIXPIPE_DST_ALIGN_F16
+                        (aiv_out_n + _FIXPIPE_DST_ALIGN_F16 - 1) // _FIXPIPE_DST_ALIGN_F16
                     ) * _FIXPIPE_DST_ALIGN_F16
                     # Row budget from out slot (fallback path); oneshot packs into acc.
                     max_rows = UB_SLOT_ELEMS // out_row_stride
@@ -1799,12 +1651,8 @@ def stage_up_l0c2ub_silu(
                     _max_aiv_n = max(int(_tiling.l1_tn), 1)
                     _max_fp = int(_max_aiv_m) * int(_max_aiv_n)
                     _min_last = int(UB_SIZE) - _max_fp * 4
-                    _min_stage = (
-                        _min_last // _SWIGLU_STAGE_NUM // 4 // _max_aiv_n
-                    ) * _max_aiv_n
-                    _swiglu_tile_oneshot = (
-                        ACT == ACT_SWIGLU and _max_fp > 0 and _min_stage >= _max_fp
-                    )
+                    _min_stage = (_min_last // _SWIGLU_STAGE_NUM // 4 // _max_aiv_n) * _max_aiv_n
+                    _swiglu_tile_oneshot = ACT == ACT_SWIGLU and _max_fp > 0 and _min_stage >= _max_fp
                     if tla.const_expr(_swiglu_tile_oneshot):
                         use_stage_inplace = False
                         use_oneshot = can_oneshot
@@ -1813,9 +1661,7 @@ def stage_up_l0c2ub_silu(
                         # Branchless for TLA dynamic-if SSA (init before runtime if).
                         _fixpipe_elems = aiv_m * aiv_n
                         _last_ub = UB_SIZE - _fixpipe_elems * 4
-                        _cpp_stage_elems = (
-                            _last_ub // _SWIGLU_STAGE_NUM // 4 // aiv_n
-                        ) * aiv_n
+                        _cpp_stage_elems = (_last_ub // _SWIGLU_STAGE_NUM // 4 // aiv_n) * aiv_n
                         if _cpp_stage_elems > _fixpipe_elems:
                             _cpp_stage_elems = _fixpipe_elems
                         if _cpp_stage_elems < aiv_n:
@@ -1827,9 +1673,7 @@ def stage_up_l0c2ub_silu(
                         if _stage_rows_use > max_rows:
                             _stage_rows_use = max_rows
                         use_stage_inplace = (
-                            can_oneshot
-                            and tla.const_expr(ACT == ACT_SWIGLU)
-                            and (_stage_rows_use < aiv_m)
+                            can_oneshot and tla.const_expr(ACT == ACT_SWIGLU) and (_stage_rows_use < aiv_m)
                         )
                         use_oneshot = can_oneshot and (not use_stage_inplace)
 
@@ -1936,9 +1780,7 @@ def stage_up_l0c2ub_silu(
                                     tla.make_stride(c1),
                                 ),
                             )
-                            stage_out_ptr = tla.recast_ptr(
-                                stage_acc_ptr, dtype=dtype_gm_c
-                            )
+                            stage_out_ptr = tla.recast_ptr(stage_acc_ptr, dtype=dtype_gm_c)
                             out_tile_1d = tla.make_tensor(
                                 stage_out_ptr,
                                 tla.make_layout(
@@ -2166,9 +2008,7 @@ def stage_up_l0c2ub_silu(
                             )
                             tile_rows = gm_d_tile.origin_shape[0]
                             tile_cols = gm_d_tile.origin_shape[1]
-                            ub_row_stride = (
-                                (tile_cols + BYTE_PER_C0 - 1) // BYTE_PER_C0
-                            ) * BYTE_PER_C0
+                            ub_row_stride = ((tile_cols + BYTE_PER_C0 - 1) // BYTE_PER_C0) * BYTE_PER_C0
                             ub_out_layout = tla.make_layout(
                                 tla.make_shape(tile_rows, tile_cols),
                                 tla.make_stride(ub_row_stride, 1),

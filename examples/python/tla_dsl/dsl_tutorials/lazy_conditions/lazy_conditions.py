@@ -13,10 +13,8 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 
 import catlass.tla as tla
-import sys
 
 
 VALUES = (0.0, 1.0, 2.0, 4.0, -1.0)
@@ -53,7 +51,7 @@ def _require_torch_npu(device: int):
     import torch
 
     try:
-        import torch_npu
+        import torch_npu  # noqa: F401
     except ImportError as exc:
         raise SystemExit("torch_npu is required for this example") from exc
     torch.npu.set_device(device)
@@ -68,9 +66,7 @@ def run(args: argparse.Namespace) -> int:
     values_t = tla.from_dlpack(values, layout_tag=tla.arch.RowMajor)
     out_t = tla.from_dlpack(out, layout_tag=tla.arch.RowMajor)
 
-    artifact = tla.compile(
-        lazy_conditions_kernel, values_t, out_t, options="--npu-arch 3510"
-    )
+    artifact = tla.compile(lazy_conditions_kernel, values_t, out_t, options="--npu-arch 3510")
     artifact(values_t, out_t, block_num=1)
     torch.npu.synchronize()
 

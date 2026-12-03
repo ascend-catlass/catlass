@@ -44,27 +44,23 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import torch
-import torch_npu
-from helpers import TilingParams
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
+from helpers import TilingParams  # noqa: E402
 
-import catlass.tla as tla
-from catlass.params import CopyL0C2DstParams, L0C2UBMode, QuantMode
+import catlass.tla as tla  # noqa: E402
+from catlass.params import CopyL0C2DstParams, L0C2UBMode, QuantMode  # noqa: E402
 
 # Smaller than TilingParams' default (256x256): the tile has to fit UB for the
 # fixpipe, and nothing below a tile is split.
-MIXED_TILING = TilingParams(
-    l1_tm=128, l1_tn=128, l1_tk=64, l0_tm=128, l0_tn=128, l0_tk=64
-)
+MIXED_TILING = TilingParams(l1_tm=128, l1_tn=128, l1_tk=64, l0_tm=128, l0_tn=128, l0_tk=64)
 
 
 @tla.kernel
@@ -141,28 +137,18 @@ def basic_mixed_fixpipe_per_channel_kernel(
         tla.set_flag(l0c_available)
         tla.set_flag(quant_free)
 
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for block_linear in block_range:
             block_row = block_linear // grid_n
             block_col = block_linear % grid_n
 
             # tile_view crops at the tensor's edge; nothing is padded on GM.
-            gm_a = tla.tile_view(
-                mem_a, tla.make_shape(tm, k), tla.make_coord(block_row, c0)
-            )
-            gm_b = tla.tile_view(
-                mem_b, tla.make_shape(k, tn), tla.make_coord(c0, block_col)
-            )
-            gm_c = tla.tile_view(
-                mem_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col)
-            )
+            gm_a = tla.tile_view(mem_a, tla.make_shape(tm, k), tla.make_coord(block_row, c0))
+            gm_b = tla.tile_view(mem_b, tla.make_shape(k, tn), tla.make_coord(c0, block_col))
+            gm_c = tla.tile_view(mem_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col))
             # This block's run of the scale: one word per column, cropped at the
             # tensor's last column. VectorLayout is rank-1, so it is one extent.
-            gm_quant = tla.tile_view(
-                mem_quant, tla.make_shape(tn), tla.make_coord(block_col)
-            )
+            gm_quant = tla.tile_view(mem_quant, tla.make_shape(tn), tla.make_coord(block_col))
 
             l1_a = tla.make_tensor_like(l1a_ptr, gm_a, tla.arch.zN)
             l1_b = tla.make_tensor_like(l1b_ptr, gm_b, tla.arch.zN)
@@ -269,16 +255,12 @@ def basic_mixed_fixpipe_per_channel_kernel(
         else:
             tla.cross_core_set_flag(fix_ready, tla.pipes.MTE3, aiv_id=1)
 
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for block_linear in block_range:
             block_row = block_linear // grid_n
             block_col = block_linear % grid_n
 
-            gm_c = tla.tile_view(
-                mem_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col)
-            )
+            gm_c = tla.tile_view(mem_c, tla.make_shape(tm, tn), tla.make_coord(block_row, block_col))
             m_tile = gm_c.origin_shape[0]
             n_tile = gm_c.origin_shape[1]
 
@@ -400,9 +382,7 @@ def run(args: argparse.Namespace) -> int:
 
     dst_choices = _DST_DTYPES[acc_dtype]
     if args.dtype_c not in dst_choices:
-        raise SystemExit(
-            f"acc {acc_dtype} supports --dtype-c in {dst_choices}, got {args.dtype_c}"
-        )
+        raise SystemExit(f"acc {acc_dtype} supports --dtype-c in {dst_choices}, got {args.dtype_c}")
 
     dtype_a = _TORCH_DTYPES[args.dtype_ab]
     dtype_b = dtype_a  # the two operands share one dtype
@@ -512,9 +492,7 @@ def run(args: argparse.Namespace) -> int:
 
 def main() -> int:
     torch.manual_seed(0)
-    parser = argparse.ArgumentParser(
-        "basic_mixed fixpipe per-channel quant, optionally combined with relu."
-    )
+    parser = argparse.ArgumentParser("basic_mixed fixpipe per-channel quant, optionally combined with relu.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--m", type=int, default=MIXED_TILING.l1_tm)
     parser.add_argument("--n", type=int, default=MIXED_TILING.l1_tn)
@@ -527,9 +505,7 @@ def main() -> int:
         default="f16",
         help=f"valid dtype-c: f32->{_DST_DTYPES['f32']} i32->{_DST_DTYPES['i32']}",
     )
-    parser.add_argument(
-        "--relu-enable", type=int, choices=(0, 1), default=0, help="default 0"
-    )
+    parser.add_argument("--relu-enable", type=int, choices=(0, 1), default=0, help="default 0")
     parser.add_argument("--block-num", type=int, default=-1)
     return run(parser.parse_args())
 

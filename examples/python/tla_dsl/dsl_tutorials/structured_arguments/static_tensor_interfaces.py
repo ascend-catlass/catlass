@@ -40,9 +40,7 @@ def copy_with_offset(aux, output: tla.Tensor, get_tensor: tla.Constexpr):
 # the compile-time receiver reserved by the kernel-class organization rule, so it
 # would leave the runtime ABI.
 @tla.kernel
-def copy_from_tensor(
-    input_tensor: tla.Tensor, output: tla.Tensor, offset: tla.Constexpr
-):
+def copy_from_tensor(input_tensor: tla.Tensor, output: tla.Tensor, offset: tla.Constexpr):
     output[0] = input_tensor[0] + input_tensor.element_type(offset)
 
 
@@ -72,12 +70,8 @@ def main():
         )
         for name, aux, getter in cases:
             src.fill_(3)
-            artifact = tla.compile(
-                copy_with_offset, aux, to, getter, options="--npu-arch 3510"
-            )
-            cached = tla.compile(
-                copy_with_offset, aux, to, getter, options="--npu-arch 3510"
-            )
+            artifact = tla.compile(copy_with_offset, aux, to, getter, options="--npu-arch 3510")
+            cached = tla.compile(copy_with_offset, aux, to, getter, options="--npu-arch 3510")
             assert artifact.cache_key == cached.cache_key
             artifact(aux, to, block_num=1)
             torch.npu.synchronize()

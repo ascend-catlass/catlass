@@ -71,8 +71,6 @@ from smla_csa_block_vector import (
     pa_l1_s3_stage25_full,
     gather_kv_rows_pa_pairwise,
     gather_kv_rows_ring,
-    gather_kv_rows_vec,
-    get_kv_phy_addr_for_kv_type,
     process_vec1,
     process_vec2_full_opt,
     process_vec2_seg,
@@ -80,7 +78,6 @@ from smla_csa_block_vector import (
     wait_kv_free,
 )
 from smla_csa_common import (
-    compute_need_init,
     KV_BLOCK,
     KV_SLOTS,
     P_SLOTS,
@@ -241,9 +238,7 @@ def sparse_flash_mla_csa_kernel(
     # r12：PA（kv_layout==2）改走内联页数学 + OT 成对落位，不再建表/读表；
     # use_vec_gather 即「走预计算物理地址表（vec / ring）」的实例门。
     use_vec_gather = (is_vec_s2phyaddr == 1) and (kv_layout != 2)
-    _pa_pow2 = (cmp_pa_block_size > 0) and (
-        (cmp_pa_block_size & (cmp_pa_block_size - 1)) == 0
-    )
+    _pa_pow2 = (cmp_pa_block_size > 0) and ((cmp_pa_block_size & (cmp_pa_block_size - 1)) == 0)
     pa_l1_s3 = (
         kv_layout == 2
         and _pa_pow2
@@ -452,19 +447,19 @@ def sparse_flash_mla_csa_kernel(
     r3_task = tla.as_numeric(0)
     r3_j = tla.as_numeric(0)
     r3_nt = tla.as_numeric(1)
-    r3_nvalid = tla.as_numeric(0)
-    r3_nload = tla.as_numeric(0)
-    r3_kvrow0 = tla.as_numeric(0)
-    r3_iscmp = tla.as_numeric(0)
-    r3_seq = tla.as_numeric(0)
-    r3_start = tla.as_numeric(0)
+    tla.as_numeric(0)
+    tla.as_numeric(0)
+    tla.as_numeric(0)
+    tla.as_numeric(0)
+    tla.as_numeric(0)
+    tla.as_numeric(0)
     # E3：第二个 token（行 rows..m-1）的每 tile 有效列数。TOK2==0 实例不使用
     # （常量赋值无指令，DCE 后指令流不变）；必须无条件预初始化——DSL 前端要求
     # 动态 if 内赋值的变量在使用前已定义。
     r0_nvalid_b = tla.as_numeric(0)
     r1_nvalid_b = tla.as_numeric(0)
     r2_nvalid_b = tla.as_numeric(0)
-    r3_nvalid_b = tla.as_numeric(0)
+    tla.as_numeric(0)
     # E4：单元号（Q 槽/预取调度的流序号）与单元内首 tile 的全局 tile 号。
     # FD_SPLITS==1 实例的赋值与轮转都在 const_expr 分支里折叠掉，指令流不变。
     r0_u = tla.as_numeric(0)
@@ -554,7 +549,7 @@ def sparse_flash_mla_csa_kernel(
         n_tiles = tla.as_numeric(0)
         j_lo = tla.as_numeric(0)
         j_hi = tla.as_numeric(0)
-        fd_per = tla.as_numeric(0)
+        tla.as_numeric(0)
         seq = tla.as_numeric(0)
         tok = tla.as_numeric(0)
         rowq = tla.as_numeric(0)
@@ -689,9 +684,7 @@ def sparse_flash_mla_csa_kernel(
 
             if tla.const_expr(TOK2 == 1):
                 n_tiles = (
-                    n_ori_tiles
-                    + (cmp_lines + KV_BLOCK - 1) // KV_BLOCK
-                    + (cmp_lines_b + KV_BLOCK - 1) // KV_BLOCK
+                    n_ori_tiles + (cmp_lines + KV_BLOCK - 1) // KV_BLOCK + (cmp_lines_b + KV_BLOCK - 1) // KV_BLOCK
                 )
             else:
                 n_tiles = n_ori_tiles + (cmp_lines + KV_BLOCK - 1) // KV_BLOCK
@@ -957,9 +950,7 @@ def sparse_flash_mla_csa_kernel(
                         qa1 = q2n1 - (q2n1 // 3) * 3
                         q2n1b = q2n1 + 1
                         qb1 = q2n1b - (q2n1b // 3) * 3
-                        load_q(
-                            sync, bufs, q, r1_task, m, dtype_in, slot_a=qa1, slot_b=qb1
-                        )
+                        load_q(sync, bufs, q, r1_task, m, dtype_in, slot_a=qa1, slot_b=qb1)
                         if tla.const_expr(fd_on):
                             # E6：本核首个真实 tile 的 Q 已装入 ⇒ 后续空单元
                             # 走 Q 信用链（见 step 末尾）。
@@ -1147,24 +1138,14 @@ def sparse_flash_mla_csa_kernel(
                     # （= OT extra=0 的 notLastTwoLoop 分支，末 task 仅 1 个 tile 时
                     # 正是它负责装该 task 的 Q），i=1/2 对应 OT 的 extra>=1 → 不发。
                     if tla.const_expr(q_pre_on):
-                        if (
-                            (r2_j == 0 and r2_nt >= 2)
-                            if tla.const_expr(sync.opt_q_pre3)
-                            else (r2_j + 2 == r2_nt)
-                        ):
+                        if (r2_j == 0 and r2_nt >= 2) if tla.const_expr(sync.opt_q_pre3) else (r2_j + 2 == r2_nt):
                             nxt_step0 = r2_step + 1
                             if nxt_step0 < n_steps:
-                                nxt_t_pre = (
-                                    (task_start + nxt_step0)
-                                    if tla.const_expr(swiz_on)
-                                    else (r2_task + q_bn)
-                                )
+                                nxt_t_pre = (task_start + nxt_step0) if tla.const_expr(swiz_on) else (r2_task + q_bn)
                                 qn_p0 = q_nta2 + 1
                                 q2n_p0 = qn_p0 + qn_p0
                                 qap0 = q2n_p0 - (q2n_p0 // 3) * 3
-                                load_q_half0(
-                                    sync, bufs, q, nxt_t_pre, m, dtype_in, slot_a=qap0
-                                )
+                                load_q_half0(sync, bufs, q, nxt_t_pre, m, dtype_in, slot_a=qap0)
                     if r2_j + 1 == r2_nt:
                         if i < n_tiles + 1:
                             qn_p = q_nta2 + 1
@@ -1194,11 +1175,7 @@ def sparse_flash_mla_csa_kernel(
                                     )
                             else:
                                 nxt_step2 = r2_step + 1
-                                nxt_t2 = (
-                                    (task_start + nxt_step2)
-                                    if tla.const_expr(swiz_on)
-                                    else (r2_task + q_bn)
-                                )
+                                nxt_t2 = (task_start + nxt_step2) if tla.const_expr(swiz_on) else (r2_task + q_bn)
                                 if tla.const_expr(q_pre_on):
                                     if r2_nt >= 2:
                                         load_q_half1(
@@ -1274,9 +1251,7 @@ def sparse_flash_mla_csa_kernel(
                         tnd_l1_s3_stage4a(sync, bufs, slot0, dtype_in)
                         if x >= 3:
                             if r3_j + 1 == r3_nt:
-                                tnd_l1_s3_stage4b(
-                                    sync, bufs, slot0, dtype_in, n_rows=r0_nload
-                                )
+                                tnd_l1_s3_stage4b(sync, bufs, slot0, dtype_in, n_rows=r0_nload)
             # 站点 3（lag 3）：bmm2(x-3) + vec2(x-3) + 末 tile copy_out（AIC+AIV）
             # OT IterateBmm2(runInfo3=(taskId+1)%4)（:666-672，条件 taskId>2）
             # ⇔ "tile(x-3) 存在" ⇔ x>=3（body 内恒有 i>=0 ⇒ 只要 x>=3 就一定存在）。
@@ -1316,9 +1291,7 @@ def sparse_flash_mla_csa_kernel(
                         o16_aliased=split_l1_on,
                     )
                 else:
-                    iterate_bmm2_cube64(
-                        sync, bufs, slot_k3, m, dtype_in, slot_p=slot_p3
-                    )
+                    iterate_bmm2_cube64(sync, bufs, slot_k3, m, dtype_in, slot_p=slot_p3)
                     for seg in (0, 1, 2, 3):
                         process_vec2_seg(
                             sync,
@@ -1357,9 +1330,7 @@ def sparse_flash_mla_csa_kernel(
                             dtype_in,
                             slot_sum=slot_p3,
                             # E9：anchor 单元（field4=1）不落 O，留 ub_o 给归并。
-                            store_o=(1 - fd_tab[r3_u * FD_TAB_STRIDE + 4])
-                            if tla.const_expr(fd_anchor)
-                            else 1,
+                            store_o=(1 - fd_tab[r3_u * FD_TAB_STRIDE + 4]) if tla.const_expr(fd_anchor) else 1,
                         )
                         # E6 闸门：紧跟在 fd_store 之后（同 body、程序序在其
                         # MTE3 解锁之后）等该次 MTE3 读完成。下一个 body 的
@@ -1395,8 +1366,7 @@ def sparse_flash_mla_csa_kernel(
                                     rows,
                                     slot=slot_p3,
                                     row_base=(r3_task // g_split) * head_num
-                                    + (r3_task - (r3_task // g_split) * g_split)
-                                    * half_g,
+                                    + (r3_task - (r3_task // g_split) * g_split) * half_g,
                                 )
 
             # ================================================================
@@ -1417,14 +1387,10 @@ def sparse_flash_mla_csa_kernel(
                         if r0_iscmp == 1:
                             if tla.const_expr(split_l1_on):
                                 if x < 3:
-                                    tnd_l1_s3_stage4b(
-                                        sync, bufs, slot0, dtype_in, n_rows=r0_nload
-                                    )
+                                    tnd_l1_s3_stage4b(sync, bufs, slot0, dtype_in, n_rows=r0_nload)
                                 else:
                                     if r3_j + 1 != r3_nt:
-                                        tnd_l1_s3_stage4b(
-                                            sync, bufs, slot0, dtype_in, n_rows=r0_nload
-                                        )
+                                        tnd_l1_s3_stage4b(sync, bufs, slot0, dtype_in, n_rows=r0_nload)
                             else:
                                 if x >= 3:
                                     wait_kv_free(sync)
@@ -1494,20 +1460,13 @@ def sparse_flash_mla_csa_kernel(
             rt = r2_nt
             r3_nt = rt
             rt = r2_nvalid
-            r3_nvalid = rt
             if tla.const_expr(TOK2 == 1):
                 rt = r2_nvalid_b
-                r3_nvalid_b = rt
             rt = r2_nload
-            r3_nload = rt
             rt = r2_kvrow0
-            r3_kvrow0 = rt
             rt = r2_iscmp
-            r3_iscmp = rt
             rt = r2_start
-            r3_start = rt
             rt = r2_seq
-            r3_seq = rt
             r2_task = r1_task
             r2_step = r1_step
             r2_j = r1_j

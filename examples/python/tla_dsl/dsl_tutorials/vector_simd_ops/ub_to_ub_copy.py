@@ -224,12 +224,8 @@ def ub_to_ub_copy(mem_x: tla.Tensor, mem_y: tla.Tensor) -> None:
     x_gm = tla.tile_view(mem_x, tla.make_shape(rows, sc), tla.make_coord(0, 0))
     y_gm = tla.tile_view(mem_y, tla.make_shape(rows, dc), tla.make_coord(0, 0))
 
-    x_ub = tla.make_tensor_like(
-        tla.allocate((rows, sc), _DT, tla.AddressSpace.ub, 256), x_gm, tla.arch.RowMajor
-    )
-    y_ub = tla.make_tensor_like(
-        tla.allocate((rows, dc), _DT, tla.AddressSpace.ub, 256), y_gm, tla.arch.RowMajor
-    )
+    x_ub = tla.make_tensor_like(tla.allocate((rows, sc), _DT, tla.AddressSpace.ub, 256), x_gm, tla.arch.RowMajor)
+    y_ub = tla.make_tensor_like(tla.allocate((rows, dc), _DT, tla.AddressSpace.ub, 256), y_gm, tla.arch.RowMajor)
 
     with tla.vector():
         tla.copy(x_ub, x_gm)
@@ -258,24 +254,16 @@ def ub_to_ub_copy_offset(mem_x: tla.Tensor, mem_y: tla.Tensor) -> None:
     x_gm = tla.tile_view(mem_x, tla.make_shape(pr, sc), tla.make_coord(0, 0))
     y_gm = tla.tile_view(mem_y, tla.make_shape(pr, dc), tla.make_coord(0, 0))
 
-    x_ub = tla.make_tensor_like(
-        tla.allocate((pr, sc), _DT, tla.AddressSpace.ub, 256), x_gm, tla.arch.RowMajor
-    )
-    y_ub = tla.make_tensor_like(
-        tla.allocate((pr, dc), _DT, tla.AddressSpace.ub, 256), y_gm, tla.arch.RowMajor
-    )
+    x_ub = tla.make_tensor_like(tla.allocate((pr, sc), _DT, tla.AddressSpace.ub, 256), x_gm, tla.arch.RowMajor)
+    y_ub = tla.make_tensor_like(tla.allocate((pr, dc), _DT, tla.AddressSpace.ub, 256), y_gm, tla.arch.RowMajor)
 
     with tla.vector():
         tla.copy(x_ub, x_gm)
         tla.copy(y_ub, y_gm)
         tla.set_flag(loaded)
         tla.wait_flag(loaded)
-        src_v = tla.tile_view(
-            x_ub, tla.make_shape(vr, vc), tla.make_coord(src_r, src_c)
-        )
-        dst_v = tla.tile_view(
-            y_ub, tla.make_shape(vr, vc), tla.make_coord(dst_r, dst_c)
-        )
+        src_v = tla.tile_view(x_ub, tla.make_shape(vr, vc), tla.make_coord(src_r, src_c))
+        dst_v = tla.tile_view(y_ub, tla.make_shape(vr, vc), tla.make_coord(dst_r, dst_c))
         tla.copy(dst_v, src_v)
         tla.set_flag(done)
         tla.wait_flag(done)
@@ -287,19 +275,9 @@ def _make_inputs(rows, sc, dc, dtype_key):
     """Source ramp and sentinel-filled destination, plus the tla args for both."""
     _dt, torch_dt, _lanes = _DTYPES[dtype_key]
     if torch_dt in (torch.int32, torch.int16):
-        x = (
-            torch.arange(rows * sc, dtype=torch.int32)
-            .to(torch_dt)
-            .reshape(rows, sc)
-            .npu()
-        )
+        x = torch.arange(rows * sc, dtype=torch.int32).to(torch_dt).reshape(rows, sc).npu()
     else:
-        x = (
-            (torch.arange(rows * sc, dtype=torch.float32) % 977)
-            .to(torch_dt)
-            .reshape(rows, sc)
-            .npu()
-        )
+        x = (torch.arange(rows * sc, dtype=torch.float32) % 977).to(torch_dt).reshape(rows, sc).npu()
     if torch_dt in (torch.float8_e4m3fn, torch.float8_e5m2):
         # torch.full has no fp8 kernel on NPU: fill as int8, then view.
         y = torch.full((rows, dc), SENTINEL, dtype=torch.int8).npu().view(torch_dt)
@@ -334,9 +312,7 @@ def run_offset_case(name, pr, sc, dc, vr, vc, src_tile, dst_tile, dtype_key) -> 
     yb, xb = _bits(y), _bits(x)
     sr, sc0 = src_tile[0] * vr, src_tile[1] * vc
     dr, dc0 = dst_tile[0] * vr, dst_tile[1] * vc
-    copied_ok = bool(
-        (yb[dr : dr + vr, dc0 : dc0 + vc] == xb[sr : sr + vr, sc0 : sc0 + vc]).all()
-    )
+    copied_ok = bool((yb[dr : dr + vr, dc0 : dc0 + vc] == xb[sr : sr + vr, sc0 : sc0 + vc]).all())
     # Everything outside the view -- and outside the 32-byte block its last
     # column sits in -- must still hold the sentinel.
     rest = yb.clone()
@@ -376,19 +352,9 @@ def run_case(name, rows, sc, dc, vc, dtype_key) -> bool:
     _ROWS, _SRC_COLS, _DST_COLS, _VIEW_COLS = rows, sc, dc, vc
 
     if _TORCH_DT in (torch.int32, torch.int16):
-        x = (
-            torch.arange(rows * sc, dtype=torch.int32)
-            .to(_TORCH_DT)
-            .reshape(rows, sc)
-            .npu()
-        )
+        x = torch.arange(rows * sc, dtype=torch.int32).to(_TORCH_DT).reshape(rows, sc).npu()
     else:
-        x = (
-            (torch.arange(rows * sc, dtype=torch.float32) % 977)
-            .to(_TORCH_DT)
-            .reshape(rows, sc)
-            .npu()
-        )
+        x = (torch.arange(rows * sc, dtype=torch.float32) % 977).to(_TORCH_DT).reshape(rows, sc).npu()
     if _is_fp8(_TORCH_DT):
         # torch.full has no fp8 kernel on NPU: fill as int8, then view.
         y = torch.full((rows, dc), SENTINEL, dtype=torch.int8).npu().view(_TORCH_DT)
@@ -414,15 +380,10 @@ def run_case(name, rows, sc, dc, vc, dtype_key) -> bool:
     if not ok:
         if not copied_ok:
             bad = int((y[:, :vc] != x[:, :vc]).sum())
-            print(
-                f"      {bad} wrong elements; row0 got {y[0, :6].tolist()} want {x[0, :6].tolist()}"
-            )
+            print(f"      {bad} wrong elements; row0 got {y[0, :6].tolist()} want {x[0, :6].tolist()}")
         if not guard_ok:
             bad = int((y[:, guard_from:] != SENTINEL).sum())
-            print(
-                f"      {bad} guard elements clobbered; "
-                f"row0 guard {y[0, guard_from : guard_from + 6].tolist()}"
-            )
+            print(f"      {bad} guard elements clobbered; row0 guard {y[0, guard_from : guard_from + 6].tolist()}")
     return ok
 
 
@@ -449,9 +410,7 @@ def ub_to_ub_transpose(mem_x: tla.Tensor, mem_y: tla.Tensor) -> None:
     x_gm = tla.tile_view(mem_x, tla.make_shape(m, n), tla.make_coord(0, 0))
     y_gm = tla.tile_view(mem_y, tla.make_shape(n, m), tla.make_coord(0, 0))
 
-    x_ub = tla.make_tensor_like(
-        tla.allocate((m, n), _DT, tla.AddressSpace.ub, 256), x_gm, tla.arch.RowMajor
-    )
+    x_ub = tla.make_tensor_like(tla.allocate((m, n), _DT, tla.AddressSpace.ub, 256), x_gm, tla.arch.RowMajor)
     y_ptr = tla.allocate((n, m), _DT, tla.AddressSpace.ub, 256)
     # Two views of the same buffer: ColumnMajor (M, N) is the transpose
     # destination, RowMajor (N, M) is the very same bytes staged back out.
@@ -482,9 +441,7 @@ def ub_to_ub_transpose_offset(mem_x: tla.Tensor, mem_y: tla.Tensor) -> None:
     x_gm = tla.tile_view(mem_x, tla.make_shape(pm, pn), tla.make_coord(0, 0))
     y_gm = tla.tile_view(mem_y, tla.make_shape(pn, pm), tla.make_coord(0, 0))
 
-    x_ub = tla.make_tensor_like(
-        tla.allocate((pm, pn), _DT, tla.AddressSpace.ub, 256), x_gm, tla.arch.RowMajor
-    )
+    x_ub = tla.make_tensor_like(tla.allocate((pm, pn), _DT, tla.AddressSpace.ub, 256), x_gm, tla.arch.RowMajor)
     y_ptr = tla.allocate((pn, pm), _DT, tla.AddressSpace.ub, 256)
     # The same two views of one buffer as the aligned transpose uses, over the
     # whole parent: ColumnMajor (PM, PN) to transpose into, RowMajor (PN, PM) to
@@ -498,12 +455,8 @@ def ub_to_ub_transpose_offset(mem_x: tla.Tensor, mem_y: tla.Tensor) -> None:
         tla.copy(y_ub, y_gm)
         tla.set_flag(loaded)
         tla.wait_flag(loaded)
-        src_v = tla.tile_view(
-            x_ub, tla.make_shape(vm, vn), tla.make_coord(src_r, src_c)
-        )
-        dst_v = tla.tile_view(
-            y_ub_t, tla.make_shape(vm, vn), tla.make_coord(dst_r, dst_c)
-        )
+        src_v = tla.tile_view(x_ub, tla.make_shape(vm, vn), tla.make_coord(src_r, src_c))
+        dst_v = tla.tile_view(y_ub_t, tla.make_shape(vm, vn), tla.make_coord(dst_r, dst_c))
         tla.copy(dst_v, src_v)
         tla.set_flag(done)
         tla.wait_flag(done)
@@ -511,9 +464,7 @@ def ub_to_ub_transpose_offset(mem_x: tla.Tensor, mem_y: tla.Tensor) -> None:
         tla.pipe_barrier(tla.pipes.ALL)
 
 
-def run_transpose_offset_case(
-    name, pm, pn, vm, vn, src_tile, dst_tile, dtype_key
-) -> bool:
+def run_transpose_offset_case(name, pm, pn, vm, vn, src_tile, dst_tile, dtype_key) -> bool:
     global _DT, _TORCH_DT, _PM, _PN, _TM, _TN, _T_SRC_TILE, _T_DST_TILE
     _DT, _TORCH_DT, _ = _DTYPES[dtype_key]
     _PM, _PN, _TM, _TN = pm, pn, vm, vn
@@ -528,9 +479,7 @@ def run_transpose_offset_case(
         y = torch.full((pn, pm), SENTINEL, dtype=_TORCH_DT, device="npu")
 
     tla_args = _as_tla((x, y))
-    artifact = tla.compile(
-        ub_to_ub_transpose_offset, *tla_args, options="--npu-arch 3510"
-    )
+    artifact = tla.compile(ub_to_ub_transpose_offset, *tla_args, options="--npu-arch 3510")
     artifact(*tla_args, block_num=1)
     torch.npu.synchronize()
 
@@ -612,9 +561,7 @@ def main() -> int:
         "transpose from the GM<->UB staging (correctness still holds, the "
         "transpose is idempotent into the same destination)",
     )
-    parser.add_argument(
-        "--shapes", default="", help="transpose only: comma-separated MxN"
-    )
+    parser.add_argument("--shapes", default="", help="transpose only: comma-separated MxN")
     args = parser.parse_args()
     torch.npu.set_device(args.device)
 
@@ -623,10 +570,7 @@ def main() -> int:
 
     t_cases = TRANSPOSE_CASES
     if args.shapes:
-        t_cases = [
-            (spec, *(int(v) for v in spec.lower().split("x")))
-            for spec in args.shapes.split(",")
-        ]
+        t_cases = [(spec, *(int(v) for v in spec.lower().split("x"))) for spec in args.shapes.split(",")]
 
     results = []
     for dtype_key in args.dtypes.split(","):
@@ -650,10 +594,7 @@ def main() -> int:
             tile_rows = 32 if c0 == 32 else 16
             for name, m, n in t_cases:
                 if m % tile_rows or n % c0:
-                    print(
-                        f"  {name:<24} {m}x{n} [{dtype_key}]  "
-                        f"n/a (needs a multiple of {tile_rows}x{c0})"
-                    )
+                    print(f"  {name:<24} {m}x{n} [{dtype_key}]  n/a (needs a multiple of {tile_rows}x{c0})")
                     continue
                 try:
                     ok = run_transpose_case(name, m, n, dtype_key)
@@ -675,15 +616,10 @@ def main() -> int:
                     dst_tile,
                 ) in TRANSPOSE_OFFSET_CASES:
                     if vm % tile_rows or vn % c0:
-                        print(
-                            f"  {name:<28} {vm}x{vn} [{dtype_key}]  "
-                            f"n/a (needs a multiple of {tile_rows}x{c0})"
-                        )
+                        print(f"  {name:<28} {vm}x{vn} [{dtype_key}]  n/a (needs a multiple of {tile_rows}x{c0})")
                         continue
                     try:
-                        ok = run_transpose_offset_case(
-                            name, pm, pn, vm, vn, src_tile, dst_tile, dtype_key
-                        )
+                        ok = run_transpose_offset_case(name, pm, pn, vm, vn, src_tile, dst_tile, dtype_key)
                         results.append((f"{dtype_key}/transpose offset {name}", ok))
                     except Exception as exc:
                         kind = type(exc).__name__
@@ -696,9 +632,7 @@ def main() -> int:
             print("  -- offset views --")
             for name, pr, sc, dc, vr, vc, src_tile, dst_tile in OFFSET_CASES:
                 try:
-                    ok = run_offset_case(
-                        name, pr, sc, dc, vr, vc, src_tile, dst_tile, dtype_key
-                    )
+                    ok = run_offset_case(name, pr, sc, dc, vr, vc, src_tile, dst_tile, dtype_key)
                     results.append((f"{dtype_key}/offset {name}", ok))
                 except Exception as exc:
                     kind = type(exc).__name__

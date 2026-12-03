@@ -83,12 +83,8 @@ def allocate_qk():
         tla.allocate(M1 * K0, tla.BFloat16, tla.AddressSpace.l0a, QK_ALIGNMENT_BYTES),
         tla.allocate(K0 * N1, tla.BFloat16, tla.AddressSpace.l0b, QK_ALIGNMENT_BYTES),
         tla.allocate(K0 * N1, tla.BFloat16, tla.AddressSpace.l0b, QK_ALIGNMENT_BYTES),
-        tla.allocate(
-            C_SLICE_ROWS * N1, tla.Float32, tla.AddressSpace.l0c, L0C_ALIGNMENT_BYTES
-        ),
-        tla.allocate(
-            C_SLICE_ROWS * N1, tla.Float32, tla.AddressSpace.l0c, L0C_ALIGNMENT_BYTES
-        ),
+        tla.allocate(C_SLICE_ROWS * N1, tla.Float32, tla.AddressSpace.l0c, L0C_ALIGNMENT_BYTES),
+        tla.allocate(C_SLICE_ROWS * N1, tla.Float32, tla.AddressSpace.l0c, L0C_ALIGNMENT_BYTES),
         tla.mutex(resource="block_mean_attention_score_l0c_0", id=8),
         tla.mutex(resource="block_mean_attention_score_l0c_1", id=9),
         tla.mutex(resource="block_mean_attention_score_q_l1_0", id=0),
@@ -103,9 +99,7 @@ def allocate_qk():
 
 
 @tla.jit
-def _load_query(
-    q, q_ptr, mutex, head, query_start, nq, nq_pad, s, d, feature_start, dk
-):
+def _load_query(q, q_ptr, mutex, head, query_start, nq, nq_pad, s, d, feature_start, dk):
     """Read Qᵀ directly from [S,D]; duplicate its first block for odd tails."""
     q_gm = tla.make_tensor(
         q.ptr + (head * s + query_start) * d + feature_start,
@@ -115,16 +109,12 @@ def _load_query(
             layoutTag=tla.arch.ColumnMajor,
         ),
     )
-    q_l1 = tla.make_tensor(
-        q_ptr, tla.make_layout_with_tag((dk, nq_pad), tla.BFloat16, tla.arch.nZ)
-    )
+    q_l1 = tla.make_tensor(q_ptr, tla.make_layout_with_tag((dk, nq_pad), tla.BFloat16, tla.arch.nZ))
     q_real = tla.tile_view(q_l1, tla.make_shape(dk, nq), tla.make_coord(0, 0))
     mutex.lock(pipe=tla.pipes.MTE2)
     tla.copy(q_real, q_gm)
     if nq_pad > nq:
-        q_duplicate = tla.tile_view(
-            q_gm, tla.make_shape(dk, QUERY_HALF_ALIGNMENT_TOKENS), tla.make_coord(0, 0)
-        )
+        q_duplicate = tla.tile_view(q_gm, tla.make_shape(dk, QUERY_HALF_ALIGNMENT_TOKENS), tla.make_coord(0, 0))
         q_padding = tla.tile_view(
             q_l1,
             tla.make_shape(dk, QUERY_HALF_ALIGNMENT_TOKENS),
@@ -146,12 +136,8 @@ def prepare_query(q, bufs, head, query_start, nq, nq_pad, s, d):
                 tla.make_layout_with_tag((d, nq_pad), tla.BFloat16, tla.arch.nZ),
             )
             for part in tla.range(0, (d + K0 - 1) // K0, 1):
-                q_part = tla.tile_view(
-                    q_l1, tla.make_shape(K0, nq_pad), tla.make_coord(part, 0)
-                )
-                q_l0 = tla.make_tensor_like(
-                    bufs.b0 if part == 0 else bufs.b1, q_part, tla.arch.nZ
-                )
+                q_part = tla.tile_view(q_l1, tla.make_shape(K0, nq_pad), tla.make_coord(part, 0))
+                q_l0 = tla.make_tensor_like(bufs.b0 if part == 0 else bufs.b1, q_part, tla.arch.nZ)
                 mb = bufs.mb0 if part == 0 else bufs.mb1
                 mq.lock(pipe=tla.pipes.MTE1)
                 mb.lock(pipe=tla.pipes.MTE1)
@@ -161,16 +147,12 @@ def prepare_query(q, bufs, head, query_start, nq, nq_pad, s, d):
 
 
 @tla.jit
-def produce_qk(
-    q, k, bufs, head, query_start, key_start, nq, nq_pad, mk, s, d, tile_serial
-):
+def produce_qk(q, k, bufs, head, query_start, key_start, nq, nq_pad, mk, s, d, tile_serial):
     """Accumulate one Key slice while FIX can drain the other L0C slot."""
     cptr = bufs.c if tile_serial % 2 == 0 else bufs.c1
     mutex_c = bufs.mc0 if tile_serial % 2 == 0 else bufs.mc1
     mutex_c.lock(pipe=tla.pipes.CUBE)
-    score = tla.make_tensor(
-        cptr, tla.make_layout_with_tag((mk, nq_pad), tla.Float32, tla.arch.L0Clayout)
-    )
+    score = tla.make_tensor(cptr, tla.make_layout_with_tag((mk, nq_pad), tla.Float32, tla.arch.L0Clayout))
     for feature_tile in tla.range(0, (d + K1 - 1) // K1, 1):
         feature_start = feature_tile * K1
         dk = d - feature_start if d - feature_start < K1 else K1
@@ -195,9 +177,7 @@ def produce_qk(
                 feature_start,
                 dk,
             )
-        q_l1 = tla.make_tensor(
-            q_ptr, tla.make_layout_with_tag((dk, nq_pad), tla.BFloat16, tla.arch.nZ)
-        )
+        q_l1 = tla.make_tensor(q_ptr, tla.make_layout_with_tag((dk, nq_pad), tla.BFloat16, tla.arch.nZ))
         k_gm = tla.make_tensor(
             k.ptr + (head * s + key_start) * d + feature_start,
             tla.make_layout(tla.make_shape(mk, dk), tla.make_stride(d, 1)),
@@ -208,15 +188,9 @@ def produce_qk(
         mutex_k.unlock(pipe=tla.pipes.MTE2)
 
         for part in tla.range(0, (dk + K0 - 1) // K0, 1):
-            l0_index = (
-                tile_serial * ((d + K0 - 1) // K0) + feature_tile * (K1 // K0) + part
-            ) % 2
-            k_part = tla.tile_view(
-                k_l1, tla.make_shape(mk, K0), tla.make_coord(0, part)
-            )
-            q_part = tla.tile_view(
-                q_l1, tla.make_shape(K0, nq_pad), tla.make_coord(part, 0)
-            )
+            l0_index = (tile_serial * ((d + K0 - 1) // K0) + feature_tile * (K1 // K0) + part) % 2
+            k_part = tla.tile_view(k_l1, tla.make_shape(mk, K0), tla.make_coord(0, part))
+            q_part = tla.tile_view(q_l1, tla.make_shape(K0, nq_pad), tla.make_coord(part, 0))
             mb = bufs.mb0 if l0_index == 0 else bufs.mb1
             b_ptr = bufs.b0 if l0_index == 0 else bufs.b1
             if tla.const_expr(d <= 2 * K0):
@@ -231,9 +205,7 @@ def produce_qk(
                 mutex_q.unlock(pipe=tla.pipes.MTE1)
 
             ma = bufs.ma0 if l0_index == 0 else bufs.ma1
-            k_l0 = tla.make_tensor_like(
-                bufs.a0 if l0_index == 0 else bufs.a1, k_part, tla.arch.zN
-            )
+            k_l0 = tla.make_tensor_like(bufs.a0 if l0_index == 0 else bufs.a1, k_part, tla.arch.zN)
             mutex_k.lock(pipe=tla.pipes.MTE1)
             ma.lock(pipe=tla.pipes.MTE1)
             tla.copy(k_l0, k_part)
@@ -254,20 +226,14 @@ def copy_scores(bufs, score_ub_ptr, mk, nq_pad, tile_serial):
     cptr = bufs.c if tile_serial % 2 == 0 else bufs.c1
     mutex_c = bufs.mc0 if tile_serial % 2 == 0 else bufs.mc1
     mutex_c.lock(pipe=tla.pipes.FIX)
-    score = tla.make_tensor(
-        cptr, tla.make_layout_with_tag((mk, nq_pad), tla.Float32, tla.arch.L0Clayout)
-    )
+    score = tla.make_tensor(cptr, tla.make_layout_with_tag((mk, nq_pad), tla.Float32, tla.arch.L0Clayout))
     score_ub = tla.make_tensor(
         score_ub_ptr,
-        tla.make_layout(
-            tla.make_shape(mk, nq_pad), tla.make_stride(UB_SCORE_STRIDE, 1)
-        ),
+        tla.make_layout(tla.make_shape(mk, nq_pad), tla.make_stride(UB_SCORE_STRIDE, 1)),
     )
     tla.copy(
         score_ub,
         score,
-        tla.params.CopyL0C2DstParams(
-            unit_flag=0, l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_N
-        ),
+        tla.params.CopyL0C2DstParams(unit_flag=0, l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_N),
     )
     mutex_c.unlock(pipe=tla.pipes.FIX)

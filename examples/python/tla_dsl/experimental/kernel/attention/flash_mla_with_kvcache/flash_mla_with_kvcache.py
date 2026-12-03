@@ -136,7 +136,6 @@ def flash_mla_with_kvcache_kernel(
     min_value = -3.0e38
     max_floor = -1.0e30
     vl_f32 = 64
-    c8 = 8
     q_sub = q_block // 2
     num_dim_chunks = d_v // vl_f32
     # N=64 用两 token 一 task（M=128），L0A 只能放 6 段 Q(64x96)；N=96 用 6x96。
@@ -167,42 +166,24 @@ def flash_mla_with_kvcache_kernel(
     l1_q_ptr = tla.allocate(q_block * d_qk, io_dtype, tla.AddressSpace.l1, alignment)
     l1_k_ptr = tla.allocate(d_qk * kv_block, io_dtype, tla.AddressSpace.l1, alignment)
     l1_v_ptr = tla.allocate(kv_block * d_v, io_dtype, tla.AddressSpace.l1, alignment)
-    l1_p_ptr = tla.allocate(
-        q_block * kv_block, io_dtype, tla.AddressSpace.l1, alignment
-    )
+    l1_p_ptr = tla.allocate(q_block * kv_block, io_dtype, tla.AddressSpace.l1, alignment)
 
     # L0A/L0B 双槽：QK 的 K 分段与 PV 的 V 分段按 slot 轮转，使 MTE1 的下一段
     # 搬运能与 Cube 的当前段 MMAD 重叠。
-    l0a_q0_ptr = tla.allocate(
-        q_block * qk_chunk, io_dtype, tla.AddressSpace.l0a, alignment
-    )
-    l0a_q1_ptr = tla.allocate(
-        q_block * qk_chunk, io_dtype, tla.AddressSpace.l0a, alignment
-    )
-    l0a_p_ptr = tla.allocate(
-        q_block * kv_block, io_dtype, tla.AddressSpace.l0a, alignment
-    )
+    l0a_q0_ptr = tla.allocate(q_block * qk_chunk, io_dtype, tla.AddressSpace.l0a, alignment)
+    l0a_q1_ptr = tla.allocate(q_block * qk_chunk, io_dtype, tla.AddressSpace.l0a, alignment)
+    l0a_p_ptr = tla.allocate(q_block * kv_block, io_dtype, tla.AddressSpace.l0a, alignment)
     l0b_elems = qk_chunk if qk_chunk > pv_width else pv_width
-    l0b0_ptr = tla.allocate(
-        kv_block * l0b_elems, io_dtype, tla.AddressSpace.l0b, alignment
-    )
-    l0b1_ptr = tla.allocate(
-        kv_block * l0b_elems, io_dtype, tla.AddressSpace.l0b, alignment
-    )
+    l0b0_ptr = tla.allocate(kv_block * l0b_elems, io_dtype, tla.AddressSpace.l0b, alignment)
+    l0b1_ptr = tla.allocate(kv_block * l0b_elems, io_dtype, tla.AddressSpace.l0b, alignment)
     l0a_q_ptrs = (l0a_q0_ptr, l0a_q1_ptr)
     l0b_ptrs = (l0b0_ptr, l0b1_ptr)
 
-    l0c_s_ptr = tla.allocate(
-        q_block * kv_block, tla.Float32, tla.AddressSpace.l0c, l0c_alignment
-    )
+    l0c_s_ptr = tla.allocate(q_block * kv_block, tla.Float32, tla.AddressSpace.l0c, l0c_alignment)
     # L0C O 双槽：FIX(h) 读槽 h%2 时，PV(h+1) 可以写另一槽，MMAD 不再等 FIX。
     # UB otmp 双槽只在非双 token 变体启用（M=128 时双槽会超出 UB）。
-    l0c_o_ptr = tla.allocate(
-        q_block * pv_width, tla.Float32, tla.AddressSpace.l0c, l0c_alignment
-    )
-    l0c_o1_ptr = tla.allocate(
-        q_block * pv_width, tla.Float32, tla.AddressSpace.l0c, l0c_alignment
-    )
+    l0c_o_ptr = tla.allocate(q_block * pv_width, tla.Float32, tla.AddressSpace.l0c, l0c_alignment)
+    l0c_o1_ptr = tla.allocate(q_block * pv_width, tla.Float32, tla.AddressSpace.l0c, l0c_alignment)
     l0c_o_ptrs = (l0c_o_ptr, l0c_o1_ptr)
     # N=96：每个 PV half 独占一个 otmp 槽（SPLIT_M 下每核只有 q_sub 行），
     # 因此 4 个 half 不再互相覆盖，跨核 O 握手可以降到每 tile 一次。
@@ -211,16 +192,10 @@ def flash_mla_with_kvcache_kernel(
     otmp_n = c1 if is_pair else 4
     otmp_stride = q_block * pv_width if is_pair else q_sub * pv_width
 
-    ub_s_ptr = tla.allocate(
-        q_sub * kv_block, tla.Float32, tla.AddressSpace.ub, alignment
-    )
-    ub_p_ptr = tla.allocate(
-        (q_sub + c1) * kv_block, io_dtype, tla.AddressSpace.ub, alignment
-    )
+    ub_s_ptr = tla.allocate(q_sub * kv_block, tla.Float32, tla.AddressSpace.ub, alignment)
+    ub_p_ptr = tla.allocate((q_sub + c1) * kv_block, io_dtype, tla.AddressSpace.ub, alignment)
     ub_o_ptr = tla.allocate(q_sub * d_v, tla.Float32, tla.AddressSpace.ub, alignment)
-    ub_otmp_ptr = tla.allocate(
-        otmp_n * otmp_stride, tla.Float32, tla.AddressSpace.ub, alignment
-    )
+    ub_otmp_ptr = tla.allocate(otmp_n * otmp_stride, tla.Float32, tla.AddressSpace.ub, alignment)
     # 输出 staging 复用 UB P 区（epilogue 时 P 已搬到 L1，且不与 AIC 的下一
     # task FIX 冲突）；不能复用 otmp，因为融合后要在同一个 pass 里读 otmp。
     ub_out_ptr = tla.recast_ptr(ub_p_ptr, dtype=io_dtype)
@@ -277,11 +252,7 @@ def flash_mla_with_kvcache_kernel(
     )
 
     with tla.vector():
-        tla.arch.set_ctrl(
-            tla.params.CTRLValue(
-                saturation_strategy=tla.params.OverrideStrategy.USE_API
-            )
-        )
+        tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
         # ub_o 只在核内清零一次：每个 task 的第一次累加都会被
         # dm = exp(floor - tile_max) = 0 覆盖，但**核内第一个 task** 若某些行
         # 在该 tile 全被 mask（此时 dm=1），acc_old*1 会读到 UB 未初始化值
@@ -450,9 +421,7 @@ def flash_mla_with_kvcache_kernel(
                     if mask_mode == 3:
                         nx_tiles = (nx_allowed + kv_block - c1) // kv_block
                     if nx_tiles > c0:
-                        nx_page = mem_bt[
-                            nx_req * num_pages + tla.arch.block_idx() % nx_tiles
-                        ]
+                        nx_page = mem_bt[nx_req * num_pages + tla.arch.block_idx() % nx_tiles]
 
         # ------------------------------------------------- 每个 task 的 UB 初值
         # ub_o 不再每 task 清零：每个 task 的第一个「可见」tile 进来时 running
@@ -529,11 +498,11 @@ def flash_mla_with_kvcache_kernel(
             ub_last_max_ptr,
             tla.make_layout(tla.make_shape(q_sub), tla.make_stride(c1)),
         )
-        ub_sum = tla.make_tensor(
+        tla.make_tensor(
             ub_sum_ptr,
             tla.make_layout(tla.make_shape(q_sub), tla.make_stride(c1)),
         )
-        ub_dm = tla.make_tensor(
+        tla.make_tensor(
             ub_dm_ptr,
             tla.make_layout(tla.make_shape(q_sub), tla.make_stride(c1)),
         )
@@ -625,9 +594,7 @@ def flash_mla_with_kvcache_kernel(
         # S 的 L0C/UB 视图在 prologue 与循环体间复用。
         l0c_s_tile = tla.make_tensor(
             l0c_s_ptr,
-            tla.make_layout_with_tag(
-                (q_block, kv_block), tla.Float32, tla.arch.L0Clayout
-            ),
+            tla.make_layout_with_tag((q_block, kv_block), tla.Float32, tla.arch.L0Clayout),
         )
         ub_s_fix_tile = tla.make_tensor(
             ub_s_ptr,
@@ -671,9 +638,7 @@ def flash_mla_with_kvcache_kernel(
                         tla.copy(l1_k_lo, k_src0)
                     else:
                         k_words0 = (k_split * kv_block) // 2
-                        k_src_ptr0 = tla.recast_ptr(
-                            mem_k.ptr + page_base0, dtype=tla.Int32
-                        )
+                        k_src_ptr0 = tla.recast_ptr(mem_k.ptr + page_base0, dtype=tla.Int32)
                         k_dst_ptr0 = tla.recast_ptr(l1_k_ptr, dtype=tla.Int32)
                         k_flat_layout0 = tla.make_layout(
                             tla.make_shape(k_words0),
@@ -702,9 +667,7 @@ def flash_mla_with_kvcache_kernel(
                             mem_k.ptr + page_base0 + k_split * kv_block,
                             dtype=tla.Int32,
                         )
-                        k_dst_ptr0h = tla.recast_ptr(
-                            l1_k_ptr + k_split * kv_block, dtype=tla.Int32
-                        )
+                        k_dst_ptr0h = tla.recast_ptr(l1_k_ptr + k_split * kv_block, dtype=tla.Int32)
                         k_flat_layout0h = tla.make_layout(
                             tla.make_shape(k_words0h),
                             tla.make_stride(c1),
@@ -752,9 +715,7 @@ def flash_mla_with_kvcache_kernel(
                 tla.copy(
                     ub_s_fix_tile,
                     l0c_s_tile,
-                    tla.params.CopyL0C2DstParams(
-                        l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                    ),
+                    tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                 )
                 mtx_l0c_s.unlock(pipe=tla.pipes.FIX)
                 tla.cross_core_set_flag(s_ready, tla.pipes.FIX)
@@ -807,11 +768,7 @@ def flash_mla_with_kvcache_kernel(
                     # tile 的 QK 已在上一次迭代（或 prologue）算完，这里把下一
                     # 个 tile 的 QK 填进 AIV 处理 softmax 的空档。
                     if it + c1 < num_tiles:
-                        phys = mem_bt[
-                            req * num_pages
-                            + chunk_start
-                            + (it + stagger + c1) % num_tiles
-                        ]
+                        phys = mem_bt[req * num_pages + chunk_start + (it + stagger + c1) % num_tiles]
                         page_base = phys * kv_blk_stride
                         # K 分半搬运：低半（dims 0~287）先行，QK 的前 3 个
                         # chunk 只等它；高半的 MTE2 与前三 chunk 的 MTE1/MMAD
@@ -832,9 +789,7 @@ def flash_mla_with_kvcache_kernel(
                             # PA_NZ 页内物理布局恰好就是 (d_qk, kv_block) 的 nZ：
                             # 以 u64 扁平搬运半页，避免 18 次小组 DMA。
                             k_words = (k_split * kv_block) // 2
-                            k_src_ptr = tla.recast_ptr(
-                                mem_k.ptr + page_base, dtype=tla.Int32
-                            )
+                            k_src_ptr = tla.recast_ptr(mem_k.ptr + page_base, dtype=tla.Int32)
                             k_dst_ptr = tla.recast_ptr(l1_k_ptr, dtype=tla.Int32)
                             k_flat_layout = tla.make_layout(
                                 tla.make_shape(k_words),
@@ -930,9 +885,7 @@ def flash_mla_with_kvcache_kernel(
                             # V 是页内前 32 个 16 特征组，物理上连续；l1_v 的 zN
                             # 物理布局与它一致，同样用扁平搬运（拆成两个 64KB）。
                             v_words = (d_v * kv_block) // 4
-                            v_src_ptr = tla.recast_ptr(
-                                mem_k.ptr + page_base_v, dtype=tla.Int32
-                            )
+                            v_src_ptr = tla.recast_ptr(mem_k.ptr + page_base_v, dtype=tla.Int32)
                             v_dst_ptr = tla.recast_ptr(l1_v_ptr, dtype=tla.Int32)
                             v_flat_layout = tla.make_layout(
                                 tla.make_shape(v_words),
@@ -960,9 +913,7 @@ def flash_mla_with_kvcache_kernel(
                                 mem_k.ptr + page_base_v + (d_v // 2) * kv_block,
                                 dtype=tla.Int32,
                             )
-                            v_dst_ptrh = tla.recast_ptr(
-                                l1_v_ptr + (d_v // 2) * kv_block, dtype=tla.Int32
-                            )
+                            v_dst_ptrh = tla.recast_ptr(l1_v_ptr + (d_v // 2) * kv_block, dtype=tla.Int32)
                             v_flat_layouth = tla.make_layout(
                                 tla.make_shape(v_wordsh),
                                 tla.make_stride(c1),
@@ -987,9 +938,7 @@ def flash_mla_with_kvcache_kernel(
                             tla.copy(l1_v, v_src)
                         else:
                             v_words = (d_v * kv_block) // 2
-                            v_src_ptr = tla.recast_ptr(
-                                mem_k.ptr + page_base_v, dtype=tla.Int32
-                            )
+                            v_src_ptr = tla.recast_ptr(mem_k.ptr + page_base_v, dtype=tla.Int32)
                             v_dst_ptr = tla.recast_ptr(l1_v_ptr, dtype=tla.Int32)
                             v_flat_layout = tla.make_layout(
                                 tla.make_shape(v_words),
@@ -1016,9 +965,7 @@ def flash_mla_with_kvcache_kernel(
 
                     # ---- pass1: scale + 有效列掩码 + 行 max ----
                     with tla.vec.func(mode="simd"):
-                        preg_full = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        preg_full = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         mask_n0 = tla.update_mask(n0, dtype=tla.Float32)[0]
                         mask_n1 = tla.update_mask(n1, dtype=tla.Float32)[0]
                         min_reg = tla.full(min_value, dtype=tla.Float32)
@@ -1042,15 +989,9 @@ def flash_mla_with_kvcache_kernel(
                             ub_s_i0.store(s_reg0, mask=preg_full)
                             ub_s_i1.store(s_reg1, mask=preg_full)
                             tile_max_reg = tla.max(s_reg0, s_reg1, mask=preg_full)
-                            row_max_reg = tile_max_reg.reduce(
-                                tla.ReductionOp.MAX, mask=preg_full
-                            )
-                            ub_last_max_i = tla.tile_view(
-                                ub_last_max, tla.make_shape(1), tla.make_coord(i0)
-                            )
-                            ub_last_max_i.store(
-                                row_max_reg, params=tla.params.UnalignStoreParams()
-                            )
+                            row_max_reg = tile_max_reg.reduce(tla.ReductionOp.MAX, mask=preg_full)
+                            ub_last_max_i = tla.tile_view(ub_last_max, tla.make_shape(1), tla.make_coord(i0))
+                            ub_last_max_i.store(row_max_reg, params=tla.params.UnalignStoreParams())
                         tla.local_mem_bar(
                             tla.params.MemType.VEC_STORE,
                             tla.params.MemType.VEC_LOAD,
@@ -1058,32 +999,22 @@ def flash_mla_with_kvcache_kernel(
 
                     # ---- 合并 running max / dm / running sum ----
                     with tla.vec.func(mode="simd"):
-                        preg_full2 = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        preg_full2 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         ub_now_max_v = tla.make_tensor(
                             ub_now_max_ptr,
-                            tla.make_layout(
-                                tla.make_shape(vl_f32), tla.make_stride(c1)
-                            ),
+                            tla.make_layout(tla.make_shape(vl_f32), tla.make_stride(c1)),
                         )
                         ub_last_max_v = tla.make_tensor(
                             ub_last_max_ptr,
-                            tla.make_layout(
-                                tla.make_shape(vl_f32), tla.make_stride(c1)
-                            ),
+                            tla.make_layout(tla.make_shape(vl_f32), tla.make_stride(c1)),
                         )
                         ub_sum_v = tla.make_tensor(
                             ub_sum_ptr,
-                            tla.make_layout(
-                                tla.make_shape(vl_f32), tla.make_stride(c1)
-                            ),
+                            tla.make_layout(tla.make_shape(vl_f32), tla.make_stride(c1)),
                         )
                         ub_dm_v = tla.make_tensor(
                             ub_dm_ptr,
-                            tla.make_layout(
-                                tla.make_shape(vl_f32), tla.make_stride(c1)
-                            ),
+                            tla.make_layout(tla.make_shape(vl_f32), tla.make_stride(c1)),
                         )
                         old_max_v = ub_now_max_v.load()
                         blk_max_v = ub_last_max_v.load()
@@ -1098,17 +1029,13 @@ def flash_mla_with_kvcache_kernel(
                         # 延迟重缩放：保留 dm(tile-1) 供下一次迭代的尾部使用。
                         ub_dm_prev_v = tla.make_tensor(
                             ub_dm_prev_ptr,
-                            tla.make_layout(
-                                tla.make_shape(vl_f32), tla.make_stride(c1)
-                            ),
+                            tla.make_layout(tla.make_shape(vl_f32), tla.make_stride(c1)),
                         )
                         ub_dm_prev_v.store(ub_dm_v.load(), mask=preg_full2)
                         ub_dm_v.store(dm_v, mask=preg_full2)
                         ub_upd_sum_v = tla.make_tensor(
                             ub_upd_sum_ptr,
-                            tla.make_layout(
-                                tla.make_shape(vl_f32), tla.make_stride(c1)
-                            ),
+                            tla.make_layout(tla.make_shape(vl_f32), tla.make_stride(c1)),
                         )
                         ub_upd_sum_v.store(upd_sum_v, mask=preg_full2)
                         tla.local_mem_bar(
@@ -1119,20 +1046,12 @@ def flash_mla_with_kvcache_kernel(
                     # ---- pass2: exp + P(f16) 落盘 + 块内 sum ----
                     mtx_ub_p.lock(pipe=tla.pipes.VECTOR)
                     with tla.vec.func(mode="simd"):
-                        preg_full3 = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
-                        preg_all_b16 = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=io_dtype
-                        )
+                        preg_full3 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                        preg_all_b16 = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
                         for i2 in tla.range(rows_here):
-                            ub_now_max_i = tla.tile_view(
-                                ub_now_max, tla.make_shape(1), tla.make_coord(i2)
-                            )
+                            ub_now_max_i = tla.tile_view(ub_now_max, tla.make_shape(1), tla.make_coord(i2))
                             max_reg = ub_now_max_i.load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
+                                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                             )
                             ub_s_row = tla.tile_view(
                                 ub_s,
@@ -1140,9 +1059,7 @@ def flash_mla_with_kvcache_kernel(
                                 tla.make_coord(i2, c0),
                             )
                             s_odd, s_even = ub_s_row.load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_DINTLV_B32
-                                )
+                                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_DINTLV_B32)
                             )
                             exp_odd = tla.exp(
                                 tla.sub(s_odd, max_reg, mask=preg_full3),
@@ -1153,15 +1070,9 @@ def flash_mla_with_kvcache_kernel(
                                 mask=preg_full3,
                             )
                             sum_reg = tla.add(exp_odd, exp_even, mask=preg_full3)
-                            block_sum = sum_reg.reduce(
-                                tla.ReductionOp.ADD, mask=preg_full3
-                            )
-                            ub_blk_sum_i = tla.tile_view(
-                                ub_blk_sum, tla.make_shape(1), tla.make_coord(i2)
-                            )
-                            ub_blk_sum_i.store(
-                                block_sum, params=tla.params.UnalignStoreParams()
-                            )
+                            block_sum = sum_reg.reduce(tla.ReductionOp.ADD, mask=preg_full3)
+                            ub_blk_sum_i = tla.tile_view(ub_blk_sum, tla.make_shape(1), tla.make_coord(i2))
+                            ub_blk_sum_i.store(block_sum, params=tla.params.UnalignStoreParams())
                             p_even = exp_even.to(io_dtype, cast_one, mask=preg_full3)
                             p_odd = exp_odd.to(io_dtype, cast_zero, mask=preg_full3)
                             p_zn = tla.bitwise_or(p_even, p_odd, mask=preg_all_b16)
@@ -1172,9 +1083,7 @@ def flash_mla_with_kvcache_kernel(
                             )
                             ub_p_zn_i.store(
                                 p_zn,
-                                params=tla.params.BlockStoreParams(
-                                    block_stride=q_sub + c1
-                                ),
+                                params=tla.params.BlockStoreParams(block_stride=q_sub + c1),
                                 mask=preg_all_b16,
                             )
                         tla.local_mem_bar(
@@ -1185,31 +1094,21 @@ def flash_mla_with_kvcache_kernel(
 
                     # ---- 合并 running sum ----
                     with tla.vec.func(mode="simd"):
-                        preg_full4 = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        preg_full4 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         ub_blk_sum_v = tla.make_tensor(
                             ub_blk_sum_ptr,
-                            tla.make_layout(
-                                tla.make_shape(vl_f32), tla.make_stride(c1)
-                            ),
+                            tla.make_layout(tla.make_shape(vl_f32), tla.make_stride(c1)),
                         )
                         ub_sum_v2 = tla.make_tensor(
                             ub_sum_ptr,
-                            tla.make_layout(
-                                tla.make_shape(vl_f32), tla.make_stride(c1)
-                            ),
+                            tla.make_layout(tla.make_shape(vl_f32), tla.make_stride(c1)),
                         )
                         ub_upd_sum_v2 = tla.make_tensor(
                             ub_upd_sum_ptr,
-                            tla.make_layout(
-                                tla.make_shape(vl_f32), tla.make_stride(c1)
-                            ),
+                            tla.make_layout(tla.make_shape(vl_f32), tla.make_stride(c1)),
                         )
                         blk_sum_v = ub_blk_sum_v.load()
-                        new_sum_v = tla.add(
-                            ub_upd_sum_v2.load(), blk_sum_v, mask=preg_full4
-                        )
+                        new_sum_v = tla.add(ub_upd_sum_v2.load(), blk_sum_v, mask=preg_full4)
                         ub_sum_v2.store(new_sum_v, mask=preg_full4)
 
                     # S 已消费完，释放给下一个 tile 的 FIX
@@ -1230,9 +1129,7 @@ def flash_mla_with_kvcache_kernel(
                         tla.copy(
                             ub_s_fix_tile,
                             l0c_s_tile,
-                            tla.params.CopyL0C2DstParams(
-                                l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                            ),
+                            tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                         )
                         mtx_l0c_s.unlock(pipe=tla.pipes.FIX)
                         tla.cross_core_set_flag(s_ready, tla.pipes.FIX)
@@ -1282,8 +1179,7 @@ def flash_mla_with_kvcache_kernel(
                         if tla.const_expr(otmp_n < pv_splits):
                             tla.cross_core_wait_flag(o_free, tla.pipes.FIX)
                         ub_otmp_fix = tla.make_tensor(
-                            ub_otmp_ptr
-                            + (otmp_slot if otmp_n > c1 else c0) * otmp_stride,
+                            ub_otmp_ptr + (otmp_slot if otmp_n > c1 else c0) * otmp_stride,
                             tla.make_layout(
                                 tla.make_shape(q_block, pv_width),
                                 tla.make_stride(pv_width, c1),
@@ -1293,9 +1189,7 @@ def flash_mla_with_kvcache_kernel(
                         tla.copy(
                             ub_otmp_fix,
                             l0c_o,
-                            tla.params.CopyL0C2DstParams(
-                                l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                            ),
+                            tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                         )
                         mtx_l0c_o_cur.unlock(pipe=tla.pipes.FIX)
                         if tla.const_expr(otmp_n < pv_splits):
@@ -1325,9 +1219,7 @@ def flash_mla_with_kvcache_kernel(
                                 tla.cross_core_wait_flag(o_ready, tla.pipes.VECTOR)
                             ub_otmp_cur = otmp_slots[half % len(otmp_slots)]
                             with tla.vec.func(mode="simd"):
-                                preg_full5 = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=tla.Float32
-                                )
+                                preg_full5 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                                 for i3 in tla.range(rows_here):
                                     ub_dm_i = tla.tile_view(
                                         ub_dm_prev_re,
@@ -1335,9 +1227,7 @@ def flash_mla_with_kvcache_kernel(
                                         tla.make_coord(i3),
                                     )
                                     dm_reg = ub_dm_i.load(
-                                        params=tla.params.NormalLoadParams(
-                                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                        )
+                                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                     )
                                     for j3 in tla.range(pv_chunks):
                                         acc_tile = tla.tile_view(
@@ -1352,12 +1242,8 @@ def flash_mla_with_kvcache_kernel(
                                         )
                                         acc_reg = acc_tile.load()
                                         otmp_reg = otmp_tile.load()
-                                        scaled = tla.mul(
-                                            acc_reg, dm_reg, mask=preg_full5
-                                        )
-                                        merged = tla.add(
-                                            scaled, otmp_reg, mask=preg_full5
-                                        )
+                                        scaled = tla.mul(acc_reg, dm_reg, mask=preg_full5)
+                                        merged = tla.add(scaled, otmp_reg, mask=preg_full5)
                                         acc_tile.store(merged, mask=preg_full5)
                             if tla.const_expr(otmp_n < pv_splits):
                                 tla.cross_core_set_flag(o_free, tla.pipes.VECTOR)
@@ -1419,34 +1305,24 @@ def flash_mla_with_kvcache_kernel(
             mtx_ub_lse.lock(pipe=tla.pipes.VECTOR)
             with tla.vec.func(mode="simd"):
                 preg_full6 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-                preg_all_b16_6 = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
+                tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
                 one_reg = tla.full(1.0, dtype=tla.Float32)
                 zero_reg6 = tla.full(0.0, dtype=tla.Float32)
                 neg_inf_reg = tla.full(float("-inf"), dtype=tla.Float32)
                 for i6 in tla.range(rows_here):
-                    ub_sum_i6 = tla.tile_view(
-                        ub_sum_out, tla.make_shape(1), tla.make_coord(i6)
-                    )
+                    ub_sum_i6 = tla.tile_view(ub_sum_out, tla.make_shape(1), tla.make_coord(i6))
                     sum_reg6 = ub_sum_i6.load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
+                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                     )
                     pos_mask = tla.cmp(sum_reg6, 0.0, mode="gt", mask=preg_full6)
                     inv_raw = tla.div(one_reg, sum_reg6, mask=preg_full6)
                     inv_reg = tla.where(pos_mask, inv_raw, zero_reg6)
-                    ub_inv_i6 = tla.tile_view(
-                        ub_inv, tla.make_shape(1), tla.make_coord(i6)
-                    )
+                    ub_inv_i6 = tla.tile_view(ub_inv, tla.make_shape(1), tla.make_coord(i6))
                     ub_inv_i6.store(inv_reg, params=tla.params.UnalignStoreParams())
 
-                    ub_max_i6 = tla.tile_view(
-                        ub_now_max_out, tla.make_shape(1), tla.make_coord(i6)
-                    )
+                    ub_max_i6 = tla.tile_view(ub_now_max_out, tla.make_shape(1), tla.make_coord(i6))
                     max_reg6 = ub_max_i6.load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
+                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                     )
                     lse_raw = tla.add(
                         max_reg6,
@@ -1454,9 +1330,7 @@ def flash_mla_with_kvcache_kernel(
                         mask=preg_full6,
                     )
                     lse_reg6 = tla.where(pos_mask, lse_raw, neg_inf_reg)
-                    ub_lse_t_i6 = tla.tile_view(
-                        ub_lse_t, tla.make_shape(1), tla.make_coord(i6)
-                    )
+                    ub_lse_t_i6 = tla.tile_view(ub_lse_t, tla.make_shape(1), tla.make_coord(i6))
                     ub_lse_t_i6.store(lse_reg6, params=tla.params.UnalignStoreParams())
 
                 tla.local_mem_bar(
@@ -1474,10 +1348,7 @@ def flash_mla_with_kvcache_kernel(
                         tla.cross_core_wait_flag(o_ready, tla.pipes.VECTOR)
                     ub_otmp_ep = otmp_slots[oc % len(otmp_slots)]
                     o_gm = tla.make_tensor(
-                        mem_o.ptr
-                        + (head_base + head_off) * total_q * d_v
-                        + row_here * d_v
-                        + oc * out_chunk,
+                        mem_o.ptr + (head_base + head_off) * total_q * d_v + row_here * d_v + oc * out_chunk,
                         tla.make_layout(
                             tla.make_shape(rows_here, out_chunk),
                             tla.make_stride(total_q * d_v, c1),
@@ -1485,28 +1356,16 @@ def flash_mla_with_kvcache_kernel(
                     )
                     mtx_ub_out.lock(pipe=tla.pipes.VECTOR)
                     with tla.vec.func(mode="simd"):
-                        preg_full7 = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
-                        preg_all_b16_7 = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=io_dtype
-                        )
+                        preg_full7 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                        preg_all_b16_7 = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
                         for i7 in tla.range(rows_here):
-                            ub_inv_i7 = tla.tile_view(
-                                ub_inv, tla.make_shape(1), tla.make_coord(i7)
-                            )
+                            ub_inv_i7 = tla.tile_view(ub_inv, tla.make_shape(1), tla.make_coord(i7))
                             inv_reg7 = ub_inv_i7.load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
+                                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                             )
-                            ub_dm_i7 = tla.tile_view(
-                                ub_dm_last, tla.make_shape(1), tla.make_coord(i7)
-                            )
+                            ub_dm_i7 = tla.tile_view(ub_dm_last, tla.make_shape(1), tla.make_coord(i7))
                             dm_reg7 = ub_dm_i7.load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
+                                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                             )
                             acc_tile7_0 = tla.tile_view(
                                 ub_o_re,
@@ -1548,12 +1407,8 @@ def flash_mla_with_kvcache_kernel(
                             if tla.const_expr(kvsplit > c1):
                                 acc_tile7_0.store(acc_reg7_0, mask=preg_full7)
                                 acc_tile7_1.store(acc_reg7_1, mask=preg_full7)
-                            out_reg7_0 = acc_reg7_0.to(
-                                io_dtype, cast_zero, mask=preg_full7
-                            )
-                            out_reg7_1 = acc_reg7_1.to(
-                                io_dtype, cast_zero, mask=preg_full7
-                            )
+                            out_reg7_0 = acc_reg7_0.to(io_dtype, cast_zero, mask=preg_full7)
+                            out_reg7_1 = acc_reg7_1.to(io_dtype, cast_zero, mask=preg_full7)
                             if tla.const_expr(kvsplit == 1):
                                 packed7, _ = tla.deinterleave(out_reg7_0, out_reg7_1)
                                 out_tile7.store(packed7, mask=preg_all_b16_7)
@@ -1590,10 +1445,7 @@ def flash_mla_with_kvcache_kernel(
                 # 没有有效 KV tile：正常输出全 0，不必等 otmp。
                 for oc in tla.range_constexpr(out_chunks):
                     o_gm = tla.make_tensor(
-                        mem_o.ptr
-                        + (head_base + head_off) * total_q * d_v
-                        + row_here * d_v
-                        + oc * out_chunk,
+                        mem_o.ptr + (head_base + head_off) * total_q * d_v + row_here * d_v + oc * out_chunk,
                         tla.make_layout(
                             tla.make_shape(rows_here, out_chunk),
                             tla.make_stride(total_q * d_v, c1),
@@ -1601,9 +1453,7 @@ def flash_mla_with_kvcache_kernel(
                     )
                     mtx_ub_out.lock(pipe=tla.pipes.VECTOR)
                     with tla.vec.func(mode="simd"):
-                        preg_all_b16_8 = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=io_dtype
-                        )
+                        preg_all_b16_8 = tla.create_mask(pattern=tla.mask.ALL, dtype=io_dtype)
                         zero_b16 = tla.full(0.0, dtype=io_dtype)
                         for i8 in tla.range(rows_here):
                             out_tile8 = tla.tile_view(
@@ -1616,17 +1466,13 @@ def flash_mla_with_kvcache_kernel(
                     if tla.const_expr(kvsplit > c1):
                         mtx_ub_out.lock(pipe=tla.pipes.VECTOR)
                         with tla.vec.func(mode="simd"):
-                            preg_z9 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
+                            preg_z9 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                             zero_z9 = tla.full(0.0, dtype=tla.Float32)
                             for i9 in tla.range(rows_here * num_dim_chunks):
                                 acc_z9 = tla.tile_view(
                                     ub_o_re,
                                     tla.make_shape(c1, vl_f32),
-                                    tla.make_coord(
-                                        i9 // num_dim_chunks, i9 % num_dim_chunks
-                                    ),
+                                    tla.make_coord(i9 // num_dim_chunks, i9 % num_dim_chunks),
                                 )
                                 acc_z9.store(zero_z9, mask=preg_z9)
                         mtx_ub_out.unlock(pipe=tla.pipes.VECTOR)
@@ -1681,10 +1527,7 @@ def flash_mla_with_kvcache_kernel(
                     # partial LSE 布局：[(chunk*total_q + row)*heads + head]，
                     # 与官方 LSE 完全同形（连续 head 维，32B 对齐），一次 DMA 写完。
                     lse_gm = tla.make_tensor(
-                        mem_pl.ptr
-                        + (chunk * total_q + row_here) * heads
-                        + head_base
-                        + head_off,
+                        mem_pl.ptr + (chunk * total_q + row_here) * heads + head_base + head_off,
                         tla.make_layout(
                             tla.make_shape(rows_here),
                             tla.make_stride(c1),
@@ -1732,17 +1575,11 @@ def flash_mla_kvsplit_reduce_kernel(
     ub_l = tla.allocate(kb_alloc, tla.Float32, tla.AddressSpace.ub, 32)
     ub_w = tla.allocate(kvsplit * vl_f32, tla.Float32, tla.AddressSpace.ub, 32)
     ub_lg = tla.allocate(lse_group * c8, tla.Float32, tla.AddressSpace.ub, 32)
-    ub_o = tla.allocate(
-        out_chunks * out_chunk, io_dtype, tla.AddressSpace.ub, alignment
-    )
+    ub_o = tla.allocate(out_chunks * out_chunk, io_dtype, tla.AddressSpace.ub, alignment)
 
     # 权重区：(chunk, head) 两维，head 维连续（lane = head，向量化到 head 上）
-    lay_ls = tla.make_layout(
-        tla.make_shape(kvsplit, lse_group), tla.make_stride(lse_group, c1)
-    )
-    lay_wp = tla.make_layout(
-        tla.make_shape(kvsplit, vl_f32), tla.make_stride(vl_f32, c1)
-    )
+    lay_ls = tla.make_layout(tla.make_shape(kvsplit, lse_group), tla.make_stride(lse_group, c1))
+    lay_wp = tla.make_layout(tla.make_shape(kvsplit, vl_f32), tla.make_stride(vl_f32, c1))
     ubl = tla.make_tensor(ub_l, lay_ls)
     ubw = tla.make_tensor(ub_w, lay_wp)
     ublg = tla.make_tensor(
@@ -1750,14 +1587,10 @@ def flash_mla_kvsplit_reduce_kernel(
         tla.make_layout(tla.make_shape(c1, lse_group), tla.make_stride(lse_group, c1)),
     )
     # 块行布局：一"块" = 64 个 f32 lane，列坐标恒 0、块序号走行坐标
-    ubp_flat = tla.make_tensor(
-        ub_p, tla.make_layout(tla.make_shape(kvsplit, d_v), tla.make_stride(d_v, c1))
-    )
+    ubp_flat = tla.make_tensor(ub_p, tla.make_layout(tla.make_shape(kvsplit, d_v), tla.make_stride(d_v, c1)))
     ubp_blk = tla.make_tensor(
         ub_p,
-        tla.make_layout(
-            tla.make_shape(kvsplit * ndc, vl_f32), tla.make_stride(vl_f32, c1)
-        ),
+        tla.make_layout(tla.make_shape(kvsplit * ndc, vl_f32), tla.make_stride(vl_f32, c1)),
     )
     ubacc_blk = tla.make_tensor(
         ub_acc,
@@ -1765,19 +1598,13 @@ def flash_mla_kvsplit_reduce_kernel(
     )
     ubacc_128 = tla.make_tensor(
         ub_acc,
-        tla.make_layout(
-            tla.make_shape(out_chunks, out_chunk), tla.make_stride(out_chunk, c1)
-        ),
+        tla.make_layout(tla.make_shape(out_chunks, out_chunk), tla.make_stride(out_chunk, c1)),
     )
     ubo = tla.make_tensor(
         ub_o,
-        tla.make_layout(
-            tla.make_shape(out_chunks, out_chunk), tla.make_stride(out_chunk, c1)
-        ),
+        tla.make_layout(tla.make_shape(out_chunks, out_chunk), tla.make_stride(out_chunk, c1)),
     )
-    ubo_flat = tla.make_tensor(
-        ub_o, tla.make_layout(tla.make_shape(c1, d_v), tla.make_stride(d_v, c1))
-    )
+    ubo_flat = tla.make_tensor(ub_o, tla.make_layout(tla.make_shape(c1, d_v), tla.make_stride(d_v, c1)))
 
     mtx_l = tla.mutex("kvb_lse", id=21)
     mtx_p = tla.mutex("kvb_par", id=22)
@@ -1801,28 +1628,18 @@ def flash_mla_kvsplit_reduce_kernel(
         head0 = (task // total_q) * lse_group
         gm_lg = tla.make_tensor(
             mem_lse.ptr + row * heads + head0,
-            tla.make_layout(
-                tla.make_shape(c1, lse_group), tla.make_stride(lse_group, c1)
-            ),
+            tla.make_layout(tla.make_shape(c1, lse_group), tla.make_stride(lse_group, c1)),
         )
         with tla.vector():
-            tla.arch.set_ctrl(
-                tla.params.CTRLValue(
-                    saturation_strategy=tla.params.OverrideStrategy.USE_API
-                )
-            )
+            tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
             # ---------------- 权重（每 task 一次，lane 维 = head）
             mtx_l.lock(pipe=tla.pipes.MTE2)
             for ic in tla.range_constexpr(kvsplit):
                 gm_lc = tla.make_tensor(
                     mem_pl.ptr + (ic * total_q + row) * heads + head0,
-                    tla.make_layout(
-                        tla.make_shape(c1, lse_group), tla.make_stride(lse_group, c1)
-                    ),
+                    tla.make_layout(tla.make_shape(c1, lse_group), tla.make_stride(lse_group, c1)),
                 )
-                l_ic_t = tla.tile_view(
-                    ubl, tla.make_shape(c1, lse_group), tla.make_coord(ic, c0)
-                )
+                l_ic_t = tla.tile_view(ubl, tla.make_shape(c1, lse_group), tla.make_coord(ic, c0))
                 tla.copy(l_ic_t, gm_lc)
             mtx_l.unlock(pipe=tla.pipes.MTE2)
             mtx_l.lock(pipe=tla.pipes.VECTOR)
@@ -1834,9 +1651,7 @@ def flash_mla_kvsplit_reduce_kernel(
                 floor_reg = tla.full(-1.0e29, dtype=tla.Float32)
                 mx = neg_inf
                 for ia in tla.range_constexpr(kvsplit):
-                    la_t = tla.tile_view(
-                        ubl, tla.make_shape(c1, lse_group), tla.make_coord(ia, c0)
-                    )
+                    la_t = tla.tile_view(ubl, tla.make_shape(c1, lse_group), tla.make_coord(ia, c0))
                     la_v = la_t.load()
                     mx = tla.max(
                         mx,
@@ -1849,35 +1664,23 @@ def flash_mla_kvsplit_reduce_kernel(
                     )
                 sm = zero_reg
                 for ib in tla.range_constexpr(kvsplit):
-                    lb_t = tla.tile_view(
-                        ubl, tla.make_shape(c1, lse_group), tla.make_coord(ib, c0)
-                    )
+                    lb_t = tla.tile_view(ubl, tla.make_shape(c1, lse_group), tla.make_coord(ib, c0))
                     e_v = tla.exp(tla.sub(lb_t.load(), mx, mask=pm), mask=pm)
                     sm = tla.add(sm, e_v, mask=pm)
-                    wb_t = tla.tile_view(
-                        ubw, tla.make_shape(c1, vl_f32), tla.make_coord(ib, c0)
-                    )
+                    wb_t = tla.tile_view(ubw, tla.make_shape(c1, vl_f32), tla.make_coord(ib, c0))
                     wb_t.store(e_v, mask=pm)
                 pos = tla.cmp(sm, 0.0, mode="gt", mask=pm)
                 invv = tla.where(pos, tla.div(one_reg, sm, mask=pm), zero_reg)
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                 for ic2 in tla.range_constexpr(kvsplit):
-                    wc_t = tla.tile_view(
-                        ubw, tla.make_shape(c1, vl_f32), tla.make_coord(ic2, c0)
-                    )
+                    wc_t = tla.tile_view(ubw, tla.make_shape(c1, vl_f32), tla.make_coord(ic2, c0))
                     wc_t.store(tla.mul(wc_t.load(), invv, mask=pm), mask=pm)
-                lg_t = tla.tile_view(
-                    ublg, tla.make_shape(c1, lse_group), tla.make_coord(c0, c0)
-                )
+                lg_t = tla.tile_view(ublg, tla.make_shape(c1, lse_group), tla.make_coord(c0, c0))
                 lg_t.store(
                     tla.where(pos, tla.add(mx, tla.log(sm, mask=pm), mask=pm), neg_inf),
                     mask=pm,
                 )
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             mtx_l.unlock(pipe=tla.pipes.VECTOR)
             mtx_l.lock(pipe=tla.pipes.MTE3)
             tla.copy(gm_lg, ublg)
@@ -1888,9 +1691,7 @@ def flash_mla_kvsplit_reduce_kernel(
                 head = head0 + ih
                 gm_p = tla.make_tensor(
                     mem_po.ptr + (head * total_q + row) * kvsplit * d_v,
-                    tla.make_layout(
-                        tla.make_shape(kvsplit, d_v), tla.make_stride(d_v, c1)
-                    ),
+                    tla.make_layout(tla.make_shape(kvsplit, d_v), tla.make_stride(d_v, c1)),
                 )
                 gm_o = tla.make_tensor(
                     mem_o.ptr + (head * total_q + row) * d_v,
@@ -1903,28 +1704,20 @@ def flash_mla_kvsplit_reduce_kernel(
                 with tla.vec.func(mode="simd"):
                     pf = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                     idx_ih = tla.full(ih, dtype=tla.Int32)
-                    w_row0 = tla.tile_view(
-                        ubw, tla.make_shape(c1, vl_f32), tla.make_coord(c0, c0)
-                    ).load()
+                    w_row0 = tla.tile_view(ubw, tla.make_shape(c1, vl_f32), tla.make_coord(c0, c0)).load()
                     w_seed = tla.gather(w_row0, idx_ih)
                     for jz in tla.range_constexpr(ndc):
-                        p_z = tla.tile_view(
-                            ubp_blk, tla.make_shape(c1, vl_f32), tla.make_coord(jz, c0)
-                        )
+                        p_z = tla.tile_view(ubp_blk, tla.make_shape(c1, vl_f32), tla.make_coord(jz, c0))
                         a_z = tla.tile_view(
                             ubacc_blk,
                             tla.make_shape(c1, vl_f32),
                             tla.make_coord(jz, c0),
                         )
                         a_z.store(tla.mul(p_z.load(), w_seed, mask=pf), mask=pf)
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                     for ic in tla.range_constexpr(1, kvsplit):
                         w_c = tla.gather(
-                            tla.tile_view(
-                                ubw, tla.make_shape(c1, vl_f32), tla.make_coord(ic, c0)
-                            ).load(),
+                            tla.tile_view(ubw, tla.make_shape(c1, vl_f32), tla.make_coord(ic, c0)).load(),
                             idx_ih,
                         )
                         for jc in tla.range_constexpr(ndc):
@@ -1946,9 +1739,7 @@ def flash_mla_kvsplit_reduce_kernel(
                                 ),
                                 mask=pf,
                             )
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                 mtx_p.unlock(pipe=tla.pipes.VECTOR)
                 mtx_o.lock(pipe=tla.pipes.VECTOR)
                 with tla.vec.func(mode="simd"):
@@ -1960,9 +1751,7 @@ def flash_mla_kvsplit_reduce_kernel(
                             tla.make_shape(c1, out_chunk),
                             tla.make_coord(oc, c0),
                         )
-                        o_t = tla.tile_view(
-                            ubo, tla.make_shape(c1, out_chunk), tla.make_coord(oc, c0)
-                        )
+                        o_t = tla.tile_view(ubo, tla.make_shape(c1, out_chunk), tla.make_coord(oc, c0))
                         so, se = a_tile.load(params=dintlv)
                         o_16 = so.to(io_dtype, cast_zero, mask=pf2)
                         e_16 = se.to(io_dtype, cast_one, mask=pf2)
@@ -1984,9 +1773,7 @@ _PLAN_CACHE_LIMIT = 32
 
 
 def _tla_tensor(value):
-    return from_dlpack(
-        value, layout_tag=arch_row_major(), origin_shape=(value.numel(),)
-    ).mark_layout_dynamic()
+    return from_dlpack(value, layout_tag=arch_row_major(), origin_shape=(value.numel(),)).mark_layout_dynamic()
 
 
 def _tla_tensor_cached(value):
@@ -2062,9 +1849,7 @@ def _check_capacity_values(q, block_table, cu_seqlens_q, cache_seqlens):
         raise ValueError("cache_seqlens must not exceed block_table pages * page_size")
 
 
-def _plan_key(
-    q, k_cache, block_table, cu_seqlens_q, cache_seqlens, scale, mask_mode, cache_layout
-):
+def _plan_key(q, k_cache, block_table, cu_seqlens_q, cache_seqlens, scale, mask_mode, cache_layout):
     return (
         tuple(q.shape),
         q.dtype,
@@ -2187,15 +1972,7 @@ def flash_mla_with_kvcache(
             if heads % lg != 0:
                 lg = 8
             lse_group = lg
-        q_block = (
-            2 * heads
-            if paired
-            else (
-                heads // hgroups
-                if hgroups > 1
-                else (Q_BLOCK if heads <= Q_BLOCK else 96)
-            )
-        )
+        q_block = 2 * heads if paired else (heads // hgroups if hgroups > 1 else (Q_BLOCK if heads <= Q_BLOCK else 96))
         # PV 宽度固定 128：L0B 用两个 32 KiB slot 做 V 分段 ping-pong，
         # 与 QK 的 K 分段共用同一组 slot。
         pv_width = 128
@@ -2211,12 +1988,8 @@ def flash_mla_with_kvcache(
         )
         executor = _EXECUTOR_CACHE.get(executor_key)
         if executor is None:
-            probe_out = torch.empty(
-                (heads, total_q, D_V), dtype=q.dtype, device=q.device
-            )
-            probe_lse = torch.empty(
-                (total_q, heads), dtype=torch.float32, device=q.device
-            )
+            probe_out = torch.empty((heads, total_q, D_V), dtype=q.dtype, device=q.device)
+            probe_lse = torch.empty((total_q, heads), dtype=torch.float32, device=q.device)
             executor = tla_compile(
                 q,
                 k_cache,
@@ -2251,9 +2024,7 @@ def flash_mla_with_kvcache(
             "kvsplit": ksplit,
             "lse_group": lse_group,
             "launch_blocks": min(total_q * hgroups * ksplit, cube_core_num),
-            "launch_blocks_b": min(
-                max(1, total_q * (heads // lse_group)), cube_core_num
-            ),
+            "launch_blocks_b": min(max(1, total_q * (heads // lse_group)), cube_core_num),
             "dummy_po": torch.empty((8,), dtype=torch.float32, device=q.device),
             "dummy_pl": torch.empty((8,), dtype=torch.float32, device=q.device),
             "scale_t": tla_float32(scale_value),
@@ -2368,17 +2139,9 @@ def tla_compile(
 ):
     dummy = torch.empty((8,), dtype=torch.float32, device=q.device)
     probe_po = (
-        torch.empty(
-            (kvsplit * heads * total_q * D_V,), dtype=torch.float32, device=q.device
-        )
-        if kvsplit > 1
-        else dummy
+        torch.empty((kvsplit * heads * total_q * D_V,), dtype=torch.float32, device=q.device) if kvsplit > 1 else dummy
     )
-    probe_pl = (
-        torch.empty((kvsplit * heads * total_q,), dtype=torch.float32, device=q.device)
-        if kvsplit > 1
-        else dummy
-    )
+    probe_pl = torch.empty((kvsplit * heads * total_q,), dtype=torch.float32, device=q.device) if kvsplit > 1 else dummy
     ex_a = tla.compile(
         flash_mla_with_kvcache_kernel,
         _tla_tensor_cached(q),
@@ -2449,15 +2212,13 @@ def _check_golden_cache_shape(cache_shape, cache_layout):
         expected = (PAGE_SIZE, KV_HEAD_NUM, HEAD_DIM_QK)
         if tuple(cache_shape[1:]) != expected:
             raise ValueError(
-                "PA_BBND cache must have shape "
-                "[num_blocks, 128, 1, 576], got {}".format(tuple(cache_shape))
+                "PA_BBND cache must have shape [num_blocks, 128, 1, 576], got {}".format(tuple(cache_shape))
             )
     elif cache_layout == CACHE_LAYOUT_NZ:
         expected = (KV_HEAD_NUM, HEAD_DIM_QK // 16, PAGE_SIZE, 16)
         if tuple(cache_shape[1:]) != expected:
             raise ValueError(
-                "PA_NZ cache must have shape "
-                "[num_blocks, 1, 36, 128, 16], got {}".format(tuple(cache_shape))
+                "PA_NZ cache must have shape [num_blocks, 1, 36, 128, 16], got {}".format(tuple(cache_shape))
             )
     else:
         raise ValueError("cache_layout must be one of {}".format(CACHE_LAYOUTS))
@@ -2515,12 +2276,8 @@ def flash_mla_with_kvcache_golden(
         raise ValueError("cu_seqlens_q must be non-decreasing")
 
     total_q, num_heads, _ = q.shape
-    output = torch.zeros(
-        (total_q, num_heads, HEAD_DIM_V), dtype=q.dtype, device=q.device
-    )
-    lse = torch.full(
-        (total_q, num_heads), float("-inf"), dtype=torch.float32, device=q.device
-    )
+    output = torch.zeros((total_q, num_heads, HEAD_DIM_V), dtype=q.dtype, device=q.device)
+    lse = torch.full((total_q, num_heads), float("-inf"), dtype=torch.float32, device=q.device)
 
     for batch_idx in range(batch):
         q_start = int(cu_seqlens_q[batch_idx].item())
@@ -2530,9 +2287,7 @@ def flash_mla_with_kvcache_golden(
         if q_len <= 0 or kv_len <= 0:
             continue
         if mask_mode == MASK_RIGHT_DOWN_CAUSAL and kv_len < q_len:
-            raise ValueError(
-                "right-down causal mask requires cache length >= query length"
-            )
+            raise ValueError("right-down causal mask requires cache length >= query length")
 
         kv = _gather_kv(k_cache, block_table[batch_idx], kv_len, cache_layout).float()
         keys = kv
@@ -2544,9 +2299,7 @@ def flash_mla_with_kvcache_golden(
             scores = torch.matmul(queries[chunk_start:chunk_end], keys.transpose(0, 1))
             scores = scores * softmax_scale
             if mask_mode == MASK_RIGHT_DOWN_CAUSAL:
-                query_positions = (kv_len - q_len) + torch.arange(
-                    chunk_start, chunk_end, device=q.device
-                )
+                query_positions = (kv_len - q_len) + torch.arange(chunk_start, chunk_end, device=q.device)
                 key_positions = torch.arange(kv_len, device=q.device)
                 visible = key_positions.unsqueeze(0) <= query_positions.unsqueeze(1)
                 scores = scores.masked_fill(~visible.unsqueeze(1), float("-inf"))
@@ -2649,9 +2402,7 @@ def _build_inputs(case, args):
     q_lens = [case.total_q // case.batch] * case.batch
     for index in range(case.total_q % case.batch):
         q_lens[index] += 1
-    if case.mask == MASK_RIGHT_DOWN_CAUSAL and any(
-        case.kv_len < q_len for q_len in q_lens
-    ):
+    if case.mask == MASK_RIGHT_DOWN_CAUSAL and any(case.kv_len < q_len for q_len in q_lens):
         raise ValueError("mask_mode=3 needs kv_len >= every request's query length")
 
     pages = max(1, -(-case.kv_len // PAGE_SIZE))
@@ -2679,9 +2430,7 @@ def _build_inputs(case, args):
         k_cache=k_cache.to(dtype).npu(device),
         block_table=torch.tensor(block_table, dtype=torch.int32).npu(device),
         cu_seqlens_q=torch.tensor(cu, dtype=torch.int32).npu(device),
-        cache_seqlens=torch.tensor([case.kv_len] * case.batch, dtype=torch.int32).npu(
-            device
-        ),
+        cache_seqlens=torch.tensor([case.kv_len] * case.batch, dtype=torch.int32).npu(device),
         softmax_scale=args.scale if args.scale > 0 else 1.0 / math.sqrt(HEAD_DIM_QK),
     )
 
@@ -2839,9 +2588,7 @@ def _run_case(case, args):
     expected_out = expected_out.to(result.device)
     expected_lse = expected_lse.to(lse.device)
 
-    atol = (
-        args.atol if args.atol > 0 else (0.01 if case.dtype == "bfloat16" else 0.0025)
-    )
+    atol = args.atol if args.atol > 0 else (0.01 if case.dtype == "bfloat16" else 0.0025)
     matched, max_abs = _check_output(result, expected_out, atol)
     lse_error, lse_mask_ok = _check_lse(lse, expected_lse, atol)
     lse_ok = lse_mask_ok and lse_error <= max(atol * 10.0, 0.02)
@@ -2893,9 +2640,7 @@ def parse_args(argv=None):
         default=0.0,
         help="absolute tolerance; 0 uses 0.0025 (fp16) or 0.01 (bf16)",
     )
-    parser.add_argument(
-        "--perf", action="store_true", help="also report device latency"
-    )
+    parser.add_argument("--perf", action="store_true", help="also report device latency")
     parser.add_argument(
         "--perf-only",
         "--perf_only",
@@ -2904,12 +2649,8 @@ def parse_args(argv=None):
         help="only measure latency, skip the golden check",
     )
     parser.add_argument("--perf-iters", type=int, default=20)
-    parser.add_argument(
-        "--perf-warmup", type=int, default=5, help="launches discarded before timing"
-    )
-    parser.add_argument(
-        "--cases", action="store_true", help="validate the boundary-case suite"
-    )
+    parser.add_argument("--perf-warmup", type=int, default=5, help="launches discarded before timing")
+    parser.add_argument("--cases", action="store_true", help="validate the boundary-case suite")
     args = parser.parse_args(argv)
     if args.device < 0:
         parser.error("--device must be nonnegative")

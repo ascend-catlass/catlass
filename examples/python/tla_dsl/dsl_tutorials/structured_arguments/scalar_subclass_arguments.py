@@ -73,12 +73,8 @@ def main():
             (nested, lambda v: ([v, None],)),
             (config, Config),
         ):
-            compiled = tla.compile(
-                kernel, wrap(sample), tensor, options="--npu-arch 3510"
-            )
-            cached = tla.compile(
-                kernel, wrap(sample), tensor, options="--npu-arch 3510"
-            )
+            compiled = tla.compile(kernel, wrap(sample), tensor, options="--npu-arch 3510")
+            cached = tla.compile(kernel, wrap(sample), tensor, options="--npu-arch 3510")
             assert compiled.cache_key == cached.cache_key
             for artifact in (compiled, cached):
                 artifact(wrap(value), tensor, block_num=1)

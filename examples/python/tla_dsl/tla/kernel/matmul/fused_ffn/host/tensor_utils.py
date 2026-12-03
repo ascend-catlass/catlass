@@ -48,9 +48,7 @@ def get_block_num(block_num: int, device: int = 0, *, kind: str = "vector") -> i
     raise ValueError(f"Unsupported kernel kind for block_num default: {kind!r}")
 
 
-def create_tla_tensor(
-    buf, layout: str, element_type=None, *, force_contiguous: bool = True
-):
+def create_tla_tensor(buf, layout: str, element_type=None, *, force_contiguous: bool = True):
     """Wrap a device buffer as a TLA tensor.
 
     ``layout``: ``"row"``, ``"col"``/``"column"``, or ``"vector"`` (1-D bias).
@@ -66,21 +64,15 @@ def create_tla_tensor(
     elif layout_l == "vector":
         tag = tla.arch.VectorLayout
     else:
-        raise ValueError(
-            f"create_tla_tensor layout must be row/col/column/vector; got {layout!r}"
-        )
+        raise ValueError(f"create_tla_tensor layout must be row/col/column/vector; got {layout!r}")
     if element_type is not None:
         width = element_type.width
         if width not in _STORAGE_VIEW_BY_WIDTH:
-            raise ValueError(
-                f"no storage view for a {width}-bit element type {element_type.__name__}"
-            )
+            raise ValueError(f"no storage view for a {width}-bit element type {element_type.__name__}")
         buf = buf.view(_STORAGE_VIEW_BY_WIDTH[width])
     if force_contiguous:
         buf = buf.contiguous()
-    return from_dlpack(
-        buf, layout_tag=tag, element_type=element_type
-    ).mark_layout_dynamic()
+    return from_dlpack(buf, layout_tag=tag, element_type=element_type).mark_layout_dynamic()
 
 
 __all__ = [

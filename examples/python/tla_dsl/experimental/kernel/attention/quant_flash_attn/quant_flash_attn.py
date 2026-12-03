@@ -99,9 +99,7 @@ def _p_store64(p_reg, ub_p_zN, row, chunk):
     p2 = eo.to(tla.Float8E4M3FN, cast2, mask=full_f32).bitcast(tla.UInt8)
     p3 = oo.to(tla.Float8E4M3FN, cast3, mask=full_f32).bitcast(tla.UInt8)
     p8 = tla.bitwise_or(tla.bitwise_or(p0, p1), tla.bitwise_or(p2, p3))
-    tla.tile_view(ub_p_zN, tla.make_shape(1, 64), tla.make_coord(row, chunk)).store(
-        p8.bitcast(tla.Float8E4M3FN)
-    )
+    tla.tile_view(ub_p_zN, tla.make_shape(1, 64), tla.make_coord(row, chunk)).store(p8.bitcast(tla.Float8E4M3FN))
 
 
 @tla.jit
@@ -109,43 +107,29 @@ def _sf_fused(ub_s, ub_p_zN, m, n, tail_n, max_out, sum_out):
     """融合单遍: S×2^-4、尾列置 MINV、行 max、exp、rowsum、P 物化。"""
     c0 = 0
     c1 = 1
-    max_out_t = tla.make_tensor(
-        max_out, tla.make_layout(tla.make_shape(56), tla.make_stride(1))
-    )
-    sum_out_t = tla.make_tensor(
-        sum_out, tla.make_layout(tla.make_shape(56), tla.make_stride(1))
-    )
+    max_out_t = tla.make_tensor(max_out, tla.make_layout(tla.make_shape(56), tla.make_stride(1)))
+    sum_out_t = tla.make_tensor(sum_out, tla.make_layout(tla.make_shape(56), tla.make_stride(1)))
     with tla.vec.func(mode="simd"):
         full_f32 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
         preg_tail, _ = tla.update_mask(tail_n, dtype=tla.Float32)
         minv = tla.full(-3.0e38, tla.Float32)
         if n == 128:
             for i in tla.range(m):
-                ub_s_i0 = tla.tile_view(
-                    ub_s, tla.make_shape(1, 64), tla.make_coord(i, c0)
-                )
+                ub_s_i0 = tla.tile_view(ub_s, tla.make_shape(1, 64), tla.make_coord(i, c0))
                 s0 = tla.mul(ub_s_i0.load(), 0.0625, mask=full_f32)
                 s1 = s0
                 mx = s0
                 if n > 64:
-                    ub_s_i1 = tla.tile_view(
-                        ub_s, tla.make_shape(1, 64), tla.make_coord(i, c1)
-                    )
+                    ub_s_i1 = tla.tile_view(ub_s, tla.make_shape(1, 64), tla.make_coord(i, c1))
                     s1 = tla.mul(ub_s_i1.load(), 0.0625, mask=full_f32)
                     mx = tla.max(s0, s1, mask=full_f32)
                 mxr = mx.reduce(tla.ReductionOp.MAX, mask=full_f32)
                 tla.tile_view(max_out_t, tla.make_shape(1), tla.make_coord(i)).store(
                     mxr, tla.params.UnalignStoreParams()
                 )
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
-                m_brc = tla.tile_view(
-                    max_out_t, tla.make_shape(1), tla.make_coord(i)
-                ).load(
-                    params=tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
+                m_brc = tla.tile_view(max_out_t, tla.make_shape(1), tla.make_coord(i)).load(
+                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 )
                 p0 = tla.exp(tla.sub(s0, m_brc, mask=full_f32), mask=full_f32)
                 sum_reg = p0.reduce(tla.ReductionOp.ADD, mask=full_f32)
@@ -164,20 +148,16 @@ def _sf_fused(ub_s, ub_p_zN, m, n, tail_n, max_out, sum_out):
         else:
             for zr in range(56):
                 for zc in range(2):
-                    tla.tile_view(
-                        ub_p_zN, tla.make_shape(1, 64), tla.make_coord(zr, zc)
-                    ).store(tla.full(0, tla.Int8).bitcast(tla.Float8E4M3FN))
+                    tla.tile_view(ub_p_zN, tla.make_shape(1, 64), tla.make_coord(zr, zc)).store(
+                        tla.full(0, tla.Int8).bitcast(tla.Float8E4M3FN)
+                    )
             for i2 in tla.range(m):
-                ub_s_i0 = tla.tile_view(
-                    ub_s, tla.make_shape(1, 64), tla.make_coord(i2, c0)
-                )
+                ub_s_i0 = tla.tile_view(ub_s, tla.make_shape(1, 64), tla.make_coord(i2, c0))
                 s0 = tla.mul(ub_s_i0.load(), 0.0625, mask=full_f32)
                 s1 = s0
                 mx = s0
                 if n > 64:
-                    ub_s_i1 = tla.tile_view(
-                        ub_s, tla.make_shape(1, 64), tla.make_coord(i2, c1)
-                    )
+                    ub_s_i1 = tla.tile_view(ub_s, tla.make_shape(1, 64), tla.make_coord(i2, c1))
                     s1 = tla.mul(ub_s_i1.load(), 0.0625, mask=full_f32)
                     s1 = tla.where(preg_tail, s1, minv)
                     mx = tla.max(s0, s1, mask=full_f32)
@@ -188,15 +168,9 @@ def _sf_fused(ub_s, ub_p_zN, m, n, tail_n, max_out, sum_out):
                 tla.tile_view(max_out_t, tla.make_shape(1), tla.make_coord(i2)).store(
                     mxr, tla.params.UnalignStoreParams()
                 )
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
-                m_brc = tla.tile_view(
-                    max_out_t, tla.make_shape(1), tla.make_coord(i2)
-                ).load(
-                    params=tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
+                m_brc = tla.tile_view(max_out_t, tla.make_shape(1), tla.make_coord(i2)).load(
+                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 )
                 p0 = tla.exp(tla.sub(s0, m_brc, mask=full_f32), mask=full_f32)
                 sum_reg = p0.reduce(tla.ReductionOp.ADD, mask=full_f32)
@@ -226,51 +200,33 @@ def _sf_mid(ub_s, ub_p_zN, m, n, tail_n, tile_max, last_max, last_sum, exp_max):
     """非首 tile 融合单遍：scale/mask/行 max、running max/sum、dm、exp、P 物化。"""
     c0 = 0
     c1 = 1
-    lm_t = tla.make_tensor(
-        last_max, tla.make_layout(tla.make_shape(56), tla.make_stride(1))
-    )
-    ls_t = tla.make_tensor(
-        last_sum, tla.make_layout(tla.make_shape(56), tla.make_stride(1))
-    )
-    dm_t = tla.make_tensor(
-        exp_max, tla.make_layout(tla.make_shape(56), tla.make_stride(1))
-    )
+    lm_t = tla.make_tensor(last_max, tla.make_layout(tla.make_shape(56), tla.make_stride(1)))
+    ls_t = tla.make_tensor(last_sum, tla.make_layout(tla.make_shape(56), tla.make_stride(1)))
+    dm_t = tla.make_tensor(exp_max, tla.make_layout(tla.make_shape(56), tla.make_stride(1)))
     with tla.vec.func(mode="simd"):
         full_f32 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
         preg_tail, _ = tla.update_mask(tail_n, dtype=tla.Float32)
         minv = tla.full(-3.0e38, tla.Float32)
         if n == 128:
             for i in tla.range(m):
-                ub_s_i0 = tla.tile_view(
-                    ub_s, tla.make_shape(1, 64), tla.make_coord(i, c0)
-                )
+                ub_s_i0 = tla.tile_view(ub_s, tla.make_shape(1, 64), tla.make_coord(i, c0))
                 s0 = tla.mul(ub_s_i0.load(), 0.0625, mask=full_f32)
                 s1 = s0
                 mx = s0
                 if n > 64:
-                    ub_s_i1 = tla.tile_view(
-                        ub_s, tla.make_shape(1, 64), tla.make_coord(i, c1)
-                    )
+                    ub_s_i1 = tla.tile_view(ub_s, tla.make_shape(1, 64), tla.make_coord(i, c1))
                     s1 = tla.mul(ub_s_i1.load(), 0.0625, mask=full_f32)
                     mx = tla.max(s0, s1, mask=full_f32)
                 else:
                     s0 = tla.where(preg_tail, s0, minv)
                 mxr = mx.reduce(tla.ReductionOp.MAX, mask=full_f32)
                 lm = tla.tile_view(lm_t, tla.make_shape(1), tla.make_coord(i)).load(
-                    params=tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
+                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 )
-                tla.tile_view(dm_t, tla.make_shape(1), tla.make_coord(i)).store(
-                    mxr, tla.params.UnalignStoreParams()
-                )
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                tla.tile_view(dm_t, tla.make_shape(1), tla.make_coord(i)).store(mxr, tla.params.UnalignStoreParams())
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
                 tm_brc = tla.tile_view(dm_t, tla.make_shape(1), tla.make_coord(i)).load(
-                    params=tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
+                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 )
                 new_max = tla.max(tm_brc, lm, mask=full_f32)
                 nm_brc = new_max
@@ -287,39 +243,29 @@ def _sf_mid(ub_s, ub_p_zN, m, n, tail_n, tile_max, last_max, last_sum, exp_max):
                     )
                     _p_store64(p1, ub_p_zN, i, c1)
                 ls = tla.tile_view(ls_t, tla.make_shape(1), tla.make_coord(i)).load(
-                    params=tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
+                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 )
-                new_sum = tla.add(
-                    sum_reg, tla.mul(ls, dm, mask=full_f32), mask=full_f32
-                )
+                new_sum = tla.add(sum_reg, tla.mul(ls, dm, mask=full_f32), mask=full_f32)
                 tla.tile_view(lm_t, tla.make_shape(1), tla.make_coord(i)).store(
                     new_max, tla.params.UnalignStoreParams()
                 )
                 tla.tile_view(ls_t, tla.make_shape(1), tla.make_coord(i)).store(
                     new_sum, tla.params.UnalignStoreParams()
                 )
-                tla.tile_view(dm_t, tla.make_shape(1), tla.make_coord(i)).store(
-                    dm, tla.params.UnalignStoreParams()
-                )
+                tla.tile_view(dm_t, tla.make_shape(1), tla.make_coord(i)).store(dm, tla.params.UnalignStoreParams())
         else:
             for zr in range(56):
                 for zc in range(2):
-                    tla.tile_view(
-                        ub_p_zN, tla.make_shape(1, 64), tla.make_coord(zr, zc)
-                    ).store(tla.full(0, tla.Int8).bitcast(tla.Float8E4M3FN))
+                    tla.tile_view(ub_p_zN, tla.make_shape(1, 64), tla.make_coord(zr, zc)).store(
+                        tla.full(0, tla.Int8).bitcast(tla.Float8E4M3FN)
+                    )
             for i2 in tla.range(m):
-                ub_s_i0 = tla.tile_view(
-                    ub_s, tla.make_shape(1, 64), tla.make_coord(i2, c0)
-                )
+                ub_s_i0 = tla.tile_view(ub_s, tla.make_shape(1, 64), tla.make_coord(i2, c0))
                 s0 = tla.mul(ub_s_i0.load(), 0.0625, mask=full_f32)
                 s1 = s0
                 mx = s0
                 if n > 64:
-                    ub_s_i1 = tla.tile_view(
-                        ub_s, tla.make_shape(1, 64), tla.make_coord(i2, c1)
-                    )
+                    ub_s_i1 = tla.tile_view(ub_s, tla.make_shape(1, 64), tla.make_coord(i2, c1))
                     s1 = tla.mul(ub_s_i1.load(), 0.0625, mask=full_f32)
                     s1 = tla.where(preg_tail, s1, minv)
                     mx = tla.max(s0, s1, mask=full_f32)
@@ -327,22 +273,12 @@ def _sf_mid(ub_s, ub_p_zN, m, n, tail_n, tile_max, last_max, last_sum, exp_max):
                     s0 = tla.where(preg_tail, s0, minv)
                 mxr = mx.reduce(tla.ReductionOp.MAX, mask=full_f32)
                 lm = tla.tile_view(lm_t, tla.make_shape(1), tla.make_coord(i2)).load(
-                    params=tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
+                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 )
-                tla.tile_view(dm_t, tla.make_shape(1), tla.make_coord(i2)).store(
-                    mxr, tla.params.UnalignStoreParams()
-                )
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
-                tm_brc = tla.tile_view(
-                    dm_t, tla.make_shape(1), tla.make_coord(i2)
-                ).load(
-                    params=tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
+                tla.tile_view(dm_t, tla.make_shape(1), tla.make_coord(i2)).store(mxr, tla.params.UnalignStoreParams())
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
+                tm_brc = tla.tile_view(dm_t, tla.make_shape(1), tla.make_coord(i2)).load(
+                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 )
                 new_max = tla.max(tm_brc, lm, mask=full_f32)
                 nm_brc = new_max
@@ -359,22 +295,16 @@ def _sf_mid(ub_s, ub_p_zN, m, n, tail_n, tile_max, last_max, last_sum, exp_max):
                     )
                     _p_store64(p1, ub_p_zN, i2, c1)
                 ls = tla.tile_view(ls_t, tla.make_shape(1), tla.make_coord(i2)).load(
-                    params=tla.params.NormalLoadParams(
-                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                    )
+                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                 )
-                new_sum = tla.add(
-                    sum_reg, tla.mul(ls, dm, mask=full_f32), mask=full_f32
-                )
+                new_sum = tla.add(sum_reg, tla.mul(ls, dm, mask=full_f32), mask=full_f32)
                 tla.tile_view(lm_t, tla.make_shape(1), tla.make_coord(i2)).store(
                     new_max, tla.params.UnalignStoreParams()
                 )
                 tla.tile_view(ls_t, tla.make_shape(1), tla.make_coord(i2)).store(
                     new_sum, tla.params.UnalignStoreParams()
                 )
-                tla.tile_view(dm_t, tla.make_shape(1), tla.make_coord(i2)).store(
-                    dm, tla.params.UnalignStoreParams()
-                )
+                tla.tile_view(dm_t, tla.make_shape(1), tla.make_coord(i2)).store(dm, tla.params.UnalignStoreParams())
 
         tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
 
@@ -441,21 +371,15 @@ def attn_fused_kernel(
     ]
     # 合并为单块 112KB：phase1 用 [0:56KB]/[56KB:112KB] 双缓冲，
     # phase2（归并）复用其前 66KB 作 ub_buf —— UB 总量不变。
-    ub_otmp_all = tla.allocate(
-        2 * (M_BLOCK // 2) * D, tla.Float32, tla.AddressSpace.ub, 256
-    )
+    ub_otmp_all = tla.allocate(2 * (M_BLOCK // 2) * D, tla.Float32, tla.AddressSpace.ub, 256)
     ub_otmp = [
         ub_otmp_all,
         ub_otmp_all + (M_BLOCK // 2) * D,
     ]
     ub_acc = tla.allocate((M_BLOCK // 2) * 264, tla.Float32, tla.AddressSpace.ub, 256)
     ub_p = [
-        tla.allocate(
-            (M_BLOCK // 2) * KV_BLOCK, tla.Float8E4M3FN, tla.AddressSpace.ub, 256
-        ),
-        tla.allocate(
-            (M_BLOCK // 2) * KV_BLOCK, tla.Float8E4M3FN, tla.AddressSpace.ub, 256
-        ),
+        tla.allocate((M_BLOCK // 2) * KV_BLOCK, tla.Float8E4M3FN, tla.AddressSpace.ub, 256),
+        tla.allocate((M_BLOCK // 2) * KV_BLOCK, tla.Float8E4M3FN, tla.AddressSpace.ub, 256),
     ]
     tile_max = tla.allocate(M_BLOCK // 2, tla.Float32, tla.AddressSpace.ub, 256)
     last_max = tla.allocate(M_BLOCK // 2, tla.Float32, tla.AddressSpace.ub, 256)
@@ -554,9 +478,7 @@ def attn_fused_kernel(
                 with tla.cube():
                     gm_q_row = tla.make_tensor(
                         gm_q8.ptr + row0 * D,
-                        tla.make_layout(
-                            tla.make_shape(M_BLOCK, D), tla.make_stride(D, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(M_BLOCK, D), tla.make_stride(D, 1)),
                     )
                     l1_q_t2 = tla.make_tensor_like(l1_q, gm_q_row, tla.arch.zN)
                     gm_k = tla.make_tensor(
@@ -579,9 +501,7 @@ def attn_fused_kernel(
                                 tla.make_stride(KV_BLOCK, 1),
                             ),
                         )
-                        l0c_s_t = tla.make_tensor_like(
-                            l0c_s[0], ub_s_full, tla.arch.L0Clayout
-                        )
+                        l0c_s_t = tla.make_tensor_like(l0c_s[0], ub_s_full, tla.arch.L0Clayout)
                         l0a_q = tla.make_tensor_like(l0a[0], l1_q_t2, tla.arch.zN)
                         l0b_k = tla.make_tensor_like(l0b[0], l1_k_t)
                         mutex_l0a[0].lock(pipe=tla.pipes.MTE1)
@@ -611,9 +531,7 @@ def attn_fused_kernel(
                         tla.copy(
                             ub_s_view,
                             l0c_s_t,
-                            tla.params.CopyL0C2DstParams(
-                                l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                            ),
+                            tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                         )
                         mutex_l0c_s[0].unlock(pipe=tla.pipes.FIX)
                         tla.cross_core_set_flag(s_cross[0], tla.pipes.FIX)
@@ -629,9 +547,7 @@ def attn_fused_kernel(
                                 tla.make_stride(KV_BLOCK, 1),
                             ),
                         )
-                        l0c_s_t = tla.make_tensor_like(
-                            l0c_s[1], ub_s_full, tla.arch.L0Clayout
-                        )
+                        l0c_s_t = tla.make_tensor_like(l0c_s[1], ub_s_full, tla.arch.L0Clayout)
                         l0a_q = tla.make_tensor_like(l0a[1], l1_q_t2, tla.arch.zN)
                         l0b_k = tla.make_tensor_like(l0b[1], l1_k_t)
                         mutex_l0a[1].lock(pipe=tla.pipes.MTE1)
@@ -661,9 +577,7 @@ def attn_fused_kernel(
                         tla.copy(
                             ub_s_view,
                             l0c_s_t,
-                            tla.params.CopyL0C2DstParams(
-                                l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                            ),
+                            tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                         )
                         mutex_l0c_s[1].unlock(pipe=tla.pipes.FIX)
                         tla.cross_core_set_flag(s_cross[1], tla.pipes.FIX)
@@ -768,11 +682,7 @@ def attn_fused_kernel(
                                 tla.make_stride(KV_BLOCK, 1),
                             ),
                         )
-                        l1p_ptr = (
-                            l1_p[0]
-                            if l1p_id == 0
-                            else (l1_p[1] if l1p_id == 1 else l1_p[2])
-                        )
+                        l1p_ptr = l1_p[0] if l1p_id == 0 else (l1_p[1] if l1p_id == 1 else l1_p[2])
                         l1_p_full = tla.make_tensor_like(l1p_ptr, l1_p_ref, tla.arch.zN)
                         l1_p_tile = tla.tile_view(
                             l1_p_full,
@@ -825,15 +735,11 @@ def attn_fused_kernel(
                 with tla.cube():
                     gm_v = tla.make_tensor(
                         gm_vc.ptr + (phys_d * PAGE + row_lo_d) * D,
-                        tla.make_layout(
-                            tla.make_shape(kv_act_d, D), tla.make_stride(D, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(kv_act_d, D), tla.make_stride(D, 1)),
                     )
                     ub_o_full = tla.make_tensor(
                         ub_otmp[0] if bufd == 0 else ub_otmp[1],
-                        tla.make_layout(
-                            tla.make_shape(M_BLOCK, D), tla.make_stride(D, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(M_BLOCK, D), tla.make_stride(D, 1)),
                     )
                     l0c_o_t = tla.make_tensor_like(l0c_o, ub_o_full, tla.arch.L0Clayout)
                     l1_p_ref_d = tla.make_tensor(
@@ -849,13 +755,9 @@ def attn_fused_kernel(
                         if kv_act_d < KV_BLOCK:
                             gm_z2 = tla.make_tensor(
                                 gm_zero.ptr,
-                                tla.make_layout(
-                                    tla.make_shape(KV_BLOCK, D), tla.make_stride(D, 1)
-                                ),
+                                tla.make_layout(tla.make_shape(KV_BLOCK, D), tla.make_stride(D, 1)),
                             )
-                            l1_v_full = tla.make_tensor_like(
-                                l1_v[0], gm_z2, tla.arch.zN
-                            )
+                            l1_v_full = tla.make_tensor_like(l1_v[0], gm_z2, tla.arch.zN)
                             tla.copy(l1_v_full, gm_z2)
                         tla.copy(l1_v_t, gm_v)
                         mutex_l1_v[0].unlock(pipe=tla.pipes.MTE2)
@@ -871,14 +773,8 @@ def attn_fused_kernel(
                         tla.copy(l0b_v, l1_v_t)
                         mutex_l0b[0].unlock(pipe=tla.pipes.MTE1)
                         mutex_l1_v[0].unlock(pipe=tla.pipes.MTE1)
-                        l1p_ptr_d = (
-                            l1_p[0]
-                            if l1p_id_d == 0
-                            else (l1_p[1] if l1p_id_d == 1 else l1_p[2])
-                        )
-                        l1_p_fd = tla.make_tensor_like(
-                            l1p_ptr_d, l1_p_ref_d, tla.arch.zN
-                        )
+                        l1p_ptr_d = l1_p[0] if l1p_id_d == 0 else (l1_p[1] if l1p_id_d == 1 else l1_p[2])
+                        l1_p_fd = tla.make_tensor_like(l1p_ptr_d, l1_p_ref_d, tla.arch.zN)
                         l0a_p = tla.make_tensor_like(l0a[0], l1_p_fd, tla.arch.zN)
                         mutex_l0a[0].lock(pipe=tla.pipes.MTE1)
                         tla.copy(l0a_p, l1_p_fd)
@@ -900,16 +796,12 @@ def attn_fused_kernel(
                         mutex_l0c_o.lock(pipe=tla.pipes.FIX)
                         ub_o_view = tla.make_tensor(
                             ub_otmp[0],
-                            tla.make_layout(
-                                tla.make_shape(row_num, D), tla.make_stride(D, 1)
-                            ),
+                            tla.make_layout(tla.make_shape(row_num, D), tla.make_stride(D, 1)),
                         )
                         tla.copy(
                             ub_o_view,
                             l0c_o_t,
-                            tla.params.CopyL0C2DstParams(
-                                l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                            ),
+                            tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                         )
                         mutex_l0c_o.unlock(pipe=tla.pipes.FIX)
                         tla.cross_core_set_flag(o_cross[0], tla.pipes.FIX)
@@ -919,13 +811,9 @@ def attn_fused_kernel(
                         if kv_act_d < KV_BLOCK:
                             gm_z2 = tla.make_tensor(
                                 gm_zero.ptr,
-                                tla.make_layout(
-                                    tla.make_shape(KV_BLOCK, D), tla.make_stride(D, 1)
-                                ),
+                                tla.make_layout(tla.make_shape(KV_BLOCK, D), tla.make_stride(D, 1)),
                             )
-                            l1_v_full = tla.make_tensor_like(
-                                l1_v[1], gm_z2, tla.arch.zN
-                            )
+                            l1_v_full = tla.make_tensor_like(l1_v[1], gm_z2, tla.arch.zN)
                             tla.copy(l1_v_full, gm_z2)
                         tla.copy(l1_v_t, gm_v)
                         mutex_l1_v[1].unlock(pipe=tla.pipes.MTE2)
@@ -941,14 +829,8 @@ def attn_fused_kernel(
                         tla.copy(l0b_v, l1_v_t)
                         mutex_l0b[1].unlock(pipe=tla.pipes.MTE1)
                         mutex_l1_v[1].unlock(pipe=tla.pipes.MTE1)
-                        l1p_ptr_d = (
-                            l1_p[0]
-                            if l1p_id_d == 0
-                            else (l1_p[1] if l1p_id_d == 1 else l1_p[2])
-                        )
-                        l1_p_fd = tla.make_tensor_like(
-                            l1p_ptr_d, l1_p_ref_d, tla.arch.zN
-                        )
+                        l1p_ptr_d = l1_p[0] if l1p_id_d == 0 else (l1_p[1] if l1p_id_d == 1 else l1_p[2])
+                        l1_p_fd = tla.make_tensor_like(l1p_ptr_d, l1_p_ref_d, tla.arch.zN)
                         l0a_p = tla.make_tensor_like(l0a[1], l1_p_fd, tla.arch.zN)
                         mutex_l0a[1].lock(pipe=tla.pipes.MTE1)
                         tla.copy(l0a_p, l1_p_fd)
@@ -970,16 +852,12 @@ def attn_fused_kernel(
                         mutex_l0c_o.lock(pipe=tla.pipes.FIX)
                         ub_o_view = tla.make_tensor(
                             ub_otmp[1],
-                            tla.make_layout(
-                                tla.make_shape(row_num, D), tla.make_stride(D, 1)
-                            ),
+                            tla.make_layout(tla.make_shape(row_num, D), tla.make_stride(D, 1)),
                         )
                         tla.copy(
                             ub_o_view,
                             l0c_o_t,
-                            tla.params.CopyL0C2DstParams(
-                                l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M
-                            ),
+                            tla.params.CopyL0C2DstParams(l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M),
                         )
                         mutex_l0c_o.unlock(pipe=tla.pipes.FIX)
                         tla.cross_core_set_flag(o_cross[1], tla.pipes.FIX)
@@ -1000,16 +878,10 @@ def attn_fused_kernel(
                             tla.cross_core_wait_flag(o_cross[0], tla.pipes.VECTOR)
                         else:
                             tla.cross_core_wait_flag(o_cross[1], tla.pipes.VECTOR)
-                        dm_ptr = (
-                            exp_max[0]
-                            if l1p_id_d == 0
-                            else (exp_max[1] if l1p_id_d == 1 else exp_max[2])
-                        )
+                        dm_ptr = exp_max[0] if l1p_id_d == 0 else (exp_max[1] if l1p_id_d == 1 else exp_max[2])
                         dm_ub = tla.make_tensor(
                             dm_ptr,
-                            tla.make_layout(
-                                tla.make_shape(m_sub_r), tla.make_stride(1)
-                            ),
+                            tla.make_layout(tla.make_shape(m_sub_r), tla.make_stride(1)),
                         )
                         lo_ptr = ub_otmp[0] if bufd == 0 else ub_otmp[1]
                         lo_ub = tla.make_tensor(
@@ -1021,37 +893,21 @@ def attn_fused_kernel(
                         )
                         acc_ub = tla.make_tensor(
                             ub_acc,
-                            tla.make_layout(
-                                tla.make_shape(m_sub_r, 264), tla.make_stride(264, 1)
-                            ),
+                            tla.make_layout(tla.make_shape(m_sub_r, 264), tla.make_stride(264, 1)),
                         )
                         with tla.vec.func(mode="simd"):
-                            full_f32 = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
-                            lo_p0 = tla.tile_view(
-                                lo_ub, tla.make_shape(1, 64), tla.make_coord(0, 0)
-                            ).load()
-                            lo_p1 = tla.tile_view(
-                                lo_ub, tla.make_shape(1, 64), tla.make_coord(0, 1)
-                            ).load()
-                            lo_p2 = tla.tile_view(
-                                lo_ub, tla.make_shape(1, 64), tla.make_coord(0, 2)
-                            ).load()
-                            lo_p3 = tla.tile_view(
-                                lo_ub, tla.make_shape(1, 64), tla.make_coord(0, 3)
-                            ).load()
+                            full_f32 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
+                            lo_p0 = tla.tile_view(lo_ub, tla.make_shape(1, 64), tla.make_coord(0, 0)).load()
+                            lo_p1 = tla.tile_view(lo_ub, tla.make_shape(1, 64), tla.make_coord(0, 1)).load()
+                            lo_p2 = tla.tile_view(lo_ub, tla.make_shape(1, 64), tla.make_coord(0, 2)).load()
+                            lo_p3 = tla.tile_view(lo_ub, tla.make_shape(1, 64), tla.make_coord(0, 3)).load()
                             for ri in tla.range(m_sub_r):
                                 lo_c0 = lo_p0
                                 lo_c1 = lo_p1
                                 lo_c2 = lo_p2
                                 lo_c3 = lo_p3
-                                dm_c = tla.tile_view(
-                                    dm_ub, tla.make_shape(1), tla.make_coord(ri)
-                                ).load(
-                                    params=tla.params.NormalLoadParams(
-                                        load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                    )
+                                dm_c = tla.tile_view(dm_ub, tla.make_shape(1), tla.make_coord(ri)).load(
+                                    params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                                 )
                                 ri_n = ri + 1
                                 ri_n = m_sub_r - 1 if ri_n >= m_sub_r else ri_n
@@ -1187,9 +1043,7 @@ def attn_fused_kernel(
                         minv_reg = tla.full(-3.0e38, tla.Float32)
                         acc_z = tla.make_tensor(
                             ub_acc,
-                            tla.make_layout(
-                                tla.make_shape(m_sub_e, 264), tla.make_stride(264, 1)
-                            ),
+                            tla.make_layout(tla.make_shape(m_sub_e, 264), tla.make_stride(264, 1)),
                         )
                         lm_z = tla.make_tensor(
                             last_max,
@@ -1206,12 +1060,12 @@ def attn_fused_kernel(
                                     tla.make_shape(1, 64),
                                     tla.make_coord(zi, zc),
                                 ).store(zero_reg)
-                            tla.tile_view(
-                                lm_z, tla.make_shape(1), tla.make_coord(zi)
-                            ).store(minv_reg, tla.params.UnalignStoreParams())
-                            tla.tile_view(
-                                ls_z, tla.make_shape(1), tla.make_coord(zi)
-                            ).store(zero_reg, tla.params.UnalignStoreParams())
+                            tla.tile_view(lm_z, tla.make_shape(1), tla.make_coord(zi)).store(
+                                minv_reg, tla.params.UnalignStoreParams()
+                            )
+                            tla.tile_view(ls_z, tla.make_shape(1), tla.make_coord(zi)).store(
+                                zero_reg, tla.params.UnalignStoreParams()
+                            )
                 # m/l 写入 acc 暂存的 256/257 列，再一次 MTE 拷贝（行宽 264）
                 with tla.vec.func(mode="simd"):
                     lm_w = tla.make_tensor(
@@ -1224,43 +1078,29 @@ def attn_fused_kernel(
                     )
                     acc_ml = tla.make_tensor(
                         ub_acc,
-                        tla.make_layout(
-                            tla.make_shape(m_sub_e, 264), tla.make_stride(264, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(m_sub_e, 264), tla.make_stride(264, 1)),
                     )
                     for wi in tla.range(m_sub_e):
-                        m_val = tla.tile_view(
-                            lm_w, tla.make_shape(1), tla.make_coord(wi)
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
+                        m_val = tla.tile_view(lm_w, tla.make_shape(1), tla.make_coord(wi)).load(
+                            params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                         )
-                        l_val = tla.tile_view(
-                            ls_w, tla.make_shape(1), tla.make_coord(wi)
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
+                        l_val = tla.tile_view(ls_w, tla.make_shape(1), tla.make_coord(wi)).load(
+                            params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                         )
-                        tla.tile_view(
-                            acc_ml, tla.make_shape(1, 1), tla.make_coord(wi, 256)
-                        ).store(m_val, tla.params.UnalignStoreParams())
-                        tla.tile_view(
-                            acc_ml, tla.make_shape(1, 1), tla.make_coord(wi, 257)
-                        ).store(l_val, tla.params.UnalignStoreParams())
+                        tla.tile_view(acc_ml, tla.make_shape(1, 1), tla.make_coord(wi, 256)).store(
+                            m_val, tla.params.UnalignStoreParams()
+                        )
+                        tla.tile_view(acc_ml, tla.make_shape(1, 1), tla.make_coord(wi, 257)).store(
+                            l_val, tla.params.UnalignStoreParams()
+                        )
                 base_row = (m_blk * splits + split) * M_BLOCK + sub_e * m_half_e
                 gm_po = tla.make_tensor(
                     part_o.ptr + base_row * 264,
-                    tla.make_layout(
-                        tla.make_shape(m_sub_e, 264), tla.make_stride(264, 1)
-                    ),
+                    tla.make_layout(tla.make_shape(m_sub_e, 264), tla.make_stride(264, 1)),
                 )
                 acc_full = tla.make_tensor(
                     ub_acc,
-                    tla.make_layout(
-                        tla.make_shape(m_sub_e, 264), tla.make_stride(264, 1)
-                    ),
+                    tla.make_layout(tla.make_shape(m_sub_e, 264), tla.make_stride(264, 1)),
                 )
                 mutex_acc.unlock(pipe=tla.pipes.VECTOR)
                 mutex_acc.lock(pipe=tla.pipes.MTE3)
@@ -1338,9 +1178,7 @@ def _combine_rows(
                 ub_buf,
                 tla.make_layout(tla.make_shape(8 * GROUP * W), tla.make_stride(1)),
             )
-            acc_v = tla.make_tensor(
-                ub_acc, tla.make_layout(tla.make_shape(GROUP * D), tla.make_stride(1))
-            )
+            tla.make_tensor(ub_acc, tla.make_layout(tla.make_shape(GROUP * D), tla.make_stride(1)))
             buf2_v = tla.make_tensor(
                 ub_buf,
                 tla.make_layout(tla.make_shape(8 * GROUP, W), tla.make_stride(W, 1)),
@@ -1353,29 +1191,23 @@ def _combine_rows(
                 ub_ob,
                 tla.make_layout(tla.make_shape(GROUP, D), tla.make_stride(D, 1)),
             )
-            ws_v = tla.make_tensor(
-                ub_ws, tla.make_layout(tla.make_shape(GROUP * 64), tla.make_stride(1))
-            )
+            ws_v = tla.make_tensor(ub_ws, tla.make_layout(tla.make_shape(GROUP * 64), tla.make_stride(1)))
             # ---- 相位 0：acc 清零 + ws 初值 ----
             with tla.vec.func(mode="simd"):
                 full_0 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                 for zc in range(GROUP):
                     for zcc in range(4):
-                        tla.tile_view(
-                            acc2_v, tla.make_shape(1, 64), tla.make_coord(zc, zcc)
-                        ).store(tla.full(0.0, tla.Float32), mask=full_0)
+                        tla.tile_view(acc2_v, tla.make_shape(1, 64), tla.make_coord(zc, zcc)).store(
+                            tla.full(0.0, tla.Float32), mask=full_0
+                        )
                 for zi in range(GROUP):
-                    tla.tile_view(
-                        ws_v, tla.make_shape(1), tla.make_coord(zi * 64)
-                    ).store(
+                    tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(zi * 64)).store(
                         tla.full(-3.0e38, tla.Float32), tla.params.UnalignStoreParams()
                     )
-                    tla.tile_view(
-                        ws_v, tla.make_shape(1), tla.make_coord(zi * 64 + 16)
-                    ).store(tla.full(0.0, tla.Float32), tla.params.UnalignStoreParams())
-                tla.local_mem_bar(
-                    tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                )
+                    tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(zi * 64 + 16)).store(
+                        tla.full(0.0, tla.Float32), tla.params.UnalignStoreParams()
+                    )
+                tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             # ---- 相位 0.5：爆发式 copy 全部 split 的 (rows, 264) 块, 单次握手 ----
             mutex_buf.lock(pipe=tla.pipes.MTE2)
             gm_c0 = tla.make_tensor(
@@ -1463,31 +1295,21 @@ def _combine_rows(
             if splits == 1:
                 for i in range(GROUP):
                     with tla.vec.func(mode="simd"):
-                        full_s = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        full_s = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         m_0 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((0 * GROUP + i) * W + 256),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         l_0 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((0 * GROUP + i) * W + 257),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         den_r = l_0
-                        tla.tile_view(
-                            ws_v, tla.make_shape(1), tla.make_coord(i * 64 + 16)
-                        ).store(den_r, tla.params.UnalignStoreParams())
+                        tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i * 64 + 16)).store(
+                            den_r, tla.params.UnalignStoreParams()
+                        )
                         for pc in range(4):
                             po_0 = tla.tile_view(
                                 buf2_v,
@@ -1495,64 +1317,42 @@ def _combine_rows(
                                 tla.make_coord(0 * GROUP + i, pc),
                             ).load()
                             acc_r = po_0
-                            tla.tile_view(
-                                acc2_v, tla.make_shape(1, 64), tla.make_coord(i, pc)
-                            ).store(acc_r, mask=full_s)
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                        )
+                            tla.tile_view(acc2_v, tla.make_shape(1, 64), tla.make_coord(i, pc)).store(
+                                acc_r, mask=full_s
+                            )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             elif splits == 2:
                 for i in range(GROUP):
                     with tla.vec.func(mode="simd"):
-                        full_s = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        full_s = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         m_0 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((0 * GROUP + i) * W + 256),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         l_0 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((0 * GROUP + i) * W + 257),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         m_1 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((1 * GROUP + i) * W + 256),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         l_1 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((1 * GROUP + i) * W + 257),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         ms_r = tla.max(m_0, m_1, mask=full_s)
                         w_0 = tla.exp(tla.sub(m_0, ms_r, mask=full_s), mask=full_s)
                         w_1 = tla.exp(tla.sub(m_1, ms_r, mask=full_s), mask=full_s)
                         den_r = tla.mul(w_0, l_0, mask=full_s)
-                        den_r = tla.add(
-                            den_r, tla.mul(w_1, l_1, mask=full_s), mask=full_s
+                        den_r = tla.add(den_r, tla.mul(w_1, l_1, mask=full_s), mask=full_s)
+                        tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i * 64 + 16)).store(
+                            den_r, tla.params.UnalignStoreParams()
                         )
-                        tla.tile_view(
-                            ws_v, tla.make_shape(1), tla.make_coord(i * 64 + 16)
-                        ).store(den_r, tla.params.UnalignStoreParams())
                         for pc in range(4):
                             po_0 = tla.tile_view(
                                 buf2_v,
@@ -1565,93 +1365,55 @@ def _combine_rows(
                                 tla.make_shape(1, 64),
                                 tla.make_coord(1 * GROUP + i, pc),
                             ).load()
-                            acc_r = tla.add(
-                                acc_r, tla.mul(po_1, w_1, mask=full_s), mask=full_s
+                            acc_r = tla.add(acc_r, tla.mul(po_1, w_1, mask=full_s), mask=full_s)
+                            tla.tile_view(acc2_v, tla.make_shape(1, 64), tla.make_coord(i, pc)).store(
+                                acc_r, mask=full_s
                             )
-                            tla.tile_view(
-                                acc2_v, tla.make_shape(1, 64), tla.make_coord(i, pc)
-                            ).store(acc_r, mask=full_s)
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                        )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             elif splits == 4:
                 for i in range(GROUP):
                     with tla.vec.func(mode="simd"):
-                        full_s = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        full_s = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         m_0 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((0 * GROUP + i) * W + 256),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         l_0 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((0 * GROUP + i) * W + 257),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         m_1 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((1 * GROUP + i) * W + 256),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         l_1 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((1 * GROUP + i) * W + 257),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         m_2 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((2 * GROUP + i) * W + 256),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         l_2 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((2 * GROUP + i) * W + 257),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         m_3 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((3 * GROUP + i) * W + 256),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         l_3 = tla.tile_view(
                             buf_v,
                             tla.make_shape(1),
                             tla.make_coord((3 * GROUP + i) * W + 257),
-                        ).load(
-                            params=tla.params.NormalLoadParams(
-                                load_dist=tla.params.LoadDist.DIST_BRC_B32
-                            )
-                        )
+                        ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                         ms_r = tla.max(m_0, m_1, mask=full_s)
                         ms_r = tla.max(ms_r, m_2, mask=full_s)
                         ms_r = tla.max(ms_r, m_3, mask=full_s)
@@ -1660,18 +1422,12 @@ def _combine_rows(
                         w_2 = tla.exp(tla.sub(m_2, ms_r, mask=full_s), mask=full_s)
                         w_3 = tla.exp(tla.sub(m_3, ms_r, mask=full_s), mask=full_s)
                         den_r = tla.mul(w_0, l_0, mask=full_s)
-                        den_r = tla.add(
-                            den_r, tla.mul(w_1, l_1, mask=full_s), mask=full_s
+                        den_r = tla.add(den_r, tla.mul(w_1, l_1, mask=full_s), mask=full_s)
+                        den_r = tla.add(den_r, tla.mul(w_2, l_2, mask=full_s), mask=full_s)
+                        den_r = tla.add(den_r, tla.mul(w_3, l_3, mask=full_s), mask=full_s)
+                        tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i * 64 + 16)).store(
+                            den_r, tla.params.UnalignStoreParams()
                         )
-                        den_r = tla.add(
-                            den_r, tla.mul(w_2, l_2, mask=full_s), mask=full_s
-                        )
-                        den_r = tla.add(
-                            den_r, tla.mul(w_3, l_3, mask=full_s), mask=full_s
-                        )
-                        tla.tile_view(
-                            ws_v, tla.make_shape(1), tla.make_coord(i * 64 + 16)
-                        ).store(den_r, tla.params.UnalignStoreParams())
                         for pc in range(4):
                             po_0 = tla.tile_view(
                                 buf2_v,
@@ -1684,70 +1440,44 @@ def _combine_rows(
                                 tla.make_shape(1, 64),
                                 tla.make_coord(1 * GROUP + i, pc),
                             ).load()
-                            acc_r = tla.add(
-                                acc_r, tla.mul(po_1, w_1, mask=full_s), mask=full_s
-                            )
+                            acc_r = tla.add(acc_r, tla.mul(po_1, w_1, mask=full_s), mask=full_s)
                             po_2 = tla.tile_view(
                                 buf2_v,
                                 tla.make_shape(1, 64),
                                 tla.make_coord(2 * GROUP + i, pc),
                             ).load()
-                            acc_r = tla.add(
-                                acc_r, tla.mul(po_2, w_2, mask=full_s), mask=full_s
-                            )
+                            acc_r = tla.add(acc_r, tla.mul(po_2, w_2, mask=full_s), mask=full_s)
                             po_3 = tla.tile_view(
                                 buf2_v,
                                 tla.make_shape(1, 64),
                                 tla.make_coord(3 * GROUP + i, pc),
                             ).load()
-                            acc_r = tla.add(
-                                acc_r, tla.mul(po_3, w_3, mask=full_s), mask=full_s
+                            acc_r = tla.add(acc_r, tla.mul(po_3, w_3, mask=full_s), mask=full_s)
+                            tla.tile_view(acc2_v, tla.make_shape(1, 64), tla.make_coord(i, pc)).store(
+                                acc_r, mask=full_s
                             )
-                            tla.tile_view(
-                                acc2_v, tla.make_shape(1, 64), tla.make_coord(i, pc)
-                            ).store(acc_r, mask=full_s)
-                        tla.local_mem_bar(
-                            tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                        )
+                        tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             else:
                 # ---- 相位 1：m* = max_s m_s（逐行逐 split 从 ub_buf 读 256/257 列） ----
                 for i1 in range(GROUP):
                     for sp1 in tla.range(splits):
                         with tla.vec.func(mode="simd"):
-                            full_a = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
+                            full_a = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                             m_a = tla.tile_view(
                                 buf_v,
                                 tla.make_shape(1),
                                 tla.make_coord((sp1 * GROUP + i1) * W + 256),
-                            ).load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
-                            )
+                            ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                             l_a = tla.tile_view(
                                 buf_v,
                                 tla.make_shape(1),
                                 tla.make_coord((sp1 * GROUP + i1) * W + 257),
-                            ).load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
+                            ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
+                            ms_a = tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i1 * 64)).load(
+                                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                             )
-                            ms_a = tla.tile_view(
-                                ws_v, tla.make_shape(1), tla.make_coord(i1 * 64)
-                            ).load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
-                            )
-                            den_a = tla.tile_view(
-                                ws_v, tla.make_shape(1), tla.make_coord(i1 * 64 + 16)
-                            ).load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
+                            den_a = tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i1 * 64 + 16)).load(
+                                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                             )
                             tla.tile_view(
                                 ws_v,
@@ -1759,15 +1489,13 @@ def _combine_rows(
                                 tla.make_shape(1),
                                 tla.make_coord(i1 * 64 + 40 + sp1),
                             ).store(l_a, tla.params.UnalignStoreParams())
-                            tla.tile_view(
-                                ws_v, tla.make_shape(1), tla.make_coord(i1 * 64)
-                            ).store(
+                            tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i1 * 64)).store(
                                 tla.max(m_a, ms_a, mask=full_a),
                                 tla.params.UnalignStoreParams(),
                             )
-                            tla.tile_view(
-                                ws_v, tla.make_shape(1), tla.make_coord(i1 * 64 + 16)
-                            ).store(den_a, tla.params.UnalignStoreParams())
+                            tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i1 * 64 + 16)).store(
+                                den_a, tla.params.UnalignStoreParams()
+                            )
                             tla.local_mem_bar(
                                 tla.params.MemType.VEC_STORE,
                                 tla.params.MemType.VEC_LOAD,
@@ -1776,48 +1504,28 @@ def _combine_rows(
                 for i2 in range(GROUP):
                     for sp2 in tla.range(splits):
                         with tla.vec.func(mode="simd"):
-                            full_b = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
+                            full_b = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                             m_b = tla.tile_view(
                                 ws_v,
                                 tla.make_shape(1),
                                 tla.make_coord(i2 * 64 + 24 + sp2),
-                            ).load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
-                            )
+                            ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
                             l_b = tla.tile_view(
                                 ws_v,
                                 tla.make_shape(1),
                                 tla.make_coord(i2 * 64 + 40 + sp2),
-                            ).load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
+                            ).load(params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32))
+                            ms_b = tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i2 * 64)).load(
+                                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                             )
-                            ms_b = tla.tile_view(
-                                ws_v, tla.make_shape(1), tla.make_coord(i2 * 64)
-                            ).load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
-                            )
-                            den_b = tla.tile_view(
-                                ws_v, tla.make_shape(1), tla.make_coord(i2 * 64 + 16)
-                            ).load(
-                                params=tla.params.NormalLoadParams(
-                                    load_dist=tla.params.LoadDist.DIST_BRC_B32
-                                )
+                            den_b = tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i2 * 64 + 16)).load(
+                                params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                             )
                             w_b = tla.exp(tla.sub(m_b, ms_b, mask=full_b), mask=full_b)
-                            den_new = tla.add(
-                                den_b, tla.mul(w_b, l_b, mask=full_b), mask=full_b
+                            den_new = tla.add(den_b, tla.mul(w_b, l_b, mask=full_b), mask=full_b)
+                            tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i2 * 64 + 16)).store(
+                                den_new, tla.params.UnalignStoreParams()
                             )
-                            tla.tile_view(
-                                ws_v, tla.make_shape(1), tla.make_coord(i2 * 64 + 16)
-                            ).store(den_new, tla.params.UnalignStoreParams())
                             for pc in range(4):
                                 po_r = tla.tile_view(
                                     buf2_v,
@@ -1855,12 +1563,8 @@ def _combine_rows(
             for i3 in range(GROUP):
                 with tla.vec.func(mode="simd"):
                     full_d = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
-                    den_fin = tla.tile_view(
-                        ws_v, tla.make_shape(1), tla.make_coord(i3 * 64 + 16)
-                    ).load(
-                        params=tla.params.NormalLoadParams(
-                            load_dist=tla.params.LoadDist.DIST_BRC_B32
-                        )
+                    den_fin = tla.tile_view(ws_v, tla.make_shape(1), tla.make_coord(i3 * 64 + 16)).load(
+                        params=tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
                     )
                     den_safe = tla.where(
                         tla.cmp(den_fin, 0.0, mode="gt"),
@@ -1868,21 +1572,15 @@ def _combine_rows(
                         tla.full(1.0, tla.Float32),
                     )
                     for oc in range(4):
-                        a_r = tla.tile_view(
-                            acc2_v, tla.make_shape(1, 64), tla.make_coord(i3, oc)
-                        ).load()
+                        a_r = tla.tile_view(acc2_v, tla.make_shape(1, 64), tla.make_coord(i3, oc)).load()
                         o_r = tla.div(a_r, den_safe, mask=full_d)
                         b_e, b_o = tla.deinterleave(o_r, o_r)
                         packed = tla.bitwise_or(
                             b_e.to(tla.BFloat16, cast_z, mask=full_d),
                             b_o.to(tla.BFloat16, cast_o, mask=full_d),
                         )
-                        tla.tile_view(
-                            ob2_v, tla.make_shape(1, 64), tla.make_coord(i3, oc)
-                        ).store(packed)
-                    tla.local_mem_bar(
-                        tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD
-                    )
+                        tla.tile_view(ob2_v, tla.make_shape(1, 64), tla.make_coord(i3, oc)).store(packed)
+                    tla.local_mem_bar(tla.params.MemType.VEC_STORE, tla.params.MemType.VEC_LOAD)
             mutex_buf.unlock(pipe=tla.pipes.VECTOR)
             mutex_out.unlock(pipe=tla.pipes.VECTOR)
             mutex_out.lock(pipe=tla.pipes.MTE3)
@@ -1890,9 +1588,7 @@ def _combine_rows(
                 gm_out.ptr + r0 * D,
                 tla.make_layout(tla.make_shape(rows, D), tla.make_stride(D, 1)),
             )
-            ob_w = tla.make_tensor(
-                ub_ob, tla.make_layout(tla.make_shape(rows, D), tla.make_stride(D, 1))
-            )
+            ob_w = tla.make_tensor(ub_ob, tla.make_layout(tla.make_shape(rows, D), tla.make_stride(D, 1)))
             tla.copy(gm_o, ob_w)
             mutex_out.unlock(pipe=tla.pipes.MTE3)
     with tla.vector():
@@ -1944,11 +1640,7 @@ def run(
 
     Q/K/V 已由上游量化成无 scale E4M3；分页 gather 在 attn 核内完成。
     """
-    if (
-        q.dtype != torch.float8_e4m3fn
-        or k_cache.dtype != torch.float8_e4m3fn
-        or v_cache.dtype != torch.float8_e4m3fn
-    ):
+    if q.dtype != torch.float8_e4m3fn or k_cache.dtype != torch.float8_e4m3fn or v_cache.dtype != torch.float8_e4m3fn:
         raise TypeError("Q/K/V 需要 float8_e4m3fn")
     tq, heads, dim = q.shape
     if dim != 256 or k_cache.shape[1] != 1 or k_cache.shape[2] != 128:
@@ -1981,9 +1673,7 @@ def run(
     m_pad = m_blocks * _M_BLOCK
     q8 = torch.zeros(m_pad * 256, dtype=torch.int8, device=device)
     q8[: m_rows * 256] = q.contiguous().view(torch.int8).view(-1)
-    part_o = torch.empty(
-        m_blocks * splits * _M_BLOCK * 264, dtype=torch.float32, device=device
-    )
+    part_o = torch.empty(m_blocks * splits * _M_BLOCK * 264, dtype=torch.float32, device=device)
 
     t_q8 = _tla_tensor(q8, tla.arch.RowMajor, tla.Float8E4M3FN)
     t_kc = _tla_tensor(

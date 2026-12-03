@@ -13,10 +13,8 @@
 from __future__ import annotations
 
 import argparse
-from pathlib import Path
 
 import catlass.tla as tla
-import sys
 
 
 SCALAR_VALUE = -1234
@@ -39,7 +37,7 @@ def _require_torch_npu(device: int):
     import torch
 
     try:
-        import torch_npu
+        import torch_npu  # noqa: F401
     except ImportError as exc:
         raise SystemExit("torch_npu is required for this example") from exc
     torch.npu.set_device(device)
@@ -52,9 +50,7 @@ def run(args: argparse.Namespace) -> int:
     output = torch.zeros(2, dtype=torch.int16, device=device)
     trailing = torch.tensor([TRAILING_VALUE], dtype=torch.int16, device=device)
     output_tensor = tla.from_dlpack(output.contiguous(), layout_tag=tla.arch.RowMajor)
-    trailing_tensor = tla.from_dlpack(
-        trailing.contiguous(), layout_tag=tla.arch.RowMajor
-    )
+    trailing_tensor = tla.from_dlpack(trailing.contiguous(), layout_tag=tla.arch.RowMajor)
     scalar = tla.Int16(SCALAR_VALUE)
 
     artifact = tla.compile(
@@ -77,9 +73,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Run a minimal tensor-scalar-tensor kernel."
-    )
+    parser = argparse.ArgumentParser(description="Run a minimal tensor-scalar-tensor kernel.")
     parser.add_argument("--device", type=int, default=0)
     return run(parser.parse_args())
 

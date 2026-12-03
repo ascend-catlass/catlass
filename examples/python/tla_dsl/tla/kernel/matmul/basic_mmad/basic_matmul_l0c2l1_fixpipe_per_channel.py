@@ -50,18 +50,16 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import torch
+import torch  # noqa: E402
 
-import catlass.tla as tla
+import catlass.tla as tla  # noqa: E402
 
 M_DIM = 50
 N_DIM = 60
@@ -113,7 +111,8 @@ _INT_DST_RANGES = {
 
 def prepare_quant_scale(x: torch.Tensor) -> torch.Tensor:
     """quant_scale is not standard f32, 1:sign 8:exponent 10:mantissa, need to
-    truncate low 13 bits of f32. Works element-wise on a scale tensor."""
+    truncate low 13 bits of f32. Works element-wise on a scale tensor.
+    """
     t = x.to(torch.float32).contiguous()
     bits = t.view(torch.uint32)
     bits = bits & 0xFFFFE000  # truncate low 13 bits
@@ -266,9 +265,7 @@ def basic_matmul_l0c2l1_fixpipe_per_channel(
         # ---- stage the per-channel dequant tensor ----------------------
         # VectorLayout is rank-1 with a literal unit stride, which is what the
         # flat GM -> L1 route for the u64 dequant words requires.
-        gm_quant = tla.tile_view(
-            mem_quant, tla.make_shape(L1_QUANT_SIZE), tla.make_coord(0)
-        )
+        gm_quant = tla.tile_view(mem_quant, tla.make_shape(L1_QUANT_SIZE), tla.make_coord(0))
         l1_quant = tla.make_tensor_like(l1_quant_ptr, gm_quant, tla.arch.VectorLayout)
         tla.copy(l1_quant, gm_quant)
         tla.set_flag(quant_ready)
@@ -352,9 +349,7 @@ def basic_matmul_l0c2l1_fixpipe_per_channel(
         tla.set_flag(l0_loaded)
         tla.wait_flag(l0_loaded)
 
-        l0c_e = tla.make_tensor_like(
-            l0c2_ptr, l0c_c, tla.arch.L0Clayout
-        )  # the two mmads produce the same tile shape
+        l0c_e = tla.make_tensor_like(l0c2_ptr, l0c_c, tla.arch.L0Clayout)  # the two mmads produce the same tile shape
         # No unit_flag: the CUBE -> MTE3 dependency for the GM store is the
         # explicit mmad_done flag, so nothing consumes the accumulate-last hint.
         tla.mmad(l0c_e, l0a_c, l0b_d, init_c=True)
@@ -400,9 +395,7 @@ def build_inputs(args):
     if quant_dtype == torch.int8:
         d = torch.randint(-8, 9, (N_DIM, N_DIM), dtype=torch.int8, device="cpu")
     else:
-        d = (
-            torch.rand((N_DIM, N_DIM), dtype=torch.float32, device="cpu") * 10.0 - 5.0
-        ).to(quant_dtype)
+        d = (torch.rand((N_DIM, N_DIM), dtype=torch.float32, device="cpu") * 10.0 - 5.0).to(quant_dtype)
 
     e = torch.zeros((M_DIM, N_DIM), dtype=e_dtype, device="cpu")
     return a, b, d, e
@@ -422,7 +415,7 @@ def build_quant(args):
 
 
 def run(args: argparse.Namespace) -> int:
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     from helpers import (
         create_tla_tensor,
@@ -480,10 +473,7 @@ def run(args: argparse.Namespace) -> int:
         delta = (got - ref).abs()
         max_delta = int(delta.max().item())
         passed = max_delta <= 1
-        detail = (
-            f"max_abs_delta={max_delta} "
-            f"mismatched={int((delta != 0).sum())}/{delta.numel()}"
-        )
+        detail = f"max_abs_delta={max_delta} mismatched={int((delta != 0).sum())}/{delta.numel()}"
     else:
         passed = compare(got, ref, max(K_DIM, N_DIM))
         detail = ""
@@ -508,9 +498,7 @@ def main() -> int:
     parser.add_argument("--block-num", type=int, default=1)
     parser.add_argument("--src-dtype", choices=("f32", "i8"), default="f32")
     parser.add_argument("--quant-dtype", choices=("f16", "bf16", "i8"), default="f16")
-    parser.add_argument(
-        "--relu-enable", type=int, choices=(0, 1), default=0, help="default 0"
-    )
+    parser.add_argument("--relu-enable", type=int, choices=(0, 1), default=0, help="default 0")
     return run(parser.parse_args())
 
 

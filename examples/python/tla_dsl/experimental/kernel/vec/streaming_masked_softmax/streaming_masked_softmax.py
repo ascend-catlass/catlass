@@ -129,9 +129,7 @@ def streaming_masked_softmax_kernel(
                                 tla.make_shape(1, vl_ele),
                                 tla.make_coord(0, row_lane_1),
                             )
-                            row_value_1 = tla.add(
-                                row_value_1, row_ac_1.load(), mask=full
-                            )
+                            row_value_1 = tla.add(row_value_1, row_ac_1.load(), mask=full)
                         row_value_1 = tla.mul(row_value_1, SCALE, mask=full)
                         row_xc_1.store(row_value_1)
                         running_max = tla.max(running_max, row_value_1, mask=full)
@@ -220,9 +218,7 @@ def streaming_masked_softmax_kernel(
                     if tla.const_expr(HAS_ADD == 1):
                         mutex_add.lock(pipe=tla.pipes.VECTOR)
                     with tla.vec.func(mode="simd"):
-                        first_full = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        first_full = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         first_old_max = ub_max.load()
                         first_old_sum = ub_sum.load()
                         first_tile_max = tla.full(min_float, dtype=tla.Float32)
@@ -258,9 +254,7 @@ def streaming_masked_softmax_kernel(
                         first_new_max = tla.max(
                             first_old_max,
                             tla.full(
-                                first_tile_max.reduce(
-                                    tla.ReductionOp.MAX, mask=first_full
-                                ),
+                                first_tile_max.reduce(tla.ReductionOp.MAX, mask=first_full),
                                 dtype=tla.Float32,
                             ),
                             mask=first_full,
@@ -303,9 +297,7 @@ def streaming_masked_softmax_kernel(
                                 mask=first_full,
                             ),
                             tla.full(
-                                first_tile_acc.reduce(
-                                    tla.ReductionOp.ADD, mask=first_full
-                                ),
+                                first_tile_acc.reduce(tla.ReductionOp.ADD, mask=first_full),
                                 dtype=tla.Float32,
                             ),
                             mask=first_full,
@@ -321,9 +313,7 @@ def streaming_masked_softmax_kernel(
                 # reduction. Every tail block updates the running statistics.
                 if tla.const_expr(TAIL != 0):
                     tail_offset = n_chunks * CHUNK
-                    gm_tail_x = tla.make_tensor(
-                        gm_x.ptr + row_off + tail_offset, tail_dma_layout
-                    )
+                    gm_tail_x = tla.make_tensor(gm_x.ptr + row_off + tail_offset, tail_dma_layout)
                     mutex_x.lock(pipe=tla.pipes.MTE2)
                     tla.copy(tail_x_dma, gm_tail_x)
                     mutex_x.unlock(pipe=tla.pipes.MTE2)
@@ -430,9 +420,7 @@ def streaming_masked_softmax_kernel(
                     if tla.const_expr(HAS_ADD == 1):
                         mutex_add.lock(pipe=tla.pipes.VECTOR)
                     with tla.vec.func(mode="simd"):
-                        second_full = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        second_full = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         second_row_max = ub_max.load()
                         second_inv_sum = tla.div(
                             tla.full(1.0, dtype=tla.Float32),
@@ -457,9 +445,7 @@ def streaming_masked_softmax_kernel(
                                     second_ac.load(),
                                     mask=second_full,
                                 )
-                            second_value = tla.mul(
-                                second_value, SCALE, mask=second_full
-                            )
+                            second_value = tla.mul(second_value, SCALE, mask=second_full)
                             second_xc.store(
                                 tla.mul(
                                     tla.exp(
@@ -487,12 +473,8 @@ def streaming_masked_softmax_kernel(
                 # the valid TAIL elements back to GM.
                 if tla.const_expr(TAIL != 0):
                     tail_offset = n_chunks * CHUNK
-                    gm_tail_x = tla.make_tensor(
-                        gm_x.ptr + row_off + tail_offset, tail_dma_layout
-                    )
-                    gm_tail_y = tla.make_tensor(
-                        gm_y.ptr + row_off + tail_offset, tail_dma_layout
-                    )
+                    gm_tail_x = tla.make_tensor(gm_x.ptr + row_off + tail_offset, tail_dma_layout)
+                    gm_tail_y = tla.make_tensor(gm_y.ptr + row_off + tail_offset, tail_dma_layout)
                     mutex_x.lock(pipe=tla.pipes.MTE2)
                     tla.copy(tail_x_dma, gm_tail_x)
                     mutex_x.unlock(pipe=tla.pipes.MTE2)
@@ -641,9 +623,7 @@ def streaming_softmax_split_kernel(
             split_row_1 = split_task_i32_1 // parts_i32
             split_part_1 = split_task_i32_1 % parts_i32
             split_row_off_1 = split_row_1.to(tla.Int64) * tla.Int64(N)
-            split_off_1 = split_row_off_1 + split_part_1.to(tla.Int64) * tla.Int64(
-                CHUNK
-            )
+            split_off_1 = split_row_off_1 + split_part_1.to(tla.Int64) * tla.Int64(CHUNK)
             split_x_gm_1 = tla.make_tensor(gm_x.ptr + split_off_1, chunk_layout)
             mutex_x.lock(pipe=tla.pipes.MTE2)
             tla.copy(ub_x, split_x_gm_1)
@@ -674,14 +654,10 @@ def streaming_softmax_split_kernel(
                             tla.make_shape(1, vl_ele),
                             tla.make_coord(0, split_lane_1),
                         )
-                        split_value_1 = tla.add(
-                            split_value_1, split_ac_1.load(), mask=split_full_1
-                        )
+                        split_value_1 = tla.add(split_value_1, split_ac_1.load(), mask=split_full_1)
                     split_value_1 = tla.mul(split_value_1, SCALE, mask=split_full_1)
                     split_xc_1.store(split_value_1)
-                    split_chunk_max_1 = tla.max(
-                        split_chunk_max_1, split_value_1, mask=split_full_1
-                    )
+                    split_chunk_max_1 = tla.max(split_chunk_max_1, split_value_1, mask=split_full_1)
                 split_max_b_1 = tla.full(
                     split_chunk_max_1.reduce(tla.ReductionOp.MAX, mask=split_full_1),
                     dtype=tla.Float32,
@@ -721,18 +697,10 @@ def streaming_softmax_split_kernel(
             mutex_x.unlock(pipe=tla.pipes.VECTOR)
             mutex_stat.unlock(pipe=tla.pipes.VECTOR)
 
-            split_row_offset_stats_1 = split_row_1.to(tla.Int64) * tla.Int64(
-                padded_parts
-            ) + split_part_1.to(tla.Int64)
-            split_sum_offset_1 = (
-                tla.Int64(rows * padded_parts) + split_row_offset_stats_1
-            )
-            split_max_gm_1 = tla.make_tensor(
-                gm_partial.ptr + split_row_offset_stats_1, scalar_layout
-            )
-            split_sum_gm_1 = tla.make_tensor(
-                gm_partial.ptr + split_sum_offset_1, scalar_layout
-            )
+            split_row_offset_stats_1 = split_row_1.to(tla.Int64) * tla.Int64(padded_parts) + split_part_1.to(tla.Int64)
+            split_sum_offset_1 = tla.Int64(rows * padded_parts) + split_row_offset_stats_1
+            split_max_gm_1 = tla.make_tensor(gm_partial.ptr + split_row_offset_stats_1, scalar_layout)
+            split_sum_gm_1 = tla.make_tensor(gm_partial.ptr + split_sum_offset_1, scalar_layout)
             mutex_stat.lock(pipe=tla.pipes.MTE3)
             tla.copy(split_max_gm_1, ub_stat_max_one)
             tla.copy(split_sum_gm_1, ub_stat_sum_one)
@@ -751,26 +719,20 @@ def streaming_softmax_split_kernel(
                 ub_row_sum.store(tla.full(0.0, dtype=tla.Float32))
 
             for split_sb_3 in tla.range(0, stat_blocks, 1):
-                split_stat_base_3 = split_row_3.to(tla.Int64) * tla.Int64(
-                    padded_parts
-                ) + split_sb_3.to(tla.Int64) * tla.Int64(vl_ele)
-                split_block_max_gm_3 = tla.make_tensor(
-                    gm_partial.ptr + split_stat_base_3, vector_layout
-                )
+                split_stat_base_3 = split_row_3.to(tla.Int64) * tla.Int64(padded_parts) + split_sb_3.to(
+                    tla.Int64
+                ) * tla.Int64(vl_ele)
+                split_block_max_gm_3 = tla.make_tensor(gm_partial.ptr + split_stat_base_3, vector_layout)
                 mutex_part.lock(pipe=tla.pipes.MTE2)
                 tla.copy(ub_load_max, split_block_max_gm_3)
                 mutex_part.unlock(pipe=tla.pipes.MTE2)
                 mutex_part.lock(pipe=tla.pipes.VECTOR)
                 with tla.vec.func(mode="simd"):
                     split_remain_3 = parts - split_sb_3 * vl_ele
-                    split_valid_3 = (
-                        vl_ele if split_remain_3 >= vl_ele else split_remain_3
-                    )
+                    split_valid_3 = vl_ele if split_remain_3 >= vl_ele else split_remain_3
                     split_mask_3, _ = tla.update_mask(split_valid_3, dtype=tla.Float32)
                     split_block_max_3 = tla.full(
-                        ub_load_max.load().reduce(
-                            tla.ReductionOp.MAX, mask=split_mask_3
-                        ),
+                        ub_load_max.load().reduce(tla.ReductionOp.MAX, mask=split_mask_3),
                         dtype=tla.Float32,
                     )
                     split_max_3 = tla.max(
@@ -782,18 +744,12 @@ def streaming_softmax_split_kernel(
                 mutex_part.unlock(pipe=tla.pipes.VECTOR)
 
             for split_sb_4 in tla.range(0, stat_blocks, 1):
-                split_stat_base_4 = split_row_3.to(tla.Int64) * tla.Int64(
-                    padded_parts
-                ) + split_sb_4.to(tla.Int64) * tla.Int64(vl_ele)
-                split_stat_sum_base_4 = split_stat_base_4 + tla.Int64(
-                    rows * padded_parts
-                )
-                split_block_max_gm_4 = tla.make_tensor(
-                    gm_partial.ptr + split_stat_base_4, vector_layout
-                )
-                split_block_sum_gm_4 = tla.make_tensor(
-                    gm_partial.ptr + split_stat_sum_base_4, vector_layout
-                )
+                split_stat_base_4 = split_row_3.to(tla.Int64) * tla.Int64(padded_parts) + split_sb_4.to(
+                    tla.Int64
+                ) * tla.Int64(vl_ele)
+                split_stat_sum_base_4 = split_stat_base_4 + tla.Int64(rows * padded_parts)
+                split_block_max_gm_4 = tla.make_tensor(gm_partial.ptr + split_stat_base_4, vector_layout)
+                split_block_sum_gm_4 = tla.make_tensor(gm_partial.ptr + split_stat_sum_base_4, vector_layout)
                 mutex_part.lock(pipe=tla.pipes.MTE2)
                 tla.copy(ub_load_max, split_block_max_gm_4)
                 tla.copy(ub_load_sum, split_block_sum_gm_4)
@@ -801,13 +757,9 @@ def streaming_softmax_split_kernel(
                 mutex_part.lock(pipe=tla.pipes.VECTOR)
                 with tla.vec.func(mode="simd"):
                     split_remain_4 = parts - split_sb_4 * vl_ele
-                    split_valid_4 = (
-                        vl_ele if split_remain_4 >= vl_ele else split_remain_4
-                    )
+                    split_valid_4 = vl_ele if split_remain_4 >= vl_ele else split_remain_4
                     split_mask_4, _ = tla.update_mask(split_valid_4, dtype=tla.Float32)
-                    split_full_4 = tla.create_mask(
-                        pattern=tla.mask.ALL, dtype=tla.Float32
-                    )
+                    split_full_4 = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                     split_contrib_4 = tla.mul(
                         ub_load_sum.load(),
                         tla.exp(
@@ -823,9 +775,7 @@ def streaming_softmax_split_kernel(
                     split_sum_4 = tla.add(
                         ub_row_sum.load(),
                         tla.full(
-                            split_contrib_4.reduce(
-                                tla.ReductionOp.ADD, mask=split_mask_4
-                            ),
+                            split_contrib_4.reduce(tla.ReductionOp.ADD, mask=split_mask_4),
                             dtype=tla.Float32,
                         ),
                         mask=split_full_4,
@@ -856,9 +806,7 @@ def streaming_softmax_split_kernel(
                 scalar_layout,
             )
             split_final_sum_gm = tla.make_tensor(
-                gm_partial.ptr
-                + tla.Int64(final_base + rows)
-                + split_row_3.to(tla.Int64),
+                gm_partial.ptr + tla.Int64(final_base + rows) + split_row_3.to(tla.Int64),
                 scalar_layout,
             )
             mutex_stat.lock(pipe=tla.pipes.MTE3)
@@ -876,17 +824,13 @@ def streaming_softmax_split_kernel(
             split_row_5 = split_task_i32_5 // parts_i32
             split_part_5 = split_task_i32_5 % parts_i32
             split_row_off_5 = split_row_5.to(tla.Int64) * tla.Int64(N)
-            split_off_5 = split_row_off_5 + split_part_5.to(tla.Int64) * tla.Int64(
-                CHUNK
-            )
+            split_off_5 = split_row_off_5 + split_part_5.to(tla.Int64) * tla.Int64(CHUNK)
             split_final_max_gm_5 = tla.make_tensor(
                 gm_partial.ptr + tla.Int64(final_base) + split_row_5.to(tla.Int64),
                 scalar_layout,
             )
             split_final_sum_gm_5 = tla.make_tensor(
-                gm_partial.ptr
-                + tla.Int64(final_base + rows)
-                + split_row_5.to(tla.Int64),
+                gm_partial.ptr + tla.Int64(final_base + rows) + split_row_5.to(tla.Int64),
                 scalar_layout,
             )
             mutex_stat.lock(pipe=tla.pipes.MTE2)
@@ -938,9 +882,7 @@ def streaming_softmax_split_kernel(
                             tla.make_shape(1, vl_ele),
                             tla.make_coord(0, split_lane_5),
                         )
-                        split_value_5 = tla.add(
-                            split_value_5, split_ac_5.load(), mask=split_full_5
-                        )
+                        split_value_5 = tla.add(split_value_5, split_ac_5.load(), mask=split_full_5)
                     split_value_5 = tla.mul(split_value_5, SCALE, mask=split_full_5)
                     split_xc_5.store(
                         tla.mul(
@@ -1195,11 +1137,7 @@ def main():
             max_abs = float((output - expected).abs().max().item())
             ok = bool(torch.isfinite(output).all().item()) and max_abs <= 1.0e-4
             failed |= not ok
-            print(
-                "shape=({}, {}) add={} max_abs_err={:.9g} passed={}".format(
-                    m, n, int(has_add), max_abs, ok
-                )
-            )
+            print("shape=({}, {}) add={} max_abs_err={:.9g} passed={}".format(m, n, int(has_add), max_abs, ok))
     return 1 if failed else 0
 
 

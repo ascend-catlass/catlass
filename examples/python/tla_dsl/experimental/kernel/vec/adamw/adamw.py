@@ -106,9 +106,7 @@ def adamw_kernel(
 
                     tile_slot.lock(pipe=tla.pipes.VECTOR)
                     with tla.vec.func(mode="simd"):
-                        full_mask = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.Float32
-                        )
+                        full_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                         for chunk in tla.range_constexpr(chunks):
                             coord = tla.make_coord(chunk)
                             pc = tla.tile_view(ub_p, vector_shape, coord)
@@ -116,9 +114,7 @@ def adamw_kernel(
                             mc = tla.tile_view(ub_m, vector_shape, coord)
                             vc = tla.tile_view(ub_v, vector_shape, coord)
                             if tla.const_expr((chunk + 1) * vector_elems > valid):
-                                mask, _ = tla.update_mask(
-                                    valid - chunk * vector_elems, dtype=tla.Float32
-                                )
+                                mask, _ = tla.update_mask(valid - chunk * vector_elems, dtype=tla.Float32)
                             else:
                                 mask = full_mask
 
@@ -155,9 +151,7 @@ def adamw_kernel(
                             p = tla.sub(
                                 p,
                                 tla.mul(
-                                    tla.add(
-                                        update, tla.mul(p, WD, mask=mask), mask=mask
-                                    ),
+                                    tla.add(update, tla.mul(p, WD, mask=mask), mask=mask),
                                     LR,
                                     mask=mask,
                                 ),
@@ -206,10 +200,7 @@ def run(
     device = param.device
     if any(tensor.device != device for tensor in (grad, exp_avg, exp_avg_sq)):
         raise ValueError("param/grad/exp_avg/exp_avg_sq must share a device")
-    if (
-        param.dtype not in (torch.float32, torch.float16, torch.bfloat16)
-        or grad.dtype != param.dtype
-    ):
+    if param.dtype not in (torch.float32, torch.float16, torch.bfloat16) or grad.dtype != param.dtype:
         raise ValueError("param and grad must share a float32/float16/bfloat16 dtype")
     if exp_avg.dtype != torch.float32 or exp_avg_sq.dtype != torch.float32:
         raise ValueError("exp_avg / exp_avg_sq must be float32")
@@ -294,9 +285,7 @@ if __name__ == "__main__":
         m = torch.rand(37, 1000, dtype=torch.float32, device="npu")
         v = torch.rand(37, 1000, dtype=torch.float32, device="npu")
         po, mo, vo = run(p, g, m, v, lr, b1, b2, eps, wd, step)
-        rp, rm, rv = ref_adamw(
-            p.cpu(), g.cpu(), m.cpu(), v.cpu(), lr, b1, b2, eps, wd, step
-        )
+        rp, rm, rv = ref_adamw(p.cpu(), g.cpu(), m.cpu(), v.cpu(), lr, b1, b2, eps, wd, step)
         ep = (po.cpu().float() - rp).abs().max().item()
         em = (mo.cpu() - rm).abs().max().item()
         ev = (vo.cpu() - rv).abs().max().item()

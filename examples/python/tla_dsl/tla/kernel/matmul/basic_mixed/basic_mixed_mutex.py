@@ -13,16 +13,14 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
+import catlass.tla as tla  # noqa: E402
 
 M_DIM = 32
 N_DIM = 32
@@ -72,12 +70,8 @@ def basic_mixed_mutex(
     l0c_ptr = tla.allocate(L0C_BYTES // 4, tla.Float32, tla.AddressSpace.l0c, 1024)
 
     c_ub_ptr = tla.allocate(UB_TILE_BYTES // 4, tla.Float32, tla.AddressSpace.ub, 256)
-    addend_ub_ptr = tla.allocate(
-        UB_TILE_BYTES // 4, tla.Float32, tla.AddressSpace.ub, 256
-    )
-    result_ub_ptr = tla.allocate(
-        UB_TILE_BYTES // 4, tla.Float32, tla.AddressSpace.ub, 256
-    )
+    addend_ub_ptr = tla.allocate(UB_TILE_BYTES // 4, tla.Float32, tla.AddressSpace.ub, 256)
+    result_ub_ptr = tla.allocate(UB_TILE_BYTES // 4, tla.Float32, tla.AddressSpace.ub, 256)
 
     with tla.cube():
         gm_a = tla.tile_view(lhs, tla.make_shape(m, k), tla.make_coord(0, 0))
@@ -214,7 +208,7 @@ def run(args: argparse.Namespace) -> int:
         raise ValueError("basic_mixed_mutex requires M=32, N=32 and 1 <= K <= 32")
 
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     from helpers import (
         get_block_num,

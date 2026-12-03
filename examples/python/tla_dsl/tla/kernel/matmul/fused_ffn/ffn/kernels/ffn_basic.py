@@ -24,7 +24,6 @@ from ffn.config import (
     ACT_SWIGLU,
     ACT_SWIGLU_DUAL,
     BIAS_CUBE_BT,
-    BIAS_NONE,
     DOWN_FULL_A,
     DOWN_FULL_B,
     DOWN_STREAMK,
@@ -107,17 +106,9 @@ def ffn_basic_kernel(
     # Sequential Up→Down: unified pool max(stage dual/single) (keeps stage K);
     # fall back to rectangular merge when the pair does not fit that way.
     tiling_buf_seq = _merge_tiling_seq_capacity(tiling_up, tiling_down)
-    tiling_buf = (
-        tiling_buf_seq
-        if tiling_buf_seq is not None
-        else merge_tiling(tiling_up, tiling_down)
-    )
+    tiling_buf = tiling_buf_seq if tiling_buf_seq is not None else merge_tiling(tiling_up, tiling_down)
     # Host-side: matches allocate_gemm_pingpong L0 alias (large-M l0_tk=128).
-    l0_single = (
-        l0_alloc_is_single(tiling_buf)
-        or l0_alloc_is_single(tiling_up)
-        or (l0_alloc_is_single(tiling_down))
-    )
+    l0_single = l0_alloc_is_single(tiling_buf) or l0_alloc_is_single(tiling_up) or (l0_alloc_is_single(tiling_down))
     l0c_elems = max(
         int(tiling_up.l0_tm) * int(tiling_up.l0_tn),
         int(tiling_down.l0_tm) * int(tiling_down.l0_tn),
@@ -157,24 +148,14 @@ def ffn_basic_kernel(
     # slots (MTE1_MTE2 0..3, M_MTE1 6/7) that Up/Down Basic/SK reuse after
     # SyncAll — mirrors CPP sequential BlockMmad HardEvent lifetimes.
     if tla.const_expr(USE_BIAS):
-        l1_bias_data_ready = tla.flag(
-            "ffn_bias_l1_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=4
-        )
-        l1_bias_available = tla.flag(
-            "ffn_bias_l1_available", tla.pipes.MTE1, tla.pipes.MTE2, id=4
-        )
-        l0_bias_available = tla.flag(
-            "ffn_bias_l0_available", tla.pipes.CUBE, tla.pipes.MTE1, id=0
-        )
+        l1_bias_data_ready = tla.flag("ffn_bias_l1_data_ready", tla.pipes.MTE2, tla.pipes.MTE1, id=4)
+        l1_bias_available = tla.flag("ffn_bias_l1_available", tla.pipes.MTE1, tla.pipes.MTE2, id=4)
+        l0_bias_available = tla.flag("ffn_bias_l0_available", tla.pipes.CUBE, tla.pipes.MTE1, id=0)
     else:
         l1_bias_data_ready = None
         l1_bias_available = None
         l0_bias_available = None
-    bias_elems = (
-        max(int(tiling_up.l1_tn), int(tiling_down.l1_tn))
-        if tla.const_expr(USE_BIAS)
-        else 0
-    )
+    bias_elems = max(int(tiling_up.l1_tn), int(tiling_down.l1_tn)) if tla.const_expr(USE_BIAS) else 0
     (
         l1a0_ptr,
         l1a1_ptr,
@@ -199,27 +180,20 @@ def ffn_basic_kernel(
     # Stages carve against actual pool bytes. Unified alloc shrinks by
     # ``bias_elems*4`` (2× fp32 slots → fp16 elem units); pass as BUF_L1_TM.
     _buf_l1_tm = tiling_buf.l1_tm
-    if tla.const_expr(
-        USE_BIAS and tiling_buf.l1_tk == 1 and tiling_buf.l1_tn == 0 and bias_elems > 0
-    ):
+    if tla.const_expr(USE_BIAS and tiling_buf.l1_tk == 1 and tiling_buf.l1_tn == 0 and bias_elems > 0):
         _buf_l1_tm = tiling_buf.l1_tm - bias_elems * 4
 
     # Shared Up UB (one pool). Stage does not allocate — TLA counts every
     # allocate in the MIX kernel (dual Raw+Up would otherwise OOM).
     _need_l0c2ub = tla.const_expr(
-        cfg.up_path == UP_L0C2UB
-        and (cfg.act == ACT_SILU or cfg.act == ACT_GELU or cfg.act == ACT_SWIGLU)
+        cfg.up_path == UP_L0C2UB and (cfg.act == ACT_SILU or cfg.act == ACT_GELU or cfg.act == ACT_SWIGLU)
     )
-    if tla.const_expr(
-        _need_l0c2ub and cfg.act == ACT_SWIGLU and cfg.swiglu_mode == SWIGLU_DUAL
-    ):
+    if tla.const_expr(_need_l0c2ub and cfg.act == ACT_SWIGLU and cfg.swiglu_mode == SWIGLU_DUAL):
         # Straight allocates only (no if/else) — TLA sums dead-branch allocs.
         _acc_slot = ACC_ELEMS if tla.const_expr(ACC_ELEMS > 0) else ACC_SLOT_ELEMS
         _ub_acc0 = tla.allocate(_acc_slot, tla.Float32, tla.AddressSpace.ub, 256)
         _ub_acc1 = _ub_acc0
-        _ub_out0 = tla.allocate(
-            UB_SLOT_ELEMS, gm_hidden.ptr.dtype, tla.AddressSpace.ub, 256
-        )
+        _ub_out0 = tla.allocate(UB_SLOT_ELEMS, gm_hidden.ptr.dtype, tla.AddressSpace.ub, 256)
         _ub_out1 = _ub_out0
         _ub_gate = tla.allocate(_acc_slot, tla.Float32, tla.AddressSpace.ub, 256)
         _use_out_pp = False
@@ -230,17 +204,11 @@ def ffn_basic_kernel(
             _acc_slot = ACC_ELEMS
         _ub_acc0 = tla.allocate(_acc_slot, tla.Float32, tla.AddressSpace.ub, 256)
         _ub_acc1 = _ub_acc0
-        _use_out_pp = tla.const_expr(
-            EVG_UB_STAGES >= 2 and (ACC_ELEMS <= 0 or ACC_ELEMS <= C_UB_ELEMS)
-        )
-        _ub_out0 = tla.allocate(
-            UB_SLOT_ELEMS, gm_hidden.ptr.dtype, tla.AddressSpace.ub, 256
-        )
+        _use_out_pp = tla.const_expr(EVG_UB_STAGES >= 2 and (ACC_ELEMS <= 0 or ACC_ELEMS <= C_UB_ELEMS))
+        _ub_out0 = tla.allocate(UB_SLOT_ELEMS, gm_hidden.ptr.dtype, tla.AddressSpace.ub, 256)
         _ub_out1 = _ub_out0
         if tla.const_expr(_use_out_pp):
-            _ub_out1 = tla.allocate(
-                UB_SLOT_ELEMS, gm_hidden.ptr.dtype, tla.AddressSpace.ub, 256
-            )
+            _ub_out1 = tla.allocate(UB_SLOT_ELEMS, gm_hidden.ptr.dtype, tla.AddressSpace.ub, 256)
         _ub_gate = _ub_acc0
 
     if tla.const_expr(cfg.act == ACT_SILU):

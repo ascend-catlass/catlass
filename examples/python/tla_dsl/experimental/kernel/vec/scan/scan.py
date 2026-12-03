@@ -289,9 +289,7 @@ def scan_kernel(
                                     tla.make_coord(0, n_chunks),
                                 )
                                 ht = _head_flag(ht_view.load())
-                                ht = tla.where(
-                                    pad, tla.full(0.0, dtype=tla.Float32), ht
-                                )
+                                ht = tla.where(pad, tla.full(0.0, dtype=tla.Float32), ht)
                                 vt = tla.where(
                                     first,
                                     tla.where(
@@ -408,9 +406,7 @@ def _resolve_launcher(artifact):
 
         executor = artifact._get_executor()
         module = executor.jit_module
-        if getattr(module, "uses_scalar_print", False) or getattr(
-            module, "uses_tensor_print", False
-        ):
+        if getattr(module, "uses_scalar_print", False) or getattr(module, "uses_tensor_print", False):
             return None
         return (
             execution_mod,

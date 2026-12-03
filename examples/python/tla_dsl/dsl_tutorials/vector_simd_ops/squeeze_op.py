@@ -58,12 +58,8 @@ def squeeze_op(mem_src: tla.Tensor, mem_dst: tla.Tensor) -> None:
         with tla.vec.func(mode="simd"):
             remaining = VECTOR_ELE
             for i in tla.range(LOOPS):
-                src_tile = tla.tile_view(
-                    src_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
-                dst_tile = tla.tile_view(
-                    dst_ub, tla.make_shape(VL_ELE), tla.make_coord(i)
-                )
+                src_tile = tla.tile_view(src_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
+                dst_tile = tla.tile_view(dst_ub, tla.make_shape(VL_ELE), tla.make_coord(i))
                 src_vec = src_tile.load()
                 tail, remaining = tla.update_mask(remaining, dtype=_KERNEL_DTYPE)
                 m4 = tla.create_mask(pattern=_MASK_PATTERN, dtype=_KERNEL_DTYPE)
@@ -98,13 +94,7 @@ def _print_skip(op_name: str, dtype_name: str, shape: tuple[int, ...]) -> None:
 def _set_kernel_config(
     op_name: str, dtype_name: str, shape: tuple[int, ...] | None = None
 ) -> tuple[type[Any], Any, float | int]:
-    global \
-        VL_ELE, \
-        LOOPS, \
-        VECTOR_ELE, \
-        _KERNEL_DTYPE, \
-        _KERNEL_ELEMENT_BYTES, \
-        _KERNEL_SHAPE
+    global VL_ELE, LOOPS, VECTOR_ELE, _KERNEL_DTYPE, _KERNEL_ELEMENT_BYTES, _KERNEL_SHAPE
     if op_name not in _operator_specs():
         raise SystemExit("unknown squeeze operator")
     config = vector_kernel_config(dtype_name, shape, ALL_DTYPES)

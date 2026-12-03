@@ -8,9 +8,7 @@ def ceil_div(a, b):
 
 
 @tla.kernel
-def matrix_add_v1(
-    gm_a: tla.Tensor, gm_b: tla.Tensor, gm_c: tla.Tensor, config: tla.Constexpr
-):
+def matrix_add_v1(gm_a: tla.Tensor, gm_b: tla.Tensor, gm_c: tla.Tensor, config: tla.Constexpr):
     # 8192行平分到core_num，A5上是56个vector core，每个vector core分8192//56 = 146, 16
 
     # 获取这个core在gm_a, gm_b, gm_c上的tensor
@@ -30,19 +28,13 @@ def matrix_add_v1(
     with tla.vector():
         # 数据切分成多块从GM搬运到UB
         for i in tla.range(totalBlocks):
-            gm_a_tile = tla.tile_view(
-                gm_a_core, tla.make_shape(config.dataBlockLen), tla.make_coord(i)
-            )
+            gm_a_tile = tla.tile_view(gm_a_core, tla.make_shape(config.dataBlockLen), tla.make_coord(i))
             ub_a_tile = tla.make_tensor_like(ub_ptr_a, gm_a_tile, tla.arch.RowMajor)
 
-            gm_b_tile = tla.tile_view(
-                gm_b_core, tla.make_shape(config.dataBlockLen), tla.make_coord(i)
-            )
+            gm_b_tile = tla.tile_view(gm_b_core, tla.make_shape(config.dataBlockLen), tla.make_coord(i))
             ub_b_tile = tla.make_tensor_like(ub_ptr_b, gm_b_tile, tla.arch.RowMajor)
 
-            gm_c_tile = tla.tile_view(
-                gm_c_core, tla.make_shape(config.dataBlockLen), tla.make_coord(i)
-            )
+            gm_c_tile = tla.tile_view(gm_c_core, tla.make_shape(config.dataBlockLen), tla.make_coord(i))
             ub_c_tile = tla.make_tensor_like(ub_ptr_c, gm_c_tile, tla.arch.RowMajor)
 
             # copy in
@@ -62,15 +54,9 @@ def matrix_add_v1(
                 valid_len = gm_a_tile.origin_shape[0]
                 for j in range(ceil_div(valid_len, config.VL_LEN)):
                     # reg load
-                    ub_vl_a = tla.tile_view(
-                        ub_a_tile, tla.make_shape(config.VL_LEN), tla.make_coord(j)
-                    )
-                    ub_vl_b = tla.tile_view(
-                        ub_b_tile, tla.make_shape(config.VL_LEN), tla.make_coord(j)
-                    )
-                    ub_vl_c = tla.tile_view(
-                        ub_c_tile, tla.make_shape(config.VL_LEN), tla.make_coord(j)
-                    )
+                    ub_vl_a = tla.tile_view(ub_a_tile, tla.make_shape(config.VL_LEN), tla.make_coord(j))
+                    ub_vl_b = tla.tile_view(ub_b_tile, tla.make_shape(config.VL_LEN), tla.make_coord(j))
+                    ub_vl_c = tla.tile_view(ub_c_tile, tla.make_shape(config.VL_LEN), tla.make_coord(j))
 
                     reg_a = ub_vl_a.load()
                     reg_b = ub_vl_b.load()

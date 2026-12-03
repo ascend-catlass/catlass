@@ -118,12 +118,8 @@ def residual_add_rmsnorm_kernel(
     x_ptr = [None] * BUFS
     residual_ptr = [None] * BUFS
     for bi in tla.range_constexpr(BUFS):
-        x_ptr[bi] = tla.allocate(
-            TILE_ROWS * N_PAD, tla.Float32, tla.AddressSpace.ub, 256
-        )
-        residual_ptr[bi] = tla.allocate(
-            TILE_ROWS * N_PAD, tla.Float32, tla.AddressSpace.ub, 256
-        )
+        x_ptr[bi] = tla.allocate(TILE_ROWS * N_PAD, tla.Float32, tla.AddressSpace.ub, 256)
+        residual_ptr[bi] = tla.allocate(TILE_ROWS * N_PAD, tla.Float32, tla.AddressSpace.ub, 256)
         tile_mutex[bi] = tla.mutex(resource="rrn_tile", id=bi)
 
     # The optional affine weight is resident for the whole block. Its mutex
@@ -175,15 +171,9 @@ def residual_add_rmsnorm_kernel(
                     tile = tile_begin + grp * BUFS + bi
                     if tile < n_tiles:
                         tile_offset = tile.to(tla.Int64) * tla.Int64(TILE_ROWS * N)
-                        gm_x_tile = tla.make_tensor(
-                            gm_x.ptr + tile_offset, gm_tile_layout
-                        )
-                        gm_residual_tile = tla.make_tensor(
-                            gm_residual.ptr + tile_offset, gm_tile_layout
-                        )
-                        gm_output_tile = tla.make_tensor(
-                            gm_output.ptr + tile_offset, gm_tile_layout
-                        )
+                        gm_x_tile = tla.make_tensor(gm_x.ptr + tile_offset, gm_tile_layout)
+                        gm_residual_tile = tla.make_tensor(gm_residual.ptr + tile_offset, gm_tile_layout)
+                        gm_output_tile = tla.make_tensor(gm_output.ptr + tile_offset, gm_tile_layout)
 
                         tile_mutex[bi].lock(pipe=tla.pipes.MTE2)
                         tla.copy(ub_x[bi], gm_x_tile)
@@ -195,9 +185,7 @@ def residual_add_rmsnorm_kernel(
                             weight_mutex.lock(pipe=tla.pipes.VECTOR)
 
                         with tla.vec.func(mode="simd"):
-                            mask = tla.create_mask(
-                                pattern=tla.mask.ALL, dtype=tla.Float32
-                            )
+                            mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float32)
                             tail_mask = None
                             if tla.const_expr(TAIL != 0):
                                 tail_mask, _ = tla.update_mask(TAIL, dtype=tla.Float32)
@@ -209,9 +197,7 @@ def residual_add_rmsnorm_kernel(
                                 sq_sum = tla.full(0.0, dtype=tla.Float32)
                                 for c1 in tla.range(n_chunks):
                                     x_head_chunk = _chunk(ub_x[bi], row_in_tile, c1)
-                                    residual_head_chunk = _chunk(
-                                        ub_residual[bi], row_in_tile, c1
-                                    )
+                                    residual_head_chunk = _chunk(ub_residual[bi], row_in_tile, c1)
                                     residual_sum = tla.add(
                                         x_head_chunk.load(),
                                         residual_head_chunk.load(),
@@ -229,12 +215,8 @@ def residual_add_rmsnorm_kernel(
                                 # padded lanes out of both statistics and output.
                                 tail_sum = tla.full(0.0, dtype=tla.Float32)
                                 if tla.const_expr(TAIL != 0):
-                                    x_tail_head = _chunk(
-                                        ub_x[bi], row_in_tile, n_chunks
-                                    )
-                                    residual_tail = _chunk(
-                                        ub_residual[bi], row_in_tile, n_chunks
-                                    )
+                                    x_tail_head = _chunk(ub_x[bi], row_in_tile, n_chunks)
+                                    residual_tail = _chunk(ub_residual[bi], row_in_tile, n_chunks)
                                     residual_tail_sum = tla.add(
                                         x_tail_head.load(),
                                         residual_tail.load(),
@@ -270,9 +252,7 @@ def residual_add_rmsnorm_kernel(
 
                                 for c2 in tla.range(n_chunks):
                                     x_scale_chunk = _chunk(ub_x[bi], row_in_tile, c2)
-                                    scaled_chunk = tla.mul(
-                                        x_scale_chunk.load(), rstd, mask=mask
-                                    )
+                                    scaled_chunk = tla.mul(x_scale_chunk.load(), rstd, mask=mask)
                                     if tla.const_expr(HAS_AFFINE == 1):
                                         scaled_chunk = tla.mul(
                                             scaled_chunk,
@@ -281,12 +261,8 @@ def residual_add_rmsnorm_kernel(
                                         )
                                     x_scale_chunk.store(scaled_chunk)
                                 if tla.const_expr(TAIL != 0):
-                                    x_tail_scale = _chunk(
-                                        ub_x[bi], row_in_tile, n_chunks
-                                    )
-                                    scaled_tail = tla.mul(
-                                        x_tail_scale.load(), rstd, mask=tail_mask
-                                    )
+                                    x_tail_scale = _chunk(ub_x[bi], row_in_tile, n_chunks)
+                                    scaled_tail = tla.mul(x_tail_scale.load(), rstd, mask=tail_mask)
                                     if tla.const_expr(HAS_AFFINE == 1):
                                         scaled_tail = tla.mul(
                                             scaled_tail,
@@ -373,9 +349,7 @@ def _resolve_launcher(artifact):
 
         executor = artifact._get_executor()
         module = executor.jit_module
-        if getattr(module, "uses_scalar_print", False) or getattr(
-            module, "uses_tensor_print", False
-        ):
+        if getattr(module, "uses_scalar_print", False) or getattr(module, "uses_tensor_print", False):
             return None
         return (
             execution_mod,
@@ -455,11 +429,7 @@ def _prepare(x, residual, weight, eps):
     m, n = x.shape
     if n < VL_ELE:
         raise ValueError("N must be >= {}, got {}".format(VL_ELE, n))
-    if (
-        not isinstance(eps, (int, float))
-        or not math.isfinite(float(eps))
-        or float(eps) < 0.0
-    ):
+    if not isinstance(eps, (int, float)) or not math.isfinite(float(eps)) or float(eps) < 0.0:
         raise ValueError("eps must be a finite non-negative scalar")
 
     has_affine = 0 if weight is None else 1
@@ -476,9 +446,7 @@ def _prepare(x, residual, weight, eps):
         raise ValueError("residual must be on the same device as x")
     if has_affine and weight.device != device:
         raise ValueError("weight must be on the same device as x")
-    device_index = (
-        device.index if device.index is not None else torch.npu.current_device()
-    )
+    device_index = device.index if device.index is not None else torch.npu.current_device()
 
     if not x.is_contiguous():
         x = x.contiguous()
@@ -546,9 +514,7 @@ def _prepare(x, residual, weight, eps):
             "inputs": fast_plan["inputs"] + (output_t,),
             "block_num": fast_plan["block_num"],
         }
-        plan["launcher"] = _make_launcher(
-            plan["artifact"], plan["inputs"], plan["block_num"], stream
-        )
+        plan["launcher"] = _make_launcher(plan["artifact"], plan["inputs"], plan["block_num"], stream)
         if len(_LAUNCH_PLANS) >= _MAX_LAUNCH_PLANS:
             _LAUNCH_PLANS.clear()
         _LAUNCH_PLANS[launch_key] = plan
@@ -663,11 +629,7 @@ def main():
     device = "npu:{}".format(args.device)
     x = torch.randn(args.m, args.n, dtype=torch.float32, device=device)
     residual = torch.randn_like(x)
-    weight = (
-        None
-        if args.no_affine
-        else torch.randn(args.n, dtype=torch.float32, device=device)
-    )
+    weight = None if args.no_affine else torch.randn(args.n, dtype=torch.float32, device=device)
 
     output = run(x, residual, weight)
     t = x + residual
@@ -676,11 +638,7 @@ def main():
         reference = reference * weight
     torch.npu.synchronize()
     max_error = (output - reference).abs().max().item()
-    print(
-        "shape={} dtype={} max_abs_err={:.6g}".format(
-            output.shape, output.dtype, max_error
-        )
-    )
+    print("shape={} dtype={} max_abs_err={:.6g}".format(output.shape, output.dtype, max_error))
     return 0 if max_error <= 1.0e-4 else 1
 
 

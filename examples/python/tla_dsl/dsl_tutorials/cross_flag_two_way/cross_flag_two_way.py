@@ -15,7 +15,6 @@ from pathlib import Path
 from typing import Any
 
 import catlass.tla as tla
-import sys
 
 ROWS = 2
 COLS = 64
@@ -130,7 +129,7 @@ def _require_torch_npu(device_id: int) -> Any:
     except ImportError as exc:
         raise SystemExit("cross_flag_two_way --run requires PyTorch.") from exc
     try:
-        import torch_npu
+        import torch_npu  # noqa: F401
     except ImportError as exc:
         raise SystemExit("cross_flag_two_way --run requires torch_npu.") from exc
     torch.npu.set_device(device_id)
@@ -184,9 +183,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(
-        description="Compile and run a two-way mode-4 AIC/AIV handshake."
-    )
+    parser = argparse.ArgumentParser(description="Compile and run a two-way mode-4 AIC/AIV handshake.")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--build-only", action="store_true")
     mode.add_argument("--run", action="store_true")

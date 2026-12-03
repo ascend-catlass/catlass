@@ -143,12 +143,8 @@ def run(op, torch):
             candidate = a.round().to(dst_dtype)
         else:
             candidate = a.to(dst_dtype)
-        expected_bits = torch.where(
-            active, candidate.view(torch.int32), initial_values.view(torch.int32)
-        )
-        torch.testing.assert_close(
-            device_out.cpu().view(torch.int32), expected_bits, rtol=0, atol=0
-        )
+        expected_bits = torch.where(active, candidate.view(torch.int32), initial_values.view(torch.int32))
+        torch.testing.assert_close(device_out.cpu().view(torch.int32), expected_bits, rtol=0, atol=0)
     print(f"{op}: all four masks passed")
 
 

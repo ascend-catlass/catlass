@@ -13,17 +13,15 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-from catlass.params import CopyL0C2DstParams, L0C2UBMode
+import catlass.tla as tla  # noqa: E402
+from catlass.params import CopyL0C2DstParams, L0C2UBMode  # noqa: E402
 
 M_DIM = 60
 N_DIM = 100
@@ -111,9 +109,7 @@ def basic_mixed_fixpipe_nz2dn(
         tla.wait_flag(mmad_done)
 
         ub_c = tla.make_tensor_like(ub_c_ptr, l0_c, tla.arch.ColumnMajor)
-        tla.copy(
-            ub_c, l0_c, params=CopyL0C2DstParams(l0c2ub_mode=L0C2UBMode.NO_SPLIT_VEC_0)
-        )
+        tla.copy(ub_c, l0_c, params=CopyL0C2DstParams(l0c2ub_mode=L0C2UBMode.NO_SPLIT_VEC_0))
 
         tla.cross_core_set_flag(fix_done, tla.pipes.FIX, aiv_id=0)
         tla.pipe_barrier(tla.pipes.ALL)
@@ -152,12 +148,10 @@ def run(args: argparse.Namespace) -> int:
     if min(args.m, args.n, args.k) <= 0:
         raise ValueError(f"M/N/K must be positive; received {args.m}/{args.n}/{args.k}")
     if args.m != 60 or args.n != 100 or args.k > 64:
-        raise ValueError(
-            "basic_mixed_fixpipe_nz2dn requires M=60, N=100 and 1 <= K <= 64"
-        )
+        raise ValueError("basic_mixed_fixpipe_nz2dn requires M=60, N=100 and 1 <= K <= 64")
 
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     from helpers import create_tla_tensor
 

@@ -42,7 +42,7 @@ import catlass.tla as tla
 from catlass.params import ScalarRoundMode
 
 if TYPE_CHECKING:
-    import torch
+    pass
 
 INPUTS = [0.5, 1.5, 2.5, -0.5, -1.5, -2.5, 2.3, -2.3, 7.8, -7.8]
 LENGTH = len(INPUTS)
@@ -205,9 +205,7 @@ def _run_sqrt_case(args, torch, device: str, name: str, kernel) -> int:
     torch.npu.synchronize()
 
     if not torch.allclose(out, torch.sqrt(src), rtol=1e-5, atol=1e-5):
-        print(
-            f"sqrt_{name}_failed expected={torch.sqrt(src).tolist()} actual={out.tolist()}"
-        )
+        print(f"sqrt_{name}_failed expected={torch.sqrt(src).tolist()} actual={out.tolist()}")
         return 1
     print(f"sqrt_{name}_ok=True")
     return 0
@@ -222,9 +220,7 @@ def _run_sqrt_constant_fold(args, torch, device: str) -> int:
 
     actual = float(out[0].item())
     if abs(actual - math.sqrt(CONST_INPUT)) > 1e-5:
-        print(
-            f"sqrt_constant_fold_failed expected={math.sqrt(CONST_INPUT)} actual={actual}"
-        )
+        print(f"sqrt_constant_fold_failed expected={math.sqrt(CONST_INPUT)} actual={actual}")
         return 1
     print(f"sqrt_constant_fold_ok=True value={actual}")
     return 0
@@ -241,9 +237,7 @@ def _run_round_case(args, torch, device: str, name: str, kernel, golden) -> int:
     expected = [golden(v) for v in INPUTS]
     actual = [int(out[i].item()) for i in range(LENGTH)]
     if actual != expected:
-        print(
-            f"round_{name}_failed inputs={INPUTS} expected={expected} actual={actual}"
-        )
+        print(f"round_{name}_failed inputs={INPUTS} expected={expected} actual={actual}")
         return 1
     print(f"round_{name}_ok=True values={actual}")
     return 0
@@ -272,9 +266,7 @@ def _run_narrow_case(args, torch, device: str) -> int:
     # must match -- and what ODD must NOT match wherever the value is inexact.
     expected_rne = [float(v) for v in src.to(torch.float16).tolist()]
     if results["default"] != expected_rne:
-        print(
-            f"narrow_default_failed expected={expected_rne} actual={results['default']}"
-        )
+        print(f"narrow_default_failed expected={expected_rne} actual={results['default']}")
         return 1
     print("narrow_default_ok=True (matches round-to-nearest-even)")
 
@@ -283,9 +275,7 @@ def _run_narrow_case(args, torch, device: str) -> int:
     if inexact and not differing:
         print(f"odd_indistinguishable_from_rne inexact_indices={inexact}")
         return 1
-    print(
-        f"odd_differs_from_rne_ok=True on {len(differing)}/{len(inexact)} inexact inputs"
-    )
+    print(f"odd_differs_from_rne_ok=True on {len(differing)}/{len(inexact)} inexact inputs")
     return 0
 
 
@@ -310,9 +300,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description="Scalar-unit sqrt and f32 conversions."
-    )
+    parser = argparse.ArgumentParser(description="Scalar-unit sqrt and f32 conversions.")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--block-num", type=int, default=1)
     return run(parser.parse_args())

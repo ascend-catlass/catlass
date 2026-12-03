@@ -93,9 +93,7 @@ def interleave_op(
         tla.pipe_barrier(tla.pipes.ALL)
 
 
-def _batch_interleave_chunk(
-    a_t: Any, b_t: Any, out0_t: Any, out1_t: Any, op_name: str
-) -> None:
+def _batch_interleave_chunk(a_t: Any, b_t: Any, out0_t: Any, out1_t: Any, op_name: str) -> None:
     if op_name == "interleave":
         r0, r1 = tla.interleave(a_t.load(), b_t.load())
     else:
@@ -116,12 +114,8 @@ def interleave_op_batch(
     block_idx = tla.arch.block_idx()
     a_gm = tla.tile_view(mem_a, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
     b_gm = tla.tile_view(mem_b, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
-    out0_gm = tla.tile_view(
-        mem_out0, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx)
-    )
-    out1_gm = tla.tile_view(
-        mem_out1, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx)
-    )
+    out0_gm = tla.tile_view(mem_out0, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
+    out1_gm = tla.tile_view(mem_out1, tla.make_shape(VECTOR_ELE), tla.make_coord(block_idx))
     a_ub = _make_ub_tensor(a_gm)
     b_ub = _make_ub_tensor(b_gm)
     out0_ub = _make_ub_tensor(out0_gm)

@@ -75,9 +75,7 @@ def mask_interleave_op(
                 if tla.const_expr(_KERNEL_OP == "mask_interleave"):
                     # H / NOT Q make both interleaved halves nonconstant.
                     mask0 = tla.create_mask(pattern=tla.mask.H, dtype=_KERNEL_DTYPE)
-                    mask1 = tla.bitwise_not(
-                        tla.create_mask(pattern=tla.mask.Q, dtype=_KERNEL_DTYPE)
-                    )
+                    mask1 = tla.bitwise_not(tla.create_mask(pattern=tla.mask.Q, dtype=_KERNEL_DTYPE))
                     mask_out0, mask_out1 = tla.interleave(mask0, mask1)
                 else:
                     # Odd boundaries distinguish even/odd outputs, detecting
@@ -188,10 +186,7 @@ def _expected(op_name: str, inputs: tuple[Any, ...]) -> tuple[Any, Any]:
     else:
         raise AssertionError(op_name)
     # Each vector chunk is rearranged independently.
-    return tuple(
-        torch.where(mask.repeat(LOOPS), data_a, data_b).to(inputs[0].device)
-        for mask in masks
-    )
+    return tuple(torch.where(mask.repeat(LOOPS), data_a, data_b).to(inputs[0].device) for mask in masks)
 
 
 HARNESS = DirectVectorOpHarness(

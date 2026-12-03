@@ -58,9 +58,7 @@ def _post_db(vl: int, element_bytes: int) -> int:
 
 
 @tla.kernel
-def load_store_block_update_op(
-    mem_x: tla.Tensor, mem_y: tla.Tensor, mem_z: tla.Tensor
-) -> None:
+def load_store_block_update_op(mem_x: tla.Tensor, mem_y: tla.Tensor, mem_z: tla.Tensor) -> None:
     ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
 

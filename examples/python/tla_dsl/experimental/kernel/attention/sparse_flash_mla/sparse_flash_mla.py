@@ -40,9 +40,7 @@ NPU_ARCH = "--npu-arch 3510"
 # hca preload）静态占用 257288 B，需要释放编译器预留才能放满 262144 B；释放
 # 开关会改变编译配置与产物，所以只在默认预算编译失败时按需重编一次，其余形态
 # 的编译配置与不带开关时完全一致。
-UB_RELEASE_FLAGS = (
-    " --cce-disable-asc-reserved-ubuf --cce-disable-vf-stack-reserved-ubuf"
-)
+UB_RELEASE_FLAGS = " --cce-disable-asc-reserved-ubuf --cce-disable-vf-stack-reserved-ubuf"
 # 稀疏路径的 GM 暂存槽：按 AIC 核分片，每核 KV_SLOTS(3) x 128 x 512 元素。
 WS_BLOCKS = 32
 KV_STAGE_BYTES_EL = 3 * 128 * 512
@@ -118,9 +116,7 @@ def _register_fast_plan(key, executor, tensor_args, extra, block_num):
             or module.simt_print_formats is not None
         ):
             return
-        payload = module.execution_args.generate_launch_payload(
-            tuple(tensor_args) + tuple(extra)
-        )
+        payload = module.execution_args.generate_launch_payload(tuple(tensor_args) + tuple(extra))
         kwargs = dict(
             function_handle=int(jit_exec.function_handle),
             block_num=int(block_num),
@@ -198,9 +194,7 @@ def _pooled_lse(device, shape):
         state = {"bufs": [], "i": 0}
         _LSE_POOL[key] = state
     while len(state["bufs"]) < _OUT_POOL_SLOTS:
-        state["bufs"].append(
-            torch.empty(tuple(shape), dtype=torch.float32, device=device)
-        )
+        state["bufs"].append(torch.empty(tuple(shape), dtype=torch.float32, device=device))
     out = state["bufs"][state["i"] % _OUT_POOL_SLOTS]
     state["i"] += 1
     return out
@@ -335,11 +329,7 @@ def _workspace(role, device, dtype, numel, zero=False):
             old_ptr = old.data_ptr()
             del old
             _drop_bindings(old_ptr)
-        buf = (
-            torch.zeros(numel, dtype=dtype, device=device)
-            if zero
-            else torch.empty(numel, dtype=dtype, device=device)
-        )
+        buf = torch.zeros(numel, dtype=dtype, device=device) if zero else torch.empty(numel, dtype=dtype, device=device)
         _WORK_POOL[key] = buf
         out = buf
     else:
@@ -375,16 +365,10 @@ def _build_cu(cu, seqused, batch, per_batch, device, vals=None):
     if cu is not None:
         _check_tensor("cu_seqlens", cu, i32, 1)
         t = cu.to(i32).contiguous()
-        return t, (
-            list(vals) if vals is not None else [int(v) for v in t.reshape(-1).tolist()]
-        )
+        return t, (list(vals) if vals is not None else [int(v) for v in t.reshape(-1).tolist()])
     if seqused is not None:
         _check_tensor("seqused", seqused, i32, 1)
-        vals = (
-            list(vals)
-            if vals is not None
-            else [int(v) for v in seqused.reshape(-1).tolist()]
-        )
+        vals = list(vals) if vals is not None else [int(v) for v in seqused.reshape(-1).tolist()]
         acc = [0]
         for v in vals:
             acc.append(acc[-1] + v)
@@ -584,9 +568,7 @@ def _ptab_build(
     q_lens = [int(cu_q[i + 1] - cu_q[i]) for i in range(b)]
     kv_lens = [int(cu_kv[i + 1] - cu_kv[i]) for i in range(b)]
     cmp_lens = (
-        [int(cu_cmp[i + 1] - cu_cmp[i]) for i in range(b)]
-        if cu_cmp is not None and len(cu_cmp) == b + 1
-        else [0] * b
+        [int(cu_cmp[i + 1] - cu_cmp[i]) for i in range(b)] if cu_cmp is not None and len(cu_cmp) == b + 1 else [0] * b
     )
     total = int(cu_q[-1])
     if total <= 0:
@@ -607,11 +589,7 @@ def _ptab_build(
     if ori_mask_mode == 3:
         pre, nxt = ql, coff
     elif ori_mask_mode == 4:
-        pre = (
-            torch.full_like(ql, int(ori_win_left)) - coff
-            if int(ori_win_left) != -1
-            else ql.clone()
-        )
+        pre = torch.full_like(ql, int(ori_win_left)) - coff if int(ori_win_left) != -1 else ql.clone()
         nxt = coff + int(ori_win_right) if int(ori_win_right) != -1 else kvl.clone()
         pre = torch.minimum(pre, ql)
     else:
@@ -692,12 +670,7 @@ def _ptab_build(
     pp_vis = torch.where(pp_loc >= 0, pp_vis, torch.full_like(pp_vis, 128))
     pp_bbn = torch.where(pp_loc >= 0, pp_bbn, torch.ones_like(pp_bbn))
     pp_goff = torch.where(pp_loc >= 0, pp_goff, torch.zeros_like(pp_goff))
-    nxt_inc = (
-        torch.where(nonempty, li, torch.full_like(li, lmax))
-        .flip(0)
-        .cummin(dim=0)
-        .values.flip(0)
-    )
+    nxt_inc = torch.where(nonempty, li, torch.full_like(li, lmax)).flip(0).cummin(dim=0).values.flip(0)
     big_row = torch.full((1, q_bn), lmax, dtype=torch.long)
     nx_loc = torch.cat([nxt_inc[1:], big_row], dim=0) if lmax > 1 else big_row
     any_after = (nx_loc < lmax).to(torch.long)
@@ -1166,9 +1139,7 @@ FD_MAX_SPLITS = 8  # 每 task 的最大 unit 数（归并展开宽度）
 FD_MIN_TILES_PER_UNIT = 8  # 单元碎片化下限（小规模时按 total/cores 收窄）
 
 
-def _csa_token_vis_cmp(
-    cu_q, cu_kv, cu_cmp, tok, cmp_topk, cmp_w, cmp_mask_mode, cmp_ratio, resid
-):
+def _csa_token_vis_cmp(cu_q, cu_kv, cu_cmp, tok, cmp_topk, cmp_w, cmp_mask_mode, cmp_ratio, resid):
     """单个 token 的 (vis, cmp_lines)（kernel mask3 公式）。"""
     nseq = len(cu_q) - 1
     seq = 0
@@ -1298,9 +1269,7 @@ def _csa_swiz_on_host(
             if cnt == 0:
                 swiz_loads.append(0.0)
             else:
-                swiz_loads.append(
-                    (sum(_tiles_at(pos + (k * cnt) // S) for k in range(S)) / S) * cnt
-                )
+                swiz_loads.append((sum(_tiles_at(pos + (k * cnt) // S) for k in range(S)) / S) * cnt)
             pos += cnt
         avg_all = sum(swiz_loads) / cores
         rr_loads = [avg_all]
@@ -1311,9 +1280,7 @@ def _csa_swiz_on_host(
     return 1
 
 
-def _csa_task_tiles(
-    cu_q, cu_kv, cu_cmp, cmp_topk, cmp_w, cmp_mask_mode, cmp_ratio, resid, tok2
-):
+def _csa_task_tiles(cu_q, cu_kv, cu_cmp, cmp_topk, cmp_w, cmp_mask_mode, cmp_ratio, resid, tok2):
     """每个 FD task 的 tile 总数（ori + cmp），与 kernel 的 n_tiles 同口径。"""
     key = (
         tuple(cu_q),
@@ -1344,9 +1311,7 @@ def _csa_task_tiles(
                 cmp_ratio,
                 resid,
             )
-            tiles.append(
-                (vis + KV_BLOCK - 1) // KV_BLOCK + (cl + KV_BLOCK - 1) // KV_BLOCK
-            )
+            tiles.append((vis + KV_BLOCK - 1) // KV_BLOCK + (cl + KV_BLOCK - 1) // KV_BLOCK)
     else:
         for t in range(total_tok // 2):
             vis_a, cl_a = _csa_token_vis_cmp(
@@ -1373,9 +1338,7 @@ def _csa_task_tiles(
             )
             vis = vis_a if vis_a > vis_b else vis_b
             tiles.append(
-                (vis + KV_BLOCK - 1) // KV_BLOCK
-                + (cl_a + KV_BLOCK - 1) // KV_BLOCK
-                + (cl_b + KV_BLOCK - 1) // KV_BLOCK
+                (vis + KV_BLOCK - 1) // KV_BLOCK + (cl_a + KV_BLOCK - 1) // KV_BLOCK + (cl_b + KV_BLOCK - 1) // KV_BLOCK
             )
     if len(_FD_TILE_CACHE) >= _FD_TILE_CACHE_LIMIT:
         _FD_TILE_CACHE.clear()
@@ -1664,11 +1627,7 @@ def _fd_plan_table(task_tiles, plan):
         tab[base + 1] = lo
         tab[base + 2] = lo + sz
         tab[base + 3] = t * k_max + idx
-        tab[base + 4] = (
-            (1 if si in anchors else 0)
-            if anchors is not None
-            else (1 if idx == k - 1 else 0)
-        )
+        tab[base + 4] = (1 if si in anchors else 0) if anchors is not None else (1 if idx == k - 1 else 0)
         tab[base + 5] = k
         tab[base + 6] = idx
         tab[base + 7] = t * k_max
@@ -1770,11 +1729,7 @@ def run(
             raise ValueError("TND query layout requires q [T1, N1, 512]")
         if cu_seqlens_q is None and seqused_q is None:
             raise ValueError("TND query layout requires int32 cu_seqlens_q")
-        batch = (
-            int(cu_seqlens_q.numel()) - 1
-            if cu_seqlens_q is not None
-            else int(seqused_q.numel())
-        )
+        batch = int(cu_seqlens_q.numel()) - 1 if cu_seqlens_q is not None else int(seqused_q.numel())
         total_rows = int(q.shape[0])
         s1_len = 0
     else:
@@ -1793,24 +1748,21 @@ def run(
         if ori_block_table is None or ori_block_table.dtype != torch.int32:
             raise ValueError("paged KV requires int32 ori_block_table")
         _check_tensor("ori_block_table", ori_block_table, torch.int32, 2)
-        ori_bts = int(ori_block_table.shape[1])
+        int(ori_block_table.shape[1])
         if int(ori_block_table.shape[0]) != batch:
             raise ValueError("ori_block_table batch mismatch")
     elif layout_kv == "TND":
         if ori_kv.ndim != 3:
             raise ValueError("TND KV requires [T2, 1, 512]")
         kv_bs = 0
-        ori_bts = 0
         if cu_seqlens_ori_kv is None and seqused_ori_kv is None:
             raise ValueError("TND KV requires int32 cu_seqlens_ori_kv")
     else:
         if ori_kv.ndim != 4:
             raise ValueError("BSND KV requires [B, S2, 1, 512]")
         kv_bs = int(ori_kv.shape[1])
-        ori_bts = 0
 
     cmp_bs = 0
-    cmp_bts = 0
     if has_cmp:
         _check_tensor("cmp_kv", cmp_kv, dtype)
         if paged:
@@ -1822,7 +1774,7 @@ def run(
                 raise ValueError("paged compressed KV requires seqused_cmp_kv")
             if cmp_block_table is None or cmp_block_table.dtype != torch.int32:
                 raise ValueError("paged compressed KV requires int32 cmp_block_table")
-            cmp_bts = int(cmp_block_table.shape[1])
+            int(cmp_block_table.shape[1])
         elif layout_kv == "BSND":
             if cmp_kv.ndim != 4:
                 raise ValueError("BSND compressed KV requires [B, S2c, 1, 512]")
@@ -1870,10 +1822,7 @@ def run(
         route = "csa"
     elif has_ori_idx:
         if has_cmp:
-            raise ValueError(
-                "ori sparse indices with compressed KV require "
-                "cmp_sparse_indices (ORI_CMP_SPARSE route)"
-            )
+            raise ValueError("ori sparse indices with compressed KV require cmp_sparse_indices (ORI_CMP_SPARSE route)")
         route = "os"
     elif has_cmp:
         route = "hca"
@@ -1897,9 +1846,7 @@ def run(
         lse = (
             _pooled_lse(
                 device,
-                (1, total_rows, heads)
-                if layout_q == "TND"
-                else (batch, 1, s1_len, heads),
+                (1, total_rows, heads) if layout_q == "TND" else (batch, 1, s1_len, heads),
             )
             if want_lse
             else zero_len
@@ -1959,9 +1906,7 @@ def run(
             _fast_lse,
         )
         _fplan = _FAST_PLANS.get(_fkey)
-        if _fplan is not None and _fplan["device"] != int(
-            torch_npu.npu.current_device()
-        ):
+        if _fplan is not None and _fplan["device"] != int(torch_npu.npu.current_device()):
             # 当前设备与计划绑定的设备不一致：退回常规路径（与 tla 执行器的
             # 设备一致性检查同语义），不在错误的设备上发射。
             _fplan = None
@@ -2011,9 +1956,7 @@ def run(
         batch,
         per_kv,
         device,
-        _host_vals.get("ckv")
-        if cu_seqlens_ori_kv is not None
-        else _host_vals.get("skv"),
+        _host_vals.get("ckv") if cu_seqlens_ori_kv is not None else _host_vals.get("skv"),
     )
     num_seqs = len(cu_q) - 1
 
@@ -2025,11 +1968,7 @@ def run(
     # 紧凑张量，跑完再 scatter 回物理位置、padding 行写 0。非 ragged 形态完全
     # 不走这条路径（q_rows_idx 为 None）。
     def _pack_index(lengths, step):
-        parts = [
-            torch.arange(b * step, b * step + v, device=device)
-            for b, v in enumerate(lengths)
-            if v > 0
-        ]
+        parts = [torch.arange(b * step, b * step + v, device=device) for b, v in enumerate(lengths) if v > 0]
         return torch.cat(parts).to(torch.long) if parts else None
 
     q_rows_idx = kv_rows_idx = cmp_rows_idx = None
@@ -2061,9 +2000,7 @@ def run(
             batch,
             cmp_per_batch,
             device,
-            _host_vals.get("cc")
-            if cu_seqlens_cmp_kv is not None
-            else _host_vals.get("sc"),
+            _host_vals.get("cc") if cu_seqlens_cmp_kv is not None else _host_vals.get("sc"),
         )
     else:
         cu_cmp_t, cu_cmp = None, [0, 0]
@@ -2072,11 +2009,7 @@ def run(
     output = _fast_output
     if want_lse:
         lse = _fast_lse
-        lse_flat = (
-            _workspace("lse_pack", device, f32, run_rows * heads)
-            if q_rows_idx is not None
-            else lse.reshape(-1)
-        )
+        lse_flat = _workspace("lse_pack", device, f32, run_rows * heads) if q_rows_idx is not None else lse.reshape(-1)
     else:
         # kernel 把 lse 当真正的输出缓冲：形状参与编译期 UB 划分，核对范围内
         # 也仍会被写。未请求 lse 时按同样的形状分配一块临时缓冲，只在返回时
@@ -2089,26 +2022,24 @@ def run(
     if q_rows_idx is not None:
         # 复用 workspace：ragged 打包张量若每次新分配，会被 _tla_tensor 的
         # (data_ptr, ...) 绑定缓存当作新键持有，缓存随调用增长。
-        q_pack = _workspace(
-            "q_pack", device, q.dtype, int(q_rows_idx.numel()) * heads * HEAD_DIM
-        ).reshape(run_rows, heads * HEAD_DIM)
+        q_pack = _workspace("q_pack", device, q.dtype, int(q_rows_idx.numel()) * heads * HEAD_DIM).reshape(
+            run_rows, heads * HEAD_DIM
+        )
         torch.index_select(q_rows_flat, 0, q_rows_idx, out=q_pack)
         q2 = q_pack.reshape(-1, HEAD_DIM)
     else:
         q2 = q_rows_flat.reshape(-1, HEAD_DIM).contiguous()
     kv_rows_flat = ori_kv.reshape(-1, HEAD_DIM)
     if kv_rows_idx is not None:
-        kv_pack = _workspace(
-            "kv_pack", device, ori_kv.dtype, int(kv_rows_idx.numel()) * HEAD_DIM
-        ).reshape(-1, HEAD_DIM)
+        kv_pack = _workspace("kv_pack", device, ori_kv.dtype, int(kv_rows_idx.numel()) * HEAD_DIM).reshape(-1, HEAD_DIM)
         torch.index_select(kv_rows_flat, 0, kv_rows_idx, out=kv_pack)
         kv2 = kv_pack
     else:
         kv2 = kv_rows_flat.contiguous()
     if q_rows_idx is not None:
-        out_pack = _workspace(
-            "out_pack", device, output.dtype, run_rows * heads * HEAD_DIM
-        ).reshape(run_rows, heads * HEAD_DIM)
+        out_pack = _workspace("out_pack", device, output.dtype, run_rows * heads * HEAD_DIM).reshape(
+            run_rows, heads * HEAD_DIM
+        )
         out2 = out_pack.reshape(-1, HEAD_DIM)
     else:
         out_pack = None
@@ -2129,11 +2060,7 @@ def run(
     else:
         cmp2 = None
 
-    sinks_use = (
-        sinks
-        if sinks is not None
-        else _workspace("sinks", device, f32, heads, zero=True)
-    )
+    sinks_use = sinks if sinks is not None else _workspace("sinks", device, f32, heads, zero=True)
     has_sinks = 0 if sinks is None else 1
 
     resid = (
@@ -2142,13 +2069,9 @@ def run(
         else _workspace("resid0", device, i32, num_seqs, zero=True)
     )
 
-    bt_o_t, pa_o_bs, pa_o_stride, pa_o_max, pa_o_pages = _block_table(
-        ori_block_table, ori_kv, device
-    )
+    bt_o_t, pa_o_bs, pa_o_stride, pa_o_max, pa_o_pages = _block_table(ori_block_table, ori_kv, device)
     if has_cmp:
-        bt_c_t, pa_c_bs, pa_c_stride, pa_c_max, pa_c_pages = _block_table(
-            cmp_block_table, cmp_kv, device
-        )
+        bt_c_t, pa_c_bs, pa_c_stride, pa_c_max, pa_c_pages = _block_table(cmp_block_table, cmp_kv, device)
     else:
         bt_c_t = _dummy(device, i32)
         pa_c_bs = pa_c_stride = pa_c_max = pa_c_pages = 0
@@ -2405,20 +2328,12 @@ def run(
         idx = idx.reshape(-1).to(i32).contiguous()
         topk = topk.to(i32).contiguous()
         phy_w = _align128(cmp_w) if is_vec == 1 else 1
-        cmp_phy = _workspace(
-            "cmp_phy", device, torch.int64, run_rows * phy_w, zero=True
-        )
+        cmp_phy = _workspace("cmp_phy", device, torch.int64, run_rows * phy_w, zero=True)
         # E3：H=32 的 TND/mask3 非 PA CSA 把同 seq 相邻两个 token 合成一个 task
         # （kernel m=64，ori tile 数减半）。前置条件全部成立才置 1；其余任何
         # 路由/用例一律 TOK2=0，指令流与旧映射逐条一致。
         tok2 = 0
-        if (
-            kv_layout == 1
-            and g_split == 1
-            and heads == 32
-            and ori_mask_mode == 3
-            and pa_o_bs == 0
-        ):
+        if kv_layout == 1 and g_split == 1 and heads == 32 and ori_mask_mode == 3 and pa_o_bs == 0:
             tok2 = 1
             for _i in range(num_seqs):
                 _len = int(cu_q[_i + 1]) - int(cu_q[_i])
@@ -2446,9 +2361,7 @@ def run(
             (kv_layout == 1 and pa_o_bs == 0)  # TND 非 PA（原有路径）
             or (kv_layout == 2 and pa_o_bs > 0)  # E11：PA_BBND
         )
-        _fd_ok = (
-            _fd_ok_layout and g_split == 1 and ori_mask_mode == 3 and cmp_mask_mode == 3
-        )
+        _fd_ok = _fd_ok_layout and g_split == 1 and ori_mask_mode == 3 and cmp_mask_mode == 3
         if _fd_ok:
             _tokens = int(cu_q[num_seqs])
             _tasks = _tokens // 2 if tok2 == 1 else _tokens
@@ -2483,9 +2396,7 @@ def run(
             else:
                 _cmp_topk_list = [int(v) for v in topk.reshape(-1).tolist()]
             _resid_list = (
-                _sparse_lists["resid"]
-                if "resid" in _sparse_lists
-                else [int(v) for v in resid.reshape(-1).tolist()]
+                _sparse_lists["resid"] if "resid" in _sparse_lists else [int(v) for v in resid.reshape(-1).tolist()]
             )
             _plan = None
             try:
@@ -2506,12 +2417,8 @@ def run(
                     _plan = _fd_plan_units(
                         _task_tiles,
                         _cores,
-                        max_splits=int(
-                            os.environ.get("SMLA_FD_MAXSPLITS", FD_MAX_SPLITS)
-                        ),
-                        min_tiles=int(
-                            os.environ.get("SMLA_FD_MIN_TILES", FD_MIN_TILES_PER_UNIT)
-                        ),
+                        max_splits=int(os.environ.get("SMLA_FD_MAXSPLITS", FD_MAX_SPLITS)),
+                        min_tiles=int(os.environ.get("SMLA_FD_MIN_TILES", FD_MIN_TILES_PER_UNIT)),
                         force_k=int(_env_k) if _env_k is not None else None,
                         piece=int(_env_p) if _env_p is not None else None,
                     )
@@ -2544,12 +2451,8 @@ def run(
                         _use_anchor = 1
                 _dbg = os.environ.get("SMLA_FD_DEBUG") == "1"
                 if _plan is not None:
-                    _cur_crit = _fd_round_robin_crit(
-                        _task_tiles, fd_splits if fd_splits > 1 else 1, _cores
-                    )
-                    _enable = (
-                        _plan["k_max"] > 1 and _plan["crit"] * 100 <= _cur_crit * 95
-                    )
+                    _cur_crit = _fd_round_robin_crit(_task_tiles, fd_splits if fd_splits > 1 else 1, _cores)
+                    _enable = _plan["k_max"] > 1 and _plan["crit"] * 100 <= _cur_crit * 95
                     _force = os.environ.get("SMLA_FD_PLAN")
                     if _force is not None:
                         _enable = int(_force) != 0 and _plan["k_max"] > 1
@@ -2557,9 +2460,7 @@ def run(
                         print(
                             json.dumps(
                                 {
-                                    "fd": "anchor"
-                                    if (_use_anchor and _enable)
-                                    else ("plan" if _enable else "legacy"),
+                                    "fd": "anchor" if (_use_anchor and _enable) else ("plan" if _enable else "legacy"),
                                     "tasks": _tasks,
                                     "cores": _cores,
                                     "task_tiles": _task_tiles,
@@ -2602,12 +2503,7 @@ def run(
                             # SMLA_FD_ITEM=1 可复现实验臂。
                             _env_it = os.environ.get("SMLA_FD_ITEM")
                             _want_it = 0 if _env_it is None else int(_env_it)
-                            if (
-                                len(_counts) == _tasks
-                                and _maxk <= 2
-                                and _tasks + _n_multi <= _cores
-                                and _want_it
-                            ):
+                            if len(_counts) == _tasks and _maxk <= 2 and _tasks + _n_multi <= _cores and _want_it:
                                 _items = []
                                 for _t in range(_tasks):
                                     if _counts.get(_t, 0) == 1:
@@ -2625,19 +2521,14 @@ def run(
                                         {
                                             "fd_item": fd_item,
                                             "item_count": tiling[0],
-                                            "per_task_k": [
-                                                _counts.get(_t, 0)
-                                                for _t in range(_tasks)
-                                            ],
+                                            "per_task_k": [_counts.get(_t, 0) for _t in range(_tasks)],
                                         }
                                     ),
                                     flush=True,
                                 )
                 elif _dbg:
                     print(
-                        json.dumps(
-                            {"fd": "legacy", "tasks": _tasks, "reason": "no-plan"}
-                        ),
+                        json.dumps({"fd": "legacy", "tasks": _tasks, "reason": "no-plan"}),
                         flush=True,
                     )
             except Exception as _exc:  # noqa: BLE001 — 规划失败退回旧路径
@@ -2665,9 +2556,7 @@ def run(
             _m_host = (2 * heads) if tok2 == 1 else heads
             # 统计块宽 = 64（kernel 的 FD_STAT_SLOT），unit 槽尾带 4 块统计。
             _fd_stride = _m_host * HEAD_DIM + 4 * 64
-            ws_fd = _workspace(
-                "ws_fd", device, f32, _tasks * fd_splits * _fd_stride, zero=True
-            )
+            ws_fd = _workspace("ws_fd", device, f32, _tasks * fd_splits * _fd_stride, zero=True)
             # E10：归并统计段跨行向量化。只在归并 D 维已分摊（fd_mrg > 1，
             # 即 #021 这类 tasks=5/cores=28 的小 task 例）且 rows <= VL 时启用；
             # #022/#024/#025/#026/#028 全部保持 0，旧指令流逐条不变。
@@ -2701,9 +2590,7 @@ def run(
             need_init_host = 1
         else:
             for _b in range(num_seqs):
-                if (int(cu_q[_b + 1]) - int(cu_q[_b])) > (
-                    int(cu_kv[_b + 1]) - int(cu_kv[_b])
-                ):
+                if (int(cu_q[_b + 1]) - int(cu_q[_b])) > (int(cu_kv[_b + 1]) - int(cu_kv[_b])):
                     need_init_host = 1
         tp_on = 0
         tp_tab = _i32_cached([0] * 8, device)
@@ -2819,20 +2706,10 @@ def run(
             2
             if (
                 int(q2.numel()) * q2.element_size() >= 16 * 1024 * 1024
-                and (
-                    int(q2.numel()) * q2.element_size()
-                    + int(cu_cmp[num_seqs]) * HEAD_DIM * cmp2.element_size()
-                )
+                and (int(q2.numel()) * q2.element_size() + int(cu_cmp[num_seqs]) * HEAD_DIM * cmp2.element_size())
                 > 72 * 1024 * 1024
             )
-            else (
-                1
-                if (
-                    int(cu_cmp[num_seqs]) * HEAD_DIM * cmp2.element_size()
-                    >= 256 * 1024 * 1024
-                )
-                else 0
-            ),
+            else (1 if (int(cu_cmp[num_seqs]) * HEAD_DIM * cmp2.element_size() >= 256 * 1024 * 1024) else 0),
             # SWIZ_ON: contiguous (1) for uniform tile loads, round-robin (0) for
             # causal-triangle load imbalance (unused when fd_splits>1/g_split!=1/tok2==1).
             _csa_swiz_on_host(
@@ -2891,9 +2768,7 @@ def run(
         # 配对核共享暂存、块号参与配对映射，且其任务数恒 > 核数，不收窄）。
         if g_split == 1 and 0 < _os_tasks < block_num_launch:
             block_num_launch = _os_tasks
-        ori_phy = _workspace(
-            "ori_phy", device, torch.int64, run_rows * phy_w, zero=True
-        )
+        ori_phy = _workspace("ori_phy", device, torch.int64, run_rows * phy_w, zero=True)
         tiling = _i32_cached(tiling, device)
         tensor_args = (
             _tla_tensor(q2),
@@ -2982,9 +2857,7 @@ def run(
             else [int(v) for v in cmp_topk.reshape(-1).tolist()]
         )
         _resid_list = (
-            _sparse_lists["resid"]
-            if "resid" in _sparse_lists
-            else [int(v) for v in resid.reshape(-1).tolist()]
+            _sparse_lists["resid"] if "resid" in _sparse_lists else [int(v) for v in resid.reshape(-1).tolist()]
         )
         _os_plan = _os_token_plan(
             [int(v) for v in cu_q],
@@ -3012,12 +2885,8 @@ def run(
         # 配对核共享暂存、块号参与配对映射，且其任务数恒 > 核数，不收窄）。
         if g_split == 1 and 0 < _os_tasks < block_num_launch:
             block_num_launch = _os_tasks
-        ori_phy = _workspace(
-            "ori_phy", device, torch.int64, run_rows * ori_phy_w, zero=True
-        )
-        cmp_phy = _workspace(
-            "cmp_phy", device, torch.int64, run_rows * cmp_phy_w, zero=True
-        )
+        ori_phy = _workspace("ori_phy", device, torch.int64, run_rows * ori_phy_w, zero=True)
+        cmp_phy = _workspace("cmp_phy", device, torch.int64, run_rows * cmp_phy_w, zero=True)
         tiling = _i32_cached(tiling, device)
         tensor_args = (
             _tla_tensor(q2),
@@ -3137,14 +3006,10 @@ def run(
         # ragged：紧凑结果写回物理行，padding 行（该 batch 的 seqused_q 之后）
         # 不在 kernel 的任务空间里，必须显式清零。
         output.zero_()
-        output.reshape(total_rows, heads * HEAD_DIM).index_copy_(
-            0, q_rows_idx, out_pack
-        )
+        output.reshape(total_rows, heads * HEAD_DIM).index_copy_(0, q_rows_idx, out_pack)
         if want_lse:
             lse.zero_()
-            lse.reshape(total_rows, heads).index_copy_(
-                0, q_rows_idx, lse_flat.reshape(run_rows, heads)
-            )
+            lse.reshape(total_rows, heads).index_copy_(0, q_rows_idx, lse_flat.reshape(run_rows, heads))
     if _fkey is not None and out_pack is None:
         # ragged 回写路径不做计划缓存（输出物理布局需要逐次 scatter）。
         _register_fast_plan(_fkey, executor, tensor_args, (scale_t,), block_num_launch)

@@ -77,9 +77,7 @@ _STORE_U = NormalStoreParams(post_mode=PostMode.POST_MODE_UPDATE)
 
 
 @tla.kernel
-def load_store_update_op(
-    mem_x: tla.Tensor, mem_y: tla.Tensor, mem_z: tla.Tensor
-) -> None:
+def load_store_update_op(mem_x: tla.Tensor, mem_y: tla.Tensor, mem_z: tla.Tensor) -> None:
     ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
 
@@ -164,9 +162,7 @@ def load_store_update_dynamic_extent_op(
 
 
 @tla.kernel
-def load_store_update_stride_geom_op(
-    mem_x: tla.Tensor, mem_y: tla.Tensor, mem_z: tla.Tensor
-) -> None:
+def load_store_update_stride_geom_op(mem_x: tla.Tensor, mem_y: tla.Tensor, mem_z: tla.Tensor) -> None:
     """Align UPDATE with explicit ``post_update_stride != VL`` (overlap or hole)."""
     ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
     vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
@@ -285,12 +281,8 @@ def _set_kernel_config(
         _LOAD_U = NormalLoadParams(post_mode=PostMode.POST_MODE_UPDATE)
         _STORE_U = NormalStoreParams(post_mode=PostMode.POST_MODE_UPDATE)
     else:
-        _LOAD_U = NormalLoadParams(
-            post_mode=PostMode.POST_MODE_UPDATE, post_update_stride=STRIDE_ELE
-        )
-        _STORE_U = NormalStoreParams(
-            post_mode=PostMode.POST_MODE_UPDATE, post_update_stride=STRIDE_ELE
-        )
+        _LOAD_U = NormalLoadParams(post_mode=PostMode.POST_MODE_UPDATE, post_update_stride=STRIDE_ELE)
+        _STORE_U = NormalStoreParams(post_mode=PostMode.POST_MODE_UPDATE, post_update_stride=STRIDE_ELE)
     return config.tla_dtype, config.torch_dtype, config.default_sentinel
 
 
@@ -299,9 +291,7 @@ def _expected_stride_geom(x: Any, y: Any, z_sentinel: Any) -> Any:
     z = z_sentinel.clone()
     for i in range(GEOM_LOOPS):
         start = i * STRIDE_ELE
-        z[start : start + VL_ELE] = (
-            x[start : start + VL_ELE] + y[start : start + VL_ELE]
-        )
+        z[start : start + VL_ELE] = x[start : start + VL_ELE] + y[start : start + VL_ELE]
     return z
 
 
@@ -309,9 +299,7 @@ def _make_inputs(args: Any, dtype_name: str, torch: Any) -> tuple[Any, ...]:
     op = getattr(args, "op", "add")
     _, dtype, _ = _set_kernel_config(op, dtype_name, args.shape)
     if dtype is None:
-        raise RuntimeError(
-            f"torch dtype unavailable for op={op!r} dtype={dtype_name!r}"
-        )
+        raise RuntimeError(f"torch dtype unavailable for op={op!r} dtype={dtype_name!r}")
     if op == "copy" or dtype_name in COPY_DTYPES:
         # CPU uint8 then .to(npu): NPU arange/zeros reject uint8.
         x = ((torch.arange(VECTOR_ELE) % 17) + 1).to(torch.uint8).to("npu")
@@ -321,9 +309,7 @@ def _make_inputs(args: Any, dtype_name: str, torch: Any) -> tuple[Any, ...]:
     # (DT_UINT32 / 161002) — casting first then ``+ 1`` never reaches the kernel.
     x = ((torch.arange(VECTOR_ELE, device="npu") % 17) + 1).to(dtype)
     if dtype_name in FLOAT_DTYPES:
-        y = (torch.arange(VECTOR_ELE, device="npu").to(torch.float32) * 0.5 + 2).to(
-            dtype
-        )
+        y = (torch.arange(VECTOR_ELE, device="npu").to(torch.float32) * 0.5 + 2).to(dtype)
     else:
         y = ((torch.arange(VECTOR_ELE, device="npu") % 13) + 2).to(dtype)
     return x, y
@@ -357,9 +343,7 @@ class _UpdateHarness(DirectVectorOpHarness):
     def _run_single_case(self, args: Any, dtype_name: str, torch: Any) -> int:
         saved = self.config
         if args.op == "copy":
-            self.config = replace(
-                saved, kernel=load_store_update_copy_op, input_count=1
-            )
+            self.config = replace(saved, kernel=load_store_update_copy_op, input_count=1)
         else:
             self.config = replace(saved, kernel=load_store_update_op, input_count=2)
         try:
@@ -370,10 +354,7 @@ class _UpdateHarness(DirectVectorOpHarness):
 
 HARNESS = _UpdateHarness(
     DirectVectorOpConfig(
-        description=(
-            "PostMode UPDATE e2e: add (arith dtypes) / copy (f8/e8m0/fp4x2); "
-            "b64/hif8 via frontend UT"
-        ),
+        description=("PostMode UPDATE e2e: add (arith dtypes) / copy (f8/e8m0/fp4x2); b64/hif8 via frontend UT"),
         kernel=load_store_update_op,
         all_dtypes=ALL_DTYPES,
         operator_specs=_operator_specs,
@@ -408,9 +389,7 @@ def _run_stride_geoms(args: argparse.Namespace) -> int:
     rc = 0
     for name, vl, stride, loops in cases:
         n = (loops - 1) * stride + vl + 64
-        tla_dtype, torch_dt, _ = _set_kernel_config(
-            "add", "f32", (n,), stride=stride, geom_loops=loops
-        )
+        tla_dtype, torch_dt, _ = _set_kernel_config("add", "f32", (n,), stride=stride, geom_loops=loops)
         if not (VL_ELE == vl and STRIDE_ELE == stride and STRIDE_ELE != VL_ELE):
             raise SystemExit(
                 f"stride-geom config mismatch: want vl={vl} stride={stride}, "
@@ -441,9 +420,7 @@ def _run_stride_geoms(args: argparse.Namespace) -> int:
         if not ok:
             bad = (z.cpu() != expected.cpu()).nonzero(as_tuple=False)
             i = int(bad[0].item())
-            print(
-                f"first mismatch index={i} act={float(z[i])} exp={float(expected[i])}"
-            )
+            print(f"first mismatch index={i} act={float(z[i])} exp={float(expected[i])}")
         rc |= 0 if ok else 1
     return rc
 
@@ -454,10 +431,7 @@ def _run_dynamic_extent(args: argparse.Namespace) -> int:
     shape = args.shape if args.shape is not None else (256,)
     tla_dtype, torch_dt, sentinel = _set_kernel_config("add", "f32", shape)
     if VECTOR_ELE % VL_ELE != 0:
-        raise SystemExit(
-            f"--dynamic-extent needs vector length multiple of VL={VL_ELE}, "
-            f"got {VECTOR_ELE}"
-        )
+        raise SystemExit(f"--dynamic-extent needs vector length multiple of VL={VL_ELE}, got {VECTOR_ELE}")
     x = torch.arange(VECTOR_ELE, dtype=torch_dt, device="npu") + 1
     y = (torch.arange(VECTOR_ELE, dtype=torch_dt, device="npu") * 0.5) + 2
     z = torch.full((VECTOR_ELE,), sentinel, dtype=torch_dt, device="npu")
@@ -477,17 +451,12 @@ def _run_dynamic_extent(args: argparse.Namespace) -> int:
     artifact(tla_x, tla_y, tla_z, vl, block_num=args.block_num)
     torch.npu.synchronize()
     ok = bool(torch.isclose(z, expected, rtol=0.0, atol=args.atol).all())
-    mismatch = (~torch.isclose(z, expected, rtol=0.0, atol=args.atol)).nonzero(
-        as_tuple=False
-    )
+    mismatch = (~torch.isclose(z, expected, rtol=0.0, atol=args.atol)).nonzero(as_tuple=False)
     first = None
     if mismatch.numel():
         i = int(mismatch[0].item())
         first = {"index": i, "actual": z[i].item(), "expected": expected[i].item()}
-    print(
-        f"compile_ok=True host=torch_npu op=add dtype=f32 shape={shape} "
-        f"dynamic_extent=True vl={VL_ELE}"
-    )
+    print(f"compile_ok=True host=torch_npu op=add dtype=f32 shape={shape} dynamic_extent=True vl={VL_ELE}")
     print(f"kernel.o path={artifact.kernel_binary_path}")
     print("launch_ok=True")
     print(f"outputs equal expected add? {ok}")
@@ -497,9 +466,7 @@ def _run_dynamic_extent(args: argparse.Namespace) -> int:
 
 def main() -> int:
     if "--dynamic-extent" in sys.argv or "--stride-geoms" in sys.argv:
-        parser = argparse.ArgumentParser(
-            description="UPDATE e2e: dynamic extent or Align stride geoms"
-        )
+        parser = argparse.ArgumentParser(description="UPDATE e2e: dynamic extent or Align stride geoms")
         parser.add_argument("op", nargs="?", default="add")
         parser.add_argument("--device", type=int, default=2)
         parser.add_argument("--block-num", type=int, default=1)

@@ -172,9 +172,7 @@ def paged_kv_gather_kernel(
                 if task < total:
                     b = task // tiles_b
                     t0 = (task - b * tiles_b) * TR
-                    dst = (
-                        b.to(tla.Int64) * tla.Int64(S) + t0.to(tla.Int64)
-                    ) * tla.Int64(HD)
+                    dst = (b.to(tla.Int64) * tla.Int64(S) + t0.to(tla.Int64)) * tla.Int64(HD)
                     blk = gm_bt[b, t0 // BS]
                     if blk < c0:
                         # Disabled entries read as zeros.
@@ -186,25 +184,15 @@ def paged_kv_gather_kernel(
                             if t0 + TR <= gm_lens[b]:
                                 # Full tile: one DMA per operand, source and
                                 # destination rows are both contiguous.
-                                row = blk.to(tla.Int64) * tla.Int64(BS) + off0.to(
-                                    tla.Int64
-                                )
+                                row = blk.to(tla.Int64) * tla.Int64(BS) + off0.to(tla.Int64)
                                 src = row * tla.Int64(HD)
                                 mtx[bi].lock(pipe=tla.pipes.MTE2)
-                                tla.copy(
-                                    ub_k[bi], tla.make_tensor(gm_ck.ptr + src, tile_gm)
-                                )
-                                tla.copy(
-                                    ub_v[bi], tla.make_tensor(gm_cv.ptr + src, tile_gm)
-                                )
+                                tla.copy(ub_k[bi], tla.make_tensor(gm_ck.ptr + src, tile_gm))
+                                tla.copy(ub_v[bi], tla.make_tensor(gm_cv.ptr + src, tile_gm))
                                 mtx[bi].unlock(pipe=tla.pipes.MTE2)
                                 mtx[bi].lock(pipe=tla.pipes.MTE3)
-                                tla.copy(
-                                    tla.make_tensor(gm_ok.ptr + dst, tile_gm), ub_k[bi]
-                                )
-                                tla.copy(
-                                    tla.make_tensor(gm_ov.ptr + dst, tile_gm), ub_v[bi]
-                                )
+                                tla.copy(tla.make_tensor(gm_ok.ptr + dst, tile_gm), ub_k[bi])
+                                tla.copy(tla.make_tensor(gm_ov.ptr + dst, tile_gm), ub_v[bi])
                                 mtx[bi].unlock(pipe=tla.pipes.MTE3)
                             else:
                                 # Tail tile: the rows with ``t0 + r < seq_len[b]``
@@ -212,9 +200,7 @@ def paged_kv_gather_kernel(
                                 mtx[bi].lock(pipe=tla.pipes.MTE2)
                                 for r in tla.range_constexpr(TR):
                                     if t0 + r < gm_lens[b]:
-                                        row = blk.to(tla.Int64) * tla.Int64(BS) + (
-                                            off0 + r
-                                        ).to(tla.Int64)
+                                        row = blk.to(tla.Int64) * tla.Int64(BS) + (off0 + r).to(tla.Int64)
                                         src = row * tla.Int64(HD)
                                         ub_rk = tla.tile_view(
                                             ub_k[bi],
@@ -250,15 +236,11 @@ def paged_kv_gather_kernel(
                                             tla.make_coord(r, 0),
                                         )
                                         tla.copy(
-                                            tla.make_tensor(
-                                                gm_ok.ptr + row_dst, row_gm
-                                            ),
+                                            tla.make_tensor(gm_ok.ptr + row_dst, row_gm),
                                             ub_rk,
                                         )
                                         tla.copy(
-                                            tla.make_tensor(
-                                                gm_ov.ptr + row_dst, row_gm
-                                            ),
+                                            tla.make_tensor(gm_ov.ptr + row_dst, row_gm),
                                             ub_rv,
                                         )
                                     else:
@@ -268,15 +250,11 @@ def paged_kv_gather_kernel(
                                             tla.make_coord(r, 0),
                                         )
                                         tla.copy(
-                                            tla.make_tensor(
-                                                gm_ok.ptr + row_dst, row_gm
-                                            ),
+                                            tla.make_tensor(gm_ok.ptr + row_dst, row_gm),
                                             ub_zk,
                                         )
                                         tla.copy(
-                                            tla.make_tensor(
-                                                gm_ov.ptr + row_dst, row_gm
-                                            ),
+                                            tla.make_tensor(gm_ov.ptr + row_dst, row_gm),
                                             ub_zk,
                                         )
                                 mtx[bi].unlock(pipe=tla.pipes.MTE3)
@@ -310,9 +288,7 @@ def _pick_tile(bs, max_seq, hd):
     n_pad = (hd + VL_ELE - 1) // VL_ELE * VL_ELE
     # zero tile + one K/V pair, all padded to ``n_pad`` per row
     if 3 * n_pad * 4 > budget:
-        raise ValueError(
-            "one K/V row plus the zero tile does not fit in UB; HD is too large"
-        )
+        raise ValueError("one K/V row plus the zero tile does not fit in UB; HD is too large")
     tr_max = max(1, budget // (3 * n_pad * 4))
     tr = 1
     for d in range(1, min(bs, max_seq, tr_max) + 1):
@@ -351,9 +327,7 @@ def run(cache_k, cache_v, block_table, seq_lens, max_seq):
 
     ck = cache_k.reshape(-1, hd)
     cv = cache_v.reshape(-1, hd)
-    bt_i32 = (
-        block_table if block_table.dtype == torch.int32 else block_table.to(torch.int32)
-    )
+    bt_i32 = block_table if block_table.dtype == torch.int32 else block_table.to(torch.int32)
     ln_i32 = seq_lens if seq_lens.dtype == torch.int32 else seq_lens.to(torch.int32)
 
     key = (nb * bs, hd, bsz, mb, max_seq)
@@ -404,7 +378,7 @@ def run(cache_k, cache_v, block_table, seq_lens, max_seq):
 
 if __name__ == "__main__":
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     torch.npu.set_device(0)
     torch.manual_seed(0)
@@ -415,9 +389,7 @@ if __name__ == "__main__":
 
     cache_k = torch.randn(nb, bs, hd, dtype=torch.float32, device="npu")
     cache_v = torch.randn(nb, bs, hd, dtype=torch.float32, device="npu")
-    bt = torch.stack([torch.randperm(nb, device="npu")[:mb] for _ in range(bsz)]).to(
-        torch.int32
-    )
+    bt = torch.stack([torch.randperm(nb, device="npu")[:mb] for _ in range(bsz)]).to(torch.int32)
     lens = torch.tensor([40, 17, 33, 1], dtype=torch.int32, device="npu")
 
     ok, ov = run(cache_k, cache_v, bt, lens, max_seq)

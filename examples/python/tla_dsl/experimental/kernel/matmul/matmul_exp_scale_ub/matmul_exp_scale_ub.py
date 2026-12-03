@@ -166,9 +166,7 @@ def matmul_exp_scale_ub_kernel(
         for p in tla.range_constexpr(0, 2):
             tasks, tiles_per_row, nt_off, n_ext, v_real = passes[p]
             if tla.const_expr(tasks > 0):
-                for task in tla.range(
-                    tla.arch.block_idx(), tasks, tla.arch.block_num()
-                ):
+                for task in tla.range(tla.arch.block_idx(), tasks, tla.arch.block_num()):
                     mt = task // tiles_per_row
                     nt = task - mt * tiles_per_row + nt_off
 
@@ -176,9 +174,7 @@ def matmul_exp_scale_ub_kernel(
                     # MMAD n equals the L0B fractal count (fact 3).
                     ub_c_full = tla.make_tensor(
                         ubc_ptr,
-                        tla.make_layout(
-                            tla.make_shape(BM, n_ext), tla.make_stride(n_ext, 1)
-                        ),
+                        tla.make_layout(tla.make_shape(BM, n_ext), tla.make_stride(n_ext, 1)),
                     )
                     l0_c = tla.make_tensor_like(l0c_ptr, ub_c_full, tla.arch.L0Clayout)
                     # The fixpipe is sized by the destination origin: nSize =
@@ -199,9 +195,7 @@ def matmul_exp_scale_ub_kernel(
 
                     # Prologue: stage the first K tile of A and B.  A is RowMajor
                     # [M, H] -> zN; B is the column-major [H, V] view of weight -> nZ.
-                    gm_a_p = tla.tile_view(
-                        gm_x, tla.make_shape(BM, BK), tla.make_coord(mt, c0)
-                    )
+                    gm_a_p = tla.tile_view(gm_x, tla.make_shape(BM, BK), tla.make_coord(mt, c0))
                     gm_b_p = _b_tile(gm_w, c0, nt, n_ext)
                     l1_a_p = tla.make_tensor_like(l1a0_ptr, gm_a_p, tla.arch.zN)
                     l1_b_p = tla.make_tensor_like(l1b0_ptr, gm_b_p, tla.arch.nZ)
@@ -234,12 +228,8 @@ def matmul_exp_scale_ub_kernel(
                             gm_b_n = _b_tile(gm_w, kt + c1, nt, n_ext)
                             next_a_ptr = l1a1_ptr if buf == c0 else l1a0_ptr
                             next_b_ptr = l1b1_ptr if buf == c0 else l1b0_ptr
-                            l1_a_n = tla.make_tensor_like(
-                                next_a_ptr, gm_a_n, tla.arch.zN
-                            )
-                            l1_b_n = tla.make_tensor_like(
-                                next_b_ptr, gm_b_n, tla.arch.nZ
-                            )
+                            l1_a_n = tla.make_tensor_like(next_a_ptr, gm_a_n, tla.arch.zN)
+                            l1_b_n = tla.make_tensor_like(next_b_ptr, gm_b_n, tla.arch.nZ)
                             if buf == c0:
                                 mutex_l1a1.lock(pipe=tla.pipes.MTE2)
                                 mutex_l1b1.lock(pipe=tla.pipes.MTE2)
@@ -257,21 +247,15 @@ def matmul_exp_scale_ub_kernel(
 
                         cur_a_ptr = l1a0_ptr if buf == c0 else l1a1_ptr
                         cur_b_ptr = l1b0_ptr if buf == c0 else l1b1_ptr
-                        gm_a_c = tla.tile_view(
-                            gm_x, tla.make_shape(BM, BK), tla.make_coord(mt, kt)
-                        )
+                        gm_a_c = tla.tile_view(gm_x, tla.make_shape(BM, BK), tla.make_coord(mt, kt))
                         gm_b_c = _b_tile(gm_w, kt, nt, n_ext)
                         l1_a = tla.make_tensor_like(cur_a_ptr, gm_a_c, tla.arch.zN)
                         l1_b = tla.make_tensor_like(cur_b_ptr, gm_b_c, tla.arch.nZ)
 
                         # Two L0 stages so the MTE1 copy of the next SK chunk overlaps the
                         # current MAC.
-                        l1_a_p0 = tla.tile_view(
-                            l1_a, tla.make_shape(BM, SK), tla.make_coord(c0, c0)
-                        )
-                        l1_b_p0 = tla.tile_view(
-                            l1_b, tla.make_shape(SK, n_ext), tla.make_coord(c0, c0)
-                        )
+                        l1_a_p0 = tla.tile_view(l1_a, tla.make_shape(BM, SK), tla.make_coord(c0, c0))
+                        l1_b_p0 = tla.tile_view(l1_b, tla.make_shape(SK, n_ext), tla.make_coord(c0, c0))
                         l0_a_p = tla.make_tensor_like(l0a0_ptr, l1_a_p0, tla.arch.zN)
                         l0_b_p = tla.make_tensor_like(l0b0_ptr, l1_b_p0, tla.arch.nZ)
                         mutex_l0a0.lock(pipe=tla.pipes.MTE1)
@@ -304,12 +288,8 @@ def matmul_exp_scale_ub_kernel(
                             )
                             nxt_a_ptr = l0a1_ptr if lbuf == c0 else l0a0_ptr
                             nxt_b_ptr = l0b1_ptr if lbuf == c0 else l0b0_ptr
-                            l0_a_n = tla.make_tensor_like(
-                                nxt_a_ptr, l1_a_q, tla.arch.zN
-                            )
-                            l0_b_n = tla.make_tensor_like(
-                                nxt_b_ptr, l1_b_q, tla.arch.nZ
-                            )
+                            l0_a_n = tla.make_tensor_like(nxt_a_ptr, l1_a_q, tla.arch.zN)
+                            l0_b_n = tla.make_tensor_like(nxt_b_ptr, l1_b_q, tla.arch.nZ)
                             if sk + c1 < SUB_K:
                                 if lbuf == c0:
                                     mutex_l0a1.lock(pipe=tla.pipes.MTE1)
@@ -328,30 +308,16 @@ def matmul_exp_scale_ub_kernel(
 
                             cur_l0a_ptr = l0a0_ptr if lbuf == c0 else l0a1_ptr
                             cur_l0b_ptr = l0b0_ptr if lbuf == c0 else l0b1_ptr
-                            l1_a_k = tla.tile_view(
-                                l1_a, tla.make_shape(BM, SK), tla.make_coord(c0, sk)
-                            )
-                            l1_b_k = tla.tile_view(
-                                l1_b, tla.make_shape(SK, n_ext), tla.make_coord(sk, c0)
-                            )
-                            l0_a = tla.make_tensor_like(
-                                cur_l0a_ptr, l1_a_k, tla.arch.zN
-                            )
-                            l0_b = tla.make_tensor_like(
-                                cur_l0b_ptr, l1_b_k, tla.arch.nZ
-                            )
+                            l1_a_k = tla.tile_view(l1_a, tla.make_shape(BM, SK), tla.make_coord(c0, sk))
+                            l1_b_k = tla.tile_view(l1_b, tla.make_shape(SK, n_ext), tla.make_coord(sk, c0))
+                            l0_a = tla.make_tensor_like(cur_l0a_ptr, l1_a_k, tla.arch.zN)
+                            l0_b = tla.make_tensor_like(cur_l0b_ptr, l1_b_k, tla.arch.nZ)
 
                             # The first fragment initialises the accumulator; the last
                             # one closes the MMAD chain for the fixpipe (unit_flag bit 0).
                             init_c = True if kt == c0 and sk == c0 else False
-                            unit_flag = (
-                                0b11
-                                if (kt + c1 >= k_tiles) and (sk + c1 >= SUB_K)
-                                else 0b10
-                            )
-                            tla.mmad(
-                                l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag
-                            )
+                            unit_flag = 0b11 if (kt + c1 >= k_tiles) and (sk + c1 >= SUB_K) else 0b10
+                            tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag)
 
                             if lbuf == c0:
                                 mutex_l0a0.unlock(pipe=tla.pipes.CUBE)
@@ -388,12 +354,8 @@ def matmul_exp_scale_ub_kernel(
     # ---------------------------------------------------------------- vector
     with tla.vector():
         sub = tla.arch.sub_block_idx()
-        ub_lse = tla.make_tensor(
-            ublse_ptr, tla.make_layout(tla.make_shape(HALF), tla.make_stride(1))
-        )
-        ub_scale = tla.make_tensor(
-            ubscale_ptr, tla.make_layout(tla.make_shape(HALF), tla.make_stride(1))
-        )
+        ub_lse = tla.make_tensor(ublse_ptr, tla.make_layout(tla.make_shape(HALF), tla.make_stride(1)))
+        ub_scale = tla.make_tensor(ubscale_ptr, tla.make_layout(tla.make_shape(HALF), tla.make_stride(1)))
 
         # fp32 -> bf16 must round ties to even, matching GEMM / ND2NZ rounding.
         out_cast = tla.params.CastParams(
@@ -407,13 +369,9 @@ def matmul_exp_scale_ub_kernel(
         # fragment needs all 128 bf16 mask bits to write its 64 values (with
         # only the low 64 bits set it writes 32), so the tail lanes are kept out
         # of GM by the ub_y row padding below, not by a partial store mask.
-        pack_store = tla.params.NormalStoreParams(
-            store_dist=tla.params.StoreDist.DIST_PACK_B32
-        )
+        pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
         # One per-row scalar broadcast to every SIMD lane.
-        broadcast_load = tla.params.NormalLoadParams(
-            load_dist=tla.params.LoadDist.DIST_BRC_B32
-        )
+        broadcast_load = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
 
         # Open the exchange so the first fixpipe hand-off can proceed.
         tla.cross_core_set_flag(exchange, tla.pipes.VECTOR)
@@ -431,21 +389,15 @@ def matmul_exp_scale_ub_kernel(
                 n_ub = (v_real + VL - 1) // VL * VL
                 ub_c = tla.make_tensor(
                     ubc_ptr,
-                    tla.make_layout(
-                        tla.make_shape(HALF, v_real), tla.make_stride(n_ext, 1)
-                    ),
+                    tla.make_layout(tla.make_shape(HALF, v_real), tla.make_stride(n_ext, 1)),
                 )
                 ub_y = tla.make_tensor(
                     uby_ptr,
-                    tla.make_layout(
-                        tla.make_shape(HALF, v_real), tla.make_stride(n_ub, 1)
-                    ),
+                    tla.make_layout(tla.make_shape(HALF, v_real), tla.make_stride(n_ub, 1)),
                 )
                 n_chunks = (v_real + VL - 1) // VL
 
-                for task in tla.range(
-                    tla.arch.block_idx(), tasks, tla.arch.block_num()
-                ):
+                for task in tla.range(tla.arch.block_idx(), tasks, tla.arch.block_num()):
                     mt = task // tiles_per_row
                     nt = task - mt * tiles_per_row + nt_off
                     row0 = mt * BM + sub * HALF
@@ -462,16 +414,14 @@ def matmul_exp_scale_ub_kernel(
                     # ---- payload: per-row epilogue, replace as a whole --------------
                     mutex_out.lock(pipe=tla.pipes.VECTOR)
                     with tla.vec.func(mode="simd"):
-                        store_lanes = tla.create_mask(
-                            pattern=tla.mask.ALL, dtype=tla.BFloat16
-                        )
+                        store_lanes = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.BFloat16)
                         for row in tla.range(HALF):
-                            lse_row = tla.tile_view(
-                                ub_lse, tla.make_shape(1), tla.make_coord(row)
-                            ).load(params=broadcast_load)
-                            scale_row = tla.tile_view(
-                                ub_scale, tla.make_shape(1), tla.make_coord(row)
-                            ).load(params=broadcast_load)
+                            lse_row = tla.tile_view(ub_lse, tla.make_shape(1), tla.make_coord(row)).load(
+                                params=broadcast_load
+                            )
+                            scale_row = tla.tile_view(ub_scale, tla.make_shape(1), tla.make_coord(row)).load(
+                                params=broadcast_load
+                            )
                             # Lane j of chunk cb is valid iff cb * VL + j < v_real; the
                             # loop-carried counter yields an all-true mask for every
                             # full chunk and the tail mask for the last one, so lanes
@@ -479,18 +429,12 @@ def matmul_exp_scale_ub_kernel(
                             # stored into the ub_y padding and never written to GM).
                             remaining = v_real
                             for cb in tla.range(c0, n_chunks, c1):
-                                frag = tla.tile_view(
-                                    ub_c, tla.make_shape(1, VL), tla.make_coord(row, cb)
-                                ).load()
-                                lanes, remaining = tla.update_mask(
-                                    remaining, dtype=tla.Float32
-                                )
+                                frag = tla.tile_view(ub_c, tla.make_shape(1, VL), tla.make_coord(row, cb)).load()
+                                lanes, remaining = tla.update_mask(remaining, dtype=tla.Float32)
                                 frag = tla.sub(frag, lse_row, mask=lanes)
                                 frag = tla.exp(frag, mask=lanes)
                                 frag = tla.mul(frag, scale_row, mask=lanes)
-                                tla.tile_view(
-                                    ub_y, tla.make_shape(1, VL), tla.make_coord(row, cb)
-                                ).store(
+                                tla.tile_view(ub_y, tla.make_shape(1, VL), tla.make_coord(row, cb)).store(
                                     frag.to(tla.BFloat16, out_cast, lanes),
                                     pack_store,
                                     mask=store_lanes,
@@ -505,12 +449,8 @@ def matmul_exp_scale_ub_kernel(
                     # involved (contrast with the tile coordinates used in the cube).
                     # Only the v_real valid columns are written; the row pitch is V.
                     gm_y_half = tla.make_tensor(
-                        gm_y.ptr
-                        + row0.to(tla.Int64) * tla.Int64(v)
-                        + (nt * BN).to(tla.Int64),
-                        tla.make_layout(
-                            tla.make_shape(HALF, v_real), tla.make_stride(v, 1)
-                        ),
+                        gm_y.ptr + row0.to(tla.Int64) * tla.Int64(v) + (nt * BN).to(tla.Int64),
+                        tla.make_layout(tla.make_shape(HALF, v_real), tla.make_stride(v, 1)),
                     )
                     mutex_out.lock(pipe=tla.pipes.MTE3)
                     tla.copy(gm_y_half, ub_y)
@@ -551,9 +491,7 @@ def run(x, weight, row_logsumexp, row_scale):
     if weight.dim() != 2 or weight.dtype != torch.bfloat16:
         raise ValueError("weight must be 2-D bfloat16 [V, H]")
     if weight.shape[1] != x.shape[1]:
-        raise ValueError(
-            f"weight must share H with x, got {weight.shape[1]} vs {x.shape[1]}"
-        )
+        raise ValueError(f"weight must share H with x, got {weight.shape[1]} vs {x.shape[1]}")
     m, h = x.shape
     v = weight.shape[0]
     for name, t in (("row_logsumexp", row_logsumexp), ("row_scale", row_scale)):

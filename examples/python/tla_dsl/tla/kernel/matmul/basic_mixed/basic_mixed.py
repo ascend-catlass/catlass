@@ -13,17 +13,15 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
-import re
+import argparse  # noqa: E402
+import re  # noqa: E402
 
-import catlass.tla as tla
+import catlass.tla as tla  # noqa: E402
 
 M_DIM = 32
 N_DIM = 32
@@ -79,12 +77,8 @@ def basic_mixed(
     l0c_ptr = tla.allocate(L0C_BYTES // 4, tla.Float32, tla.AddressSpace.l0c, 1024)
 
     c_ub_ptr = tla.allocate(UB_TILE_BYTES // 4, tla.Float32, tla.AddressSpace.ub, 256)
-    addend_ub_ptr = tla.allocate(
-        UB_TILE_BYTES // 4, tla.Float32, tla.AddressSpace.ub, 256
-    )
-    result_ub_ptr = tla.allocate(
-        UB_TILE_BYTES // 4, tla.Float32, tla.AddressSpace.ub, 256
-    )
+    addend_ub_ptr = tla.allocate(UB_TILE_BYTES // 4, tla.Float32, tla.AddressSpace.ub, 256)
+    result_ub_ptr = tla.allocate(UB_TILE_BYTES // 4, tla.Float32, tla.AddressSpace.ub, 256)
 
     with tla.cube():
         gm_a = tla.tile_view(lhs, tla.make_shape(m, k), tla.make_coord(0, 0))
@@ -186,31 +180,23 @@ def _verify_mixed_print_output(output: str) -> list[str]:
     records = [line for line in output.splitlines() if line.startswith("tla.print ")]
     if len(records) != 2:
         raise tla.TlaExecutionError(
-            "mixed tensor tla.print validation failed: "
-            f"expected two AIV records, got {records!r}"
+            f"mixed tensor tla.print validation failed: expected two AIV records, got {records!r}"
         )
     records_by_subblock: dict[int, str] = {}
     for record in records:
         match = _PRINT_RECORD.fullmatch(record)
         if match is None:
-            raise tla.TlaExecutionError(
-                f"mixed tensor tla.print validation failed: malformed record {record!r}"
-            )
+            raise tla.TlaExecutionError(f"mixed tensor tla.print validation failed: malformed record {record!r}")
         shape = tuple(int(extent) for extent in match.group("shape").split(","))
         try:
-            values = [
-                float(value.strip()) for value in match.group("values").split(",")
-            ]
+            values = [float(value.strip()) for value in match.group("values").split(",")]
         except ValueError as exc:
             raise tla.TlaExecutionError(
                 f"mixed tensor tla.print validation failed: malformed record {record!r}"
             ) from exc
         subblock = int(match.group("subblock"))
         if subblock in records_by_subblock:
-            raise tla.TlaExecutionError(
-                "mixed tensor tla.print validation failed: "
-                f"duplicate subblock={subblock}"
-            )
+            raise tla.TlaExecutionError(f"mixed tensor tla.print validation failed: duplicate subblock={subblock}")
         records_by_subblock[subblock] = record
         if (
             match.group("position") != "UB"
@@ -249,7 +235,7 @@ def run(args: argparse.Namespace) -> int:
         raise ValueError("basic_mixed requires M=32, N=32 and 1 <= K <= 32")
 
     import torch
-    import torch_npu
+    import torch_npu  # noqa: F401
 
     from helpers import (
         get_block_num,
@@ -276,9 +262,7 @@ def run(args: argparse.Namespace) -> int:
     c_tensor = create_tla_tensor(out, "row")
     d_tensor = create_tla_tensor(addend, "row")
 
-    artifact = tla.compile(
-        basic_mixed, a_tensor, b_tensor, c_tensor, d_tensor, options="--npu-arch 3510"
-    )
+    artifact = tla.compile(basic_mixed, a_tensor, b_tensor, c_tensor, d_tensor, options="--npu-arch 3510")
     block_num = get_block_num(args.block_num, args.device, kind="mix")
     artifact(a_tensor, b_tensor, c_tensor, d_tensor, block_num=block_num)
     torch.npu.synchronize()

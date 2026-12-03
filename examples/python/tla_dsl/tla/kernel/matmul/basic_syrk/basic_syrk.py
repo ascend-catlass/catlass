@@ -22,9 +22,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-sys.path.append(
-    str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
-)
+sys.path.append(str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())))
 
 import catlass.tla as tla
 from catlass.params import (
@@ -75,15 +73,12 @@ class SyrkTiling:
         if self.l1_tm * self.l1_tn * 4 > L0C_SIZE:
             raise ValueError(f"L0C tile {self.l1_tm}x{self.l1_tn} f32 exceeds L0C_SIZE")
         if self.ub_bytes() > UB_SIZE:
-            raise ValueError(
-                f"UB request {self.ub_bytes()} B exceeds UB_SIZE {UB_SIZE} B"
-            )
+            raise ValueError(f"UB request {self.ub_bytes()} B exceeds UB_SIZE {UB_SIZE} B")
         if self.l1_tm % self.chunk_rows:
             raise ValueError("chunk_rows must divide the tile edge")
         if self.chunks() != CHUNK_SLOTS:
             raise ValueError(
-                f"this kernel names {CHUNK_SLOTS} flag pairs, so the tile must "
-                f"split into exactly {CHUNK_SLOTS} chunks"
+                f"this kernel names {CHUNK_SLOTS} flag pairs, so the tile must split into exactly {CHUNK_SLOTS} chunks"
             )
         # TransDataTo5HD moves whole 16x16 blocks, so both row pitches have to
         # be a multiple of 16 elements.
@@ -186,23 +181,15 @@ def _chunk_strip(
     mask off the tail.
     """
     c1 = 1
-    p_chunk = tla.tile_view(
-        ub_p, tla.make_shape(c1, lanes), tla.make_coord(row_i, col_j)
-    )
-    o_chunk = tla.tile_view(
-        ub_out, tla.make_shape(c1, lanes), tla.make_coord(row_i, col_j)
-    )
+    p_chunk = tla.tile_view(ub_p, tla.make_shape(c1, lanes), tla.make_coord(row_i, col_j))
+    o_chunk = tla.tile_view(ub_out, tla.make_shape(c1, lanes), tla.make_coord(row_i, col_j))
     tail, remaining = tla.update_mask(remaining, dtype=tla.Float32)
     acc = p_chunk.load()
     if polynomial:
         acc = tla.mul(acc, alpha, mask=tail)
         if use_residual:
-            r_chunk = tla.tile_view(
-                ub_res, tla.make_shape(c1, lanes), tla.make_coord(row_i, col_j)
-            )
-            res_val = r_chunk.load(
-                NormalLoadParams(load_dist=LoadDist.DIST_UNPACK_B16)
-            ).to(tla.Float32, _CAST_WIDEN)
+            r_chunk = tla.tile_view(ub_res, tla.make_shape(c1, lanes), tla.make_coord(row_i, col_j))
+            res_val = r_chunk.load(NormalLoadParams(load_dist=LoadDist.DIST_UNPACK_B16)).to(tla.Float32, _CAST_WIDEN)
             acc = tla.add(acc, tla.mul(res_val, beta, mask=tail), mask=tail)
     if add_diagonal:
         offset = tla.arange(col_j * lanes, dtype=tla.Int32) - (row_base + row_i)
@@ -356,9 +343,7 @@ def _chunk_epilogue(
         ub_tr_actual = tla.make_tensor(
             ub_tr_ptr,
             tla.make_layout(
-                tla.make_shape(
-                    gm_y_mirror.origin_shape[0], gm_y_mirror.origin_shape[1]
-                ),
+                tla.make_shape(gm_y_mirror.origin_shape[0], gm_y_mirror.origin_shape[1]),
                 tla.make_stride(tr_stride, c1),
                 layoutTag=tla.arch.RowMajor,
             ),
@@ -496,33 +481,15 @@ def _syrk_impl(
     reduce_free = tla.flag("syrk_reduce_free", tla.pipes.VECTOR, tla.pipes.MTE2)
 
     # ---- on-chip buffers --------------------------------------------------
-    l1x0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_x, tla.AddressSpace.l1, 512
-    )
-    l1x1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_x, tla.AddressSpace.l1, 512
-    )
-    l1t0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_x, tla.AddressSpace.l1, 512
-    )
-    l1t1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_x, tla.AddressSpace.l1, 512
-    )
-    l0a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l0_tk, dtype_x, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l0_tk, dtype_x, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l1_tn, dtype_x, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l1_tn, dtype_x, tla.AddressSpace.l0b, 512
-    )
-    l0c_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tn, tla.Float32, tla.AddressSpace.l0c, 1024
-    )
+    l1x0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_x, tla.AddressSpace.l1, 512)
+    l1x1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_x, tla.AddressSpace.l1, 512)
+    l1t0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_x, tla.AddressSpace.l1, 512)
+    l1t1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_x, tla.AddressSpace.l1, 512)
+    l0a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l0_tk, dtype_x, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l0_tk, dtype_x, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l1_tn, dtype_x, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l1_tn, dtype_x, tla.AddressSpace.l0b, 512)
+    l0c_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tn, tla.Float32, tla.AddressSpace.l0c, 1024)
 
     chunk_rows = _tiling.chunk_rows
     ub_stride = _tiling.l1_tn
@@ -557,9 +524,7 @@ def _syrk_impl(
         l1_buf = tla.as_numeric(0)
         l0_buf = tla.as_numeric(0)
 
-        for task in tla.range(
-            tla.arch.block_idx(), total_tasks * _splitk, tla.arch.block_num()
-        ):
+        for task in tla.range(tla.arch.block_idx(), total_tasks * _splitk, tla.arch.block_num()):
             output_task = task // _splitk
             slice_idx = task % _splitk
             batch_idx = output_task // tasks_per_batch
@@ -568,16 +533,12 @@ def _syrk_impl(
             # The scalar unit's sqrt gives a good initial guess; a short
             # correction loop handles the rounding.
             radicand = (tri_idx * 8 + 1).to(tla.Float32)
-            tile_row = ((radicand.sqrt() - 1.0) * 0.5).to(
-                tla.Int32, round_mode=ScalarRoundMode.FLOOR
-            )
+            tile_row = ((radicand.sqrt() - 1.0) * 0.5).to(tla.Int32, round_mode=ScalarRoundMode.FLOOR)
             while (tile_row + 1) * (tile_row + 2) // 2 <= tri_idx:
                 tile_row = tile_row + 1
             tile_col = tri_idx - tile_row * (tile_row + 1) // 2
 
-            gm_x_plane = tla.tile_view(
-                gm_x, tla.make_shape(m, k), tla.make_coord(batch_idx, c0)
-            )
+            gm_x_plane = tla.tile_view(gm_x, tla.make_shape(m, k), tla.make_coord(batch_idx, c0))
             gm_xt_plane = tla.make_tensor(
                 gm_x.ptr + batch_idx * m * k,
                 tla.make_layout(
@@ -586,9 +547,7 @@ def _syrk_impl(
                     layoutTag=tla.arch.ColumnMajor,
                 ),
             )
-            gm_y_plane = tla.tile_view(
-                gm_y, tla.make_shape(m, m), tla.make_coord(batch_idx, c0)
-            )
+            gm_y_plane = tla.tile_view(gm_y, tla.make_shape(m, m), tla.make_coord(batch_idx, c0))
 
             gm_x_rows = tla.tile_view(
                 gm_x_plane,
@@ -629,12 +588,8 @@ def _syrk_impl(
                     tla.make_shape(_tiling.l1_tk, _tiling.l1_tn),
                     tla.make_coord(k_l1, c0),
                 )
-                l1_x = tla.make_tensor_like(
-                    l1x0_ptr if (l1_buf == c0) else l1x1_ptr, gm_x_l1, tla.arch.zN
-                )
-                l1_xt = tla.make_tensor_like(
-                    l1t0_ptr if (l1_buf == c0) else l1t1_ptr, gm_xt_l1, tla.arch.nZ
-                )
+                l1_x = tla.make_tensor_like(l1x0_ptr if (l1_buf == c0) else l1x1_ptr, gm_x_l1, tla.arch.zN)
+                l1_xt = tla.make_tensor_like(l1t0_ptr if (l1_buf == c0) else l1t1_ptr, gm_xt_l1, tla.arch.nZ)
 
                 if l1_buf == c0:
                     tla.wait_flag(l1x0_free)
@@ -675,12 +630,8 @@ def _syrk_impl(
                         tla.make_shape(_tiling.l1_tk, _tiling.l1_tn),
                         tla.make_coord(k_l1, c0),
                     )
-                    l1_x = tla.make_tensor_like(
-                        l1x0_ptr if (l1_buf == c0) else l1x1_ptr, gm_x_l1, tla.arch.zN
-                    )
-                    l1_xt = tla.make_tensor_like(
-                        l1t0_ptr if (l1_buf == c0) else l1t1_ptr, gm_xt_l1, tla.arch.nZ
-                    )
+                    l1_x = tla.make_tensor_like(l1x0_ptr if (l1_buf == c0) else l1x1_ptr, gm_x_l1, tla.arch.zN)
+                    l1_xt = tla.make_tensor_like(l1t0_ptr if (l1_buf == c0) else l1t1_ptr, gm_xt_l1, tla.arch.nZ)
                 else:
                     l1_x, l1_xt = load_l1(k_l1, l1_buf)
 
@@ -697,12 +648,8 @@ def _syrk_impl(
                         tla.make_shape(_tiling.l0_tk, _tiling.l1_tn),
                         tla.make_coord(k_l0, c0),
                     )
-                    l0_a = tla.make_tensor_like(
-                        l0a0_ptr if (l0_buf == c0) else l0a1_ptr, l1_x_l0, tla.arch.zN
-                    )
-                    l0_b = tla.make_tensor_like(
-                        l0b0_ptr if (l0_buf == c0) else l0b1_ptr, l1_xt_l0, tla.arch.nZ
-                    )
+                    l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf == c0) else l0a1_ptr, l1_x_l0, tla.arch.zN)
+                    l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf == c0) else l0b1_ptr, l1_xt_l0, tla.arch.nZ)
 
                     if k_l0 == c0:
                         if l1_buf == c0:
@@ -795,17 +742,13 @@ def _syrk_impl(
                             tla.copy(
                                 ub_rows,
                                 rows_view,
-                                CopyL0C2DstParams(
-                                    l0c2ub_mode=L0C2UBMode.NO_SPLIT_VEC_0
-                                ),
+                                CopyL0C2DstParams(l0c2ub_mode=L0C2UBMode.NO_SPLIT_VEC_0),
                             )
                         else:
                             tla.copy(
                                 ub_rows,
                                 rows_view,
-                                CopyL0C2DstParams(
-                                    l0c2ub_mode=L0C2UBMode.NO_SPLIT_VEC_1
-                                ),
+                                CopyL0C2DstParams(l0c2ub_mode=L0C2UBMode.NO_SPLIT_VEC_1),
                             )
                     tla.cross_core_set_flag(ready_flag, tla.pipes.FIX)
 
@@ -852,18 +795,12 @@ def _syrk_impl(
                 tri_idx = task - batch_idx * tasks_per_batch
                 # Same triangular index -> (row, col) mapping as the cube block.
                 radicand = (tri_idx * 8 + 1).to(tla.Float32)
-                tile_row = ((radicand.sqrt() - 1.0) * 0.5).to(
-                    tla.Int32, round_mode=ScalarRoundMode.FLOOR
-                )
+                tile_row = ((radicand.sqrt() - 1.0) * 0.5).to(tla.Int32, round_mode=ScalarRoundMode.FLOOR)
                 while (tile_row + 1) * (tile_row + 2) // 2 <= tri_idx:
                     tile_row = tile_row + 1
                 tile_col = tri_idx - tile_row * (tile_row + 1) // 2
-                gm_r_plane = tla.tile_view(
-                    gm_r, tla.make_shape(m, m), tla.make_coord(batch_idx, c0)
-                )
-                gm_y_plane = tla.tile_view(
-                    gm_y, tla.make_shape(m, m), tla.make_coord(batch_idx, c0)
-                )
+                gm_r_plane = tla.tile_view(gm_r, tla.make_shape(m, m), tla.make_coord(batch_idx, c0))
+                gm_y_plane = tla.tile_view(gm_y, tla.make_shape(m, m), tla.make_coord(batch_idx, c0))
                 gm_y_tile = tla.tile_view(
                     gm_y_plane,
                     tla.make_shape(_tiling.l1_tm, _tiling.l1_tn),
@@ -886,12 +823,8 @@ def _syrk_impl(
                     tla.wait_flag(ub_free)
                     for slice_idx in tla.range(c0, _splitk, c1):
                         tla.wait_flag(reduce_free)
-                        slot = (
-                            (task * _splitk + slice_idx) * _tiling.l1_tm * _tiling.l1_tn
-                        )
-                        gm_partial = tla.make_tensor(
-                            gm_workspace.ptr + slot + row_base * ub_stride, layout
-                        )
+                        slot = (task * _splitk + slice_idx) * _tiling.l1_tm * _tiling.l1_tn
+                        gm_partial = tla.make_tensor(gm_workspace.ptr + slot + row_base * ub_stride, layout)
                         if slice_idx == c0:
                             tla.copy(ub_sum, gm_partial)
                         else:
@@ -954,26 +887,18 @@ def _syrk_impl(
             tla.cross_core_set_flag(aiv_free2, tla.pipes.MTE3)
             tla.cross_core_set_flag(aiv_free3, tla.pipes.MTE3)
 
-            for task in tla.range(
-                tla.arch.block_idx(), total_tasks, tla.arch.block_num()
-            ):
+            for task in tla.range(tla.arch.block_idx(), total_tasks, tla.arch.block_num()):
                 batch_idx = task // tasks_per_batch
                 tri_idx = task - batch_idx * tasks_per_batch
                 # Same triangular index -> (row, col) mapping as the cube block.
                 radicand = (tri_idx * 8 + 1).to(tla.Float32)
-                tile_row = ((radicand.sqrt() - 1.0) * 0.5).to(
-                    tla.Int32, round_mode=ScalarRoundMode.FLOOR
-                )
+                tile_row = ((radicand.sqrt() - 1.0) * 0.5).to(tla.Int32, round_mode=ScalarRoundMode.FLOOR)
                 while (tile_row + 1) * (tile_row + 2) // 2 <= tri_idx:
                     tile_row = tile_row + 1
                 tile_col = tri_idx - tile_row * (tile_row + 1) // 2
 
-                gm_r_plane = tla.tile_view(
-                    gm_r, tla.make_shape(m, m), tla.make_coord(batch_idx, c0)
-                )
-                gm_y_plane = tla.tile_view(
-                    gm_y, tla.make_shape(m, m), tla.make_coord(batch_idx, c0)
-                )
+                gm_r_plane = tla.tile_view(gm_r, tla.make_shape(m, m), tla.make_coord(batch_idx, c0))
+                gm_y_plane = tla.tile_view(gm_y, tla.make_shape(m, m), tla.make_coord(batch_idx, c0))
                 gm_y_tile = tla.tile_view(
                     gm_y_plane,
                     tla.make_shape(_tiling.l1_tm, _tiling.l1_tn),
@@ -1120,16 +1045,8 @@ def syrk_polynomial_splitk_kernel(
 # ---------------------------------------------------------------------------
 def validate_shape(m: int, k: int, batch: int = 1) -> None:
     """Validate supported SYRK input dimensions and batched storage bounds."""
-    if (
-        min(m, k, batch) <= 0
-        or m > 8192
-        or k > 4096
-        or batch * m * k > 8192**2
-        or batch * m * m > 8192**2
-    ):
-        raise ValueError(
-            "SYRK sample requires 1<=M<=8192, 1<=K<=4096 and B*M*K, B*M*M <= 67108864"
-        )
+    if min(m, k, batch) <= 0 or m > 8192 or k > 4096 or batch * m * k > 8192**2 or batch * m * m > 8192**2:
+        raise ValueError("SYRK sample requires 1<=M<=8192, 1<=K<=4096 and B*M*K, B*M*M <= 67108864")
 
 
 def _validate_inputs(x, residual, beta: float) -> None:
@@ -1138,9 +1055,7 @@ def _validate_inputs(x, residual, beta: float) -> None:
     if not isinstance(x, torch.Tensor):
         raise TypeError("x must be a torch tensor")
     if x.ndim not in (2, 3) or min(x.shape) <= 0:
-        raise ValueError(
-            "x must have positive dimensions and shape (M, K) or (B, M, K)"
-        )
+        raise ValueError("x must have positive dimensions and shape (M, K) or (B, M, K)")
     validate_shape(x.shape[-2], x.shape[-1], x.shape[0] if x.ndim == 3 else 1)
     if x.dtype not in (torch.float16, torch.bfloat16):
         raise ValueError("x must be FP16 or BF16")
@@ -1159,9 +1074,7 @@ def _validate_inputs(x, residual, beta: float) -> None:
         if not residual.is_contiguous():
             raise ValueError("residual must be contiguous")
         if residual.requires_grad:
-            raise ValueError(
-                "this example does not implement autograd; detach residual first"
-            )
+            raise ValueError("this example does not implement autograd; detach residual first")
     elif beta != 0.0:
         raise ValueError("residual is required when beta is nonzero")
     if x.device.type != "npu":
@@ -1188,9 +1101,7 @@ def _prepare_launch(
     batch = x.shape[0] if x.ndim == 3 else 1
     m, k = x.shape[-2:]
     block_num = get_block_num(block_num, x.device.index, kind="mix")
-    config = choose_launch_config(
-        batch, m, k, block_num, tile, splitk, workspace_limit_mb * 1024 * 1024
-    )
+    config = choose_launch_config(batch, m, k, block_num, tile, splitk, workspace_limit_mb * 1024 * 1024)
     tiling = config.tiling()
     tiling.validate()
     y = torch.empty((*x.shape[:-2], m, m), device=x.device, dtype=torch.float32)
@@ -1229,9 +1140,7 @@ def _prepare_launch(
             kernel_fn = syrk_splitk_kernel
             launch_args = (*launch_args, workspace_tla)
         constexpr_args = (*constexpr_args, config.splitk)
-    kernel = tla.compile(
-        kernel_fn, *launch_args, *constexpr_args, options="--npu-arch 3510"
-    )
+    kernel = tla.compile(kernel_fn, *launch_args, *constexpr_args, options="--npu-arch 3510")
     return y, kernel, launch_args, block_num, config
 
 
@@ -1330,12 +1239,8 @@ def main() -> int:
     parser.add_argument("--dtype", choices=("f16", "bf16"), default="bf16")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--block-num", type=int, default=-1)
-    parser.add_argument(
-        "--tile", type=int, default=256, help="0 picks the tile from the shape"
-    )
-    parser.add_argument(
-        "--splitk", type=int, default=1, help="0 picks the K split from the shape"
-    )
+    parser.add_argument("--tile", type=int, default=256, help="0 picks the tile from the shape")
+    parser.add_argument("--splitk", type=int, default=1, help="0 picks the K split from the shape")
     parser.add_argument("--workspace-limit-mb", type=int, default=512)
     parser.add_argument("--alpha", type=float, default=1.0)
     parser.add_argument("--beta", type=float, default=0.0)

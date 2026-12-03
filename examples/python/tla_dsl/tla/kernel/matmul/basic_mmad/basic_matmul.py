@@ -18,20 +18,18 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
+import argparse  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
 
-from helpers import SwizzleParams, TilingParams
+from helpers import SwizzleParams, TilingParams  # noqa: E402
 
 
 @tla.kernel
@@ -68,35 +66,17 @@ def basic_mmad_kernel(
     l0b1_available = tla.flag("l0b1_available", tla.pipes.CUBE, tla.pipes.MTE1)
     l0_ab_data_ready = tla.flag("l0_ab_data_ready", tla.pipes.MTE1, tla.pipes.CUBE)
 
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
 
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
 
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, tla.Float32, tla.AddressSpace.l0c, 1024
-    )
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, tla.Float32, tla.AddressSpace.l0c, 1024)
 
     grid_m = (m + _tiling.l1_tm - 1) // _tiling.l1_tm
     grid_n = (n + _tiling.l1_tn - 1) // _tiling.l1_tn
@@ -122,22 +102,14 @@ def basic_mmad_kernel(
         last_n_col = grid_n - _swizzle.SWIZZLE_OFFSET * (
             (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET - 1
         )
-        block_range = tla.range(
-            tla.arch.block_idx(), total_blocks, tla.arch.block_num()
-        )
+        block_range = tla.range(tla.arch.block_idx(), total_blocks, tla.arch.block_num())
         for block_linear in block_range:
             # Identity block swizzle; DIRECTION is host/compile-time.
             if tla.const_expr(_swizzle.SWIZZLE_DIRECTION == 0):
                 tile_block_idx = block_linear // (_swizzle.SWIZZLE_OFFSET * grid_n)
                 in_tile = block_linear % (_swizzle.SWIZZLE_OFFSET * grid_n)
-                tile_block_loop = (
-                    grid_m + _swizzle.SWIZZLE_OFFSET - 1
-                ) // _swizzle.SWIZZLE_OFFSET
-                n_row = (
-                    last_n_row
-                    if tile_block_idx == tile_block_loop - 1
-                    else _swizzle.SWIZZLE_OFFSET
-                )
+                tile_block_loop = (grid_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
+                n_row = last_n_row if tile_block_idx == tile_block_loop - 1 else _swizzle.SWIZZLE_OFFSET
                 block_row = tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_row
                 block_col = in_tile // n_row
                 odd = tile_block_idx % 2
@@ -145,25 +117,15 @@ def basic_mmad_kernel(
             else:
                 tile_block_idx = block_linear // (_swizzle.SWIZZLE_OFFSET * grid_m)
                 in_tile = block_linear % (_swizzle.SWIZZLE_OFFSET * grid_m)
-                tile_block_loop = (
-                    grid_n + _swizzle.SWIZZLE_OFFSET - 1
-                ) // _swizzle.SWIZZLE_OFFSET
-                n_col = (
-                    last_n_col
-                    if tile_block_idx == tile_block_loop - 1
-                    else _swizzle.SWIZZLE_OFFSET
-                )
+                tile_block_loop = (grid_n + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
+                n_col = last_n_col if tile_block_idx == tile_block_loop - 1 else _swizzle.SWIZZLE_OFFSET
                 block_row = in_tile // n_col
                 block_col = tile_block_idx * _swizzle.SWIZZLE_OFFSET + in_tile % n_col
                 odd = tile_block_idx % 2
                 block_row = block_row + odd * (grid_m - 1 - 2 * block_row)
 
-            gm_a_by_core = tla.tile_view(
-                gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0)
-            )
-            gm_b_by_core = tla.tile_view(
-                gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col)
-            )
+            gm_a_by_core = tla.tile_view(gm_a, tla.make_shape(_tiling.l1_tm, k), tla.make_coord(block_row, c0))
+            gm_b_by_core = tla.tile_view(gm_b, tla.make_shape(k, _tiling.l1_tn), tla.make_coord(c0, block_col))
             gm_c_by_core = tla.tile_view(
                 gm_c,
                 tla.make_shape(_tiling.l1_tm, _tiling.l1_tn),
@@ -188,12 +150,8 @@ def basic_mmad_kernel(
                     tla.make_coord(k_l1, c0),
                 )
 
-                l1_a = tla.make_tensor_like(
-                    l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1
-                )
-                l1_b = tla.make_tensor_like(
-                    l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1
-                )
+                l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_by_l1)
+                l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_by_l1)
                 if l1_buf_idx == c0:
                     tla.wait_flag(l1a0_available)
                 else:
@@ -229,12 +187,8 @@ def basic_mmad_kernel(
                         tla.make_coord(k_l0, c0),
                     )
 
-                    l0_a = tla.make_tensor_like(
-                        l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0
-                    )
-                    l0_b = tla.make_tensor_like(
-                        l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0
-                    )
+                    l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_by_l0)
+                    l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_by_l0)
                     if k_l0 == 0:
                         if l1_buf_idx == c0:
                             tla.wait_flag(l1a0_data_ready)
@@ -271,11 +225,7 @@ def basic_mmad_kernel(
                     tla.set_flag(l0_ab_data_ready)
                     tla.wait_flag(l0_ab_data_ready)
 
-                    unit_flag = (
-                        0b11
-                        if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1)
-                        else 0b10
-                    )
+                    unit_flag = 0b11 if (k_l1 == k_l1_count - 1) and (k_l0 == k_l0_count - 1) else 0b10
                     init_c = True if k_l1 == 0 and k_l0 == 0 else False
                     if tla.const_expr(
                         hf32_mode != tla.params.HF32Mode.HF32_DISABLE
@@ -357,17 +307,13 @@ def run(args: argparse.Namespace) -> int:
     shape_a = (args.m, args.k)
     shape_b = (args.k, args.n)
     if args.layout_a == "zN":
-        a_tensor = create_tla_tensor(
-            host_nd2nz(a, "zN").npu(), "zN", None, origin_shape=shape_a
-        )
+        a_tensor = create_tla_tensor(host_nd2nz(a, "zN").npu(), "zN", None, origin_shape=shape_a)
     elif args.layout_a == "col":
         a_tensor = create_tla_tensor(a.t().contiguous().npu(), "col", None)
     else:
         a_tensor = create_tla_tensor(a.contiguous().npu(), "row", None)
     if args.layout_b == "nZ":
-        b_tensor = create_tla_tensor(
-            host_nd2nz(b, "nZ").npu(), "nZ", None, origin_shape=shape_b
-        )
+        b_tensor = create_tla_tensor(host_nd2nz(b, "nZ").npu(), "nZ", None, origin_shape=shape_b)
     elif args.layout_b == "col":
         b_tensor = create_tla_tensor(b.t().contiguous().npu(), "col", None)
     else:

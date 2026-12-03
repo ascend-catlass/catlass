@@ -20,21 +20,19 @@ from __future__ import annotations
 import sys
 from pathlib import Path
 
-_DSL_EXAMPLE_PATH = str(
-    next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir())
-)
+_DSL_EXAMPLE_PATH = str(next(p for p in Path(__file__).resolve().parents if (p / "helpers").is_dir()))
 
 if _DSL_EXAMPLE_PATH not in sys.path:
     sys.path.append(_DSL_EXAMPLE_PATH)
 
-import argparse
-from typing import Any, Literal
+import argparse  # noqa: E402
+from typing import Any, Literal  # noqa: E402
 
-import catlass.tla as tla
-import torch
-import torch_npu  # noqa: F401
+import catlass.tla as tla  # noqa: E402
+import torch  # noqa: E402
+import torch_npu  # noqa: F401, E402
 
-from helpers import (
+from helpers import (  # noqa: E402
     TilingParams,
     SwizzleParams,
 )
@@ -86,9 +84,7 @@ def streamk_mmad_kernel(
     normal_blocks = total_mn - streamk_blocks
     k_tile_num_per_core = (streamk_blocks * loops_k) // block_dim
     k_tile_remain = (streamk_blocks * loops_k) % block_dim
-    core_loops = (total_mn // block_dim) * block_dim + min(
-        streamk_blocks * loops_k, block_dim
-    )
+    core_loops = (total_mn // block_dim) * block_dim + min(streamk_blocks * loops_k, block_dim)
     streamk_cores = core_loops - normal_blocks
 
     l1a0_data_ready = tla.flag("l1a0_data_ready", tla.pipes.MTE2, tla.pipes.MTE1)
@@ -109,35 +105,17 @@ def streamk_mmad_kernel(
     aic_finish = tla.cross_flag("aic_finish", mode=2)
     aiv_ibarrier = tla.cross_flag("aiv_ibarrier", mode=0)
 
-    l1a0_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1a1_ptr = tla.allocate(
-        _tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512
-    )
-    l1b0_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
-    l1b1_ptr = tla.allocate(
-        _tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512
-    )
+    l1a0_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1a1_ptr = tla.allocate(_tiling.l1_tm * _tiling.l1_tk, dtype_a, tla.AddressSpace.l1, 512)
+    l1b0_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
+    l1b1_ptr = tla.allocate(_tiling.l1_tk * _tiling.l1_tn, dtype_b, tla.AddressSpace.l1, 512)
 
-    l0a0_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0a1_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512
-    )
-    l0b0_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
-    l0b1_ptr = tla.allocate(
-        _tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512
-    )
+    l0a0_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0a1_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tk, dtype_a, tla.AddressSpace.l0a, 512)
+    l0b0_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
+    l0b1_ptr = tla.allocate(_tiling.l0_tk * _tiling.l0_tn, dtype_b, tla.AddressSpace.l0b, 512)
 
-    l0c_ptr = tla.allocate(
-        _tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024
-    )
+    l0c_ptr = tla.allocate(_tiling.l0_tm * _tiling.l0_tn, DTYPE_C, tla.AddressSpace.l0c, 1024)
 
     aiv_ub_tile_elems = AIV_TILE_M * _tiling.l1_tn
     aiv_acc_ptr = tla.allocate(aiv_ub_tile_elems, DTYPE_C, tla.AddressSpace.ub, 256)
@@ -207,9 +185,7 @@ def streamk_mmad_kernel(
             # Prepare swizzle coordinates for normal and StreamK blocks.
             # Swizzle Direction fixed to RowMajor (0).
             swizzle_span = _swizzle.SWIZZLE_OFFSET * loops_n
-            swizzle_tb_loop = (
-                loops_m + _swizzle.SWIZZLE_OFFSET - 1
-            ) // _swizzle.SWIZZLE_OFFSET
+            swizzle_tb_loop = (loops_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
             tile_block_idx = actual_loop_idx // swizzle_span
             in_tile = actual_loop_idx % swizzle_span
             n_row = _swizzle.SWIZZLE_OFFSET
@@ -248,9 +224,7 @@ def streamk_mmad_kernel(
                 block_n_row = _swizzle.SWIZZLE_OFFSET
                 if block_tb_idx == (swizzle_tb_loop - 1):
                     block_n_row = loops_m - _swizzle.SWIZZLE_OFFSET * block_tb_idx
-                block_row = (
-                    block_tb_idx * _swizzle.SWIZZLE_OFFSET + block_in_tile % block_n_row
-                )
+                block_row = block_tb_idx * _swizzle.SWIZZLE_OFFSET + block_in_tile % block_n_row
                 block_col = block_in_tile // block_n_row
                 if (block_tb_idx % 2) == 1:
                     block_col = loops_n - block_col - 1
@@ -272,20 +246,13 @@ def streamk_mmad_kernel(
                     streamk_in_tile = streamk_linear % swizzle_span
                     streamk_n_row = _swizzle.SWIZZLE_OFFSET
                     if streamk_tb_idx == (swizzle_tb_loop - 1):
-                        streamk_n_row = (
-                            loops_m - _swizzle.SWIZZLE_OFFSET * streamk_tb_idx
-                        )
-                    streamk_block_row = (
-                        streamk_tb_idx * _swizzle.SWIZZLE_OFFSET
-                        + streamk_in_tile % streamk_n_row
-                    )
+                        streamk_n_row = loops_m - _swizzle.SWIZZLE_OFFSET * streamk_tb_idx
+                    streamk_block_row = streamk_tb_idx * _swizzle.SWIZZLE_OFFSET + streamk_in_tile % streamk_n_row
                     streamk_block_col = streamk_in_tile // streamk_n_row
                     if (streamk_tb_idx % 2) == 1:
                         streamk_block_col = loops_n - streamk_block_col - 1
                     streamk_block_k = c0
-                    streamk_actual_k = (
-                        (k_tile_idx + cur_k_tile_num) % loops_k
-                    ) * _tiling.l1_tk
+                    streamk_actual_k = ((k_tile_idx + cur_k_tile_num) % loops_k) * _tiling.l1_tk
 
             # One mmad pipeline for: normal (count=1), SK non-cross (count=1),
             # and SK cross (count=2: blockCoord then streamkBlockCoord).
@@ -335,12 +302,8 @@ def streamk_mmad_kernel(
                         tla.make_coord(k_l1, c0),
                     )
 
-                    l1_a = tla.make_tensor_like(
-                        l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1
-                    )
-                    l1_b = tla.make_tensor_like(
-                        l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1
-                    )
+                    l1_a = tla.make_tensor_like(l1a0_ptr if (l1_buf_idx == c0) else l1a1_ptr, gm_a_l1)
+                    l1_b = tla.make_tensor_like(l1b0_ptr if (l1_buf_idx == c0) else l1b1_ptr, gm_b_l1)
                     if l1_buf_idx == c0:
                         tla.wait_flag(l1a0_available)
                     else:
@@ -361,9 +324,7 @@ def streamk_mmad_kernel(
                     else:
                         tla.set_flag(l1b1_data_ready)
 
-                    k_l0_count = (
-                        l1_a.origin_shape[1] + _tiling.l0_tk - 1
-                    ) // _tiling.l0_tk
+                    k_l0_count = (l1_a.origin_shape[1] + _tiling.l0_tk - 1) // _tiling.l0_tk
                     k_l0_range = tla.range(c0, k_l0_count, c1)
 
                     for k_l0 in k_l0_range:
@@ -378,12 +339,8 @@ def streamk_mmad_kernel(
                             tla.make_coord(k_l0, c0),
                         )
 
-                        l0_a = tla.make_tensor_like(
-                            l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0
-                        )
-                        l0_b = tla.make_tensor_like(
-                            l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0
-                        )
+                        l0_a = tla.make_tensor_like(l0a0_ptr if (l0_buf_idx == c0) else l0a1_ptr, l1_a_l0)
+                        l0_b = tla.make_tensor_like(l0b0_ptr if (l0_buf_idx == c0) else l0b1_ptr, l1_b_l0)
                         if k_l0 == 0:
                             if l1_buf_idx == c0:
                                 tla.wait_flag(l1a0_data_ready)
@@ -420,11 +377,7 @@ def streamk_mmad_kernel(
                         tla.set_flag(l0_ab_data_ready)
                         tla.wait_flag(l0_ab_data_ready)
 
-                        unit_flag = (
-                            0b11
-                            if (k_l1_i == k_l1_count - 1) and (k_l0 == k_l0_count - 1)
-                            else 0b10
-                        )
+                        unit_flag = 0b11 if (k_l1_i == k_l1_count - 1) and (k_l0 == k_l0_count - 1) else 0b10
                         init_c = True if k_l1_i == 0 and k_l0 == 0 else False
                         tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag)
                         if l0_buf_idx == c0:
@@ -498,24 +451,15 @@ def streamk_mmad_kernel(
                 aiv_threshold = k_tile_remain * (k_tile_num_per_core + 1)
                 aiv_start_core = aiv_sk_id * loops_k // (k_tile_num_per_core + 1)
                 if aiv_sk_id * loops_k > aiv_threshold:
-                    aiv_start_core = (
-                        k_tile_remain
-                        + (aiv_sk_id * loops_k - aiv_threshold) // k_tile_num_per_core
-                    )
+                    aiv_start_core = k_tile_remain + (aiv_sk_id * loops_k - aiv_threshold) // k_tile_num_per_core
                 aiv_end_core = (aiv_sk_id + 1) * loops_k // (k_tile_num_per_core + 1)
                 if (aiv_sk_id + 1) * loops_k > aiv_threshold:
-                    aiv_end_core = (
-                        k_tile_remain
-                        + ((aiv_sk_id + 1) * loops_k - aiv_threshold)
-                        // k_tile_num_per_core
-                    )
+                    aiv_end_core = k_tile_remain + ((aiv_sk_id + 1) * loops_k - aiv_threshold) // k_tile_num_per_core
                 aiv_head_cross = (aiv_sk_id * loops_k) % (k_tile_num_per_core + 1) != 0
                 if aiv_sk_id * loops_k > aiv_threshold:
                     aiv_head_numer = aiv_sk_id * loops_k - aiv_threshold
                     aiv_head_cross = aiv_head_numer % k_tile_num_per_core != 0
-                aiv_tail_cross = ((aiv_sk_id + 1) * loops_k) % (
-                    k_tile_num_per_core + 1
-                ) != 0
+                aiv_tail_cross = ((aiv_sk_id + 1) * loops_k) % (k_tile_num_per_core + 1) != 0
                 if (aiv_sk_id + 1) * loops_k > aiv_threshold:
                     aiv_tail_numer = (aiv_sk_id + 1) * loops_k - aiv_threshold
                     aiv_tail_cross = aiv_tail_numer % k_tile_num_per_core != 0
@@ -528,17 +472,13 @@ def streamk_mmad_kernel(
 
             aiv_linear = normal_blocks + aiv_sk_id
             aiv_span = _swizzle.SWIZZLE_OFFSET * loops_n
-            aiv_tb_loop = (
-                loops_m + _swizzle.SWIZZLE_OFFSET - 1
-            ) // _swizzle.SWIZZLE_OFFSET
+            aiv_tb_loop = (loops_m + _swizzle.SWIZZLE_OFFSET - 1) // _swizzle.SWIZZLE_OFFSET
             aiv_tb_idx = aiv_linear // aiv_span
             aiv_in_tile = aiv_linear % aiv_span
             aiv_n_row = _swizzle.SWIZZLE_OFFSET
             if aiv_tb_idx == (aiv_tb_loop - 1):
                 aiv_n_row = loops_m - _swizzle.SWIZZLE_OFFSET * aiv_tb_idx
-            aiv_block_row = (
-                aiv_tb_idx * _swizzle.SWIZZLE_OFFSET + aiv_in_tile % aiv_n_row
-            )
+            aiv_block_row = aiv_tb_idx * _swizzle.SWIZZLE_OFFSET + aiv_in_tile % aiv_n_row
             aiv_block_col = aiv_in_tile // aiv_n_row
             if (aiv_tb_idx % 2) == 1:
                 aiv_block_col = loops_n - aiv_block_col - 1
@@ -577,9 +517,7 @@ def streamk_mmad_kernel(
                         aiv_init_pingpong = 0
                         if aiv_head_cross:
                             aiv_init_pingpong = 1
-                        aiv_init_row = (
-                            aiv_start_core * 2 + aiv_init_pingpong
-                        ) * aiv_rows_per_slot + aiv_m_idx
+                        aiv_init_row = (aiv_start_core * 2 + aiv_init_pingpong) * aiv_rows_per_slot + aiv_m_idx
                         aiv_ws_init = tla.tile_view(
                             gm_workspace,
                             tla.make_shape(AIV_TILE_M, _tiling.l1_tn),
@@ -618,13 +556,9 @@ def streamk_mmad_kernel(
                                             tla.add(
                                                 aiv_acc_chunk.load(),
                                                 aiv_temp_chunk.load(),
-                                                mask=tla.create_mask(
-                                                    pattern=tla.mask.ALL, dtype=DTYPE_C
-                                                ),
+                                                mask=tla.create_mask(pattern=tla.mask.ALL, dtype=DTYPE_C),
                                             ),
-                                            mask=tla.create_mask(
-                                                pattern=tla.mask.ALL, dtype=DTYPE_C
-                                            ),
+                                            mask=tla.create_mask(pattern=tla.mask.ALL, dtype=DTYPE_C),
                                         )
                             tla.set_flag(aiv_vec_to_mte2)
                             tla.wait_flag(aiv_vec_to_mte2)
@@ -645,9 +579,7 @@ def streamk_mmad_kernel(
                                     sat_mode=tla.params.SatMode.NOSAT,
                                     round_mode=tla.params.RoundMode.CAST_ROUND,
                                 )
-                            aiv_pack_store = tla.params.NormalStoreParams(
-                                store_dist=tla.params.StoreDist.DIST_PACK_B32
-                            )
+                            aiv_pack_store = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
                             aiv_cast_vl_loops = aiv_m_chunks * aiv_n_chunks
                             aiv_acc_1d = tla.make_tensor(
                                 aiv_acc_ptr,
@@ -664,12 +596,8 @@ def streamk_mmad_kernel(
                                 ),
                             )
                             with tla.vec.func(mode="simd"):
-                                aiv_cast_mask = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=DTYPE_C
-                                )
-                                aiv_store_mask = tla.create_mask(
-                                    pattern=tla.mask.ALL, dtype=dtype_gm_c
-                                )
+                                aiv_cast_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=DTYPE_C)
+                                aiv_store_mask = tla.create_mask(pattern=tla.mask.ALL, dtype=dtype_gm_c)
                                 for aiv_cast_vl in tla.range(0, aiv_cast_vl_loops, 1):
                                     aiv_cast_src = tla.tile_view(
                                         aiv_acc_1d,
@@ -751,9 +679,7 @@ def _compare_expected_torch(
     ok = all_close or within_budget
     first_mismatch: dict[str, Any] | None = None
     if mismatch_count > 0:
-        row, col = (
-            int(value) for value in close.logical_not().nonzero(as_tuple=False)[0]
-        )
+        row, col = (int(value) for value in close.logical_not().nonzero(as_tuple=False)[0])
         first_mismatch = {
             "index": [row, col],
             "actual": float(actual[row, col].item()),
@@ -797,12 +723,8 @@ def run(args: argparse.Namespace) -> int:
 
     a = torch.zeros(pad_m, args.k, dtype=dtype_a, device="cpu")
     b = torch.zeros(args.k, pad_n, dtype=dtype_b, device="cpu")
-    a[: args.m, :] = (
-        torch.rand(args.m, args.k, dtype=torch.float32, device="cpu") * 10.0 - 5.0
-    ).to(dtype_a)
-    b[:, : args.n] = (
-        torch.rand(args.k, args.n, dtype=torch.float32, device="cpu") * 10.0 - 5.0
-    ).to(dtype_b)
+    a[: args.m, :] = (torch.rand(args.m, args.k, dtype=torch.float32, device="cpu") * 10.0 - 5.0).to(dtype_a)
+    b[:, : args.n] = (torch.rand(args.k, args.n, dtype=torch.float32, device="cpu") * 10.0 - 5.0).to(dtype_b)
     c = torch.rand(pad_m, pad_n, dtype=dtype_c, device="cpu") * 10.0 - 5.0
     ref = a[: args.m, :].float() @ b[:, : args.n].float()
     if dtype_c in (torch.float16, torch.bfloat16):
@@ -811,12 +733,8 @@ def run(args: argparse.Namespace) -> int:
     ws_rows = tiling.l1_tm * 2 * block_num
     w = torch.zeros(ws_rows, tiling.l1_tn, dtype=torch.float32, device="cpu")
 
-    a = (
-        a.contiguous() if args.layout_a == "row" else a.permute(1, 0).contiguous()
-    ).npu()
-    b = (
-        b.contiguous() if args.layout_b == "row" else b.permute(1, 0).contiguous()
-    ).npu()
+    a = (a.contiguous() if args.layout_a == "row" else a.permute(1, 0).contiguous()).npu()
+    b = (b.contiguous() if args.layout_b == "row" else b.permute(1, 0).contiguous()).npu()
     c = c.contiguous().npu()
     w = w.contiguous().npu()
     a_tensor = create_tla_tensor(a, args.layout_a)
@@ -865,9 +783,7 @@ def main() -> int:
     parser.add_argument("--dtype-b", choices=("f16", "bf16", "f32"), default="f16")
     parser.add_argument("--dtype-c", choices=("f16", "bf16", "f32"), default="f32")
     parser.add_argument("--block-num", type=int, default=-1)
-    parser.add_argument(
-        "--atol", type=float, default=1e-3, help="Comparison tolerance."
-    )
+    parser.add_argument("--atol", type=float, default=1e-3, help="Comparison tolerance.")
     return run(parser.parse_args())
 
 

@@ -110,9 +110,7 @@ def l0_alloc_is_single(buf: TilingParams) -> bool:
     return not l0_pingpong_fits(int(buf.l0_tm), int(buf.l0_tn), int(buf.l0_tk))
 
 
-def _l1_tk_for(
-    tm: int, tn: int, k: int, *, stages: int = 2, margin: int | None = None
-) -> int:
+def _l1_tk_for(tm: int, tn: int, k: int, *, stages: int = 2, margin: int | None = None) -> int:
     """Largest L0-aligned ``l1_tk`` that fits ``stages`` copies of A+B in L1.
 
     ``stages=2`` is L1 ping-pong; ``stages=1`` is single-buffer (full-K when A+B fit).
@@ -569,9 +567,7 @@ def choose_swizzle_up(
 
         gm = (max(1, int(m)) + tm - 1) // tm
         gn = (max(1, int(n)) + tn - 1) // tn
-        raw_m, raw_n = calc_tail_basic_block(
-            gm, gn, int(block_num), forbid_n_split=forbid_n_split
-        )
+        raw_m, raw_n = calc_tail_basic_block(gm, gn, int(block_num), forbid_n_split=forbid_n_split)
         m_tail, m_split = fit_tail_split_for_edge(int(m), tm, raw_m)
         if forbid_n_split:
             n_tail, n_split = 1, 0
@@ -721,9 +717,7 @@ def streamk_down_tiling(
     if base_k < 16:
         base_k = 16
 
-    l1_tk = _cal_l1_tk_cpp(
-        base_m, base_n, base_k, k, has_bias=has_bias, dtype_bytes=dtype_bytes
-    )
+    l1_tk = _cal_l1_tk_cpp(base_m, base_n, base_k, k, has_bias=has_bias, dtype_bytes=dtype_bytes)
     # CPP: (totalMNCnt > aic) && hasBias → stepKa=stepKb=3.
     if total > aic and has_bias:
         l1_tk = min(k, 3 * base_k)
@@ -824,9 +818,7 @@ def choose_block_num(
     if down_streamk:
         down_used = max(1, int(cube_max))
     else:
-        down = dsl_safe_aswt(
-            m, dk, n, aic_num=cube_max, prefer_ub_db2=True, has_bias=has_bias
-        )
+        down = dsl_safe_aswt(m, dk, n, aic_num=cube_max, prefer_ub_db2=True, has_bias=has_bias)
         down = apply_down_full_load(m, dk, n, down, aic_num=cube_max, has_bias=has_bias)
         down_used = int(down.used_cores)
     return max(1, min(int(cube_max), max(int(up.used_cores), down_used)))
