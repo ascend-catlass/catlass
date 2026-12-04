@@ -16,7 +16,7 @@ examples/python/tla_dsl
 |------|------|
 | [`tla/kernel/`](tla/kernel/README.md) | 以 TLA 抽象实现的完整算子样例，按算子类别分组，每个样例可独立运行。 |
 | [`dsl_tutorials/`](dsl_tutorials/README.md) | 单个 DSL 特性或指令类别的教学示例，聚焦一种用法。 |
-| `experimental/` | 尚未稳定的实验性样例，组织方式与 `tla/kernel/` 一致。 |
+| `experimental/` | 尚未稳定的实验性样例；算子样例组织方式与 `tla/kernel/` 一致，另含 [`aclnn_intf/`](experimental/aclnn_intf/README.md) 接入流程完整工程。 |
 | `helpers/` | 样例共用的参数解析、精度比对与工具函数，样例中通过 `from helpers import ...` 引用。 |
 
 ## 运行方式
