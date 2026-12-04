@@ -9,9 +9,11 @@
 # -----------------------------------------------------------------------------------------------------------
 
 from __future__ import annotations
+from typing import Literal
 
 from dataclasses import dataclass
 import catlass.tla as tla
+from catlass.types import dtype_size_bits
 
 
 @dataclass(frozen=True)
@@ -22,6 +24,21 @@ class TilingParams:
     l0_tm: tla.Constexpr[int] = 256
     l0_tn: tla.Constexpr[int] = 256
     l0_tk: tla.Constexpr[int] = 32
+    dtype: Literal["f16", "bf16", "f32", "i8", "hif8", "f8e4m3fn", "f8e5m2", "f4e2m1", "f4e1m2"] = "f16"
+
+    def __post_init__(self):
+        _ALIGN_BITS = 32 * 8  # Aligned to 32B
+        _dtype_bits = dtype_size_bits(self.dtype)
+        if _dtype_bits == 0:
+            raise TypeError("Invalid data type provided.")
+
+        if not all(
+            (
+                self.l1_tk * _dtype_bits % _ALIGN_BITS == 0,
+                self.l0_tk * _dtype_bits % _ALIGN_BITS == 0,
+            )
+        ):
+            raise ValueError("The L1/L0 TileShape is not aligned.")
 
 
 @dataclass(frozen=True)

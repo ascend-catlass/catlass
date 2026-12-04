@@ -717,7 +717,7 @@ def run(args: argparse.Namespace) -> int:
 
     block_num = get_block_num(args.block_num, args.device, kind="cube")
 
-    tiling = TilingParams()
+    tiling = TilingParams(dtype=args.dtype_a)
     pad_m = (args.m + tiling.l1_tm - 1) // tiling.l1_tm * tiling.l1_tm
     pad_n = (args.n + tiling.l1_tn - 1) // tiling.l1_tn * tiling.l1_tn
 

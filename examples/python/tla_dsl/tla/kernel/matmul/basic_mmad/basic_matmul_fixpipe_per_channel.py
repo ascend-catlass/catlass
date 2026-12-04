@@ -484,7 +484,7 @@ def run(args: argparse.Namespace) -> int:
         b_tensor,
         c_tensor,
         quant_tensor,
-        TilingParams(l1_tm=128, l0_tm=128),  # tiling: L1: (128, 256, 128); L0: (128, 256, 32)
+        TilingParams(l1_tm=128, l0_tm=128, dtype=args.dtype_ab),  # tiling: L1: (128, 256, 128); L0: (128, 256, 32)
         acc_is_int,
         bool(args.relu_enable),
         options="--npu-arch 3510",

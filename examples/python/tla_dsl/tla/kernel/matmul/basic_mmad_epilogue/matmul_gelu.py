@@ -593,7 +593,7 @@ DEFAULT_CACHE_DIR = EXAMPLE_DIR / "artifacts" / "runtime-cache"
 DESCRIPTION = "Matmul EVG gelu: D=gelu_tanh(A@B) via L0C→GM workspace + AIV; dynamic GM."
 
 
-def choose_tiling(m: int, n: int, cores: int, elem_bytes: int) -> TilingParams:
+def choose_tiling(m: int, n: int, cores: int, elem_bytes: int, dtype: str) -> TilingParams:
     """Wider L0 K, and a shorter M tile when the 256 grid leaves cubes idle."""
     tm = 256
     tn = 256
@@ -609,7 +609,15 @@ def choose_tiling(m: int, n: int, cores: int, elem_bytes: int) -> TilingParams:
     else:
         l0_tk = 64 if tm <= 128 else 32
         l1_tk = 128
-    return TilingParams(l1_tm=tm, l1_tn=tn, l1_tk=l1_tk, l0_tm=tm, l0_tn=tn, l0_tk=l0_tk)
+    return TilingParams(
+        l1_tm=tm,
+        l1_tn=tn,
+        l1_tk=l1_tk,
+        l0_tm=tm,
+        l0_tn=tn,
+        l0_tk=l0_tk,
+        dtype=dtype,
+    )
 
 
 def _compute_ub_slots() -> tuple[int, int]:
@@ -659,7 +667,7 @@ def run(args: argparse.Namespace) -> int:
 
     _ub_slot_elements, _simd_lanes = _compute_ub_slots()
     block_num = get_block_num(args.block_num, args.device, kind="cube")
-    tiling = choose_tiling(int(args.m), int(args.n), block_num, dtype_a.itemsize)
+    tiling = choose_tiling(int(args.m), int(args.n), block_num, dtype_a.itemsize, args.dtype_a)
     print(f"tiling L1={tiling.l1_tm}x{tiling.l1_tn}x{tiling.l1_tk} L0={tiling.l0_tm}x{tiling.l0_tn}x{tiling.l0_tk}")
     artifact = tla.compile(
         matmul_evg_gelu_kernel,

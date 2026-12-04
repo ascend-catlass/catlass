@@ -314,7 +314,7 @@ def run(args: argparse.Namespace) -> int:
         m_arg,
         n_arg,
         k_arg,
-        TilingParams(),
+        TilingParams(dtype=args.dtype_a),
         options="--npu-arch 3510",
     )
     block_num = get_block_num(args.block_num, args.device, kind="cube")

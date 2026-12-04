@@ -62,7 +62,12 @@ from catlass.params import CopyL0C2DstParams, L0C2UBMode, QuantMode  # noqa: E40
 # Smaller than TilingParams' default (256x256): the tile has to fit UB for the
 # fixpipe, and nothing below a tile is split. 128 keeps 1-byte + unit_flag
 # extents 32-aligned (RowMajor N / ColumnMajor M).
-MIXED_TILING = TilingParams(l1_tm=128, l1_tn=128, l1_tk=64, l0_tm=128, l0_tn=128, l0_tk=64)
+MIXED_TILING_L1M = 128
+MIXED_TILING_L1N = 128
+MIXED_TILING_L1K = 64
+MIXED_TILING_L0M = 128
+MIXED_TILING_L0N = 128
+MIXED_TILING_L0K = 64
 
 
 @tla.kernel
@@ -179,8 +184,8 @@ def basic_mixed_fixpipe_per_tensor_kernel(
             )
 
             # Even blocks belong to vec0, odd ones to vec1.
-            # unit_flag=0b11 is safe here because MIXED_TILING keeps N/M
-            # 32-aligned for 1-byte UB destinations.
+            # unit_flag=0b11 is safe here because MIXED_TILING_L1N/L0M keep
+            # N/M 32-aligned for 1-byte UB destinations.
             if block_linear % 2 == 0:
                 tla.cross_core_wait_flag(fix_ready, tla.pipes.FIX, aiv_id=0)
                 tla.copy(
@@ -404,8 +409,8 @@ def per_tensor_quant_golden_hif8(
 def run(args: argparse.Namespace) -> int:
     if min(args.m, args.n, args.k) <= 0:
         raise ValueError(f"M/N/K must be positive; received {args.m}/{args.n}/{args.k}")
-    if args.k > MIXED_TILING.l1_tk:
-        raise ValueError(f"K must fit one L1 tile: 1 <= K <= {MIXED_TILING.l1_tk}")
+    if args.k > MIXED_TILING_L1K:
+        raise ValueError(f"K must fit one L1 tile: 1 <= K <= {MIXED_TILING_L1K}")
 
     from helpers import create_tla_tensor, get_block_num, compare, compute_error_metrics
 
@@ -496,11 +501,20 @@ def run(args: argparse.Namespace) -> int:
     c_elem = _FP8_HIF8_TLA.get(args.dtype_c)
     c_tensor = create_tla_tensor(c, layout_c, element_type=c_elem)
 
+    tiling = TilingParams(
+        l1_tm=MIXED_TILING_L1M,
+        l1_tn=MIXED_TILING_L1N,
+        l1_tk=MIXED_TILING_L1K,
+        l0_tm=MIXED_TILING_L0M,
+        l0_tn=MIXED_TILING_L0N,
+        l0_tk=MIXED_TILING_L0K,
+        dtype=args.dtype_ab,
+    )
     runtime_args = [a_tensor, b_tensor, c_tensor]
     artifact = tla.compile(
         basic_mixed_fixpipe_per_tensor_kernel,
         *runtime_args,
-        MIXED_TILING,
+        tiling,
         acc_is_int,
         bool(args.relu_enable),
         trans_c,
@@ -583,9 +597,9 @@ def main() -> int:
     torch.manual_seed(0)
     parser = argparse.ArgumentParser("basic_mixed fixpipe per-tensor quant, optionally combined with relu.")
     parser.add_argument("--device", type=int, default=0)
-    parser.add_argument("--m", type=int, default=MIXED_TILING.l1_tm)
-    parser.add_argument("--n", type=int, default=MIXED_TILING.l1_tn)
-    parser.add_argument("--k", type=int, default=MIXED_TILING.l1_tk)
+    parser.add_argument("--m", type=int, default=MIXED_TILING_L1M)
+    parser.add_argument("--n", type=int, default=MIXED_TILING_L1N)
+    parser.add_argument("--k", type=int, default=MIXED_TILING_L1K)
     parser.add_argument("--layout-c", choices=("row", "col"), default="row")
     parser.add_argument("--dtype-ab", choices=("f32", "i8"), default="f32")
     parser.add_argument(

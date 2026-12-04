@@ -527,6 +527,11 @@ def tiling_for_shape(m: int, n: int, k: int, dtype: torch.dtype, aic_num: int) -
         l1_tk -= base_k
         l1 = (base_m * l1_tk + l1_tk * base_n) * dtype_size * _DB
     l1_tk = min(max(l1_tk, base_k), max(_ceil_align(k, base_k), base_k))
+    dtype_name = {
+        torch.float16: "f16",
+        torch.bfloat16: "bf16",
+        torch.float32: "f32",
+    }.get(dtype, "f16")
     return TilingParams(
         l1_tm=base_m,
         l1_tn=base_n,
@@ -534,6 +539,7 @@ def tiling_for_shape(m: int, n: int, k: int, dtype: torch.dtype, aic_num: int) -
         l0_tm=base_m,
         l0_tn=base_n,
         l0_tk=base_k,
+        dtype=dtype_name,
     )
 
 

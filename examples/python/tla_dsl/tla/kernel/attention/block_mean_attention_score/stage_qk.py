@@ -25,7 +25,7 @@ from catlass.types import TlaMutex
 from helpers import TilingParams
 
 
-TILING = TilingParams(l1_tm=224, l1_tn=256, l1_tk=256, l0_tm=224, l0_tn=256, l0_tk=64)
+TILING = TilingParams(l1_tm=224, l1_tn=256, l1_tk=256, l0_tm=224, l0_tn=256, l0_tk=64, dtype="bf16")
 M1 = TILING.l1_tm
 N1 = TILING.l1_tn
 K1 = TILING.l1_tk

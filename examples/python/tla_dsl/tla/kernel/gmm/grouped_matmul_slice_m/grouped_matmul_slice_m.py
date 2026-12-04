@@ -469,6 +469,7 @@ def run(args: argparse.Namespace) -> int:
     tiling = TilingParams(
         l1_tk=512 // dtype_size_bytes(args.dtype_a),
         l0_tk=128 // dtype_size_bytes(args.dtype_b),
+        dtype=args.dtype_a,
     )
     artifact = tla.compile(
         grouped_matmul_slice_m_kernel,

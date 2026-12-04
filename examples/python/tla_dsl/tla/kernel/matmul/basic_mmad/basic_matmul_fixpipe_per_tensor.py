@@ -481,7 +481,7 @@ def run(args: argparse.Namespace) -> int:
         a_tensor,
         b_tensor,
         c_tensor,
-        TilingParams(),  # default tiling: L1: (256, 256, 128); L0: (256, 256, 32)
+        TilingParams(dtype=args.dtype_ab),  # default tiling: L1: (256, 256, 128); L0: (256, 256, 32)
         acc_is_int,
         bool(args.relu_enable),
         args.quant_scale,

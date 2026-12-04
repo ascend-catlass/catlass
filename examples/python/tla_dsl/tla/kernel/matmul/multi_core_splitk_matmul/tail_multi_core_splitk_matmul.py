@@ -683,7 +683,7 @@ def run(args: argparse.Namespace) -> int:
     dtype_c = dtypes[args.dtype_c]
 
     # Pre define params in need
-    _tiling_params = TilingParams()
+    _tiling_params = TilingParams(dtype=args.dtype_a)
     _swizzle_params = SwizzleParams(
         SWIZZLE_DIRECTION=0 if args.m > args.n else 1,
         SWIZZLE_OFFSET=3,

@@ -656,7 +656,7 @@ def run(args: argparse.Namespace) -> int:
         b_tensor,
         d_tensor,
         wks_tensor,
-        TilingParams(),
+        TilingParams(dtype=args.dtype_a),
         SwizzleParams(
             SWIZZLE_DIRECTION=0 if int(args.m) > int(args.n) else 1,
             SWIZZLE_OFFSET=3,

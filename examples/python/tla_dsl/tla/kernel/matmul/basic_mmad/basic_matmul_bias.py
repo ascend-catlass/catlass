@@ -417,6 +417,7 @@ def run(args: argparse.Namespace) -> int:
             l0_tm=32 if is_hif8_route else 128,
             l0_tn=32 if is_hif8_route else 256,
             l0_tk=32,
+            dtype=args.dtype_a,
         ),
         is_int_route,
         options="--npu-arch 3510",

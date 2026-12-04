@@ -186,7 +186,7 @@ def run(args: argparse.Namespace) -> int:
         a_tensor,
         b_tensor,
         c_tensor,
-        TilingParams(),
+        TilingParams(dtype=args.dtype_a),
         options="--npu-arch 3510",
     )
     block_num = get_block_num(args.block_num, args.device, kind="cube")

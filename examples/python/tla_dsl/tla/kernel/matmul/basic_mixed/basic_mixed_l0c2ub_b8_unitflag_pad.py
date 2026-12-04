@@ -50,7 +50,7 @@ import catlass.tla as tla  # noqa: E402
 from catlass.params import CopyL0C2DstParams, L0C2UBMode, QuantMode  # noqa: E402
 
 # Single L1/L0 tile large enough for m_align/n_align ≤ 64.
-_TILE = TilingParams(l1_tm=64, l1_tn=64, l1_tk=64, l0_tm=64, l0_tn=64, l0_tk=64)
+_TILE = TilingParams(l1_tm=64, l1_tn=64, l1_tk=64, l0_tm=64, l0_tn=64, l0_tk=64, dtype="f32")
 _UNIT_ALIGN = 32
 
 
