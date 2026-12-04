@@ -11,7 +11,7 @@ nav_order: 10
 可选择下列两种快速准备方式，
 
 - [Conda 安装](conda.md)：使用仓库的 `environment.yml` 创建开发环境
-  - 需手动安装CANN和[构建 AscendNPU-IR](ascend_npu_ir.md)
+  - 需手动安装 CANN 和[构建 AscendNPU-IR](ascend_npu_ir.md)
 - [Docker 安装](docker.md)：使用 Docker 构建开发镜像
   - 包含完整开发依赖
 

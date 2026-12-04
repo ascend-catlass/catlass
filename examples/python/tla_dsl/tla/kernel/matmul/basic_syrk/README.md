@@ -1,6 +1,6 @@
 # Basic SYRK End-to-End Example
 
-This example uses CATLASS DSL to compute a symmetric matrix product on Ascend 950.
+This example uses CATLASS Python to compute a symmetric matrix product on Ascend 950.
 
 ## Functionality
 

@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：对 `[batch, m, n]` 的 `x` 沿 `axis` 求均值，`batch` 维不参与归约；基于 CATLASS DSL 实现的 AIV kernel，覆盖 `float32` / `float16` / `bfloat16`。
+- 算子功能：对 `[batch, m, n]` 的 `x` 沿 `axis` 求均值，`batch` 维不参与归约。
 - batch 一致性：每个输出元素只由单行（`axis = 2`）或单 `batch` 元素的同名列块（`axis = 1`）决定，且归约顺序固定，因此同一行数据在任意 `batch` 大小与 `batch` 划分下结果逐位一致，与 `batch` 无关。
 - 计算公式：
 
@@ -57,7 +57,7 @@ out = reduce_mean_batch_invariant.run(x, axis)
 
 ### Python API 调用示例
 
-准备好 CANN、PyTorch、torch_npu 与 catlass DSL 环境，导入样例模块后调用 `run`：
+准备好 CANN、PyTorch、torch_npu 与 CATLASS Python 环境，导入样例模块后调用 `run`：
 
 ```python
 import torch

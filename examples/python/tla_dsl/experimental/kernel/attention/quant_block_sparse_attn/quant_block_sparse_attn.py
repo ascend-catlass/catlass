@@ -12,7 +12,7 @@
 
 All production kernels, input-norm checks, layout adaptation, and dispatch
 live in this file. TLA implements each pipeline stage. The example requires
-CATLASS DSL, PyTorch, and torch_npu.
+CATLASS Python, PyTorch, and torch_npu.
 """
 
 import math

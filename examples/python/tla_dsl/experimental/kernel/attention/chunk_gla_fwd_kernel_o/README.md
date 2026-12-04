@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：计算 chunk 内门控线性注意力的输出，将门控 Q 与历史状态 h 的矩阵乘法、因果 A 与 V 的矩阵乘法及输出累加融合到一个 CATLASS DSL AIC/AIV mixed kernel 中。
+- 算子功能：计算 chunk 内门控线性注意力的输出，将门控 Q 与历史状态 h 的矩阵乘法、因果 A 与 V 的矩阵乘法及输出累加融合到一个 AIC/AIV mixed kernel 中。
 - 计算公式：对每个 chunk 和 head，数学表达式为：
 
   $$
@@ -83,7 +83,7 @@ python3 chunk_gla_fwd_kernel_o.py B T H D [deviceId] [选项]
 
 ### 执行示例
 
-先加载配套的 CANN、PyTorch、torch_npu 和 CATLASS DSL 环境。进入项目根目录，切换到样例目录并执行：
+先加载配套的 CANN、PyTorch、torch_npu 和 CATLASS Python 环境。进入项目根目录，切换到样例目录并执行：
 
 ```bash
 cd examples/python/tla_dsl/experimental/kernel/attention/chunk_gla_fwd_kernel_o

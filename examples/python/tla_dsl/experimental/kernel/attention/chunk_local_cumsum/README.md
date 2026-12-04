@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：对门控张量 `g` 执行 chunk 内局部前缀累加（cumsum），基于 CATLASS Python 实现的 AIV 算子。
+- 算子功能：对门控张量 `g` 执行 chunk 内局部前缀累加（cumsum）。
 - 计算公式：
 
   $$

@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：完成 `y = softmax(x @ wᵀ)`，即先做矩阵乘，再对每行做 softmax，输出 `[M, V]` 的 `bfloat16` 结果；基于 CATLASS DSL 实现的 AIC/AIV mixed kernel，入口为 `matmul_softmax` 模块的 `run` 函数。
+- 算子功能：完成 `y = softmax(x @ wᵀ)`，即先做矩阵乘，再对每行做 softmax，输出 `[M, V]` 的 `bfloat16` 结果。入口为 `matmul_softmax` 模块的 `run` 函数。
 - 计算公式：记矩阵乘结果为
 
   $$

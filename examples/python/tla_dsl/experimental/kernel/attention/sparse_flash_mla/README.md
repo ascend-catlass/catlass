@@ -135,7 +135,7 @@ out, lse = sparse_flash_mla.run(
 
 ## 使用示例
 
-准备好 CANN、PyTorch、torch_npu 与 catlass DSL 环境，导入样例模块后调用 `run`。下面的 TND
+准备好 CANN、PyTorch、torch_npu 与 CATLASS Python 环境，导入样例模块后调用 `run`。下面的 TND
 稠密示例（SWA 路由）在 950PR 上编译并执行：
 
 ```python

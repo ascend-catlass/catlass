@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：按行（per-token）做 LayerNorm，入口为 `layernorm` 模块的 `run` 函数，基于 CATLASS DSL 实现的单个纯 AIV kernel。行按连续 `TILE_ROWS` 行切成一个 tile，每个 AIV 块认领一段连续 tile（一个 tile 就是一次连续 MTE2 搬入 + 一次 MTE3 搬出），`BUFS` 个 tile 缓冲用 per-buffer mutex 串成「搬入 / 计算 / 搬出」三段流水，让 MTE2、VECTOR、MTE3 三个 pipe 互相重叠。
+- 算子功能：按行（per-token）做 LayerNorm，入口为 `layernorm` 模块的 `run` 函数。行按连续 `TILE_ROWS` 行切成一个 tile，每个 AIV 块认领一段连续 tile（一个 tile 就是一次连续 MTE2 搬入 + 一次 MTE3 搬出），`BUFS` 个 tile 缓冲用 per-buffer mutex 串成「搬入 / 计算 / 搬出」三段流水，让 MTE2、VECTOR、MTE3 三个 pipe 互相重叠。
 - 计算公式：对每一行 `r`（`eps = EPS`，仿射可选）：
 
   $$

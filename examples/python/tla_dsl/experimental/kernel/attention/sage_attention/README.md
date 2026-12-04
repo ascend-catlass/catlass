@@ -4,7 +4,7 @@
 
 - 算子功能：计算 causal 的 Sage 风格注意力，入口为 `sage_attention` 模块的 `run`
   函数。Q/K 使用 INT8 量化，PV 使用 E4M3FN FP8 量化，QK GEMM、FP32 online
-  softmax、P 的 FP8 量化与 PV GEMM 融合在一个 CATLASS DSL AIC/AIV mixed kernel
+  softmax、P 的 FP8 量化与 PV GEMM 融合在一个 AIC/AIV mixed kernel
   中，支持定长与变长 batch、GQA/MQA、HND/NHD 布局和可选的 base-2 LSE。
 - 计算公式：记 K 按 64 token 分块，query 按 128 行分块，`kh = h / (Hq / Hkv)`，
   `qb = r / 128`，`kb = t / 64`。对每个 query 行 `r`、head `h`：

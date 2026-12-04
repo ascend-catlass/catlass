@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：基于 CATLASS Python 的 Flash MLA（Multi-head Latent Attention）解码注意力，KV cache 仅保存单头 576 维 latent，支持两种分页 KV cache 物理布局、因果/非因果掩码以及变长（TND）输入；入口函数为 `flash_mla_with_kvcache`。
+- 算子功能：计算 Flash MLA（Multi-head Latent Attention）解码注意力，KV cache 仅保存单头 576 维 latent，支持两种分页 KV cache 物理布局、因果/非因果掩码以及变长（TND）输入；入口函数为 `flash_mla_with_kvcache`。
 - 计算公式：
 
   $$

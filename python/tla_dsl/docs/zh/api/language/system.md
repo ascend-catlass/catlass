@@ -232,9 +232,27 @@ with tla.vec.func(mode="simt", thread_block_dim=32):
 
 **源码：** [`catlass.core_api.arch_dcache_prefetch`](../../../../catlass/core_api.py)
 
+功能说明：
+
 在 Ascend 950 的标量 AIV 或 AIC 上，请求包含目标 GM 地址的一条数据缓存行。
-`address` 为带类型的 GM 指针，`byte_offset` 为有符号字节偏移，默认为 0，
-接受 Python 整数、`Int16` 或 `Int64`。调用者须确保最终地址有效。该提示不提供同步保证。分块视图提供底层指针。请在字节偏移中计入分块起点。
+
+函数原型：
+
+```python
+tla.arch.dcache_prefetch(address: Pointer, byte_offset: int | Int16 | Int64 = 0) -> None
+```
+
+参数说明：
+
+- `address`：带类型的 GM 指针。
+- `byte_offset`：有符号字节偏移，默认为 0，接受 Python 整数、`Int16` 或 `Int64`。
+
+约束说明：
+
+- 调用者须确保最终地址有效。该提示不提供同步保证。
+- 分块视图提供底层指针。请在字节偏移中计入分块起点。
+
+调用示例：
 
 ```python
 with tla.vector():
@@ -1969,11 +1987,29 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
 
 ### `tla.arch.get_system_cycle`
 
+**源码：** [`catlass.core_api.arch_get_system_cycle`](../../../../catlass/core_api.py)
+
+功能说明：
+
 读取当前核的系统周期计数器，返回保留 64 位位模式的 `Int64`。
+
+函数原型：
+
+```python
+tla.arch.get_system_cycle() -> Int64
+```
+
+参数说明：
+
+- 无。
+
+约束说明：
 
 - 仅可在 Kernel 的标量 `tla.cube()` 或 `tla.vector()` 区域中调用。
 - 读取不会插入同步。比较同一个物理核的两次读取时，差值按 2 的 64 次方取模。
 - 差值单位为目标设备的系统计数器刻度。
+
+调用示例：
 
 ```python
 with tla.vector():

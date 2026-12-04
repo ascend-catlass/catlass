@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：对 `x @ wᵀ` 的 fp32 累加结果直接做逐行 epilogue（减去行标量、`exp`、乘以行标量），在同一个 kernel 内把结果窄化为 `bfloat16` 写回 GM，不落 fp32 中间结果；基于 CATLASS Python 实现的 Cube/Vector mixed kernel，单 `@tla.kernel`、单次 launch，入口为 `matmul_exp_scale_ub` 模块的 `run` 函数。
+- 算子功能：对 `x @ wᵀ` 的 fp32 累加结果直接做逐行 epilogue（减去行标量、`exp`、乘以行标量），在同一个 kernel 内把结果窄化为 `bfloat16` 写回 GM，不落 fp32 中间结果。单 `@tla.kernel`、单次 launch，入口为 `matmul_exp_scale_ub` 模块的 `run` 函数。
 - 计算公式：
 
   $$

@@ -239,5 +239,7 @@ Example:
 ```python
 with tla.vec.func(mode="simd"):
     bits = x.bitcast(tla.Int32)
-    exponent = tla.shift_right(bits, 23, mask=m)
+    exponent = tla.bitwise_and(
+        tla.shift_right(bits, 23, mask=m), tla.full(0xFF, tla.Int32)
+    )
 ```

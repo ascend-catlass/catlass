@@ -118,12 +118,22 @@ with tla.vector():
 `KernelScale` 指标采集。降低为原生序列：`PIPE_ALL` 屏障、设置 CTRL 位 0、
 `PIPE_ALL` 屏障。
 
+函数原型：
+
 ```python
 tla.prof_start() -> None
 ```
 
-无参数。每个 kernel 特化仅使用一对 start/end。调用方负责位置、执行次数和
+参数说明：
+
+- 无。
+
+约束说明：
+
+每个 kernel 特化仅使用一对 start/end。调用方负责位置、执行次数和
 同步；不提供计时保证。
+
+调用示例：
 
 ```python
 with tla.cube():
@@ -136,15 +146,27 @@ with tla.cube():
 
 **源码：** [`catlass.core_api.prof_end`](../../../../catlass/core_api.py)
 
+功能说明：
+
 结束 `tla.prof_start()` 开启的区间。降低为原生序列：`PIPE_ALL` 屏障、清除
 CTRL 位 0、`PIPE_ALL` 屏障。
+
+函数原型：
 
 ```python
 tla.prof_end() -> None
 ```
 
-无参数。构建 IR 时要求存在尚未结束的 start，但不证明动态配对。错误的位置可能
+参数说明：
+
+- 无。
+
+约束说明：
+
+构建 IR 时要求存在尚未结束的 start，但不证明动态配对。错误的位置可能
 导致编译失败或 kernel 挂起。
+
+调用示例：
 
 ```python
 with tla.cube():
@@ -157,8 +179,12 @@ with tla.cube():
 
 **源码：** [`catlass.core_api.prof_scope`](../../../../catlass/core_api.py)
 
+功能说明：
+
 在代码块前后发出相同的 start/end 对，不移动或扩大区间。仅添加原生性能采集
 屏障；这些屏障会改变重叠关系，不保证得到隔离的计时。
+
+函数原型：
 
 ```python
 tla.prof_scope() -> _ProfScope
@@ -168,6 +194,8 @@ tla.prof_scope() -> _ProfScope
 配对，但不证明执行次数和同步。在 Ascend 950 上验证的 Vector 位置是在标量调用方中包围
 完整的 `tla.vec.func` 调用；不支持的位置可能编译失败。不承诺支持 SIMT、多个
 区间或嵌套区间。
+
+调用示例：
 
 ```python
 with tla.vector():

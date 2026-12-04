@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：基于CATLASS Python的推理 FlashAttention（chunk-prefill 底对齐语义），支持 causal掩码与全可见两种模式、GQA、`BSND/TND` 输入布局与 PagedAttention。
+- 算子功能：执行 FlashAttention 推理（chunk-prefill 底对齐语义），支持 causal掩码与全可见两种模式、GQA、`BSND/TND` 输入布局与 PagedAttention。
 - 计算公式：
 
   $$

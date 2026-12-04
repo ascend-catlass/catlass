@@ -326,7 +326,7 @@ Host在生成数据和分配设备Tensor之前检查tile长度及UB占用，UB�
 
 ### 环境准备
 
-先按照快速开始完成CATLASS DSL安装和环境配置，运行环境需要可用的Ascend 950系列NPU、配套CANN、PyTorch、`torch_npu`及NumPy
+先按照[快速开始](../../../../../python/tla_dsl/docs/zh/quick_start.md)完成CATLASS Python安装和环境配置，运行环境需要可用的Ascend 950系列NPU、配套CANN、PyTorch、`torch_npu`及NumPy
 
 当前`host.py`使用`--npu-arch 3510`编译，四个版本均为纯Vector核样例，仅支持FP32
 
@@ -382,9 +382,7 @@ output/
 └── output.bin        # NPU计算结果
 ```
 
-Host固定NumPy随机种子为0，生成取值范围为`[1, 100)`的输入，将输出Tensor初始化为`-7.0`，编译并启动所选kernel后同步设备，再保存和校验结果
-
-已完成的上板验证覆盖默认FP32矩阵规模`8192*8192`及设备全部Vector核，不包含200个精度用例、20个内存检测用例以及特殊值和确定性专项检测
+Host固定NumPy随机种子为0，生成取值范围为`[1, 100)`的输入，将输出Tensor初始化为`-7.0`，编译并启动所选kernel后同步设备，再保存和校验结果。
 
 以下为输出格式示意：
 

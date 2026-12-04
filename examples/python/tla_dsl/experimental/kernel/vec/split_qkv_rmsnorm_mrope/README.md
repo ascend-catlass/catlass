@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：把打包的 QKV 按 head 拆分，对 Q、K 执行 RMSNorm 与多模态旋转位置编码（MRoPE），原样复制 V 和可选 gate；入口为 `split_qkv_rmsnorm_mrope` 模块的 `run` 函数，基于 CATLASS DSL 实现的 AIV kernel。
+- 算子功能：把打包的 QKV 按 head 拆分，对 Q、K 执行 RMSNorm 与多模态旋转位置编码（MRoPE），原样复制 V 和可选 gate；入口为 `split_qkv_rmsnorm_mrope` 模块的 `run` 函数。
 - 计算公式：对每个 Q 或 K head，先做 RMSNorm 加权
 
   $$

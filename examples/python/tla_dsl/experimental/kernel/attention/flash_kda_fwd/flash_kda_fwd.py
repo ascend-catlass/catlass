@@ -6432,7 +6432,7 @@ class PersistentMetadataKernel:
 # Host side: parameter checks, ABI4 integer scheduling, allocation and launch.
 # =============================================================================
 
-# Ascend 950 native CATLASS DSL Flash KDA forward host interface.
+# Ascend 950 native CATLASS Python Flash KDA forward host interface.
 #
 # Input validation, ABI4 integer scheduling and forward launch live here.
 # See README.md. Device arithmetic lives in the section above.

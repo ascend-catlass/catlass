@@ -3,7 +3,7 @@
 ## 功能说明
 
 - 算子功能：将按 M 轴分组的 MX 量化矩阵乘（Grouped Matmul，slice-M）、SwiGLU 激活与
-  Dynamic MX 量化融合为一个 CATLASS Python AIC/AIV mixed kernel。Cube 侧对每个分组完成
+  Dynamic MX 量化融合为一个 AIC/AIV mixed kernel。Cube 侧对每个分组完成
   MXFP8 / MXFP4 矩阵乘与 FP32 累加（激活半与门控半共享 A 操作数），Vector 侧直接对 FP32
   累加结果做 SwiGLU、BF16 舍入与 32 元素分组的 Dynamic MX 量化，激活中间结果不落 GM。
 - 计算公式：记 $A$ 按 `group_list` 分组的第 $g$ 段为 $A_g$，$s^{A}$、$s^{B}$ 为每 32 元素一个的
@@ -60,7 +60,7 @@ E8M0 缩放因子使用 `torch.float8_e8m0fnu`。
 
 ## 使用示例
 
-准备好 CANN、PyTorch、torch_npu 与 catlass DSL 环境。样例模块 `gmm_swiglu_mx_quant`
+准备好 CANN、PyTorch、torch_npu 与 CATLASS Python 环境。样例模块 `gmm_swiglu_mx_quant`
 位于 `examples/python/tla_dsl/experimental/kernel/matmul/` 下，不是可安装的顶层包，需先把该
 目录加入 `PYTHONPATH`。以下命令在 CATLASS 仓库根目录执行，脚本根据 shape 与输入输出格式
 编译 kernel、执行 NPU 计算并返回激活量化结果及其缩放因子：

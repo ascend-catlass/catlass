@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：按行（per-token）做 RMSNorm，入口为 `rmsnorm` 模块的 `run` 函数，基于 CATLASS DSL 实现的单个纯 AIV kernel。tile 切分、`BUFS` 三段流水（MTE2 / VECTOR / MTE3）与 mutex 同步方式与 `vec/layernorm` 完全一致，区别仅是统计量不减均值，只有「平方和」与「缩放」两趟。
+- 算子功能：按行（per-token）做 RMSNorm，入口为 `rmsnorm` 模块的 `run` 函数。tile 切分、`BUFS` 三段流水（MTE2 / VECTOR / MTE3）与 mutex 同步方式与 `vec/layernorm` 完全一致，区别仅是统计量不减均值，只有「平方和」与「缩放」两趟。
 - 计算公式：对每一行 `r`（`eps = EPS`，仿射可选）：
 
   $$

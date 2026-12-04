@@ -4,7 +4,7 @@
 
 - 算子功能：计算推理阶段的 FP8 全量化分页 GQA 注意力，入口为
   `flash_attn_fp8_fullquant` 模块的 `run` 函数。QK、online softmax、P 量化与 PV
-  融合在同一个 CATLASS DSL AIC/AIV mixed kernel 内完成，支持 causal 开关、变长
+  融合在同一个 AIC/AIV mixed kernel 内完成，支持 causal 开关、变长
   batch、GQA/MQA、128 行分页 cache 和可调 P 量化幅度。
 - 计算公式：记逻辑 KV token 为 `t`，物理页为 `phys(t) = block_table[b, t / 128]`，
   页内偏移为 `off(t) = t mod 128`，KV head 为 `kh = h / (Hq / Hkv)`。对每个 query

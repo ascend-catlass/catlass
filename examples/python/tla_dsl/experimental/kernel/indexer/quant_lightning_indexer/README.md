@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：quant_lightning_indexer 是稀疏注意力的索引器。对每个 query token，先在分页的 MXFP4 压缩 KV 上计算 32 个 query head 的 `q·k` 分数，按 head 做 ReLU 加权 BF16 归约得到每个 key 的 indexer 分数；再在可见 key 范围内取 Top-K，输出 key 下标与分数。本目录是 CATLASS DSL 实现，两个 kernel 定义在同一个文件 `quant_lightning_indexer.py` 中：S1 打分（AIC/AIV mixed kernel）与 S2 Top-K（单个融合 AIV kernel）。S2 的 key 构建、两级阈值、计数与发射四段在同一个 kernel 内以 3 次 `tla_sync_all()` 分隔，不再拆成多个 kernel。
+- 算子功能：quant_lightning_indexer 是稀疏注意力的索引器。对每个 query token，先在分页的 MXFP4 压缩 KV 上计算 32 个 query head 的 `q·k` 分数，按 head 做 ReLU 加权 BF16 归约得到每个 key 的 indexer 分数；再在可见 key 范围内取 Top-K，输出 key 下标与分数。两个 kernel 定义在同一个文件 `quant_lightning_indexer.py` 中：S1 打分（AIC/AIV mixed kernel）与 S2 Top-K（单个融合 AIV kernel）。S2 的 key 构建、两级阈值、计数与发射四段在同一个 kernel 内以 3 次 `tla_sync_all()` 分隔，不再拆成多个 kernel。
 - 计算公式：记第 `r` 个 query 行属于 batch `b(r)`，行内序号为 `l(r)`，query/key 长度为 `lq_b`、`lk_b`，压缩比 `CR = cmp_ratio`，页大小 `P = page_size`。
 
   MXFP4（E2M1）解码：每个 uint8 打包 2 个 4 bit code，低半字节在前；E8M0 scale 每 32 个逻辑特征共用一个字节。
@@ -130,7 +130,7 @@ qli_topk(
 
 ## 使用示例
 
-本目录只包含 kernel 定义，没有内置的命令行样例；调用方需自行准备输入、workspace 并编译执行。准备好 CANN、PyTorch、torch_npu 与 catlass DSL 环境后，可按下面的方式调用：
+本目录只包含 kernel 定义，没有内置的命令行样例；调用方需自行准备输入、workspace 并编译执行。准备好 CANN、PyTorch、torch_npu 与 CATLASS Python 环境后，可按下面的方式调用：
 
 ```python
 import torch

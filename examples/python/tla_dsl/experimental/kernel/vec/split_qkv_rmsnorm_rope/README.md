@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：对已融合的 QKV 输入按 `[q_hidden_size, kv_hidden_size, kv_hidden_size]` 切分为 Q、K、V；对 Q、K 逐 head 做 RMSNorm、乘 head 权重（可选加 bias），再对每 head 前 `rope_dim` 维做 NeoX 风格 RoPE；V 直接拷出。入口为 `split_qkv_rmsnorm_rope` 模块的 `split_qkv_rmsnorm_rope` 函数，基于 CATLASS DSL 实现的单个纯 AIV kernel。
+- 算子功能：对已融合的 QKV 输入按 `[q_hidden_size, kv_hidden_size, kv_hidden_size]` 切分为 Q、K、V；对 Q、K 逐 head 做 RMSNorm、乘 head 权重（可选加 bias），再对每 head 前 `rope_dim` 维做 NeoX 风格 RoPE；V 直接拷出。入口为 `split_qkv_rmsnorm_rope` 模块的 `split_qkv_rmsnorm_rope` 函数。
 - 计算公式：
 
   $$

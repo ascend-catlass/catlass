@@ -35,6 +35,7 @@ $$
 ├── basic_mixed_mutex.py
 ├── basic_mixed_store_zN.py
 ├── basic_mixed_store_zNUnAlign.py
+├── basic_mixed_sync_all.py
 ├── basic_mixed_ub2l1.py
 └── README.md
 ```
@@ -45,10 +46,11 @@ $$
 | ----------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
 | [**`basic_mixed.py`**](basic_mixed.py)                                 | 基础 CV 融合示例，CUBE 单元矩阵乘计算完成后经`L0C`→`UB` 通路搬移到 UB，AIV 上执行逐元素加法，是其他变体的基准版本。 |
 | [**`basic_mixed_mutex.py`**](basic_mixed_mutex.py)                     | 使用`Mutex` 原语实现流水同步的 CV 融合示例。                                                                           |
+| [**`basic_mixed_sync_all.py`**](basic_mixed_sync_all.py) | 使用 `tla.sync_all()` 同步 AIC 和 AIV。AIC 将矩阵乘结果写入 GM 工作区，AIV 在同步后经 UB 搬到输出。 |
 | [**`basic_mixed_fixpipe_nz2dn.py`**](basic_mixed_fixpipe_nz2dn.py)     | 使用`L0C`→`UB` 通路定向搬运到 AIV0 上进行计算。                                                                     |
 | [**`basic_mixed_fixpipe_per_tensor.py`**](basic_mixed_fixpipe_per_tensor.py) | `L0C`→`UB` 通路上启用 FIXPIPE 的 per-tensor 量化，整块 tile 共用一个标量 scale，按块编号奇偶分派 AIV。 |
 | [**`basic_mixed_l0c2ub_b8_unitflag_pad.py`**](basic_mixed_l0c2ub_b8_unitflag_pad.py) | 演示 `unit_flag` + UB `i8`/`u8` 时如何把写出轴（Col→M / Row→N）上对齐到 32，避免 Fixpipe/mmad 分形计数不一致卡死。 |
-| [**`basic_mixed_fixpipe_per_channel.py`**](basic_mixed_fixpipe_per_channel.py) | 同上，但每个输出通道一个 scale，dequant tensor 按块由 GM 搬入 L1。 |
+| [**`basic_mixed_fixpipe_per_channel.py`**](basic_mixed_fixpipe_per_channel.py) | `L0C`→`UB` 通路上启用 FIXPIPE 的 per-channel 量化，每个输出通道一个 scale，dequant tensor 按块由 GM 搬入 L1。 |
 | [**`basic_mixed_ub2l1.py`**](basic_mixed_ub2l1.py)                     | 启用`UB`→`L1` 通路的 CV 融合示例，AIV 将矩阵 A 从 GM 经 UB 搬运到 L1，不改动数据排布。                              |
 | [**`basic_mixed_store_zN.py`**](basic_mixed_store_zN.py)               | 启用`UB`→`L1` 通路的 CV 融合示例，AIV 将矩阵 A 转为 `zN` 排布后再写入 L1。                                        |
 | [**`basic_mixed_store_zNUnAlign.py`**](basic_mixed_store_zNUnAlign.py) | 同上，但使用`zNUnAlign` 排布，M 轴不对齐到分形大小。                                                                   |
@@ -61,6 +63,7 @@ $$
 | --- | --- | --- | --- |
 | `basic_mixed.py` | `M = 32` | `N = 32` | `1 <= K <= 32` |
 | `basic_mixed_mutex.py` | `M = 32` | `N = 32` | `1 <= K <= 32` |
+| `basic_mixed_sync_all.py` | `M = 32` | `N = 32` | `K = 32` |
 | `basic_mixed_fixpipe_nz2dn.py` | `M = 60` | `N = 100` | `1 <= K <= 64` |
 | `basic_mixed_store_zN.py` | `2 <= M <= 64`，且M为偶数 | `1 <= N <= 64` | `1 <= K <= 256` |
 | `basic_mixed_store_zNUnAlign.py` | `2 <= M <= 64`，且M为偶数 | `1 <= N <= 64` | `1 <= K <= 256` |
@@ -74,7 +77,7 @@ $$
 - 两个store示例通过两个AIV子块各处理`M // 2`行，奇数M会漏行；kernel只处理一个`64*64*256`的tile。M无需是16的倍数。
 - 两个量化示例遍历M/N网格，K不切分。per-tensor的单字节输出还要求：RowMajor输出时`N % 32 == 0`，ColumnMajor输出时`M % 32 == 0`。
 - b8 pad示例在ColumnMajor输出时将M补齐到32的倍数，在RowMajor输出时将N补齐到32的倍数；补齐后的cube frame须落入`64*64`的L0 tile。
-- `basic_mixed.py`、`basic_mixed_mutex.py`和`basic_mixed_fixpipe_nz2dn.py`使用`f32`。UB→L1及两个store示例的类型选择见各脚本的`--dtype`；量化输出类型由各脚本的`--dtype-ab`、`--dtype-c`组合决定。
+- `basic_mixed.py`、`basic_mixed_mutex.py`、`basic_mixed_sync_all.py`和`basic_mixed_fixpipe_nz2dn.py`使用`f32`。UB→L1及两个store示例的类型选择见各脚本的`--dtype`；量化输出类型由各脚本的`--dtype-ab`、`--dtype-c`组合决定。
 - 尺寸校验发生在设备初始化和张量分配之前；数据类型、布局和精度仍须满足对应通路的要求，shape校验不代表所有组合均已经过验证。
 
 ### ub2l1的分形存储与容量限制
@@ -136,6 +139,9 @@ python examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed_fixpipe
 
 # 使用 Mutex 同步
 python examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed_mutex.py
+
+# 使用 tla.sync_all() 同步
+python examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed_sync_all.py
 
 # 启用 UB -> L1 通路
 python examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed_ub2l1.py

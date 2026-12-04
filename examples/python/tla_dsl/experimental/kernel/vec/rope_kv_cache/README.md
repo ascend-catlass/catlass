@@ -4,9 +4,6 @@
 
 - 算子功能：对 Q 施加 NeoX 旋转位置编码（RoPE），同时把当前 token 的 K/V 按
   `slot_mapping` 追加写入分页 KV cache，入口为 `rope_kv_cache` 模块的 `run` 函数。
-  基于 CATLASS DSL 的纯 AIV kernel：MTE2 批量搬入 → UB 内 SIMD 旋转 → MTE3 批量
-  写回 Q、逐 token 散播 K/V。`head_dim % 16 != 0` 时 token 行不足 32 Byte DMA
-  粒度，自动回退标量 SIMT 路径。
 - 计算公式：对 token `t`，记 `hd = head_dim / 2`，`slot = slot_mapping[t]`，对每个 Q head
   的 `d < hd`：
 

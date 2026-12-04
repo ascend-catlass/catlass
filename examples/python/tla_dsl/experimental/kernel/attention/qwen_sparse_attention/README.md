@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：计算带分页 KV cache、逐行稀疏选择的 GQA 注意力前向，将 QK、掩码在线 softmax 与 PV 融合到一个 CATLASS DSL AIC/AIV mixed kernel 中。
+- 算子功能：计算带分页 KV cache、逐行稀疏选择的 GQA 注意力前向，将 QK、掩码在线 softmax 与 PV 融合到一个 AIC/AIV mixed kernel 中。
 - 计算公式：对每个 query row `r`，按 `logical_indices` 选出有效逻辑 token 集合，再经 `token_to_req` 与 `block_table` 映射到分页 cache 的物理位置：
 
   $$
@@ -53,7 +53,7 @@ output = qwen_sparse_attention.run(
 
 ## 使用示例
 
-准备好 CANN、PyTorch、torch_npu 与 catlass DSL 环境，导入样例模块后调用 `run`。脚本根据输入编译 kernel、执行 NPU 计算并返回同 shape 的输出：
+准备好 CANN、PyTorch、torch_npu 与 CATLASS Python 环境，导入样例模块后调用 `run`。脚本根据输入编译 kernel、执行 NPU 计算并返回同 shape 的输出：
 
 ```python
 import torch

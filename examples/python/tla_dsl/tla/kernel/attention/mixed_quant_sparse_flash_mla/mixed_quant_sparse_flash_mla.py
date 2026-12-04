@@ -4,7 +4,7 @@
 # the terms and conditions of CANN Open Software License Agreement Version 2.0.
 # ---------------------------------------------------------------------------
 
-"""Mixed-quantized sparse flash MLA for CATLASS DSL."""
+"""Mixed-quantized sparse flash MLA for CATLASS Python."""
 
 from __future__ import annotations
 import ast

@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：计算稀疏注意力的索引表。先在分页压缩 KV 上完成 `q·k` 打分，再在每行可见压缩块内做 top-k 选择，最后把选中的压缩块展开成原始 token 下标序列写回 GM；入口为 `qsa_indexer` 模块的 `qsa_indexer` kernel，基于 CATLASS DSL 实现的 AIC/AIV mixed kernel。`run_topk=False` 时跳过打分与 top-k，直接输出全可见 token 下标。
+- 算子功能：计算稀疏注意力的索引表。先在分页压缩 KV 上完成 `q·k` 打分，再在每行可见压缩块内做 top-k 选择，最后把选中的压缩块展开成原始 token 下标序列写回 GM；入口为 `qsa_indexer` 模块的 `qsa_indexer` kernel。`run_topk=False` 时跳过打分与 top-k，直接输出全可见 token 下标。
 - 计算公式：记第 `i` 个 query token 的位置为 `p_i`，压缩块大小 `CR = compress_ratio`，页大小 `P = page_size`，保留块数 `K = topk_limit`。压缩块 `b` 对应物理页 `block_table[0, b / P]` 的第 `b % P` 个槽位，取 `compressed_k` 的第 0 个 KV head：
 
   $$

@@ -56,7 +56,7 @@ Some common parameters are listed below. See also the [msprof op command referen
 * ⚠ Notes
   * By default, the tool reads the performance data of the first operator in the execution sequence. When using an official example for standalone measurement, the target result is usually obtained directly; but when integrating into another complex project, even if only one operator's case is run, the underlying layer may also be accompanied by other initialization or preceding operators from the framework (such as PyTorch).
 
-    To avoid failing to read the target operator's result, it is strongly recommended to specify the operator name precisely with --kernel-name during performance analysis. For operators developed with CATLASS Python (such as Catlass / TLA), the corresponding operator name is the function name decorated with the @tla.kernel decorator in the Python code (for example, in the basic_mixed.py script, the corresponding parameter should be configured as --kernel-name=basic_mixed).
+    To avoid failing to read the target operator's result, it is strongly recommended to specify the operator name precisely with --kernel-name during performance analysis. For operators developed with CATLASS Python, the corresponding operator name is the function name decorated with the @tla.kernel decorator in the Python code (for example, in the basic_mixed.py script, the corresponding parameter should be configured as --kernel-name=basic_mixed).
   * You can set the environment variable `ASCEND_RT_VISIBLE_DEVICES` to specify the Device Id for onboard measurement.
 
 ### Performance Data Description
@@ -123,7 +123,7 @@ msprof op simulator --soc-version=Ascendxxxyy --core-id=0 --kernel-name=basic_mi
 * ⚠ Notes
   * **Simplified command structure**: in the current version, it is recommended to append the script to execute and its parameters directly at the very end of the complete msprof command, without wrapping them with the --application parameter.
 
-     *Note: This is because the current low-level parsing behavior of msprof has been fully optimized into a "native pass-through" mechanism: after parsing its own configured options (options), the tool automatically treats all remaining strings as the user's target program and its attached parameters. This is not only more intuitive when typing in the terminal but also fundamentally avoids the risk of cumbersome character escaping.*
+     *Note: This is because the current low-level parsing behavior of msprof has been fully optimized into a "native pass-through" mechanism: after parsing its own configured options, the tool automatically treats all remaining strings as the user's target program and its attached parameters. This is not only more intuitive when typing in the terminal but also fundamentally avoids the risk of cumbersome character escaping.*
 
   * **Performance optimization notes**: when writing the Python verification script for an operator, be sure to explicitly specify that the Golden truth computation before the Kernel run and the Error comparison logic after the run are executed on the CPU side (for example, declare device="cpu" when using PyTorch).
 

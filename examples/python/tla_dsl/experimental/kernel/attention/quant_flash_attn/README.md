@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：计算投机解码草稿阶段的固定窗口 Q8KV8 注意力前向，将分页 KV cache 寻址、QK、在线 softmax 与 PV 融合到一个 CATLASS DSL AIC/AIV mixed kernel 中。
+- 算子功能：计算投机解码草稿阶段的固定窗口 Q8KV8 注意力前向，将分页 KV cache 寻址、QK、在线 softmax 与 PV 融合到一个 AIC/AIV mixed kernel 中。
 - 计算公式：所有草稿 query 行共用一个绝对窗口 `[max(prefix - window + 1, 0), prefix + right)`，窗口内非因果。记 `t` 为逻辑 KV token，`phys(t) = block_table[t / page_size]`、`off(t) = t mod page_size`，对每个 query 行 `r`、head `h`：
 
   $$

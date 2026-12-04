@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：MoE 的 gate（softmax top-k 路由）与 combine（按路由权重加权专家输出）融合为**单个 kernel**，一次 launch 完成，入口为 `moe_route` 模块的 `run` 函数，基于 CATLASS DSL 实现的单个纯 AIV kernel。一个 AIV 块认领一段连续 token，单个 token 的处理链是
+- 算子功能：MoE 的 gate（softmax top-k 路由）与 combine（按路由权重加权专家输出）融合为**单个 kernel**，一次 launch 完成，入口为 `moe_route` 模块的 `run` 函数。一个 AIV 块认领一段连续 token，单个 token 的处理链是
   `MTE2(logits) -> VECTOR(softmax + top-k) -> SCALAR(读回 id) -> MTE2(K 条专家整行) -> VECTOR(K 路乘加) -> MTE3(w / idx / y)`。
 - 计算公式：对每个 token `b`（`p` 为概率，`e[b, j]` 为第 `j` 大的专家 id）：
 

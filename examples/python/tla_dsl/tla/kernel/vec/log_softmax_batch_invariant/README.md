@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：对输入的最后一维逐行计算 `log_softmax`，并提供反向与 autograd 入口；基于 CATLASS Python 实现的 AIV kernel，覆盖 `float32` / `float16` / `bfloat16`。
+- 算子功能：对输入的最后一维逐行计算 `log_softmax`，并提供反向与 autograd 入口。
 - batch 一致性：每行由单核独立算完，行内归约顺序只由列宽决定（编译期固定），无跨核归约、无原子加，因此同一行结果与 batch 总行数和 batch 划分无关。
 - 计算公式：
 

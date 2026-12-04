@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：将 MX 量化矩阵乘（QuantBatchMatmulV3）、SwiGLU 激活与 Dynamic MX 量化融合为一个 CATLASS DSL AIC/AIV mixed kernel，入口为 `qbmm_swiglu_mxquant` 模块的 `run` 函数。Cube 侧完成 MXFP8 / MXFP4 矩阵乘与 FP32 累加，Vector 侧直接对 FP32 累加结果做 SwiGLU、BF16 舍入与 32 元素分组的 Dynamic MX 量化，激活中间结果不落 GM。
+- 算子功能：将 MX 量化矩阵乘（QuantBatchMatmulV3）、SwiGLU 激活与 Dynamic MX 量化融合为一个 AIC/AIV mixed kernel，入口为 `qbmm_swiglu_mxquant` 模块的 `run` 函数。Cube 侧完成 MXFP8 / MXFP4 矩阵乘与 FP32 累加，Vector 侧直接对 FP32 累加结果做 SwiGLU、BF16 舍入与 32 元素分组的 Dynamic MX 量化，激活中间结果不落 GM。
 - 计算公式：记 $A$ 为 `[M, K]`、$B$ 为 `[K, N]`，$s^{A}$、$s^{B}$ 为对应的 E8M0 分块缩放因子（每 32 个元素一个）：
 
   $$

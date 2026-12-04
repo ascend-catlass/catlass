@@ -3,7 +3,7 @@
 ## 功能说明
 
 - 算子功能：对 `[M, N]` 的 FP32 logits 逐行计算数值稳定的 softmax，支持乘性缩放和
-  可选加性 mask/bias；基于 CATLASS Python 实现纯 AIV 单 kernel，入口为
+  可选加性 mask/bias。入口为
   `masked_softmax` 模块的 `run` 函数。
 - 计算公式：
 

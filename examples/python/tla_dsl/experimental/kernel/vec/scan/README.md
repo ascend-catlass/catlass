@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：按行（per-row）沿最后一维做包含式前缀和（inclusive scan），入口为 `scan` 模块的 `run` 函数，基于 CATLASS DSL 实现的单个纯 AIV kernel。可选的分段模式用 `head` 掩码在指定位置清零累加器，等价于 `torch.cumsum` 的分段版本。
+- 算子功能：按行（per-row）沿最后一维做包含式前缀和（inclusive scan），入口为 `scan` 模块的 `run` 函数。可选的分段模式用 `head` 掩码在指定位置清零累加器，等价于 `torch.cumsum` 的分段版本。
 - 计算公式：对每一行 `r`：
 
   $$

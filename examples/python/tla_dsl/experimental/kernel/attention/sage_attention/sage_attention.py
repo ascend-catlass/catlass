@@ -10,11 +10,11 @@
 
 """Sage-style causal attention for Ascend 950: INT8 QK, FP8 PV.
 
-One CATLASS DSL AIC/AIV mixed kernel fuses QK GEMM, online softmax in
+One CATLASS Python AIC/AIV mixed kernel fuses QK GEMM, online softmax in
 FP32, E4M3FN P quantization and PV GEMM. Q/K are pre-quantized INT8 with
 per-128 query and per-64 key scales; V is pre-quantized E4M3FN with a
 per-channel scale. TLA implements each pipeline stage, including
-register-level SIMD. The example requires CATLASS DSL, PyTorch,
+register-level SIMD. The example requires CATLASS Python, PyTorch,
 and torch_npu.
 """
 

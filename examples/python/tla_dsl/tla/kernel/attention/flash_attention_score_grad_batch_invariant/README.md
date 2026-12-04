@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：基于 CATLASS Python（`catlass.tla`）实现的 Ascend 950DT Flash Attention 反向算子
+- 算子功能：在 Ascend 950DT 上执行 Flash Attention 反向计算
   （单次 launch）。给定前向张量、上游梯度与前向统计量，返回 dQ、dK、dV；输出与 batch 划分
   方式无关（batch invariant）。
 - 计算公式：设 `S = scale_value · (QKᵀ)`，`P = exp(S − softmax_max) / softmax_sum`，

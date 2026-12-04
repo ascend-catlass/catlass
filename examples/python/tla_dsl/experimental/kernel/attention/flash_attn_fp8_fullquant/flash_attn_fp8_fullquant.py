@@ -8,7 +8,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-"""Device-side CATLASS DSL kernels for ``flash_attn_fp8_fullquant``.
+"""Device-side CATLASS Python kernels for ``flash_attn_fp8_fullquant``.
 
 This file is the canonical Device-side source.  ``build_solution.py`` bundles
 it together with the Host-side module into the runnable single-file solution

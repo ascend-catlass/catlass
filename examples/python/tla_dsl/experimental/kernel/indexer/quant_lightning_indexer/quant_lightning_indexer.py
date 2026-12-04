@@ -1,4 +1,4 @@
-"""quant_lightning_indexer on CATLASS DSL (catlass.tla), Ascend 950.
+"""quant_lightning_indexer on CATLASS Python (catlass.tla), Ascend 950.
 
 Two kernels, launched in order:
 

@@ -23,7 +23,7 @@ python -c "import catlass"
 
 > 在 `/path/to/catlass/python/tla_dsl` 目录下执行 `import catlass` 时，Python 默认优先从当前目录导入，命中的是源码树中的 `catlass`，而非上一步安装的 wheel。源码树中的 `catlass` 仅包含 Python 部分源码，缺少对应的 Python 二进制扩展，因此运行示例需切换到其他工作目录。
 
-如需体验最新特性，也可参考[开发者指南](dsl_development/index.md)完成环境配置与源码构建，自行编译 wheel 包。
+如需体验最新特性，也可参考[框架开发指南](dsl_development/index.md)完成环境配置与源码构建，自行编译 wheel 包。
 
 在全新的 CANN 版本与 CATLASS Python 版本环境下，首次 `import catlass` 会自动编译数据搬运等 BC 模板并缓存结果；已编译过的版本组合直接复用编译结果，无需手动编译。多卡拉起算子时各进程共用同一份编译结果，不会重复编译。
 

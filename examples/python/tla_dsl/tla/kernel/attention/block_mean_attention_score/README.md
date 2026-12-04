@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-基于 CATLASS Python，计算有效 token 的注意力概率，并输出每对 16-token Query/Key 块的平均概率。Q、K 使用相同的有效长度：每个块的前 `counts[b]` 个 token 有效，其余位置不参与计算。
+计算有效 token 的注意力概率，并输出每对 16-token Query/Key 块的平均概率。Q、K 使用相同的有效长度：每个块的前 `counts[b]` 个 token 有效，其余位置不参与计算。
 
 令 `R = S // 16`，`I_b` 为第 `b` 个块中的有效 token 索引，则：
 

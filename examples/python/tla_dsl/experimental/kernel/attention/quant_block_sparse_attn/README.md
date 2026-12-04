@@ -78,7 +78,7 @@ scale 末维的 2 对应同一 64 元素范围内的两个 group32。TND 的 V s
 
 ## 约束说明
 
-- 依赖 CATLASS DSL、PyTorch 和 torch\_npu，目标设备为 Ascend 950，编译架构固定为 `3510`。
+- 依赖 CATLASS Python、PyTorch 和 torch\_npu，目标设备为 Ascend 950，编译架构固定为 `3510`。
 - Q/K/V 必须为 `torch.float8_e4m3fn`，scale 必须为 `torch.uint8` 或 `torch.float8_e8m0fnu`，所有输入 Tensor 位于同一 NPU。完整长度 BNSD 主路径要求 Q/K/V、scale 和索引连续。
 - D 仅支持 64/128，B、QH、KVH 必须为正，`QH % KVH == 0`；K/V shape 相同。输出 dtype 不改变输入和概率的 MXFP8 计算精度。
 - 块大小 X/Y 必须为正的 64 倍数。序列长度无需与块大小对齐，尾块仅处理有效 token；支持零长度序列。

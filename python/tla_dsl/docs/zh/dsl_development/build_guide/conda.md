@@ -4,7 +4,7 @@ nav_order: 20
 
 # 使用 Conda 构建开发环境
 
-使用Conda构建开发环境，不包括以下内容:
+使用 Conda 构建开发环境，不包括以下内容：
 
 - CANN Toolkit
 - AscendNPU-IR

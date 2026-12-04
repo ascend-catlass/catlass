@@ -3,8 +3,7 @@
 ## 功能说明
 
 - 算子功能：先做逐元素残差相加，再按行执行 RMSNorm，可选逐列仿射。入口为
-  `residual_add_rmsnorm` 模块的 `run` 函数，基于 CATLASS Python 实现单个纯 AIV
-  kernel。
+  `residual_add_rmsnorm` 模块的 `run` 函数。
 - 计算公式：对每一行 `r`：
 
   $$

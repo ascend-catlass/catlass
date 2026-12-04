@@ -8,7 +8,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-"""CATLASS DSL reduce_mean (batch invariant): AIV kernel plus the host entry.
+"""CATLASS Python reduce_mean (batch invariant): AIV kernel plus the host entry.
 
 Operator semantics: ``x[batch, m, n]`` with ``axis in {1, 2}``; the batch axis is
 never reduced.  Every output element is produced from a single row (``axis == 2``)
