@@ -464,6 +464,8 @@ static Value loadSourceOf(Operation* op)
 {
     if (auto load = dyn_cast<::tla::LoadOp>(op))
         return load.getSource();
+    if (auto load = dyn_cast<::tla::LoadX2Op>(op))
+        return load.getSource();
     if (auto load = dyn_cast<::tla::LoadUpdateOp>(op))
         return load.getSource();
     if (auto load = dyn_cast<::tla::LoadUnalignUpdateOp>(op))
@@ -476,6 +478,8 @@ static Value loadSourceOf(Operation* op)
 static Value storeDestOf(Operation* op)
 {
     if (auto store = dyn_cast<::tla::StoreOp>(op))
+        return store.getDest();
+    if (auto store = dyn_cast<::tla::StoreX2Op>(op))
         return store.getDest();
     if (auto store = dyn_cast<::tla::StoreUpdateOp>(op))
         return store.getDest();

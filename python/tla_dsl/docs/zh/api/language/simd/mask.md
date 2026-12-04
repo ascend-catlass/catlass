@@ -76,7 +76,12 @@ with tla.vec.func(mode="simd"):
 函数原型：
 
 ```python
-tla.create_mask(*, pattern: _MaskPattern | str | None = None, dtype: DTypeLike = Float32) -> MaskSSA
+tla.create_mask(
+    *,
+    pattern: _MaskPattern | str | None = None,
+    dtype: DTypeLike = Float32,
+    length: _Sentinel | None = None,
+) -> MaskSSA
 ```
 
 参数说明：
@@ -95,9 +100,11 @@ tla.create_mask(*, pattern: _MaskPattern | str | None = None, dtype: DTypeLike =
   | `H` | 最低一半元素有效 |
   | `Q` | 最低四分之一元素有效 |
 
-- `dtype`（`DTypeLike`）：与掩码关联的元素类型（也决定一条 vector 能放多少元素：
-  256 字节 / 元素大小）。`Bool` 按 b8 宽计 → `!tla.mask<256>`。
-  可选，默认 `Float32`。
+- `dtype`（`DTypeLike`）：与掩码关联的元素类型。单 VL 的 lane 数为 256 字节除以元素大小。
+  `Bool` 每个 lane 占 1 字节，生成 `!tla.mask<256>`。可选，默认 `Float32`。
+- `length`（`_Sentinel | None`）：`None` 选择单 VL（默认）。
+  `tla.arch.VLx2` 为 `VectorSSA[dtype, 2]` 生成 `!tla.mask<64>`，其中 `dtype` 取 `Int64` 或 `UInt64`。
+  在 CANN toolkit 9.2.0 环境中使用 `length=None`。
 
 约束说明：
 
@@ -117,6 +124,10 @@ with tla.vec.func(mode="simd"):
     # 前：x_reg / y_reg 为整 vector；只让最低 8 个元素做加法。
     z = tla.add(x_reg, y_reg, mask=m_tail)
     # 后：有效元素为 x+y；被 mask 掉的元素不参与。
+    # 为双 VL 的 Int64 向量生成 mask。
+    m2 = tla.create_mask(
+        pattern=tla.mask.ALL, dtype=tla.Int64, length=tla.arch.VLx2
+    )
 ```
 
 ---
@@ -132,13 +143,21 @@ with tla.vec.func(mode="simd"):
 函数原型：
 
 ```python
-tla.update_mask(true_shape: IndexLike, dtype: DTypeLike = Float32) -> tuple[MaskSSA, Numeric]
+tla.update_mask(
+    true_shape: IndexLike,
+    dtype: DTypeLike = Float32,
+    *,
+    length: _Sentinel | None = None,
+) -> tuple[MaskSSA, Numeric]
 ```
 
 参数说明：
 
 - `true_shape`（`IndexLike`）：当前有效（true）区域形状。必填。
 - `dtype`（`DTypeLike`）：与掩码关联的元素类型。可选，默认 `Float32`。
+- `length`（`_Sentinel | None`）：`None` 选择单 VL（默认）。
+  `tla.arch.VLx2` 为 `Int64` 或 `UInt64` 生成 64-lane 尾部 mask。
+  在 CANN toolkit 9.2.0 环境中使用 `length=None`。
 
 约束说明：
 
@@ -150,4 +169,7 @@ tla.update_mask(true_shape: IndexLike, dtype: DTypeLike = Float32) -> tuple[Mask
 ```python
 with tla.vec.func(mode="simd"):
     tail_mask, remain = tla.update_mask(true_shape, dtype=tla.Float32)
+    tail2, remain2 = tla.update_mask(
+        true_shape, dtype=tla.Int64, length=tla.arch.VLx2
+    )
 ```

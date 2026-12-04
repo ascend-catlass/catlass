@@ -16,6 +16,27 @@ from .typing import Tensor as TensorABC
 
 if TYPE_CHECKING:
     from ..core_api import MaskSSA, VectorSSA
+    from ..types import TlaTensorTypeDescriptor
+
+
+def _vector_x2_tile_type(op_name: str, tensor_type: TlaTensorTypeDescriptor) -> mlir_ir.Type:
+    from ..core_api import _flatten_tla_tuple, _op_error
+    from ..types import TlaVectorSSAx2TypeDescriptor, normalize_element_type_token
+
+    token = normalize_element_type_token(tensor_type.element_type)
+    if token not in ("i64", "u64"):
+        _op_error(
+            op_name,
+            f"VectorSSA[dtype, 2] requires an Int64 or UInt64 UB tile, got {token}",
+        )
+    if tuple(_flatten_tla_tuple(tensor_type.origin_shape)) != (64,) or tuple(
+        _flatten_tla_tuple(tensor_type.stride)
+    ) != (1,):
+        _op_error(
+            op_name,
+            "VectorSSA[dtype, 2] requires a static 64-element UB tile with unit stride",
+        )
+    return TlaVectorSSAx2TypeDescriptor(token).to_mlir_type()
 
 
 def _dynamic_metadata_values(type_tree: Any, metadata_tree: Any) -> list[Any]:
@@ -460,6 +481,18 @@ def _aligned_update_stride_value(params: Any, window: _Tensor, *, dual_element_t
     return _as_value(stride)
 
 
+def _require_zero_post_update_stride(params: Any) -> None:
+    from ..core_api import _const_int_value
+    from ..execution_lowering import TlaLoweringError
+
+    stride = params.post_update_stride
+    if isinstance(stride, bool) or _const_int_value(stride) != 0:
+        raise TlaLoweringError(
+            "post_update_stride requires post_mode=update, "
+            f"got post_mode={params.post_mode!r} with post_update_stride={stride!r}"
+        )
+
+
 def _validate_post_update_params(params: Any) -> bool:
     """Return True if UPDATE is requested; raise on illegal combinations."""
     from ..core_api import _const_int_value
@@ -516,9 +549,9 @@ def _validate_post_update_params(params: Any) -> bool:
         return True
 
     is_update = params.post_mode == PostMode.POST_MODE_UPDATE
-    stride = params.post_update_stride
-    static_stride = None if isinstance(stride, bool) else _const_int_value(stride)
     if is_update:
+        stride = params.post_update_stride
+        static_stride = None if isinstance(stride, bool) else _const_int_value(stride)
         load_dist = getattr(params, "load_dist", None)
         if (
             load_dist is not None
@@ -539,12 +572,8 @@ def _validate_post_update_params(params: Any) -> bool:
             raise TlaLoweringError(
                 "post_mode=update post_update_stride must be >= 0 (0 = default to tile_extent / origin_shape)"
             )
-    elif static_stride is None or static_stride != 0:
-        raise TlaLoweringError(
-            "post_update_stride requires post_mode=update, "
-            f"got post_mode={params.post_mode!r} with "
-            f"post_update_stride={params.post_update_stride!r}"
-        )
+    else:
+        _require_zero_post_update_stride(params)
     return is_update
 
 
@@ -769,14 +798,21 @@ class _Tensor(TensorABC):
         """Directory: Data Movement
         Description:
             Load this UB tensor tile into vector or mask SSA (`tile.load`).
+            `NormalLoadParams(length=tla.arch.VLx2)` loads a contiguous
+            64-element `Int64` or `UInt64` tile as `VectorSSA[dtype, 2]`.
+            Use `NormalLoadParams(length=None)` with CANN toolkit 9.2.0.
 
             Parameters:
             - `params` (`LoadParams | None`): Load mode. Optional, default `None`.
+                - `NormalLoadParams(length=tla.arch.VLx2)` → `VectorSSA[dtype, 2]`.
                 - `None` / `NormalLoadParams` / `UnalignLoadParams` /
                   `BlockLoadParams` → `VectorSSA` (or a pair for
                   `DIST_DINTLV_B8` / `DIST_DINTLV_B16` / `DIST_DINTLV_B32`).
                 - `MaskLoadParams` → `MaskSSA`.
                 - `NormalLoadParams`:
+                    - `length` (`_Sentinel | None`): `tla.arch.VLx2` selects
+                      `VectorSSA[dtype, 2]` with `DIST_NORM` and `POST_MODE_NORMAL`.
+                      Default `None` selects one VL.
                     - `load_dist` (`str`): `tla.params.LoadDist` token. Default
                       `DIST_NORM`.
 
@@ -977,6 +1013,7 @@ class _Tensor(TensorABC):
             _as_value,
             _coerce_type,
             _full_vector_ssa_descriptor,
+            _is_double_vl,
             _mask_ssa_type_for_element_type,
             _op_error,
             _require_category,
@@ -1093,9 +1130,21 @@ class _Tensor(TensorABC):
                 f"BlockLoadParams, or MaskLoadParams, got {type(params).__name__}"
             )
 
+        if isinstance(params, NormalLoadParams) and _is_double_vl(params.length, op_name="load"):
+            _runtime._require_kernel_simd_region("load")
+            if params.load_dist != LoadDist.DIST_NORM or params.post_mode != PostMode.POST_MODE_NORMAL:
+                _op_error(
+                    "load",
+                    "VectorSSA[dtype, 2] requires a normal aligned load with DIST_NORM",
+                )
+            _require_zero_post_update_stride(params)
+            result_type = _vector_x2_tile_type("load", source_desc)
+            return VectorSSA(_tla_ops_gen.load_x2(result_type, source, loc=loc))
+
         dual_width = (
             _DINTLV_BYTES.get(params.load_dist) if isinstance(params, (NormalLoadParams, UnalignLoadParams)) else None
         )
+
         if _validate_post_update_params(params):
             if isinstance(params, UnalignLoadParams):
                 # UPDATE only; ``tla-unalign-ureg`` inserts Pre and fills ureg.
@@ -1252,10 +1301,13 @@ class _Tensor(TensorABC):
         """Directory: Data Movement
         Description:
             Store vector or mask SSA into this UB tensor tile (`tile.store`).
+            Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
 
             Parameters:
             - `value` (`VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA]`):
-              `VectorSSA` or `MaskSSA` to store. For `DIST_INTLV_B8` /
+              Register value to store. A `VectorSSA[dtype, 2]` requires a matching
+              contiguous 64-element UB tile, normal aligned store parameters,
+              and an explicit 64-lane `MaskSSA`. For `DIST_INTLV_B8` /
               `DIST_INTLV_B16` / `DIST_INTLV_B32`, pass a two-vector tuple
               `(even, odd)` (same types / full VL). Required.
             - `params` (`StoreParams | None`): Store mode. Optional, default
@@ -1537,6 +1589,7 @@ class _Tensor(TensorABC):
         """
         from ..core_api import (
             _as_value,
+            _category,
             _mask_ssa_type_for_element_type,
             _mask_ssa_type_for_mlir_value,
             _op_error,
@@ -1545,6 +1598,7 @@ class _Tensor(TensorABC):
             _require_mask_matches_vector,
             _tla_tensor_type_for_mlir_value,
             _vector_ssa_type_for_mlir_value,
+            _vector_x2_mask_value,
         )
         from ..execution_lowering import TlaLoweringError
         from ..params import (
@@ -1575,6 +1629,31 @@ class _Tensor(TensorABC):
                 "store",
                 f"invalid argument 'dest' (position 0): expected addrspace ub, got {dest_desc.addrspace}",
             )
+
+        if _category(value) == "vector_ssa_x2":
+            _runtime._require_kernel_simd_region("store")
+            if params is not None:
+                if (
+                    not isinstance(params, NormalStoreParams)
+                    or params.store_dist != StoreDist.DIST_NORM
+                    or params.post_mode != PostMode.POST_MODE_NORMAL
+                ):
+                    _op_error(
+                        "store",
+                        "VectorSSA[dtype, 2] requires a normal aligned store with DIST_NORM",
+                    )
+                _require_zero_post_update_stride(params)
+            source = _as_value(value)
+            if source.type != _vector_x2_tile_type("store", dest_desc):
+                _op_error(
+                    "store",
+                    "VectorSSA[dtype, 2] and destination element types must match",
+                )
+            if mask is None:
+                _op_error("store", "VectorSSA[dtype, 2] requires an explicit 64-lane MaskSSA")
+            mask_value = _vector_x2_mask_value("store", mask)
+            _tla_ops_gen.store_x2(dest, source, mask_value, loc=loc)
+            return None
 
         # Dual-source INTLV: ``tile.store((v0, v1), NormalStoreParams(...))``.
         value2_val = None

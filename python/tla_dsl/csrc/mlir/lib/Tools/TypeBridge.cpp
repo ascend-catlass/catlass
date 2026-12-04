@@ -359,6 +359,15 @@ MlirType vectorSSATypeGet(MlirContext context, py::object validLanes, MlirType e
     return toMlirType(type, "tla.vector");
 }
 
+MlirType vectorSSAx2TypeGet(MlirContext context, MlirType elementType)
+{
+    MLIRContext* ctx = bridgeContext(context);
+    Type element = bridgeType(elementType, "element type");
+    Type type = ::tla::VectorSSAx2Type::getChecked(
+        [&] { return emitBridgeError(ctx, "invalid tla.vector_x2 type bridge input"); }, ctx, element);
+    return toMlirType(type, "tla.vector_x2");
+}
+
 MlirType maskSSATypeGet(MlirContext context, int64_t physicalLanes)
 {
     MLIRContext* ctx = bridgeContext(context);
@@ -499,6 +508,8 @@ std::optional<std::string> tlaTypeCategory(MlirType type)
         return "tensor";
     if (isa<::tla::VectorSSAType>(unwrapped))
         return "vector_ssa";
+    if (isa<::tla::VectorSSAx2Type>(unwrapped))
+        return "vector_ssa_x2";
     if (isa<::tla::MaskSSAType>(unwrapped))
         return "mask_ssa";
     if (isa<::tla::ShapeType>(unwrapped))
@@ -1134,6 +1145,7 @@ PYBIND11_MODULE(_tla_type_bridge_native, m)
         py::arg("alignment"));
     m.def(
         "vector_ssa_type_get", &vectorSSATypeGet, py::arg("context"), py::arg("valid_lanes"), py::arg("element_type"));
+    m.def("vector_ssa_x2_type_get", &vectorSSAx2TypeGet, py::arg("context"), py::arg("element_type"));
     m.def("mask_ssa_type_get", &maskSSATypeGet, py::arg("context"), py::arg("physical_lanes"));
     m.def("flag_type_get", &flagTypeGet, py::arg("context"));
     m.def("cross_flag_type_get", &crossFlagTypeGet, py::arg("context"), py::arg("mode"));
@@ -1156,6 +1168,7 @@ PYBIND11_MODULE(_tla_type_bridge_native, m)
     m.def("type_is_stride", &typeIs<::tla::StrideType>, py::arg("type"));
     m.def("type_is_layout", &typeIs<::tla::LayoutType>, py::arg("type"));
     m.def("type_is_vector_ssa", &typeIs<::tla::VectorSSAType>, py::arg("type"));
+    m.def("type_is_vector_ssa_x2", &typeIs<::tla::VectorSSAx2Type>, py::arg("type"));
     m.def("type_is_mask_ssa", &typeIs<::tla::MaskSSAType>, py::arg("type"));
     m.def("type_is_flag", &typeIs<::tla::FlagType>, py::arg("type"));
     m.def("type_is_cross_flag", &typeIs<::tla::CrossFlagType>, py::arg("type"));

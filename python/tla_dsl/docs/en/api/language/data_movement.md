@@ -436,6 +436,9 @@ with tla.cube():
 Description:
 
 Load this UB tensor tile into vector or mask SSA (`tile.load`).
+`NormalLoadParams(length=tla.arch.VLx2)` loads a contiguous
+64-element `Int64` or `UInt64` tile as `VectorSSA[dtype, 2]`.
+Use `NormalLoadParams(length=None)` with CANN toolkit 9.2.0.
 
 Prototype:
 
@@ -446,11 +449,15 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 Parameters:
 
 - `params` (`LoadParams | None`): Load mode. Optional, default `None`.
+    - `NormalLoadParams(length=tla.arch.VLx2)` → `VectorSSA[dtype, 2]`.
     - `None` / `NormalLoadParams` / `UnalignLoadParams` /
       `BlockLoadParams` → `VectorSSA` (or a pair for
       `DIST_DINTLV_B8` / `DIST_DINTLV_B16` / `DIST_DINTLV_B32`).
     - `MaskLoadParams` → `MaskSSA`.
     - `NormalLoadParams`:
+        - `length` (`_Sentinel | None`): `tla.arch.VLx2` selects
+          `VectorSSA[dtype, 2]` with `DIST_NORM` and `POST_MODE_NORMAL`.
+          Default `None` selects one VL.
         - `load_dist` (`str`): `tla.params.LoadDist` token. Default
           `DIST_NORM`.
 
@@ -656,6 +663,7 @@ with tla.vec.func(mode="simd"):
 Description:
 
 Store vector or mask SSA into this UB tensor tile (`tile.store`).
+Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
 
 Prototype:
 
@@ -666,7 +674,9 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
 Parameters:
 
 - `value` (`VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA]`):
-  `VectorSSA` or `MaskSSA` to store. For `DIST_INTLV_B8` /
+  Register value to store. A `VectorSSA[dtype, 2]` requires a matching
+  contiguous 64-element UB tile, normal aligned store parameters,
+  and an explicit 64-lane `MaskSSA`. For `DIST_INTLV_B8` /
   `DIST_INTLV_B16` / `DIST_INTLV_B32`, pass a two-vector tuple
   `(even, odd)` (same types / full VL). Required.
 - `params` (`StoreParams | None`): Store mode. Optional, default

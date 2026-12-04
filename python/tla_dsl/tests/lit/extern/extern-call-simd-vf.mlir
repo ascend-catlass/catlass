@@ -8,6 +8,7 @@
 // EXTERN: tla.call_extern @shared
 
 !fvec = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<f32, ub, 4>>
+!x2tile = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<i64, ub, 8>>
 
 module {
   tla.func @simd_extern(%n: i32) {
@@ -43,6 +44,23 @@ module {
     return
   }
 
+  // The extern has no arguments or results. The aligned double-VL load and
+  // store supply this SIMD VF's tensor memory access.
+  func.func @extern_with_aligned_x2_ub_access(%dst: memref<64xi64, #hivm.address_space<ub>>)
+      attributes {hivm.func_core_type = #hivm.func_core_type<AIV>} {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %n = arith.constant 64 : index
+    %tile = tla.tensor_desc %dst shape [%one, %n, %one, %one] stride [%n, %one, %one, %one] origin_shape [%one, %n] coord [%zero, %zero] : memref<64xi64, #hivm.address_space<ub>> -> !x2tile
+    "tla.vec.func"() ({
+      tla.call_extern @opaque() : () -> ()
+      %value = tla.load_x2 %tile : !x2tile -> !tla.vector_x2<i64>
+      %mask = "tla.create_mask"() {pattern = "ALL", dtype = i64} : () -> !tla.mask<64>
+      tla.store_x2 %tile, %value mask %mask : !x2tile, !tla.vector_x2<i64> mask !tla.mask<64>
+    }) {mode = "simd"} : () -> ()
+    return
+  }
+
   tla.func @addresses(%x: f32, %n: index) {
     %buf = tla.alloc_ptr{size_bytes = 256} -> !tla.ptr<f32, ub, 256>
     "tla.vector"() ({
@@ -72,6 +90,12 @@ module {
 // CHECK: func.func private @[[STORE_VF]](
 // CHECK: call @opaque() : () -> ()
 // CHECK: hivm.vstsx1.v64f32
+// CHECK-LABEL: func.func @extern_with_aligned_x2_ub_access(
+// CHECK: call @[[X2_VF:[^(]+]]({{.*}}) {{.*}}hivm.vector_function
+// CHECK: func.func private @[[X2_VF]](
+// CHECK: call @opaque() : () -> ()
+// CHECK: call @vload_NORM_int64_t_rank1
+// CHECK: call @masked_store_NORM_B64_int64_t_rank1
 
 // SIMD-LABEL: func.func @addresses(
 // SIMD: call @[[VF:[^(]+]]({{.*}}) {{.*}}hivm.vector_function

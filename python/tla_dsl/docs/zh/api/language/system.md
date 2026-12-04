@@ -14,7 +14,7 @@ Do not regenerate this file from a glossary.
 
 [语言参考](index.md) | [API 速查](../quick_reference.md)
 
-`tla.arch` 提供布局标签和 block 辅助接口，`tla.pipes` 提供 pipe 标识，
+`tla.arch` 提供布局标签、向量长度选项和 block 辅助接口，`tla.pipes` 提供 pipe 标识，
 `tla.AddressSpace` 提供片上地址空间。
 
 ## 布局标签
@@ -49,6 +49,28 @@ Do not regenerate this file from a glossary.
 
 ```python
 tag = tla.arch.RowMajor
+```
+
+## 向量长度
+
+在 SIMD 中，将 `tla.arch.VLx2` 传给 `length=`，为 `Int64` 或 `UInt64`
+选择双 VL（`RegTraitNumTwo`）。`tla.params.NormalLoadParams` 用它载入 `VectorSSA[dtype, 2]`。
+`tla.create_mask` 和 `tla.update_mask` 用它生成 64 lane 的 `MaskSSA`。
+
+在 CANN toolkit 9.2.0 环境中不建议使用双 VL SIMD。使用 `length=None` 和单 VL 的 `VectorSSA`。
+在 BiSheng 构建 `20261015_201912253` 中，若 SIMD 循环先执行两次对齐双 VL 载入，再通过运行时分支选择载入值或分别写回，编译可能失败并报 `Unsupported Inst must be hoisted`。
+`$ASCEND_HOME_PATH/share/info/bisheng-compiler/version.info` 中的 `timestamp` 字段可用于确认编译器构建号。
+
+`VectorSSA[dtype]` 和 `VectorSSA[dtype, 1]` 都表示单个向量寄存器。
+
+在 `tla.create_mask` 中，`pattern=tla.mask.VL2` 将最低两个 lane 设为有效。
+`length=` 参数选择掩码宽度。
+
+```python
+load_params = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+mask = tla.create_mask(
+    pattern=tla.mask.VL2, dtype=tla.Int64, length=tla.arch.VLx2
+)
 ```
 
 ## Pipe

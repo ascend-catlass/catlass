@@ -95,6 +95,64 @@ def _native_lower(kernel, *, type_args=None):
     return compiler_bridge.lower_tlair_module_to_mlir(lowered.module)
 
 
+@pytest.mark.parametrize(
+    ("case", "diagnostic"),
+    [
+        ("parent", "double-VL ABI consumers require an enclosing func.func"),
+        ("layout", "expected AVE ABI vector_2xvl_s64"),
+        ("branch", "requires a double-VL value on every incoming edge"),
+    ],
+)
+def test_double_vl_control_flow_diagnoses_invalid_abi(case, diagnostic) -> None:
+    native = pytest.importorskip("catlass._tla_type_bridge")._load_bridge_extension()
+    passmanager = pytest.importorskip("catlass._mlir.passmanager")
+    fields = "i32" if case == "layout" else "array<2 x vector<64xi32>>"
+    abi = f'!llvm.struct<"vector_2xvl_s64", ({fields})>'
+    else_value = "%plain" if case == "branch" else "%b"
+    inputs = f"""
+      %one = llvm.mlir.constant(1 : i64) : i64
+      %p = llvm.alloca %one x {abi} : (i64) -> !llvm.ptr
+      %q = llvm.alloca %one x {abi} : (i64) -> !llvm.ptr
+      %a = builtin.unrealized_conversion_cast %p : !llvm.ptr to vector<64xi64>
+      %b = builtin.unrealized_conversion_cast %q : !llvm.ptr to vector<64xi64>
+    """
+    branch = (
+        f"cf.cond_br %cond, ^join(%a : vector<64xi64>), "
+        f"^join({else_value} : vector<64xi64>)"
+    )
+    if case == "parent":
+        body = f"""
+          "test.region"() ({{
+            %cond = "test.condition"() : () -> i1
+            {inputs}
+            {branch}
+          ^join(%joined: vector<64xi64>):
+            %slot = builtin.unrealized_conversion_cast %joined : vector<64xi64> to !llvm.ptr
+            "test.consume"(%slot) : (!llvm.ptr) -> ()
+          }}) : () -> ()
+        """
+    else:
+        body = f"""
+          func.func @test(%cond: i1, %plain: vector<64xi64>) {{
+            {inputs}
+            {branch}
+          ^join(%joined: vector<64xi64>):
+            %slot = builtin.unrealized_conversion_cast %joined : vector<64xi64> to !llvm.ptr
+            "test.consume"(%slot) : (!llvm.ptr) -> ()
+            return
+          }}
+        """
+
+    with mlir_ir.Context() as context, mlir_ir.Location.unknown():
+        context.allow_unregistered_dialects = True
+        # Register the compiler passes, then feed the lowered CFG directly to the pass.
+        native.lower_to_mlir(mlir_ir.Module.parse("module {}"), [], [], False, False)
+        module = mlir_ir.Module.parse(f"module {{ {body} }}")
+        pipeline = passmanager.PassManager.parse("builtin.module(tla-lower-double-vl-control-flow)")
+        with pytest.raises(mlir_ir.MLIRError, match=diagnostic):
+            pipeline.run(module.operation)
+
+
 def test_native_bridge_returns_anonymous_mlir_provenance_on_pipeline_failure() -> None:
     fixture = (
         Path(__file__).parent

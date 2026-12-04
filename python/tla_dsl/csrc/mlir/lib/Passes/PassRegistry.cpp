@@ -43,6 +43,7 @@ void registerTlaPasses()
     registerTlaPrologueEpiloguePass();
     registerTlaLowerProfilingPass();
     registerTlaLowerAVEToRegbaseIntrinsPass();
+    registerTlaLowerDoubleVlControlFlowPass();
     registerTlaLowerScalarOpsPass();
 }
 
@@ -111,6 +112,7 @@ void buildTlaPipeline(OpPassManager& pm)
     }
     pm.addPass(createTlaLowerAVEToRegbaseIntrinsPass());
     pm.addPass(createConvertSCFToCFPass());
+    pm.addPass(createTlaLowerDoubleVlControlFlowPass());
 }
 
 } // namespace tla

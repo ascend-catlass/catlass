@@ -400,6 +400,8 @@ with tla.cube():
 功能说明：
 
 将本 UB tensor tile 载入 vector 或 mask SSA（`tile.load`）。
+`NormalLoadParams(length=tla.arch.VLx2)` 从连续的 64 元素 `Int64` 或 `UInt64` UB tile 得到 `VectorSSA[dtype, 2]`。
+在 CANN toolkit 9.2.0 环境中使用 `NormalLoadParams(length=None)`。
 
 函数原型：
 
@@ -410,10 +412,13 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 参数说明：
 
 - `params`（`LoadParams | None`）：载入模式。可选，默认 `None`。
+    - `NormalLoadParams(length=tla.arch.VLx2)` 返回 `VectorSSA[dtype, 2]`。
     - `None` / `NormalLoadParams` / `UnalignLoadParams` /
       `BlockLoadParams` → `VectorSSA`（`DIST_DINTLV_B8` / `DIST_DINTLV_B16` / `DIST_DINTLV_B32` 时为两个向量的二元组）。
     - `MaskLoadParams` → `MaskSSA`。
     - `NormalLoadParams`：
+        - `length`（`_Sentinel | None`）：`tla.arch.VLx2` 选择 `VectorSSA[dtype, 2]`，要求
+          `DIST_NORM` 和 `POST_MODE_NORMAL`。默认 `None` 选择单 VL。
         - `load_dist`（`str`）：`tla.params.LoadDist` token。默认 `DIST_NORM`。
 
           | 取值 | 含义 |
@@ -565,6 +570,7 @@ with tla.vec.func(mode="simd"):
 功能说明：
 
 将 vector 或 mask SSA 写回本 UB tensor tile（`tile.store`）。
+在 CANN toolkit 9.2.0 环境中不建议使用双 VL SIMD。
 
 函数原型：
 
@@ -574,9 +580,9 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
 
 参数说明：
 
-- `value`（`VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA]`）：要写入的
-  `VectorSSA` 或 `MaskSSA`。`DIST_INTLV_B8` / `DIST_INTLV_B16` /
-  `DIST_INTLV_B32` 时传入双向量二元组 `(even, odd)`（同类型 / 满 VL）。必填。
+- `value`（`VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA]`）：必填。
+  写入 `VectorSSA[dtype, 2]` 时，须使用同类型的一维连续 64 元素 UB tile、普通对齐模式和显式 64-lane `MaskSSA`。
+  `DIST_INTLV_B8`、`DIST_INTLV_B16` 和 `DIST_INTLV_B32` 要求传入两个类型相同的满 VL 向量 `(even, odd)`。
 - `params`（`StoreParams | None`）：写回模式。可选，默认 `None`。
     - `None` / `NormalStoreParams` / `UnalignStoreParams` /
       `BlockStoreParams` → vector 写回。

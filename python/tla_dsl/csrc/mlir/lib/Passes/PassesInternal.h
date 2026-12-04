@@ -33,12 +33,14 @@ void registerTlaFinalizeMemrefPass();
 void registerTlaPrologueEpiloguePass();
 void registerTlaLowerProfilingPass();
 void registerTlaLowerAVEToRegbaseIntrinsPass();
+void registerTlaLowerDoubleVlControlFlowPass();
 
 std::unique_ptr<mlir::Pass> createTlaVectorRegionSimdPass();
 std::unique_ptr<mlir::Pass> createTlaVectorRegionSimtPass();
 std::unique_ptr<mlir::Pass> createTlaUnalignUregPass();
 std::unique_ptr<mlir::Pass> createTlaLowerMutexToStdPass();
 std::unique_ptr<mlir::Pass> createTlaLowerAVEToRegbaseIntrinsPass();
+std::unique_ptr<mlir::Pass> createTlaLowerDoubleVlControlFlowPass();
 mlir::FailureOr<llvm::StringRef> getPrintTensorHelperSuffix(mlir::Type elementType, std::string& diagnostic);
 
 enum class DebugPrintPlacement

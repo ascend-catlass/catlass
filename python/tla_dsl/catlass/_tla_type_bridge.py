@@ -136,6 +136,14 @@ def vector_ssa_valid_lanes_get(vector_type: mlir_ir.Type) -> int | None:
     return None if lanes is None else int(lanes)
 
 
+def vector_ssa_x2_type_get(context: mlir_ir.Context, element_type: mlir_ir.Type) -> mlir_ir.Type:
+    return _load_bridge_extension().vector_ssa_x2_type_get(context, element_type)
+
+
+def type_is_vector_ssa_x2(value_type: mlir_ir.Type) -> bool:
+    return bool(_load_bridge_extension().type_is_vector_ssa_x2(value_type))
+
+
 def mask_ssa_type_get(context: mlir_ir.Context, physical_lanes: int) -> mlir_ir.Type:
     if isinstance(physical_lanes, bool) or not isinstance(physical_lanes, int):
         raise TypeError(f"Tla mask bridge expects physical_lanes as int, got {type(physical_lanes).__name__}")
@@ -371,7 +379,9 @@ __all__ = [
     "type_is_stride",
     "type_is_tensor",
     "type_is_vector_ssa",
+    "type_is_vector_ssa_x2",
     "vector_ssa_element_type_get",
     "vector_ssa_type_get",
     "vector_ssa_valid_lanes_get",
+    "vector_ssa_x2_type_get",
 ]

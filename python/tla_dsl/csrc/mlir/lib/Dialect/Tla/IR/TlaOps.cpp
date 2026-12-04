@@ -1811,6 +1811,50 @@ mlir::LogicalResult StoreOp::verify()
     return verifyMaskMatchesVector(getOperation(), getMask(), vectorSource);
 }
 
+static mlir::LogicalResult verifyVectorX2Tile(mlir::Operation* op, mlir::Value tile, VectorSSAx2Type type)
+{
+    auto tensor = mlir::cast<TlaTensorType>(tile.getType());
+    if (tensor.getPtr().getAddrspace() != AddressSpace::ub)
+        return op->emitOpError("requires a UB tile");
+    if (tensor.getPtr().getPointee() != type.getElementType())
+        return op->emitOpError("requires matching tile and vector_x2 element types");
+    auto layout = tensor.getLayout();
+    llvm::SmallVector<int64_t> origin;
+    llvm::SmallVector<int64_t> stride;
+    if (mlir::failed(getIndexTreeLeavesForVerify(op, layout.getOrigin(), origin, "origin shape")) ||
+        mlir::failed(getIndexTreeLeavesForVerify(op, layout.getStride(), stride, "stride")))
+        return mlir::failure();
+    if (origin.size() != 1 || origin.front() != 64 || stride.size() != 1 || stride.front() != 1)
+        return op->emitOpError("requires a static 64-element UB tile with unit stride");
+    return mlir::success();
+}
+
+static mlir::LogicalResult verifyVectorX2Mask(mlir::Operation* op, mlir::Value mask)
+{
+    if (mask && mlir::cast<MaskSSAType>(mask.getType()).getPhysicalLanes() != 64)
+        return op->emitOpError("requires a 64-lane mask for vector_x2");
+    return mlir::success();
+}
+
+mlir::LogicalResult LoadX2Op::verify()
+{
+    return verifyVectorX2Tile(getOperation(), getSource(), getResult().getType());
+}
+
+mlir::LogicalResult AddX2Op::verify()
+{
+    if (getLhs().getType() != getRhs().getType() || getLhs().getType() != getResult().getType())
+        return emitOpError("requires identical vector_x2 operand and result types");
+    return verifyVectorX2Mask(getOperation(), getMask());
+}
+
+mlir::LogicalResult StoreX2Op::verify()
+{
+    if (mlir::failed(verifyVectorX2Tile(getOperation(), getDest(), getSource().getType())))
+        return mlir::failure();
+    return verifyVectorX2Mask(getOperation(), getMask());
+}
+
 static mlir::LogicalResult verifyMaskProducerType(mlir::Operation* op, MaskSSAType maskType, mlir::Type elementType)
 {
     constexpr int64_t kVectorRegisterBytes = 256;
@@ -1818,11 +1862,18 @@ static mlir::LogicalResult verifyMaskProducerType(mlir::Operation* op, MaskSSATy
     int64_t elementBytes = elementStorageBytes(elementType);
     if (elementBytes <= 0 || kVectorRegisterBytes % elementBytes != 0)
         return op->emitOpError() << "unsupported predicate dtype " << elementType;
-    int64_t expectedPhysicalLanes = kVectorRegisterBytes / elementBytes;
-    if (maskType.getPhysicalLanes() != expectedPhysicalLanes)
-        return op->emitOpError() << "result mask has " << maskType.getPhysicalLanes() << " predicate lanes, expected "
-                                 << expectedPhysicalLanes << " for dtype " << elementType;
-    return mlir::success();
+    int64_t oneVlLanes = kVectorRegisterBytes / elementBytes;
+    // RegTraitNumTwo (b64): mask may be 2×VL lanes. Accept either NumOne or NumTwo
+    // width so create_mask/update_mask can select via result type.
+    int64_t lanes = maskType.getPhysicalLanes();
+    bool allowNumTwo = elementBytes == 8 && mlir::isa<mlir::IntegerType>(elementType);
+    if (lanes == oneVlLanes || (allowNumTwo && lanes == oneVlLanes * 2))
+        return mlir::success();
+    if (allowNumTwo)
+        return op->emitOpError() << "result mask has " << lanes << " predicate lanes, expected " << oneVlLanes << " or "
+                                 << (oneVlLanes * 2) << " for dtype " << elementType;
+    return op->emitOpError() << "result mask has " << lanes << " predicate lanes, expected " << oneVlLanes
+                             << " for dtype " << elementType;
 }
 
 mlir::LogicalResult CreateMaskOp::verify()

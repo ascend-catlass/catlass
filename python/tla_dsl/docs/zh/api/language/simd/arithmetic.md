@@ -406,6 +406,9 @@ tla.add(lhs: VectorSSA | Numeric | bool | int | float, rhs: VectorSSA | Numeric 
 - `rhs`（`VectorSSA | Numeric | bool | int | float`）：右操作数。必填。
 - `mask`（`MaskSSA | None`）：可选执行掩码；`None` 表示全有效。可选，默认 `None`。
 
+两个相同类型的 `VectorSSA[dtype, 2]` 相加后得到同类型的结果。指定 mask 时须使用 64-lane mask。
+在 CANN toolkit 9.2.0 环境中不建议使用双 VL SIMD。
+
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。

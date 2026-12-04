@@ -72,6 +72,14 @@ def Tla_VectorSSAType : TypeDef<TlaDialect, "VectorSSA", []> {
   let genVerifyDecl = 1;
 }
 
+def Tla_VectorSSAx2Type : TypeDef<TlaDialect, "VectorSSAx2", []> {
+  let mnemonic = "vector_x2";
+  let summary = "One b64 SSA value carried by two vector registers.";
+  let parameters = (ins "::mlir::Type":$elementType);
+  let assemblyFormat = "`<` $elementType `>`";
+  let genVerifyDecl = 1;
+}
+
 // UnAlign align-register carrier threaded as ordinary SSA across UPDATE ops and
 // scf.for iter_args. Not a developer-facing tile API.
 def Tla_UregType : TypeDef<TlaDialect, "Ureg", []> {

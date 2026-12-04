@@ -62,6 +62,7 @@ from .types import (
     TlaLayoutDescriptor,
     TlaMaskSSATypeDescriptor,
     TlaVectorSSATypeDescriptor,
+    TlaVectorSSAx2TypeDescriptor,
     TlaTensorTypeDescriptor,
     PtrType,
     LayoutType,
@@ -960,23 +961,20 @@ class _Pointer(Pointer):
 class _RegisterSSA:
     """Shared one-value protocol for register-resident frontend SSA wrappers."""
 
-    _category = ""
+    _accepted_categories: tuple[str, ...] = ()
     _expected_type = ""
-
-    @classmethod
-    def _matches_register_type(cls, value_type: mlir_ir.Type) -> bool:
-        raise NotImplementedError
 
     def __init__(self, value: mlir_ir.Value) -> None:
         if not isinstance(value, mlir_ir.Value):
             raise TypeError(f"{type(self).__name__} expects mlir.ir.Value, got {type(value).__name__}")
-        if not self._matches_register_type(value.type):
+        category = _tla_type_bridge.tla_type_category(value.type)
+        if category not in self._accepted_categories:
             raise TypeError(f"{type(self).__name__} expects {self._expected_type}, got {value.type}")
         self.value = value
-        self.__tla_category__ = self._category
+        self.__tla_category__ = category
         _runtime._bind_frontend_value(self, value)
-        _runtime._bind_frontend_category(self, self._category)
-        _runtime._bind_frontend_category(value, self._category)
+        _runtime._bind_frontend_category(self, category)
+        _runtime._bind_frontend_category(value, category)
 
     def __tla_type__(self) -> str:
         return str(self.value.type)
@@ -999,6 +997,10 @@ class _RegisterSSA:
 class VectorSSA(_RegisterSSA):
     """Frontend proxy for a register-resident data vector SSA value.
 
+    ``VectorSSA[dtype]`` and ``VectorSSA[dtype, 1]`` describe one vector register.
+    ``VectorSSA[dtype, 2]`` describes a 64-lane Int64 or UInt64 register pair.
+    Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
+
     Arithmetic overloads (inside ``tla.vec.func``) map to the matching Core APIs:
 
     - ``a + b`` / ``b + a`` → :func:`add`
@@ -1010,26 +1012,33 @@ class VectorSSA(_RegisterSSA):
     ``tla.add`` / ``tla.sub`` / … when you need an explicit ``mask=``.
     """
 
-    _category = "vector_ssa"
-    _expected_type = "!tla.vector<NxT>"
+    _accepted_categories = ("vector_ssa", "vector_ssa_x2")
+    _expected_type = "!tla.vector<NxT> or !tla.vector_x2<T>"
 
     @classmethod
-    def __class_getitem__(cls, dtype: type[Numeric]) -> TlaVectorSSATypeDescriptor:
-        """Describe a full 256-byte register of the given dtype.
-
-        Used for typing (including Bool move-only) and as the basis for
-        ``tla.extern`` register annotations. Extern validation separately
-        rejects Bool via :func:`catlass.tla.ffi._extern_register_type`.
-        """
-        from .tla.ffi import _full_register_type
+    def __class_getitem__(
+        cls, args: type[Numeric] | tuple[type[Numeric], int]
+    ) -> TlaVectorSSATypeDescriptor | TlaVectorSSAx2TypeDescriptor:
+        """Describe one full vector register or a b64 register pair."""
+        if isinstance(args, tuple):
+            if len(args) != 2:
+                raise TypeError("VectorSSA expects [dtype] or [dtype, register_count]")
+            dtype, register_count = args
+            if type(register_count) is not int or register_count not in (1, 2):
+                raise TypeError("VectorSSA register count must be 1 or 2")
+        else:
+            dtype, register_count = args, 1
 
         if not isinstance(dtype, type) or not issubclass(dtype, Numeric):
             raise TypeError("VectorSSA[dtype] requires a concrete TLA numeric type")
-        return _full_register_type(dtype.dtype)
+        if register_count == 2:
+            if dtype is not Int64 and dtype is not UInt64:
+                raise TypeError("VectorSSA[dtype, 2] requires Int64 or UInt64")
+            return TlaVectorSSAx2TypeDescriptor(_dtype_to_str(dtype.dtype))
 
-    @classmethod
-    def _matches_register_type(cls, value_type: mlir_ir.Type) -> bool:
-        return _tla_type_bridge.type_is_vector_ssa(value_type)
+        from .tla.ffi import _full_register_type
+
+        return _full_register_type(dtype.dtype)
 
     def __add__(self, other: Any) -> "VectorSSA":
         return add(self, other)
@@ -1670,12 +1679,8 @@ class VectorSSA(_RegisterSSA):
 class MaskSSA(_RegisterSSA):
     """Frontend proxy for a register-resident predicate mask SSA value."""
 
-    _category = "mask_ssa"
+    _accepted_categories = ("mask_ssa",)
     _expected_type = "!tla.mask<N>"
-
-    @classmethod
-    def _matches_register_type(cls, value_type: mlir_ir.Type) -> bool:
-        return _tla_type_bridge.type_is_mask_ssa(value_type)
 
 
 class _MutexValue:
@@ -1952,6 +1957,14 @@ _ARANGE_ORDERS = frozenset(("increase", "decrease"))
 # Width of one Ascend vector register tile in bytes. Must stay in sync with
 # kVectorBytes in csrc/mlir/lib/Passes/TlaTensorToMemref.cpp.
 _VECTOR_REGISTER_BYTES = 256
+
+
+def _is_double_vl(length: _Sentinel | None, *, op_name: str) -> bool:
+    if length is None:
+        return False
+    if length is arch.VLx2:
+        return True
+    _op_error(op_name, f"length must be None or tla.arch.VLx2, got {length!r}")
 
 
 def _vector_lane_count(element_bytes: int) -> int:
@@ -2294,7 +2307,7 @@ def _as_branch_value(value: Any) -> mlir_ir.Value:
 def _wrap_frontend_value(value: mlir_ir.Value) -> Any:
     if PtrType.isinstance(value.type):
         return _Pointer(value)
-    if _tla_type_bridge.type_is_vector_ssa(value.type):
+    if _tla_type_bridge.type_is_vector_ssa(value.type) or _tla_type_bridge.type_is_vector_ssa_x2(value.type):
         return VectorSSA(value)
     if _tla_type_bridge.type_is_mask_ssa(value.type):
         return MaskSSA(value)
@@ -2549,6 +2562,8 @@ def _mask_ssa_type_for_mlir_value(
 
 def _mask_ssa_type_for_element_type(
     element_type: str,
+    *,
+    double_vl: bool = False,
 ) -> TlaMaskSSATypeDescriptor:
     token = str(element_type).strip().lower()
     # dtype_size_bytes("i1")==1 matches AscendC CreateMask<bool> (sizeof==1 → pset_b8)
@@ -2561,6 +2576,13 @@ def _mask_ssa_type_for_element_type(
             "byte-aligned type that fits a 256-byte vector register "
             "(Bool is accepted as b8-width)",
         )
+    if double_vl:
+        if token not in ("i64", "u64"):
+            _op_error(
+                "mask",
+                f"length=tla.arch.VLx2 only supports b64 (i64/u64), got {token!r}",
+            )
+        return TlaMaskSSATypeDescriptor(physical_lanes=64)
     return TlaMaskSSATypeDescriptor(physical_lanes=_vector_lane_count(element_bytes))
 
 
@@ -11960,6 +11982,14 @@ def bitwise_not(
     )
 
 
+def _vector_x2_mask_value(op_name: str, mask_operand: Any) -> mlir_ir.Value:
+    _require_category(op_name, "mask", mask_operand, "mask_ssa", 2)
+    value = _as_value(mask_operand)
+    if _mask_ssa_type_for_mlir_value(value).physical_lanes != 64:
+        _op_error(op_name, "VectorSSA[dtype, 2] requires a 64-lane MaskSSA")
+    return value
+
+
 @dsl_user_op
 def add(
     lhs: VectorSSA | Numeric | bool | int | float,
@@ -11977,6 +12007,10 @@ def add(
         - `lhs` (`VectorSSA | Numeric | bool | int | float`): Left-hand operand. Required.
         - `rhs` (`VectorSSA | Numeric | bool | int | float`): Right-hand operand. Required.
         - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Optional, default `None`.
+
+        Two matching `VectorSSA[dtype, 2]` operands produce a result of the same type.
+        Their optional mask has 64 lanes.
+        Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
@@ -11998,6 +12032,17 @@ def add(
             # After: valid elements hold the sum; other elements stay inactive.
         ```
     """
+    if _category(lhs) == "vector_ssa_x2" or _category(rhs) == "vector_ssa_x2":
+        _require_frontend_state("add")
+        _runtime._require_kernel_simd_region("add")
+        _require_category("add", "lhs", lhs, "vector_ssa_x2", 0)
+        _require_category("add", "rhs", rhs, "vector_ssa_x2", 1)
+        lhs_value, rhs_value = _as_value(lhs), _as_value(rhs)
+        if lhs_value.type != rhs_value.type:
+            _op_error("add", "VectorSSA[dtype, 2] operands must have identical types")
+        mask_value = _vector_x2_mask_value("add", mask) if mask is not None else None
+        result = _tla_ops_gen.add_x2(lhs_value.type, lhs_value, rhs_value, mask=mask_value, loc=loc)
+        return VectorSSA(result)
     return _emit_vector_binary_or_scalar(
         "add",
         _tla_ops_gen.add,
@@ -16955,6 +17000,7 @@ _require_generated("recast_ptr")
 
 arch = _Namespace()
 arch._set("sub_exp", arch_sub_exp)
+arch._set("VLx2", _Sentinel("tla.arch.VLx2"))
 arch._set("dcache_prefetch", arch_dcache_prefetch)
 arch._set("dcci_cacheline", arch_dcci_cacheline)
 arch._set("dcci_cachelines", arch_dcci_cachelines)
@@ -17088,6 +17134,7 @@ def create_mask(
     *,
     pattern: _MaskPattern | str | None = None,
     dtype: DTypeLike = Float32,
+    length: _Sentinel | None = None,
     loc: mlir_ir.Location | None = None,
 ) -> MaskSSA:
     """Directory: SIMD Vector Compute / Mask Compute
@@ -17110,9 +17157,13 @@ def create_mask(
           | `H` | Lowest half of the elements are valid |
           | `Q` | Lowest quarter of the elements are valid |
 
-        - `dtype` (`DTypeLike`): Element type associated with the mask (also decides
-          how many elements fit in one vector: 256 bytes / element size). `Bool`
-          is b8-width → `!tla.mask<256>`. Optional, default `Float32`.
+        - `dtype` (`DTypeLike`): Element type associated with the mask. For a
+          single VL, the lane count is 256 bytes divided by the element size.
+          `Bool` uses one byte per lane and produces `!tla.mask<256>`.
+          Optional, default `Float32`.
+        - `length` (`_Sentinel | None`): `None` selects one VL (default).
+          `tla.arch.VLx2` produces `!tla.mask<64>` for `VectorSSA[dtype, 2]` with dtype `Int64` or `UInt64`.
+          Use `length=None` with CANN toolkit 9.2.0.
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
@@ -17130,14 +17181,21 @@ def create_mask(
             # Before: x_reg / y_reg are full vectors; only the lowest 8 elements add.
             z = tla.add(x_reg, y_reg, mask=m_tail)
             # After: valid elements hold x+y; masked-out elements stay inactive.
+            # 2×VL b64:
+            m2 = tla.create_mask(
+                pattern=tla.mask.ALL, dtype=tla.Int64, length=tla.arch.VLx2
+            )
         ```
     """
     if pattern is None:
         _op_error("create_mask", "pattern is required")
     _require_frontend_state("create_mask")
     _runtime._require_enclosing_region("create_mask", "vec.func")
+    double_vl = _is_double_vl(length, op_name="create_mask")
     elem_type = _mask_elem_type("create_mask", dtype, loc)
-    mask_ty = _mask_ssa_type_for_element_type(_dtype_to_str(elem_type)).to_mlir_type(elem_type.context)
+    mask_ty = _mask_ssa_type_for_element_type(_dtype_to_str(elem_type), double_vl=double_vl).to_mlir_type(
+        elem_type.context
+    )
     token = pattern._token if isinstance(pattern, _MaskPattern) else str(pattern)
     return MaskSSA(_tla_ops_gen.create_mask(mask_ty, pattern=token, dtype=mlir_ir.TypeAttr.get(elem_type), loc=loc))
 
@@ -17147,6 +17205,7 @@ def update_mask(
     true_shape: IndexLike,
     dtype: DTypeLike = Float32,
     *,
+    length: _Sentinel | None = None,
     loc: mlir_ir.Location | None = None,
 ) -> tuple[MaskSSA, Numeric]:
     """Directory: SIMD Vector Compute / Mask Compute
@@ -17157,6 +17216,9 @@ def update_mask(
         Parameters:
         - `true_shape` (`IndexLike`): Shape of the currently valid (true) region. Required.
         - `dtype` (`DTypeLike`): Element type associated with the mask. Optional, default `Float32`.
+        - `length` (`_Sentinel | None`): `None` selects one VL (default).
+          `tla.arch.VLx2` produces a 64-lane tail mask for `Int64` or `UInt64`.
+          Use `length=None` with CANN toolkit 9.2.0.
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
@@ -17166,13 +17228,19 @@ def update_mask(
         ```python
         with tla.vec.func(mode="simd"):
             tail_mask, remain = tla.update_mask(true_shape, dtype=tla.Float32)
+            tail2, remain2 = tla.update_mask(
+                true_shape, dtype=tla.Int64, length=tla.arch.VLx2
+            )
         ```
     """
     _require_frontend_state("update_mask")
     _runtime._require_enclosing_region("update_mask", "vec.func")
+    double_vl = _is_double_vl(length, op_name="update_mask")
     elem_type = _mask_elem_type("update_mask", dtype, loc)
     true_shape_value = _as_index_value(true_shape)
-    mask_ty = _mask_ssa_type_for_element_type(_dtype_to_str(elem_type)).to_mlir_type(elem_type.context)
+    mask_ty = _mask_ssa_type_for_element_type(_dtype_to_str(elem_type), double_vl=double_vl).to_mlir_type(
+        elem_type.context
+    )
     index_ty = mlir_ir.IndexType.get()
     mask_value, new_true_shape = _tla_ops_gen.update_mask(
         mask_ty, index_ty, true_shape_value, mlir_ir.TypeAttr.get(elem_type), loc=loc

@@ -278,6 +278,13 @@ LogicalResult TlaTensorType::verify(function_ref<InFlightDiagnostic()> emitError
   return success();
 }
 
+LogicalResult VectorSSAx2Type::verify(function_ref<InFlightDiagnostic()> emitError, Type elementType)
+{
+    if (!elementType.isSignlessInteger(64) && !elementType.isUnsignedInteger(64))
+        return emitError() << "vector_x2 requires i64 or ui64 elements, got " << elementType;
+    return success();
+}
+
 Type VectorSSAType::parse(AsmParser &parser) {
   auto &dialectParser = static_cast<DialectAsmParser &>(parser);
   StringRef full = dialectParser.getFullSymbolSpec();

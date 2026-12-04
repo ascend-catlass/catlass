@@ -1,0 +1,59 @@
+// RUN: split-file %s %t
+// RUN: cat %t/setup %t/add %t/finish > %t/add.mlir
+// RUN: cat %t/setup %t/store %t/finish > %t/store.mlir
+// RUN: cat %t/setup %t/branch %t/finish > %t/branch.mlir
+// RUN: cat %t/setup %t/loop %t/finish > %t/loop.mlir
+// RUN: not %tla_compile %t/add.mlir -o %t.out 2>&1 | %filecheck %s --check-prefix=ADD
+// RUN: not %tla_compile %t/store.mlir -o %t.out 2>&1 | %filecheck %s --check-prefix=STORE
+// RUN: not %tla_compile %t/branch.mlir -o %t.out 2>&1 | %filecheck %s --check-prefix=BRANCH
+// RUN: not %tla_compile %t/loop.mlir -o %t.out 2>&1 | %filecheck %s --check-prefix=LOOP
+
+// ADD: error: 'tla.add_x2' op requires vector_x2 inputs produced inside the SIMD region
+// STORE: error: 'tla.store_x2' op requires a vector_x2 source produced inside the SIMD region
+// BRANCH: error: 'scf.yield' op requires vector_x2 carriers produced inside the SIMD region
+// LOOP: error: 'scf.for' op requires vector_x2 carriers produced inside the SIMD region
+
+//--- setup
+!tile = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<i64, ub, 8>>
+!x2 = !tla.vector_x2<i64>
+!mask = !tla.mask<64>
+
+module {
+  func.func @capture_outside_simd(
+      %dst: memref<64xi64, #hivm.address_space<ub>>,
+      %outside: !x2, %cond: i1, %limit: index) {
+    %zero = arith.constant 0 : index
+    %one = arith.constant 1 : index
+    %n = arith.constant 64 : index
+    %tile = tla.tensor_desc %dst shape [%one, %n, %one, %one] stride [%n, %one, %one, %one] origin_shape [%one, %n] coord [%zero, %zero] : memref<64xi64, #hivm.address_space<ub>> -> !tile
+    "tla.vec.func"() ({
+      %mask = "tla.create_mask"() {pattern = "ALL", dtype = i64} : () -> !mask
+
+//--- add
+      %local = tla.load_x2 %tile : !tile -> !x2
+      %result = tla.add_x2 %local, %outside mask %mask : !x2, !x2 mask !mask -> !x2
+      tla.store_x2 %tile, %result mask %mask : !tile, !x2 mask !mask
+
+//--- store
+      tla.store_x2 %tile, %outside mask %mask : !tile, !x2 mask !mask
+
+//--- branch
+      %local = tla.load_x2 %tile : !tile -> !x2
+      %result = scf.if %cond -> (!x2) {
+        scf.yield %local : !x2
+      } else {
+        scf.yield %outside : !x2
+      }
+      tla.store_x2 %tile, %result mask %mask : !tile, !x2 mask !mask
+
+//--- loop
+      %result = scf.for %i = %zero to %limit step %one iter_args(%value = %outside) -> (!x2) {
+        scf.yield %value : !x2
+      }
+      tla.store_x2 %tile, %result mask %mask : !tile, !x2 mask !mask
+
+//--- finish
+    }) {mode = "simd"} : () -> ()
+    return
+  }
+}

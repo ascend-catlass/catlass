@@ -15,8 +15,10 @@ def Tla_CreateMaskOp : Tla_Op<"create_mask", [Pure]> {
     ``ALL``, ``ALLF``, ``VL8`` (lowest 8 lanes), ``H`` (lowest half), ``Q``
     (lowest quarter), ``M3``/``M4`` (multiples of 3/4).
 
-    ``dtype`` fixes the mask lane count (256 bytes / dtype size) and must match
-    the enclosing vector region's element width.
+    ``dtype`` fixes the RegTraitNumOne mask lane count (256 bytes / dtype size).
+    RegTraitNumTwo (b64 only) uses ``2 * (256 / sizeof(dtype))`` lanes; the
+    result ``!tla.mask<N>`` encodes the chosen trait. ``dtype`` must still match
+    the accompanying vector element's width.
   }];
   let arguments = (ins StrAttr:$pattern, TypeAttr:$dtype);
   let results = (outs Tla_MaskSSAType:$result);
@@ -33,12 +35,13 @@ def Tla_UpdateMaskOp : Tla_Op<"update_mask", [Pure]> {
     to process (``true_shape``), produce a mask (lane ``i`` is active
     iff ``i < true_shape``, saturating to all-true once ``true_shape`` reaches
     the lane count) together with the remaining count after this iteration,
-    ``new_true_shape = true_shape - lanes`` where ``lanes = 256 bytes / dtype
-    size`` (= 64 for f32). Thread ``new_true_shape`` back through the loop's
-    carried values to mask successive chunks, including the partial tail.
+    ``new_true_shape = true_shape - lanes`` where ``lanes`` comes from the
+    result mask width (RegTraitNumOne: ``256 / sizeof(dtype)``; RegTraitNumTwo
+    b64: ``512 / sizeof(dtype)``). Thread ``new_true_shape`` back through the
+    loop's carried values to mask successive chunks, including the partial tail.
 
-    ``dtype`` fixes the lane count and therefore the decrement; it must match the
-    enclosing vector region's element width.
+    ``dtype`` plus the result ``!tla.mask<N>`` fix the lane count / decrement;
+    they must match the accompanying vector element's width and RegTrait.
   }];
   let arguments = (ins Index:$true_shape, TypeAttr:$dtype);
   let results = (outs Tla_MaskSSAType:$mask, Index:$new_true_shape);
@@ -828,6 +831,37 @@ def Tla_NegOp : Tla_VectorUnaryOp<"neg",
 
 // UB <-> vector/mask register. Both require a ``tla.vec.func`` region,
 // which is why they live here and not in TlaMemoryOps.td.
+
+def Tla_LoadX2Op : Tla_Op<"load_x2", []> {
+  let summary = "Load a full b64 register pair from a contiguous UB tile.";
+  let arguments = (ins Tla_TensorType:$source);
+  let results = (outs Tla_VectorSSAx2Type:$result);
+  let assemblyFormat = "$source attr-dict `:` type($source) `->` qualified(type($result))";
+  let hasVerifier = 1;
+}
+
+def Tla_AddX2Op : Tla_Op<"add_x2", [Pure]> {
+  let summary = "Add two b64 register pairs.";
+  let arguments = (ins Tla_VectorSSAx2Type:$lhs, Tla_VectorSSAx2Type:$rhs,
+                       Optional<Tla_MaskSSAType>:$mask);
+  let results = (outs Tla_VectorSSAx2Type:$result);
+  let assemblyFormat = [{
+    $lhs `,` $rhs (`mask` $mask^)? attr-dict `:`
+    qualified(type($lhs)) `,` qualified(type($rhs)) (`mask` qualified(type($mask))^)?
+    `->` qualified(type($result))
+  }];
+  let hasVerifier = 1;
+}
+
+def Tla_StoreX2Op : Tla_Op<"store_x2", []> {
+  let summary = "Store an explicitly masked b64 register pair to a contiguous UB tile.";
+  let arguments = (ins Tla_TensorType:$dest, Tla_VectorSSAx2Type:$source, Tla_MaskSSAType:$mask);
+  let assemblyFormat = [{
+    $dest `,` $source `mask` $mask attr-dict `:`
+    type($dest) `,` qualified(type($source)) `mask` qualified(type($mask))
+  }];
+  let hasVerifier = 1;
+}
 
 def Tla_LoadOp : Tla_Op<"load", []> {
   let summary = "Load";

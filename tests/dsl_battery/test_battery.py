@@ -1331,6 +1331,21 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "vector-bool-move-only",
         [["end_to_end/bool_move_only.py", "both", *dev]],
     )
+    # A single valid lane, a full tile plus a tail, and four full tiles.
+    for dtype in ("i64", "u64"):
+        for n in (1, 104, 256):
+            yield (
+                f"vector-ssa-x2-add-{dtype}-n{n}",
+                [["end_to_end/vector_ssa_x2_add.py", "--dtype", dtype, "--n", str(n), *dev]],
+            )
+        yield (
+            f"vector-ssa-x2-control-flow-{dtype}",
+            [["end_to_end/vector_ssa_x2_add.py", "--dtype", dtype, "--n", "104", "--control-flow", *dev]],
+        )
+    yield (
+        "vector-ssa-x2-ub-ordering",
+        [["end_to_end/vector_ssa_x2_ub_ordering.py", *dev]],
+    )
     yield (
         "vector-store-pack",
         [["dsl_tutorials/vector_simd_ops/store_pack.py", "store_pack", "--all-dtypes", *dev]],

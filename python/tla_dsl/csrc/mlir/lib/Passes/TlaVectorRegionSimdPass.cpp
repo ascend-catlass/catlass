@@ -950,7 +950,7 @@ static bool isVectorComputeOp(Operation* op)
            isa_and_nonnull<::tla::PackOp>(op) || isa_and_nonnull<::tla::UnpackOp>(op) ||
            isa_and_nonnull<::tla::InterleaveOp, ::tla::DeInterleaveOp, ::tla::MullOp, ::tla::AddCOp, ::tla::SubCOp>(
                op) ||
-           isa_and_nonnull<::tla::GenerateMaskOp, ::tla::MulInplaceAddOp>(op);
+           isa_and_nonnull<::tla::GenerateMaskOp, ::tla::MulInplaceAddOp, ::tla::AddX2Op>(op);
 }
 
 static void annotateAivLibraryCall(func::FuncOp callee)
@@ -2694,12 +2694,19 @@ static FailureOr<Value> createVectorScalarBinaryResult(
         b, loc, info.kind, info.operands.lhs.getType(), ctx.elementType, ctx.vecType, lhs, rhs, mask);
 }
 
+static VectorType vectorX2AveType(MLIRContext* ctx)
+{
+    return VectorType::get({64}, IntegerType::get(ctx, 64));
+}
+
 static FailureOr<Type> lowerSCFCarrierType(Type type)
 {
     if (isa<::tla::UregType>(type)) {
         OpBuilder builder(type.getContext());
         return uregVectorType(builder);
     }
+    if (isa<::tla::VectorSSAx2Type>(type))
+        return Type(vectorX2AveType(type.getContext()));
     if (auto vectorType = dyn_cast<::tla::VectorSSAType>(type)) {
         auto ctx = deriveVecCtxForElement(vectorType.getElementType());
         if (failed(ctx))
@@ -2927,6 +2934,67 @@ static Value emitMaskStore(
     auto callee = getOrCreateMaskTransferCall(module, loc, name, argTypes, results);
     auto call = b.create<func::CallOp>(loc, callee, args);
     return post ? call.getResult(0) : Value{};
+}
+
+// Addition wraps modulo 2^64, so both b64 types share the signless AVE ABI.
+static FailureOr<Value> vectorX2Memref(OpBuilder& b, Location loc, Value tile)
+{
+    auto type = dyn_cast<MemRefType>(tile.getType());
+    if (!type)
+        return failure();
+    Type element = b.getI64Type();
+    if (type.getRank() == 1 && type.getDimSize(0) == 64 && type.getElementType() == element)
+        return tile;
+    auto addr = memrefByteAddrI64(b, loc, tile);
+    if (failed(addr))
+        return failure();
+    auto view = MemRefType::get({64}, element, AffineMap{}, type.getMemorySpace());
+    return b.create<hivm::PointerCastOp>(loc, view, *addr).getResult();
+}
+
+static LogicalResult lowerLoadX2(::tla::LoadX2Op op, OpBuilder& b, DenseMap<Value, Value>& valueMap)
+{
+    Value tile = valueMap.lookup(op.getSource());
+    if (!tile)
+        return op.emitOpError("could not map source tile into the SIMD helper");
+    Location loc = op.getLoc();
+    auto source = vectorX2Memref(b, loc, tile);
+    if (failed(source))
+        return op.emitOpError("could not materialize the source UB address");
+    Value zero = b.create<arith::ConstantIndexOp>(loc, 0);
+    auto load = createVFLoad(b, loc, vectorX2AveType(b.getContext()), *source, zero, hivmave::LoadDist::NORM, false);
+    valueMap[op.getResult()] = load.getRes();
+    return success();
+}
+
+static LogicalResult lowerAddX2(
+    ::tla::AddX2Op op, OpBuilder& b, DenseMap<Value, Value>& valueMap, AutoFullPredicateCache& fullMasks)
+{
+    Value lhs = valueMap.lookup(op.getLhs());
+    Value rhs = valueMap.lookup(op.getRhs());
+    Location loc = op.getLoc();
+    Value mask = op.getMask() ? valueMap.lookup(op.getMask()) : fullMasks.get(loc, 64);
+    if (!lhs || !rhs || !mask)
+        return op.emitOpError("expected operands defined within the SIMD region");
+    valueMap[op.getResult()] =
+        b.create<hivmave::VFAddOp>(loc, vectorX2AveType(b.getContext()), lhs, rhs, mask).getResult();
+    return success();
+}
+
+static LogicalResult lowerStoreX2(::tla::StoreX2Op op, OpBuilder& b, DenseMap<Value, Value>& valueMap)
+{
+    Value tile = valueMap.lookup(op.getDest());
+    Value source = valueMap.lookup(op.getSource());
+    Value mask = valueMap.lookup(op.getMask());
+    if (!tile || !source || !mask)
+        return op.emitOpError("could not map destination, source, or mask into the SIMD helper");
+    Location loc = op.getLoc();
+    auto dest = vectorX2Memref(b, loc, tile);
+    if (failed(dest))
+        return op.emitOpError("could not materialize the destination UB address");
+    Value zero = b.create<arith::ConstantIndexOp>(loc, 0);
+    b.create<hivmave::VFMaskedStoreOp>(loc, hivmave::StoreDist::NORM_B64, *dest, ValueRange{zero}, mask, source);
+    return success();
 }
 
 static LogicalResult lowerLoad(
@@ -4556,12 +4624,16 @@ static LogicalResult lowerUpdateMask(
     auto opCtx = deriveVecCtxForElement(updateMaskOp.getDtype());
     if (failed(opCtx))
         return updateMaskOp.emitError("unsupported tla.update_mask dtype: ") << updateMaskOp.getDtype(), failure();
-    auto plt = createPredicatePlt(b, loc, opCtx->maskVecType, opCtx->lanes, trueShape);
+    auto maskType = dyn_cast<::tla::MaskSSAType>(updateMaskOp.getMask().getType());
+    if (!maskType)
+        return updateMaskOp.emitError("expected !tla.mask result"), failure();
+    int64_t semanticLanes = maskType.getPhysicalLanes();
+    auto plt = createPredicatePlt(b, loc, opCtx->maskVecType, semanticLanes, trueShape);
     Value mask = plt.getRes();
-    if (opCtx->lanes == 32) {
-        // Ascend C's single-register b64 predicate occupies every eighth bit.
-        // plt.b32 produces every fourth bit; Scatter packs this b64 mask back
-        // to b32 while splitting each source element into two 32-bit stores.
+    // NumOne b64 only: AscendC single-register b64 predicate occupies every
+    // eighth bit; plt.b32 produces every fourth bit and needs Punpack.
+    // RegTraitNumTwo (mask<64>) follows the native 64-lane path (no Punpack).
+    if (semanticLanes == 32 && opCtx->lanes == 32) {
         Value lower = b.create<arith::ConstantIntOp>(loc, 0, 32);
         mask = b.create<hivm_regbaseintrins::PunpackInstrOp>(loc, opCtx->maskVecType, mask, lower).getResult();
     }
@@ -4570,7 +4642,7 @@ static LogicalResult lowerUpdateMask(
     // We materialize it with index arithmetic rather than consuming plt's second
     // result: that result is i32 in hardware but typed index, so carrying it
     // through the loop would leave an unfoldable i32<->index unrealized cast.
-    Value lanesValue = b.create<arith::ConstantIndexOp>(loc, opCtx->lanes);
+    Value lanesValue = b.create<arith::ConstantIndexOp>(loc, semanticLanes);
     valueMap[updateMaskOp.getNewTrueShape()] = b.create<arith::SubIOp>(loc, trueShape, lanesValue);
     return success();
 }
@@ -5819,6 +5891,13 @@ static LogicalResult lowerNestedVectorOp(
     if (auto descOp = dyn_cast<::tla::TensorDescOp>(op))
         return materializeTensorDescSubview(descOp, b, valueMap);
 
+    if (auto load = dyn_cast<::tla::LoadX2Op>(op))
+        return lowerLoadX2(load, b, valueMap);
+    if (auto add = dyn_cast<::tla::AddX2Op>(op))
+        return lowerAddX2(add, b, valueMap, fullMasks);
+    if (auto store = dyn_cast<::tla::StoreX2Op>(op))
+        return lowerStoreX2(store, b, valueMap);
+
     if (auto loadOp = dyn_cast<::tla::LoadOp>(op))
         return lowerLoad(loadOp, b, module, valueMap, fullMasks);
 
@@ -6124,8 +6203,8 @@ static LogicalResult lowerNestedVectorOp(
         return lowerVectorUnary(op, &*info, b, module, valueMap, fullMasks);
 
     // tla.create_mask: build a mask vector from a fixed pattern ->
-    // ave.hir.pge<PATTERN>. The op's own dtype attr fixes the lane count
-    // (256 bytes / element size) and hence the i1 mask width.
+    // ave.hir.pge<PATTERN>. Lane count comes from the result !tla.mask<N>
+    // (RegTraitNumOne / NumTwo); dtype still selects the element family.
     if (auto maskOp = dyn_cast<::tla::CreateMaskOp>(op)) {
         auto pattern = hivmave::symbolizePgePattern(maskOp.getPattern());
         if (!pattern)
@@ -6133,16 +6212,19 @@ static LogicalResult lowerNestedVectorOp(
         auto opCtx = deriveVecCtxForElement(maskOp.getDtype());
         if (failed(opCtx))
             return maskOp.emitError("unsupported tla.create_mask dtype: ") << maskOp.getDtype(), failure();
-        if (opCtx->lanes == 32) {
-            // PGE has no b64 mode. Select the single-register fraction in b32
-            // first, then expand its low half to the native b64 predicate.
+        auto maskType = dyn_cast<::tla::MaskSSAType>(maskOp.getResult().getType());
+        if (!maskType)
+            return maskOp.emitError("expected !tla.mask result"), failure();
+        int64_t semanticLanes = maskType.getPhysicalLanes();
+        // NumOne b64 only: PGE has no b64 mode; select in b32 then Punpack.
+        if (semanticLanes == 32 && opCtx->lanes == 32) {
             if (*pattern == hivmave::PgePattern::H)
                 pattern = hivmave::PgePattern::VL16;
             else if (*pattern == hivmave::PgePattern::Q)
                 pattern = hivmave::PgePattern::VL8;
         }
-        Value mask = createPredicatePge(b, loc, opCtx->maskVecType, opCtx->lanes, *pattern);
-        if (opCtx->lanes == 32) {
+        Value mask = createPredicatePge(b, loc, opCtx->maskVecType, semanticLanes, *pattern);
+        if (semanticLanes == 32 && opCtx->lanes == 32) {
             Value lower = b.create<arith::ConstantIntOp>(loc, 0, 32);
             mask = b.create<hivm_regbaseintrins::PunpackInstrOp>(loc, opCtx->maskVecType, mask, lower).getResult();
         }
@@ -6467,6 +6549,14 @@ static LogicalResult collectVectorHelperOperands(
         addVectorHelperOperand(window, outlinedRegion, operands, aliases);
     };
     for (Operation& op : block->getOperations()) {
+        if (auto load = dyn_cast<::tla::LoadX2Op>(op)) {
+            collectWindow(load.getSource());
+            continue;
+        }
+        if (auto store = dyn_cast<::tla::StoreX2Op>(op)) {
+            collectWindow(store.getDest());
+            continue;
+        }
         if (auto loadOp = dyn_cast<::tla::LoadOp>(op)) {
             collectWindow(loadOp.getSource());
             continue;
@@ -6766,6 +6856,7 @@ public:
         // graph validation); the helper builder walks the region itself to carry
         // the control flow structure.
         SmallVector<::tla::LoadOp, 4> loads;
+        SmallVector<::tla::LoadX2Op, 4> x2Loads;
         SmallVector<::tla::LoadUpdateOp, 4> loadUpdates;
         SmallVector<::tla::FullOp, 4> fulls;
         SmallVector<::tla::CreateMaskOp, 4> createMasks;
@@ -6773,6 +6864,7 @@ public:
         SmallVector<::tla::ArangeOp, 4> aranges;
         SmallVector<Operation*, 4> computeOps;
         SmallVector<::tla::StoreOp, 2> stores;
+        SmallVector<::tla::StoreX2Op, 2> x2Stores;
         SmallVector<::tla::ScatterOp, 2> scatters;
         SmallVector<::tla::StoreUpdateOp, 2> storeUpdates;
         SmallVector<Value, 4> unalignLoads;
@@ -6786,6 +6878,8 @@ public:
                 hasExtern = true;
             } else if (auto load = dyn_cast<::tla::LoadOp>(op)) {
                 loads.push_back(load);
+            } else if (auto load = dyn_cast<::tla::LoadX2Op>(op)) {
+                x2Loads.push_back(load);
             } else if (auto loadUpdate = dyn_cast<::tla::LoadUpdateOp>(op)) {
                 loadUpdates.push_back(loadUpdate);
             } else if (auto loadUnalignUpdate = dyn_cast<::tla::LoadUnalignUpdateOp>(op)) {
@@ -6804,6 +6898,8 @@ public:
                 scatters.push_back(scatter);
             } else if (auto store = dyn_cast<::tla::StoreOp>(op)) {
                 stores.push_back(store);
+            } else if (auto store = dyn_cast<::tla::StoreX2Op>(op)) {
+                x2Stores.push_back(store);
             } else if (auto storeUpdate = dyn_cast<::tla::StoreUpdateOp>(op)) {
                 storeUpdates.push_back(storeUpdate);
             } else if (auto store = dyn_cast<::tla::StoreUnalignUpdateOp>(op)) {
@@ -6816,8 +6912,8 @@ public:
         });
         if (hasDebugPrint && module->hasAttr("tla.ub_reserve_released"))
             return vecFuncOp.emitError("VF printing requires the default reserved UB");
-        if (!hasExtern && stores.empty() && scatters.empty() && storeUpdates.empty() && unalignStores == 0 &&
-            !hasDebugPrint) {
+        if (!hasExtern && stores.empty() && x2Stores.empty() && scatters.empty() && storeUpdates.empty() &&
+            unalignStores == 0 && !hasDebugPrint) {
             // Scalar-only (or empty) VF cannot be outlined as a BiSheng helper — that
             // path requires tla.store or tla.store_update. If there is also no tile
             // load/compute, inline the body into the parent (same as tla.vector
@@ -6826,7 +6922,7 @@ public:
             // tla.call_extern is opaque, it may have side effects, so if
             // there is no opaque extern or vector stores, flatten scalar-only
             // regions.
-            if (!loads.empty() || !loadUpdates.empty() || !unalignLoads.empty() || !fulls.empty() ||
+            if (!loads.empty() || !x2Loads.empty() || !loadUpdates.empty() || !unalignLoads.empty() || !fulls.empty() ||
                 !createMasks.empty() || !updateMasks.empty() || !aranges.empty() || !computeOps.empty())
                 return rewriter.notifyMatchFailure(
                     vecFuncOp, "expected tla.vec.func body with a tla.store or tla.store_update");
@@ -6846,6 +6942,8 @@ public:
             if (Value result2 = load.getResult2())
                 producedValues.insert(result2);
         }
+        for (::tla::LoadX2Op load : x2Loads)
+            producedValues.insert(load.getResult());
         for (::tla::LoadUpdateOp loadUpdate : loadUpdates) {
             producedValues.insert(loadUpdate.getResult());
             if (Value second = loadUpdate.getResult2())
@@ -6863,7 +6961,7 @@ public:
             producedValues.insert(arange.getResult());
         auto isRegisterCarrier = [](Value value) {
             Type type = value.getType();
-            return isa<::tla::VectorSSAType, ::tla::MaskSSAType>(type);
+            return isa<::tla::VectorSSAType, ::tla::VectorSSAx2Type, ::tla::MaskSSAType>(type);
         };
         vecFuncOp.walk([&](scf::ForOp forOp) {
             for (BlockArgument arg : forOp.getRegionIterArgs())
@@ -6922,6 +7020,11 @@ public:
                 } else {
                     return rewriter.notifyMatchFailure(vecFuncOp, "unexpected tla compute op");
                 }
+            } else if (auto add = dyn_cast<::tla::AddX2Op>(computeOp)) {
+                if (!producedValues.contains(add.getLhs()) || !producedValues.contains(add.getRhs()))
+                    return add.emitOpError("requires vector_x2 inputs produced inside the SIMD region");
+                if (add.getMask() && !producedValues.contains(add.getMask()))
+                    return add.emitOpError("requires a mask produced inside the SIMD region");
             } else if (auto cmpOp = dyn_cast<::tla::CmpOp>(computeOp)) {
                 if (!producedValues.contains(cmpOp.getLhs()))
                     return rewriter.notifyMatchFailure(
@@ -7089,6 +7192,12 @@ public:
             if (!producedValues.contains(store.getSource()))
                 return rewriter.notifyMatchFailure(vecFuncOp, "expected tla.store source from tla.load or compute op");
         }
+        for (::tla::StoreX2Op store : x2Stores) {
+            if (!producedValues.contains(store.getSource()))
+                return store.emitOpError("requires a vector_x2 source produced inside the SIMD region");
+            if (!producedValues.contains(store.getMask()))
+                return store.emitOpError("requires a mask produced inside the SIMD region");
+        }
         for (::tla::StoreUpdateOp storeUpdate : storeUpdates) {
             if (Value second = storeUpdate.getSource2(); second && !producedValues.contains(second))
                 return rewriter.notifyMatchFailure(
@@ -7100,6 +7209,24 @@ public:
                 return rewriter.notifyMatchFailure(
                     vecFuncOp, "expected tla.store_update source from tla.load_update or compute op");
         }
+
+        // SCF results are producers for their consumers, but must not introduce
+        // a captured x2 value through a loop initializer or a region yield.
+        auto invalidX2Carrier = [&](Value value) {
+            return isa<::tla::VectorSSAx2Type>(value.getType()) && !producedValues.contains(value);
+        };
+        if (vecFuncOp
+                .walk([&](Operation* op) {
+                    auto loop = dyn_cast<scf::ForOp>(op);
+                    if ((loop && llvm::any_of(loop.getInitArgs(), invalidX2Carrier)) ||
+                        (isa<scf::YieldOp>(op) && llvm::any_of(op->getOperands(), invalidX2Carrier))) {
+                        op->emitOpError("requires vector_x2 carriers produced inside the SIMD region");
+                        return WalkResult::interrupt();
+                    }
+                    return WalkResult::advance();
+                })
+                .wasInterrupted())
+            return failure();
 
         auto funcOp = vecFuncOp->getParentOfType<func::FuncOp>();
         if (!funcOp)

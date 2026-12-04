@@ -349,6 +349,25 @@ class TlaVectorSSATypeDescriptor:
 
 
 @dataclass(frozen=True)
+class TlaVectorSSAx2TypeDescriptor:
+    """Internal descriptor for a 64-lane Int64 or UInt64 register pair."""
+
+    element_type: str
+
+    def __post_init__(self) -> None:
+        token = normalize_element_type_token(self.element_type)
+        if token not in ("i64", "u64"):
+            raise ValueError(f"VectorSSA[dtype, 2] requires i64 or u64 elements, got {token!r}")
+        object.__setattr__(self, "element_type", token)
+
+    def to_mlir_type(self, context: mlir_ir.Context | None = None) -> mlir_ir.Type:
+        ctx = _tla_type_context(context)
+        with ctx:
+            element = Numeric.from_dtype_token(self.element_type).mlir_type(ctx)
+        return _tla_type_bridge.vector_ssa_x2_type_get(ctx, element)
+
+
+@dataclass(frozen=True)
 class TlaMaskSSATypeDescriptor:
     """Structured descriptor for a register-resident predicate mask."""
 
@@ -776,6 +795,7 @@ __all__ = [
     "TlaLayoutDescriptor",
     "TlaMaskSSATypeDescriptor",
     "TlaVectorSSATypeDescriptor",
+    "TlaVectorSSAx2TypeDescriptor",
     "TlaTensorTypeDescriptor",
     "TlaTensor",
     "TlaTile",

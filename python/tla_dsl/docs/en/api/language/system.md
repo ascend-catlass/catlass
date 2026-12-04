@@ -12,7 +12,7 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 [Language Reference](index.md) | [API Quick Reference](../quick_reference.md)
 
-Layout tags and block helpers on `tla.arch`, pipe identifiers on `tla.pipes`, and on-chip address spaces on `tla.AddressSpace`.
+Layout tags, vector length selection, and block helpers on `tla.arch`, pipe identifiers on `tla.pipes`, and on-chip address spaces on `tla.AddressSpace`.
 
 ## Layout Tags
 
@@ -45,6 +45,23 @@ Example:
 
 ```python
 tag = tla.arch.RowMajor
+```
+
+## Vector Length
+
+Pass `tla.arch.VLx2` as `length=` to select two vector lengths (`RegTraitNumTwo`) for `Int64` or `UInt64` in SIMD. `tla.params.NormalLoadParams` uses it to load a `VectorSSA[dtype, 2]`. `tla.create_mask` and `tla.update_mask` use it to produce a 64-lane `MaskSSA`.
+
+Double-VL SIMD is not recommended with CANN toolkit 9.2.0. Use `length=None` and single-VL `VectorSSA` values. A SIMD loop that performs two aligned double-VL loads before a runtime conditional can fail on BiSheng build `20261015_201912253` when the branches select between the loaded values or store them separately. The device compiler reports `Unsupported Inst must be hoisted`. The `timestamp` field in `$ASCEND_HOME_PATH/share/info/bisheng-compiler/version.info` identifies the compiler build.
+
+`VectorSSA[dtype]` and `VectorSSA[dtype, 1]` describe one vector register.
+
+In `tla.create_mask`, `pattern=tla.mask.VL2` makes the lowest two lanes valid. The `length=` argument selects the mask width.
+
+```python
+load_params = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+mask = tla.create_mask(
+    pattern=tla.mask.VL2, dtype=tla.Int64, length=tla.arch.VLx2
+)
 ```
 
 ## Pipes

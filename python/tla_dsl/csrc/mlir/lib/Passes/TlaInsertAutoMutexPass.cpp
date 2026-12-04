@@ -625,6 +625,8 @@ static LogicalResult collectInstructionPlans(
             vec.walk([&](Operation* nested) {
                 if (auto load = dyn_cast<::tla::LoadOp>(nested))
                     plan.resources.push_back(resolver.resolve(load.getSource()));
+                else if (auto load = dyn_cast<::tla::LoadX2Op>(nested))
+                    plan.resources.push_back(resolver.resolve(load.getSource()));
                 else if (auto loadUpdate = dyn_cast<::tla::LoadUpdateOp>(nested))
                     plan.resources.push_back(resolver.resolve(loadUpdate.getSource()));
                 else if (auto loadUnalignUpdate = dyn_cast<::tla::LoadUnalignUpdateOp>(nested))
@@ -632,6 +634,8 @@ static LogicalResult collectInstructionPlans(
                 else if (auto scatter = dyn_cast<::tla::ScatterOp>(nested))
                     plan.resources.push_back(resolver.resolve(scatter.getDst()));
                 else if (auto store = dyn_cast<::tla::StoreOp>(nested))
+                    plan.resources.push_back(resolver.resolve(store.getDest()));
+                else if (auto store = dyn_cast<::tla::StoreX2Op>(nested))
                     plan.resources.push_back(resolver.resolve(store.getDest()));
                 else if (auto storeUpdate = dyn_cast<::tla::StoreUpdateOp>(nested))
                     plan.resources.push_back(resolver.resolve(storeUpdate.getDest()));

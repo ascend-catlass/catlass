@@ -256,6 +256,8 @@ class NormalStoreParams(StoreParams):
     With ``post_mode=update``, ``post_update_stride=0`` (default) means advance
     by ``tile_extent`` (``origin_shape``); an explicit value keeps fill /
     stride-advance decoupling.
+
+    Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
     """
 
     store_dist: str = StoreDist.DIST_NORM
@@ -348,11 +350,17 @@ class NormalLoadParams(LoadParams):
     With ``post_mode=update``, ``post_update_stride=0`` (default) means advance
     by ``tile_extent`` (``origin_shape``); an explicit value keeps fill /
     stride-advance decoupling.
+
+    ``length=tla.arch.VLx2`` returns a ``VectorSSA[dtype, 2]`` from a static, contiguous
+    64-element Int64 or UInt64 UB tile. It requires ``DIST_NORM`` and normal
+    post mode. The default, ``None``, selects the single-VL ``VectorSSA``.
+    Use ``length=None`` with CANN toolkit 9.2.0.
     """
 
     load_dist: str = LoadDist.DIST_NORM
     post_mode: str = PostMode.POST_MODE_NORMAL
     post_update_stride: Any = 0
+    length: Any = None
 
 
 @dataclass

@@ -148,6 +148,15 @@ def test_register_ssa_wrappers_are_publicly_exported() -> None:
         ("!tla.vector<128xf16>", True),
         ("!tla.vector<129xf16>", False),
         ("!tla.vector<?xf32>", True),
+        # One VL b64
+        ("!tla.vector<32xi64>", True),
+        ("!tla.vector<32xui64>", True),
+        ("!tla.vector<40xi64>", False),
+        ("!tla.vector<64xi64>", False),
+        ("!tla.vector<64xui64>", False),
+        ("!tla.vector<65xi64>", False),
+        # Non-b64 must stay within one VL
+        ("!tla.vector<128xf32>", False),
     ),
 )
 def test_vector_ssa_type_enforces_register_capacity(

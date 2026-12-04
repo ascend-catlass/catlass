@@ -21,6 +21,7 @@ add_library(TlaPasses
   TlaPrologueEpiloguePass.cpp
   TlaLowerProfilingPass.cpp
   TlaLowerAVEToRegbaseIntrinsPass.cpp
+  TlaLowerDoubleVlControlFlowPass.cpp
   TlaVectorRegionCommon.cpp
   TlaUnalignUregPass.cpp
   TlaVectorRegionSimdPass.cpp

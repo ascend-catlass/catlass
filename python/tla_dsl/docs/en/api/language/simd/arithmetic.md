@@ -431,6 +431,10 @@ Parameters:
 - `rhs` (`VectorSSA | Numeric | bool | int | float`): Right-hand operand. Required.
 - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Optional, default `None`.
 
+Two matching `VectorSSA[dtype, 2]` operands produce a result of the same type.
+Their optional mask has 64 lanes.
+Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
+
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.

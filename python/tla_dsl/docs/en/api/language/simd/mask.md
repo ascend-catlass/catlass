@@ -79,7 +79,7 @@ Create a vector mask from a fixed pattern (`tla.mask.*` tokens).
 Prototype:
 
 ```python
-tla.create_mask(*, pattern: _MaskPattern | str | None = None, dtype: DTypeLike = Float32) -> MaskSSA
+tla.create_mask(*, pattern: _MaskPattern | str | None = None, dtype: DTypeLike = Float32, length: _Sentinel | None = None) -> MaskSSA
 ```
 
 Parameters:
@@ -99,9 +99,13 @@ Parameters:
   | `H` | Lowest half of the elements are valid |
   | `Q` | Lowest quarter of the elements are valid |
 
-- `dtype` (`DTypeLike`): Element type associated with the mask (also decides
-  how many elements fit in one vector: 256 bytes / element size). `Bool`
-  is b8-width → `!tla.mask<256>`. Optional, default `Float32`.
+- `dtype` (`DTypeLike`): Element type associated with the mask. For a
+  single VL, the lane count is 256 bytes divided by the element size.
+  `Bool` uses one byte per lane and produces `!tla.mask<256>`.
+  Optional, default `Float32`.
+- `length` (`_Sentinel | None`): `None` selects one VL (default).
+  `tla.arch.VLx2` produces `!tla.mask<64>` for `VectorSSA[dtype, 2]` with dtype `Int64` or `UInt64`.
+  Use `length=None` with CANN toolkit 9.2.0.
 
 Constraints:
 
@@ -121,6 +125,10 @@ with tla.vec.func(mode="simd"):
     # Before: x_reg / y_reg are full vectors; only the lowest 8 elements add.
     z = tla.add(x_reg, y_reg, mask=m_tail)
     # After: valid elements hold x+y; masked-out elements stay inactive.
+    # 2×VL b64:
+    m2 = tla.create_mask(
+        pattern=tla.mask.ALL, dtype=tla.Int64, length=tla.arch.VLx2
+    )
 ```
 
 ---
@@ -136,13 +144,16 @@ Create a tail mask and return the remaining element count.
 Prototype:
 
 ```python
-tla.update_mask(true_shape: IndexLike, dtype: DTypeLike = Float32) -> tuple[MaskSSA, Numeric]
+tla.update_mask(true_shape: IndexLike, dtype: DTypeLike = Float32, *, length: _Sentinel | None = None) -> tuple[MaskSSA, Numeric]
 ```
 
 Parameters:
 
 - `true_shape` (`IndexLike`): Shape of the currently valid (true) region. Required.
 - `dtype` (`DTypeLike`): Element type associated with the mask. Optional, default `Float32`.
+- `length` (`_Sentinel | None`): `None` selects one VL (default).
+  `tla.arch.VLx2` produces a 64-lane tail mask for `Int64` or `UInt64`.
+  Use `length=None` with CANN toolkit 9.2.0.
 
 Constraints:
 
@@ -154,4 +165,7 @@ Example:
 ```python
 with tla.vec.func(mode="simd"):
     tail_mask, remain = tla.update_mask(true_shape, dtype=tla.Float32)
+    tail2, remain2 = tla.update_mask(
+        true_shape, dtype=tla.Int64, length=tla.arch.VLx2
+    )
 ```
