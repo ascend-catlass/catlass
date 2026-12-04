@@ -427,22 +427,6 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
                 "--dtype-a", dtype, "--dtype-b", dtype, *dev,
             ]],
         )
-    # fp8 is the one family whose two formats mix freely, so each pairing is a
-    # distinct route through the cube and gets its own case.
-    for dtype_a, dtype_b in (
-        ("f8e4m3fn", "f8e4m3fn"),
-        ("f8e4m3fn", "f8e5m2"),
-        ("f8e5m2", "f8e4m3fn"),
-        ("f8e5m2", "f8e5m2"),
-    ):
-        yield (
-            f"mmad-bias-{dtype_a}-{dtype_b}",
-            [[
-                "tla/kernel/matmul/basic_mmad/basic_matmul_bias.py",
-                *MMAD_MNK,
-                "--dtype-a", dtype_a, "--dtype-b", dtype_b, *dev,
-            ]],
-        )
 
     # --- basic_matmul_gemv: m = 1, and the lhs layout alone selects the mode.
     # A rank-1 VectorLayout lhs keeps A flat through GM -> L1 -> L0A and reaches

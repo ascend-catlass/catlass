@@ -14,11 +14,10 @@ Dynamic GM; mnk/dtype from CLI, while A/B/C stay RowMajor. ``gm_bias`` is a
 required operand: the bias (1 x N) travels GM -> L1 -> biasbuf and is consumed
 by the first MMAD of every block through ``tla.mmad(..., bias=...)``.
 
-Operand dtypes follow ``basic_matmul.py``: f16, bf16, f32, i8 and the two fp8
-formats, chosen independently per side. The output is i32 for the integer route
-(i8 x i8) and f32 for every other one, so the accumulator is always either i32
-or f32 and the bias dtype follows it -- fp32 alongside fp32 accumulation, i32
-alongside the integer MMAD route.
+Operand dtypes are f16, bf16, f32, i8 and hif8, chosen independently per side.
+The output is i32 for the integer route (i8 x i8) and f32 for every other one,
+so the accumulator is always either i32 or f32 and the bias dtype follows it --
+fp32 alongside fp32 accumulation, i32 alongside the integer MMAD route.
 """
 
 from __future__ import annotations
@@ -286,11 +285,9 @@ def basic_mmad_bias_kernel(
         tla.wait_flag(l0_bias_available)
 
 
-# torch cannot export fp8 over DLPack, so fp8 buffers go through
+# torch cannot export hif8 over DLPack, so hif8 buffers go through
 # create_tla_tensor's element_type override.
-_FP8_TLA_TYPES = {
-    "f8e4m3fn": tla.Float8E4M3FN,
-    "f8e5m2": tla.Float8E5M2,
+_ELEMENT_TYPE_OVERRIDES = {
     "hif8": tla.HiFloat8,
 }
 
@@ -338,11 +335,9 @@ _TORCH_DTYPES = {
     "bf16": torch.bfloat16,
     "f32": torch.float32,
     "i8": torch.int8,
-    "f8e4m3fn": torch.float8_e4m3fn,
-    "f8e5m2": torch.float8_e5m2,
     "hif8": torch.uint8,
 }
-_DTYPE_CHOICES = ("f16", "bf16", "f32", "i8", "f8e4m3fn", "f8e5m2", "hif8")
+_DTYPE_CHOICES = ("f16", "bf16", "f32", "i8", "hif8")
 
 
 def run(args: argparse.Namespace) -> int:
@@ -360,7 +355,6 @@ def run(args: argparse.Namespace) -> int:
 
     is_int_route = args.dtype_a == "i8"
     is_hif8_route = args.dtype_a == "hif8"
-    is_fp8_route = args.dtype_a in ("f8e4m3fn", "f8e5m2")
     # i8 x i8 is the integer MMAD route and lands in i32; every other route
     # keeps the fp32 accumulator and writes fp32.
     out_dtype = torch.int32 if is_int_route else torch.float32
@@ -383,16 +377,6 @@ def run(args: argparse.Namespace) -> int:
         b = (torch.arange(args.k * args.n, dtype=torch.int64) % 8 + 8).reshape(args.k, args.n).to(torch.uint8)
         bias = torch.linspace(0.5, 5.0, args.n)
         ref = (_decode_hif8(a) @ _decode_hif8(b)).float() + bias
-    elif is_fp8_route:
-        if args.dtype_b not in ("f8e4m3fn", "f8e5m2"):
-            raise SystemExit("the fp8 mmad route requires f8e4m3fn/f8e5m2 on both sides")
-        # Round the operands through the fp8 format on the host, so the
-        # reference multiplies exactly the values the device sees. Only the
-        # accumulation order then differs, which the tolerance covers.
-        a = (torch.rand(args.m, args.k, device="cpu") * 4.0 - 2.0).to(dtype_a)
-        b = (torch.rand(args.k, args.n, device="cpu") * 4.0 - 2.0).to(dtype_b)
-        bias = torch.rand(args.n, dtype=torch.float32, device="cpu") * 10.0 - 5.0
-        ref = a.float() @ b.float() + bias
     else:
         a = torch.rand(args.m, args.k, dtype=dtype_a, device="cpu") * 10.0 - 5.0
         b = torch.rand(args.k, args.n, dtype=dtype_b, device="cpu") * 10.0 - 5.0
@@ -413,11 +397,10 @@ def run(args: argparse.Namespace) -> int:
     c = c.contiguous().npu()
     # Bias is a 1 x N row vector; it stays Vector whatever A/B/C do.
     bias = bias.contiguous().npu()
-    # fp8 cannot cross DLPack as itself, so those buffers go over as bytes with
+    # hif8 cannot cross DLPack as itself, so those buffers go over as bytes with
     # create_tla_tensor's element_type telling the kernel what they hold.
-    hif8_element_type = tla.HiFloat8 if is_hif8_route else None
-    a_tensor = create_tla_tensor(a, "row", hif8_element_type or _FP8_TLA_TYPES.get(args.dtype_a))
-    b_tensor = create_tla_tensor(b, "row", hif8_element_type or _FP8_TLA_TYPES.get(args.dtype_b))
+    a_tensor = create_tla_tensor(a, "row", _ELEMENT_TYPE_OVERRIDES.get(args.dtype_a))
+    b_tensor = create_tla_tensor(b, "row", _ELEMENT_TYPE_OVERRIDES.get(args.dtype_b))
     bias_tensor = create_tla_tensor(bias, "vector")
     c_tensor = create_tla_tensor(c, "row")
 

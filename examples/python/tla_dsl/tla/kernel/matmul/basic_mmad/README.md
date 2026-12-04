@@ -117,7 +117,6 @@
    | f16         | f16           | f32 | f32         |
    | bf16        | bf16          | f32 | f32         |
    | f32         | f32           | f32 | f32         |
-   | f8e4m3fn/f8e5m2 | f8e4m3fn/f8e5m2 | f32   | f32 |
    | i8          | i8            | i32         | i32 |
 - [`basic_matmul_fixpipe_per_channel`](basic_matmul_fixpipe_per_channel.py) 及 [`basic_matmul_fixpipe_per_tensor`](basic_matmul_fixpipe_per_tensor.py) 的类型支持为：
 
