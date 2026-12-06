@@ -223,6 +223,9 @@ set(EXAMPLE_ASCEND950
     84_ascend950_syrk
     88_ascend950_bmm_broadcast
     89_ascend950_hif8_quant_batch_matmul
+    # Requires the Conv3D device components from PR #1878.
+    111_ascend950_conv3d_dgrad
+    112_ascend950_conv2d_dgrad
 )
 
 if(CATLASS_ARCH STREQUAL "2201")
