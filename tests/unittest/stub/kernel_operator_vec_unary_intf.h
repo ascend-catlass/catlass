@@ -149,6 +149,42 @@ inline void Tanh(const LocalTensor<T>& dst, const LocalTensor<T>& src, const int
     ASCENDC_LOG_CALL_T(Tanh, argsT, args);
 }
 
+
+#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
+
+template <typename T>
+inline void Duplicate(const LocalTensor<T>& dst, T scalar, uint32_t count)
+{
+    const std::vector<Arg> argsT = {Arg::MakeArg<T>()};
+    const std::vector<Arg> args = {dst, scalar, count};
+    ASCENDC_LOG_CALL_T(Duplicate, argsT, args);
+}
+
+template <typename T>
+inline void CreateVecIndex(const LocalTensor<T>& dst, T scalar, uint32_t count)
+{
+    const std::vector<Arg> argsT = {Arg::MakeArg<T>()};
+    const std::vector<Arg> args = {dst, scalar, count};
+    ASCENDC_LOG_CALL_T(CreateVecIndex, argsT, args);
+}
+
+template <typename T>
+inline void ShiftRight(const LocalTensor<T>& dst, const LocalTensor<T>& src, T scalar, uint32_t count)
+{
+    const std::vector<Arg> argsT = {Arg::MakeArg<T>()};
+    const std::vector<Arg> args = {dst, src, scalar, count};
+    ASCENDC_LOG_CALL_T(ShiftRight, argsT, args);
+}
+
+template <typename T>
+inline void Mins(const LocalTensor<T>& dst, const LocalTensor<T>& src, T scalar, uint32_t count)
+{
+    const std::vector<Arg> argsT = {Arg::MakeArg<T>()};
+    const std::vector<Arg> args = {dst, src, scalar, count};
+    ASCENDC_LOG_CALL_T(Mins, argsT, args);
+}
+#endif
+
 } // namespace AscendC
 
 #endif

@@ -352,6 +352,42 @@ inline void Brcb(
     ASCENDC_LOG_CALL(Brcb, args);
 }
 
+
+#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
+template <uint8_t Rank>
+struct NdDmaLoopInfo {
+    static_assert(Rank >= 1 && Rank <= 5);
+    uint64_t loopSrcStride[Rank]{};
+    uint32_t loopDstStride[Rank]{};
+    uint32_t loopSize[Rank]{};
+    uint8_t loopLpSize[Rank]{};
+    uint8_t loopRpSize[Rank]{};
+};
+
+template <typename T, uint8_t Rank>
+struct NdDmaParams {
+    NdDmaLoopInfo<Rank> loopInfo;
+    T constantValue{};
+};
+
+template <typename T, uint8_t Rank>
+inline void DataCopy(const LocalTensor<T>& dst, const GlobalTensor<T>& src, const NdDmaParams<T, Rank>& params)
+{
+    const std::vector<Arg> argsT = {Arg::MakeArg<T>(), Arg::MakeArgWithValue(Rank)};
+    const std::vector<Arg> args = {dst, src, params};
+    ASCENDC_LOG_CALL_T(DataCopy, argsT, args);
+}
+
+template <typename T>
+inline void Gather(const LocalTensor<T>& dst, const LocalTensor<T>& src, const LocalTensor<uint32_t>& offsets,
+    uint32_t base, uint32_t count)
+{
+    const std::vector<Arg> argsT = {Arg::MakeArg<T>()};
+    const std::vector<Arg> args = {dst, src, offsets, base, count};
+    ASCENDC_LOG_CALL_T(Gather, argsT, args);
+}
+#endif
+
 } // namespace AscendC
 
 // CCE intrinsic stub: GM→L1 pad fill SPR (PAD_VAL_OUTTOL1). Real device code

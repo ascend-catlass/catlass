@@ -1572,4 +1572,302 @@ struct Conv3dTileParams {
 
 } // namespace Catlass
 
+#include <limits>
+namespace Catlass::Conv::Detail::Conv3dDgradResources {
+// Load3D spatial padding is encoded in one byte.
+inline constexpr uint32_t MaxSpatialPadding = Conv3dLoad3dLimits::MAX_PADDING_HW;
+CATLASS_HOST_DEVICE constexpr bool PackedWindowFits(
+    uint32_t input, uint32_t output, uint32_t kernel, uint32_t stride, uint32_t dilation, uint32_t padding,
+    uint32_t tile)
+{
+    if (!input || !output || !kernel || !stride || !dilation || !tile || input > INT32_MAX ||
+        stride > Conv3dLoad3dLimits::MAX_STRIDE_HW || dilation > Conv3dLoad3dLimits::MAX_DILATION_HW ||
+        padding > MaxSpatialPadding)
+        return false;
+    const uint64_t rows = tile < output ? tile : output;
+    const uint64_t steps = (rows - 1) * stride;
+    const uint64_t taps = uint64_t(kernel - 1) * dilation;
+    // An empty input intersection uses the complete tile span as right padding.
+    return taps <= MaxSpatialPadding && steps <= MaxSpatialPadding - taps;
+}
+
+template <class Integer>
+CATLASS_HOST_DEVICE constexpr bool PositiveProductFits(const Integer* factors, uint32_t count, uint64_t limit)
+{
+    for (uint32_t i = 0; i < count; ++i) {
+        const uint64_t factor = factors[i];
+        if (!factor || factor > limit)
+            return false;
+        limit /= factor;
+    }
+    return true;
+}
+
+} // namespace Catlass::Conv::Detail::Conv3dDgradResources
+namespace Catlass::Conv::Tile {
+template <bool Tail>
+struct Conv3dDgradBlockedUnpackRangeContract {
+    static constexpr uint32_t C0 = 16;
+    static constexpr uint32_t SpatialTile = 1024;
+    static constexpr uint32_t UbBytes = SpatialTile * sizeof(uint16_t);
+    static constexpr uint64_t ElementLimit = UINT32_MAX - (SpatialTile - 1);
+
+    // Host precondition, deliberately conservative like the existing FP16 path.
+    static constexpr bool Fits(uint64_t n, uint64_t c, uint64_t d, uint64_t h, uint64_t w)
+    {
+        if (!n || !c || !d || !h || !w || n > UINT32_MAX || c > UINT32_MAX || d > UINT32_MAX || h > UINT32_MAX ||
+            w > UINT32_MAX || h > ElementLimit / w) {
+            return false;
+        }
+        const uint64_t spatial = h * w;
+        if ((spatial % C0 != 0) != Tail) {
+            return false;
+        }
+        const uint64_t factors[] = {n, d, (c + C0 - 1) / C0, spatial, C0};
+        return ::Catlass::Conv::Detail::Conv3dDgradResources::PositiveProductFits(factors, 5, ElementLimit);
+    }
+};
+struct Conv3dDgradBlockedUnpackContract : Conv3dDgradBlockedUnpackRangeContract<false> {};
+static_assert(Conv3dDgradBlockedUnpackContract::UbBytes == 2048);
+static_assert(Conv3dDgradBlockedUnpackContract::SpatialTile % 16 == 0);
+struct Conv3dDgradBlockedUnpackTailContract : Conv3dDgradBlockedUnpackRangeContract<true> {};
+
+template <bool Tail>
+struct DgradFixedPackContract {
+    static constexpr uint32_t C0 = Conv3dDgradBlockedUnpackContract::C0;
+    static constexpr uint32_t SpatialChunk = Conv3dDgradBlockedUnpackContract::SpatialTile;
+    static constexpr uint32_t UbBytes = C0 * SpatialChunk * sizeof(uint16_t);
+
+    static constexpr bool Fits(uint32_t batch, uint32_t channels, uint32_t depth, uint32_t height, uint32_t width)
+    {
+        if (batch != 1 || !channels || channels % C0 || !depth || !height || !width) {
+            return false;
+        }
+        const uint64_t spatial = static_cast<uint64_t>(height) * width;
+        if ((spatial % C0 != 0) != Tail) {
+            return false;
+        }
+        constexpr uint64_t limit = std::numeric_limits<uint32_t>::max() - (SpatialChunk - 1);
+        const uint32_t factors[] = {channels, depth, height, width};
+        return ::Catlass::Conv::Detail::Conv3dDgradResources::PositiveProductFits(factors, 4, limit);
+    }
+};
+struct Conv3dDgradFixedPack16Contract : DgradFixedPackContract<false> {};
+struct Conv3dDgradFixedPack16TailContract : DgradFixedPackContract<true> {};
+static_assert(Conv3dDgradFixedPack16Contract::UbBytes == 32768);
+static_assert(Conv3dDgradFixedPack16TailContract::UbBytes == 32768);
+static_assert(Conv3dDgradFixedPack16Contract::SpatialChunk / 16 <= 255);
+static_assert(Conv3dDgradBlockedUnpackTailContract::UbBytes == 2048);
+static_assert(Conv3dDgradBlockedUnpackTailContract::SpatialTile % 16 == 0);
+
+// Destination fprop order: outputChannels is public Cin; inputChannels is public Cout.
+template <uint32_t Kernel, uint32_t Chunk>
+struct DgradFilterPackContract {
+    static constexpr uint32_t C0 = 16;
+    static constexpr uint32_t KernelArea = Kernel * Kernel;
+    static constexpr uint32_t KernelVolume = KernelArea * Kernel;
+    static constexpr uint32_t TileElements = C0 * C0;
+    static constexpr uint32_t CoBlockChunk = Chunk;
+    static constexpr uint32_t UbBytes = TileElements * sizeof(uint16_t);
+
+    static constexpr bool Fits(
+        uint32_t outputChannels, uint32_t inputChannels, uint32_t kernelD, uint32_t kernelH, uint32_t kernelW)
+    {
+        if constexpr (Kernel == 1) {
+            if (kernelD != 1 || kernelH != 1 || kernelW != 1 || !outputChannels || !inputChannels ||
+                outputChannels % 64 || inputChannels % 16) {
+                return false;
+            }
+        } else {
+            if (!outputChannels || !inputChannels || outputChannels % (Chunk * C0) || inputChannels % C0 ||
+                kernelD != Kernel || kernelH != Kernel || kernelW != Kernel) {
+                return false;
+            }
+        }
+        constexpr uint64_t limit = std::numeric_limits<uint32_t>::max() - 1023ULL;
+        if (static_cast<uint64_t>(outputChannels) * inputChannels > limit / KernelVolume) {
+            return false;
+        }
+        if constexpr (Kernel == 3 && Chunk == 4) {
+            return static_cast<uint64_t>(outputChannels - 64) * KernelVolume * sizeof(uint16_t) <=
+                   std::numeric_limits<uint32_t>::max();
+        }
+        return true;
+    }
+};
+struct Conv3dDgradFilterPack16Contract : DgradFilterPackContract<3, 4> {};
+struct Conv3dDgradFilterPack16Chunk1Contract : DgradFilterPackContract<3, 1> {};
+struct Conv3dDgradFilterPack16K1Contract : DgradFilterPackContract<1, 4> {};
+static_assert(Conv3dDgradFilterPack16Contract::UbBytes == 512);
+static_assert(Conv3dDgradFilterPack16Chunk1Contract::UbBytes == 512);
+static_assert(Conv3dDgradFilterPack16K1Contract::UbBytes == 512);
+} // namespace Catlass::Conv::Tile
+
+namespace Catlass::Conv::Detail {
+template <uint32_t ChannelBlock, uint32_t Chunk>
+struct Conv3dDgradChannelPackContract {
+    static constexpr uint32_t C0 = ChannelBlock;
+    static constexpr uint32_t SpatialChunk = Chunk;
+};
+
+} // namespace Catlass::Conv::Detail
+
+namespace Catlass::Conv::Detail::GenericDgrad {
+struct AxisProblem {
+    uint32_t input{0};
+    uint32_t output{0};
+    uint32_t kernel{0};
+    uint32_t stride{0};
+    uint32_t padding{0};
+    uint32_t dilation{0};
+};
+
+struct TapAxis {
+    uint32_t dyBegin{0};
+    uint32_t count{0};
+    uint32_t dxBegin{0};
+    uint32_t dxStep{0};
+};
+
+// Divisor is positive. C++ signed division truncates negative values toward zero.
+CATLASS_HOST_DEVICE inline int64_t CeilDivSigned(int64_t value, uint32_t divisor)
+{
+    return value >= 0 ? (value + divisor - 1) / divisor : value / divisor;
+}
+
+// The valid set is rectangular in dy coordinates, and a stride-spaced lattice
+// in dx coordinates. Intersecting an output tile keeps temporary storage bounded.
+CATLASS_HOST_DEVICE inline bool MakeTapAxis(
+    const AxisProblem& a, uint32_t tap, uint32_t inputBegin, uint32_t inputCount, TapAxis* out)
+{
+    if (out == nullptr || a.input == 0 || a.output == 0 || a.kernel == 0 || a.stride == 0 || a.dilation == 0 ||
+        tap >= a.kernel || inputBegin > a.input || inputCount > a.input - inputBegin) {
+        return false;
+    }
+    const uint64_t offset = static_cast<uint64_t>(tap) * a.dilation;
+    if (offset > static_cast<uint64_t>(std::numeric_limits<int64_t>::max())) {
+        return false;
+    }
+    const int64_t bias = static_cast<int64_t>(a.padding) - static_cast<int64_t>(offset);
+    const int64_t first = CeilDivSigned(inputBegin + bias, a.stride);
+    const int64_t last = CeilDivSigned(static_cast<int64_t>(inputBegin) + inputCount + bias, a.stride);
+    const int64_t begin = first < 0 ? 0 : (first > a.output ? a.output : first);
+    const int64_t end = last < 0 ? 0 : (last > a.output ? a.output : last);
+    TapAxis result{};
+    result.dyBegin = static_cast<uint32_t>(begin);
+    result.count = static_cast<uint32_t>(end - begin);
+    result.dxStep = a.stride;
+    if (result.count != 0) {
+        const int64_t first = begin * a.stride - bias;
+        if (first < inputBegin || first >= static_cast<int64_t>(inputBegin) + inputCount) {
+            return false;
+        }
+        result.dxBegin = static_cast<uint32_t>(first);
+    }
+    *out = result;
+    return true;
+}
+
+struct Geometry {
+    AxisProblem axis[3];
+    uint32_t batch, cin, cout;
+};
+struct WorkItem {
+    uint32_t batch, ci, depth, row, column, channels, width;
+};
+inline constexpr uint32_t Width = 64, Channels = 16, Elements = Width * Channels;
+} // namespace Catlass::Conv::Detail::GenericDgrad
+namespace GenericDgrad {
+// Preserve the existing query/workspace contract while the replacement keeps scratch in UB.
+inline constexpr uint64_t kWorkspaceBytes = 128ull * 64 * 16 * 2 + 128ull * 16 * 128 * 2 + 130ull * 64 * 128 * 4;
+} // namespace GenericDgrad
+
+// Physical convolution buffer footprint shared by planning and Block allocation.
+namespace Catlass::Conv::Detail::Conv3dDgradResources {
+struct L1Footprint {
+    uint64_t fmap, filter, bias;
+    CATLASS_HOST_DEVICE constexpr uint64_t Bytes(uint64_t aStages = 1, uint64_t bStages = 1) const
+    {
+        return fmap * aStages + filter * bStages + bias;
+    }
+};
+
+// This is the physical allocation used by the Block constructor. Ordinary
+// dgrad Host plans call the same calculation after transforming the geometry.
+CATLASS_HOST_DEVICE constexpr L1Footprint PackedL1(
+    uint64_t m, uint64_t aDepth, uint64_t aChannels, uint64_t bDepth, uint64_t bChannels, uint64_t n,
+    uint64_t inputHeight, uint64_t inputWidth, uint64_t outputWidth, uint64_t strideHeight, uint64_t effectiveHeight,
+    uint64_t filterArea, uint64_t c0, uint64_t elementBytes, uint64_t biasBytes, bool compact)
+{
+    if (outputWidth == 0)
+        return {~uint64_t(0), 0, 0};
+    uint64_t height = (m / outputWidth + 1) * strideHeight + effectiveHeight;
+    if (height > inputHeight)
+        height = inputHeight;
+    uint64_t filterK = bChannels * filterArea * c0;
+    if (compact)
+        filterK = (filterK + 15) / 16 * 16;
+    return {
+        aDepth * aChannels * height * inputWidth * c0 * elementBytes, bDepth * filterK * n * elementBytes,
+        n * biasBytes};
+}
+} // namespace Catlass::Conv::Detail::Conv3dDgradResources
+
+namespace Catlass::Conv::Detail::GeneralDgrad {
+// Logical coordinates stay wide; each hardware transfer remains a bounded 16 x 16 tile.
+struct Axis {
+    uint64_t input, output, kernel, stride, padding, dilation, gcd, step, inverse;
+};
+struct Geometry {
+    Axis axis[3];
+    uint64_t batch, cin, cout, groups;
+    bool transposed;
+    uint32_t rowWidth{1};
+    uint32_t reduction{16};
+};
+struct WorkItem {
+    uint64_t batch, group, ciBegin, pixel;
+    uint32_t ciCount;
+    uint32_t width{1};
+};
+} // namespace Catlass::Conv::Detail::GeneralDgrad
+
+namespace Catlass::Conv {
+/// NCDHW/OIDHW geometry. NCHW/OIHW use an identity depth axis.
+struct DgradProblem {
+    struct Axis {
+        uint64_t input{1}, output{1}, kernel{1}, stride{1}, dilation{1};
+        uint64_t padding{0}, paddingAfter{0};
+    };
+    uint64_t batch{1}, cin{1}, cout{1}, groups{1};
+    Axis axis[3];
+    /// Shape and address bounds of the fixed Gather implementation.
+    static bool CanImplement(const DgradProblem& p)
+    {
+        if (!p.batch || !p.cin || !p.cout || !p.groups || p.batch > INT32_MAX || p.cin > INT32_MAX ||
+            p.cout > INT32_MAX || p.groups > INT32_MAX || p.cin % p.groups || p.cout % p.groups)
+            return false;
+        uint64_t spatial = 1, output = 1, taps = 1;
+        for (auto const& a : p.axis) {
+            if (!a.input || !a.output || !a.kernel || !a.stride || !a.dilation || a.input > INT32_MAX ||
+                a.output > INT32_MAX || a.kernel > INT32_MAX || a.stride > INT32_MAX || a.dilation > INT32_MAX ||
+                a.padding > INT32_MAX || a.paddingAfter > INT32_MAX)
+                return false;
+            const int64_t numerator = int64_t(a.input) + int64_t(a.padding) + int64_t(a.paddingAfter) -
+                                      int64_t(a.dilation) * int64_t(a.kernel - 1) - 1;
+            if (numerator < 0 || numerator / a.stride + 1 != a.output)
+                return false;
+            if (spatial > UINT32_MAX / a.input || output > UINT32_MAX / a.output || taps > UINT32_MAX / a.kernel)
+                return false;
+            spatial *= a.input;
+            output *= a.output;
+            taps *= a.kernel;
+        }
+        const uint64_t limit = INT64_MAX / 2;
+        return p.batch <= limit / p.cout / output && p.cout <= limit / (p.cin / p.groups) / taps &&
+               p.batch <= limit / p.cin / spatial;
+    }
+};
+} // namespace Catlass::Conv
+
 #endif // CATLASS_CONV_COORD_HPP

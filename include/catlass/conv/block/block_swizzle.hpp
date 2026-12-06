@@ -579,4 +579,91 @@ struct Conv2dIdentityBlockSwizzle {
 };
 } // namespace Catlass::Conv::Block
 
+#include "catlass/catlass.hpp"
+#include "catlass/detail/alignment.hpp"
+#include "catlass/conv_coord.hpp"
+#include "catlass/matrix_coord.hpp"
+
+namespace Catlass::Conv::Block {
+/////////////////////////////////////////////////////////////////////////////////////////////////////////
+// Block swizzling function for conv3d
+template <uint32_t SwizzleOffset = 1, uint32_t SwizzleDirection = 0>
+struct Conv3dDgradBlockScheduler : Conv::Block::Conv3dIdentityBlockSwizzle<SwizzleOffset, SwizzleDirection> {
+    using Base = Conv::Block::Conv3dIdentityBlockSwizzle<SwizzleOffset, SwizzleDirection>;
+    using Base::coreTileShape;
+    using Base::loops;
+    using Base::loopsMN;
+    using Base::outShape;
+
+    static_assert(SwizzleOffset > 0, "Conv3d swizzle offset must be positive.");
+    static_assert(SwizzleDirection <= 1, "Conv3d swizzle direction must be 0 or 1.");
+
+    struct Partition1D {
+        uint32_t tileExtent;
+        uint32_t loopCount;
+    };
+
+    CATLASS_HOST_DEVICE
+    static Partition1D MakePartition1D(uint32_t extent, uint32_t requestedLoops)
+    {
+        if (extent == 0 || requestedLoops == 0) {
+            return Partition1D{0, 0};
+        }
+
+        const uint32_t initialLoops = extent < requestedLoops ? extent : requestedLoops;
+        const uint32_t tileExtent = 1 + (extent - 1) / initialLoops;
+        uint32_t effectiveLoops = initialLoops;
+
+        // Ceil-sized tiles can make the last requested block start beyond
+        // the extent (for example, extent=7 and requestedLoops=6). Recompute
+        // the number of physical blocks while preserving every previously
+        // safe partition unchanged.
+        if (static_cast<uint64_t>(initialLoops - 1) * tileExtent >= extent) {
+            effectiveLoops = 1 + (extent - 1) / tileExtent;
+        }
+        return Partition1D{tileExtent, effectiveLoops};
+    }
+
+    CATLASS_HOST_DEVICE
+    static bool CanPartition(Conv3d6HdCoord const& outShape_, Conv3d6HdCoord const& requestedLoops)
+    {
+        const Partition1D n = MakePartition1D(outShape_.n(), requestedLoops.n());
+        const Partition1D d = MakePartition1D(outShape_.d(), requestedLoops.d());
+        const Partition1D c1 = MakePartition1D(outShape_.c1(), requestedLoops.c1());
+        const Partition1D hw = MakePartition1D(outShape_.hw(), requestedLoops.hw());
+        if (n.loopCount == 0 || d.loopCount == 0 || c1.loopCount == 0 || hw.loopCount == 0) {
+            return false;
+        }
+        const uint64_t columnLoops = static_cast<uint64_t>(n.loopCount) * d.loopCount * c1.loopCount;
+        const uint64_t totalLoops = columnLoops * hw.loopCount;
+        if (totalLoops > 0xffffffffULL) {
+            return false;
+        }
+        if constexpr (SwizzleDirection == 0) {
+            return columnLoops * SwizzleOffset <= 0xffffffffULL;
+        } else {
+            return static_cast<uint64_t>(hw.loopCount) * SwizzleOffset <= 0xffffffffULL;
+        }
+    }
+
+    CATLASS_DEVICE
+    Conv3dDgradBlockScheduler()
+    {}
+
+    CATLASS_DEVICE
+    Conv3dDgradBlockScheduler(Conv3d6HdCoord const& outShape_, Conv3d6HdCoord const& loops_)
+    {
+        outShape = outShape_;
+        loops = loops_;
+        const Partition1D n = MakePartition1D(outShape.n(), loops.n());
+        const Partition1D d = MakePartition1D(outShape.d(), loops.d());
+        const Partition1D c1 = MakePartition1D(outShape.c1(), loops.c1());
+        const Partition1D hw = MakePartition1D(outShape.hw(), loops.hw());
+        loops = Conv3d6HdCoord{n.loopCount, d.loopCount, c1.loopCount, hw.loopCount};
+        coreTileShape = Conv3d6HdCoord{n.tileExtent, d.tileExtent, c1.tileExtent, hw.tileExtent};
+        loopsMN = MatrixCoord{loops.hw(), loops.n() * loops.d() * loops.c1()};
+    }
+};
+} // namespace Catlass::Conv::Block
+
 #endif // CATLASS_CONV_BLOCK_BLOCK_SWIZZLE_HPP

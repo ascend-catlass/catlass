@@ -443,4 +443,80 @@ struct CopyGm2Ub<Arch::Ascend960PR, Gemm::GemmType<Element, layout::NC1HWC0>>
 #endif
 } // namespace Catlass::Epilogue::Tile
 
+// Dgrad independent interface additions.
+#if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)
+namespace Catlass::Epilogue::Tile {
+template <class ArchTag, class Element, uint8_t Rank>
+struct CopyGm2UbNd {
+    static_assert(DEPENDENT_FALSE<ArchTag>, "Unsupported ND copy architecture");
+};
+template <class Element, uint8_t Rank>
+struct CopyGm2UbNd<Arch::Ascend950, Element, Rank> {
+    static_assert(Rank >= 1 && Rank <= 3);
+    using Params = AscendC::NdDmaParams<Element, Rank>;
+    CATLASS_DEVICE static void Axis(
+        Params& p, uint8_t axis, uint32_t count, uint64_t sourceStride, uint32_t destinationStride, uint32_t right = 0)
+    {
+        p.loopInfo.loopSize[axis] = count;
+        p.loopInfo.loopSrcStride[axis] = sourceStride;
+        p.loopInfo.loopDstStride[axis] = destinationStride;
+        p.loopInfo.loopLpSize[axis] = 0;
+        p.loopInfo.loopRpSize[axis] = right;
+    }
+    // Rows and pitches are physical storage contracts. IndividualRows keeps
+    // the tail-safe issue policy explicit for mixed AIV producers.
+    template <bool IndividualRows>
+    CATLASS_DEVICE static void PaddedRows(
+        AscendC::LocalTensor<Element> const& dst, AscendC::GlobalTensor<Element> const& src, uint32_t rows,
+        uint32_t columns, uint64_t sourcePitch, uint32_t destinationPitch, uint8_t left, uint8_t right)
+    {
+        constexpr uint32_t elementsPerBlock = BYTE_PER_BLK / sizeof(Element);
+        const uint32_t paddedColumns = left + columns + right;
+        AscendC::DataCopyExtParams params;
+        params.blockCount = IndividualRows ? 1 : rows;
+        params.blockLen = columns * sizeof(Element);
+        params.srcStride = IndividualRows ? 0 : static_cast<int64_t>(sourcePitch * sizeof(Element) - params.blockLen);
+        params.dstStride = IndividualRows ? 0 : (destinationPitch - paddedColumns) / elementsPerBlock;
+        AscendC::DataCopyPadExtParams<Element> padding(true, left, right, 0);
+        if constexpr (IndividualRows) {
+            for (uint32_t row = 0; row < rows; ++row) {
+                AscendC::DataCopyPad(dst[row * destinationPitch], src[row * sourcePitch], params, padding);
+            }
+        } else {
+            AscendC::DataCopyPad(dst, src, params, padding);
+        }
+    }
+
+    // Scratch preparation for padded rows. The caller owns all pipe events.
+    CATLASS_DEVICE static void ClearPadding(AscendC::LocalTensor<Element> const& dst, uint32_t elements)
+    {
+        static_assert(sizeof(Element) == sizeof(uint16_t));
+        AscendC::Duplicate<uint16_t>(dst.template ReinterpretCast<uint16_t>(), uint16_t(0), elements);
+    }
+
+    CATLASS_DEVICE static void CopyPaddingPrefix(
+        AscendC::LocalTensor<Element> const& dst, AscendC::LocalTensor<Element> const& src, uint32_t rows,
+        uint32_t columns, uint32_t destinationPitch, uint32_t sourcePitch)
+    {
+        static_assert(sizeof(Element) == sizeof(uint16_t));
+        auto dstBits = dst.template ReinterpretCast<uint16_t>();
+        auto srcBits = src.template ReinterpretCast<uint16_t>();
+        for (uint32_t row = 0; row < rows; ++row) {
+            for (uint32_t column = 0; column < columns; ++column) {
+                dstBits.SetValue(row * destinationPitch + column, srcBits.GetValue(row * sourcePitch + column));
+            }
+        }
+    }
+
+    // Scalar fallback for an explicit padded C0 filter storage contract.
+    CATLASS_DEVICE void operator()(
+        AscendC::LocalTensor<Element> const& dst, AscendC::GlobalTensor<Element> const& src, Params const& params) const
+    {
+        AscendC::DataCopy<Element, Rank>(dst, src, params);
+    }
+};
+
+} // namespace Catlass::Epilogue::Tile
+
+#endif
 #endif

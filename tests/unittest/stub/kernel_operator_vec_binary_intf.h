@@ -52,6 +52,26 @@ inline void Mul(const LocalTensor<T>& dst, const LocalTensor<T>& src0, const Loc
     ASCENDC_LOG_CALL_T(Mul, argsT, args);
 }
 
+
+#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
+
+template <typename T>
+inline void Sub(const LocalTensor<T>& dst, const LocalTensor<T>& src0, const LocalTensor<T>& src1, uint32_t count)
+{
+    const std::vector<Arg> argsT = {Arg::MakeArg<T>()};
+    const std::vector<Arg> args = {dst, src0, src1, count};
+    ASCENDC_LOG_CALL_T(Sub, argsT, args);
+}
+
+template <typename T>
+inline void Max(const LocalTensor<T>& dst, const LocalTensor<T>& src0, const LocalTensor<T>& src1, uint32_t count)
+{
+    const std::vector<Arg> argsT = {Arg::MakeArg<T>()};
+    const std::vector<Arg> args = {dst, src0, src1, count};
+    ASCENDC_LOG_CALL_T(Max, argsT, args);
+}
+#endif
+
 } // namespace AscendC
 
 #endif

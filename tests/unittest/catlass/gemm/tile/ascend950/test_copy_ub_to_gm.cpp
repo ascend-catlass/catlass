@@ -166,3 +166,41 @@ INSTANTIATE_TEST_SUITE_P(
 );
 
 #endif // CATLASS_ARCH == 3510
+
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 3510
+
+TEST_F(AscendCTest, DgradOutputTransformRecordsGatherAndVectorOffsets)
+{
+    using Transform = Catlass::Epilogue::Tile::OutputTileTransform<Catlass::Arch::Ascend950, uint16_t>;
+    AscendC::LocalTensor<uint16_t> src(0, 4096), dst(8192, 1024);
+    AscendC::LocalTensor<int32_t> scratch(16384, 1024);
+    AscendC::LocalTensor<uint32_t> offsets(20480, 1024);
+    Transform::CompactGatherOffsets(src, scratch, 2, true, 3, 7);
+    Transform::GatherCompact(dst, src, offsets);
+    const auto& logs = ASCENDC_GET_LOGS();
+    ASSERT_EQ(logs.size(), 17U);
+    EXPECT_EQ(logs[0].name, "Duplicate");
+    EXPECT_EQ(logs[1].name, "CreateVecIndex");
+    EXPECT_EQ(logs[2].name, "ShiftRight");
+    EXPECT_EQ(logs[8].name, "Mins");
+    EXPECT_EQ(logs[10].name, "Max");
+    EXPECT_EQ(logs.back().name, "Gather");
+    EXPECT_EQ(*logs.back().GetArgsAt(4).InstValue<uint32_t>(), 256U);
+}
+
+TEST_F(AscendCTest, DgradBoundaryRecordsScalarAccessAndCacheFlush)
+{
+    using Transform = Catlass::Epilogue::Tile::OutputTileTransform<Catlass::Arch::Ascend950, uint16_t>;
+    AscendC::GlobalTensor<uint16_t> dst, src;
+    Transform::C0View view{0, 1, 1, 1, 1, 1, 1, 1, 0, 0};
+    Transform{}.Boundary<false>(dst, src, view);
+    const auto& logs = ASCENDC_GET_LOGS();
+    ASSERT_EQ(logs.size(), 3U);
+    EXPECT_EQ(logs[0].name, "GetValue");
+    EXPECT_EQ(logs[1].name, "SetValue");
+    EXPECT_EQ(logs[2].name, "DataCacheCleanAndInvalid");
+    EXPECT_EQ(*logs[2].GetArgsTAt(1).InstValue<AscendC::CacheLine>(), AscendC::CacheLine::SINGLE_CACHE_LINE);
+    EXPECT_EQ(*logs[2].GetArgsTAt(2).InstValue<AscendC::DcciDst>(), AscendC::DcciDst::CACHELINE_OUT);
+}
+
+#endif

@@ -118,4 +118,102 @@ struct CopyL0CToGmTla<Catlass::Arch::Ascend950, TensorSrc_, TensorDst_, ScaleGra
 
 } // namespace Catlass::Conv::Tile
 
+#include "catlass/gemm/tile/tile_copy_tla.hpp"
+#include "catlass/gemm/tile/copy_l0c_to_gm.hpp"
+// Dgrad independent interface additions.
+// BEGIN DGRAD VIEW EXTENSIONS: original interfaces above are unchanged.
+
+#if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)
+namespace Catlass::Conv::Tile {
+template <class ElementAccumulator, class ElementOut = ElementAccumulator>
+struct CopyL0CToGmView {
+    using ArchTag = Arch::Ascend950;
+    using ElementDst = ElementOut;
+    using ElementSrc = ElementAccumulator;
+    static constexpr auto quantPre =
+        CopyL0CToDstQuantMode<ArchTag, ElementSrc, ElementDst, ScaleGranularity::NO_QUANT>::VALUE;
+    CATLASS_DEVICE static void StoreRows(
+        AscendC::GlobalTensor<ElementOut> const& dstData, AscendC::LocalTensor<ElementAccumulator> const& srcData,
+        uint32_t h, uint32_t w, uint32_t channels, uint32_t alignedM, uint32_t channelStride, uint32_t rowStride,
+        uint8_t unitFlag = 0)
+    {
+        auto destinationLayout = tla::MakeLayout(
+            tla::MakeShape(uint32_t(1), channels, uint32_t(1), h, w),
+            tla::MakeStride(
+                int64_t(0), int64_t(channelStride), int64_t(channelStride), int64_t(rowStride), tla::Int<1>{}));
+        auto sourceLayout = tla::MakeLayout<ElementAccumulator, layout::L0C>(alignedM, channels);
+        auto destination = tla::MakeTensor(dstData, destinationLayout, Arch::PositionGM{});
+        auto source = tla::MakeTensor(srcData, sourceLayout, Arch::PositionL0C{});
+        TileCopyTlaExt<Arch::Ascend950, decltype(source), decltype(destination), layout::L0C, layout::NCDHW>{}(
+            destination, source, unitFlag);
+    }
+    static constexpr uint32_t kC0 = BytesToBits(BYTE_PER_C0) / SizeOfBits<ElementDst>::value;
+
+    template <class TensorDst, class TensorSrc>
+    CATLASS_DEVICE void operator()(TensorDst const& dstTensor, TensorSrc const& srcTensor, uint8_t unitFlag = 0)
+    {
+        const uint32_t mRound = tla::get<0, 0>(srcTensor.shape()) * tla::get<0, 1>(srcTensor.shape());
+        const uint32_t nActual = tla::get<1>(srcTensor.originShape());
+        const uint32_t tileH = tla::get<2>(dstTensor.shape());
+        const uint32_t tileW = tla::get<3>(dstTensor.shape());
+        const uint32_t fullHw = tla::get<1>(dstTensor.stride()) / kC0;
+        const uint32_t fullW = tla::get<2>(dstTensor.stride()) / kC0;
+        const uint32_t roundedChannels = tla::get<0>(dstTensor.stride()) / fullHw;
+        const auto dstCoord = dstTensor.coord();
+        const uint64_t dstOffset = (static_cast<uint64_t>(tla::get<0>(dstCoord)) * roundedChannels +
+                                    static_cast<uint64_t>(tla::get<1>(dstCoord)) * kC0) *
+                                       fullHw +
+                                   static_cast<uint64_t>(tla::get<2>(dstCoord)) * fullW + tla::get<3>(dstCoord);
+        const uint64_t srcOffset = srcTensor.layout()(srcTensor.coord());
+
+        // NCHW is the shared NCDHW writeback with a unit depth. Only the
+        // logical NC1HWC0 view and its element offsets need adaptation here.
+        StoreRows(
+            dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], tileH, tileW, nActual, mRound, fullHw, fullW,
+            unitFlag);
+    }
+
+    CATLASS_DEVICE void operator()(
+        AscendC::GlobalTensor<ElementOut> const& dst, AscendC::LocalTensor<ElementAccumulator> const& src, uint32_t m,
+        uint32_t n, uint32_t sourceStride, uint32_t channelStride) const
+    {
+        // Unit depth and one contiguous row reuse the original NCDHW Fixpipe encoder.
+        StoreRows(dst, src, 1, m, n, sourceStride, channelStride, channelStride);
+    }
+    template <class TensorC>
+    CATLASS_DEVICE void CopyL0CToGm(
+        AscendC::GlobalTensor<ElementOut> const& dst, TensorC const& src, uint64_t offset, uint64_t spatial,
+        uint32_t channels) const
+    {
+        Store(dst, src, offset, spatial, channels, 1);
+    }
+
+    template <class TensorC>
+    CATLASS_DEVICE void Store(
+        AscendC::GlobalTensor<ElementOut> const& dst, TensorC const& src, uint64_t offset, uint64_t spatial,
+        uint32_t channels, uint32_t count) const
+    {
+        if (spatial <= UINT32_MAX) {
+            auto tensor = tla::MakeTensor(
+                dst[offset],
+                tla::MakeLayout(tla::MakeShape(count, channels), tla::MakeStride(tla::Int<1>{}, uint32_t(spatial))),
+                Arch::PositionGM{});
+            Gemm::Tile::CopyL0CToGmTla<Arch::Ascend950, TensorC, decltype(tensor)>{}(tensor, src);
+        } else {
+            for (uint32_t channel = 0; channel < channels; ++channel) {
+                auto tensor = tla::MakeTensor(
+                    dst[offset + uint64_t(channel) * spatial],
+                    tla::MakeLayout(tla::MakeShape(count, 1U), tla::MakeStride(tla::Int<1>{}, count)),
+                    Arch::PositionGM{});
+                auto column =
+                    tla::MakeTensor(src.data(), src.layout(), tla::MakeCoord(0U, channel), Arch::PositionL0C{});
+                Gemm::Tile::CopyL0CToGmTla<Arch::Ascend950, decltype(column), decltype(tensor)>{}(tensor, column);
+            }
+        }
+    }
+};
+
+} // namespace Catlass::Conv::Tile
+#endif
+// END DGRAD VIEW EXTENSIONS
 #endif // CATLASS_CONV_TILE_ASCEND950_COPY_L0C_TO_GM_HPP

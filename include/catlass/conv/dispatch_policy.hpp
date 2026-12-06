@@ -110,4 +110,24 @@ struct Conv3dDispatchPolicy
 
 } // namespace Catlass::Conv
 
+// Component policy values are part of the type. Different assemblies may
+// coexist without changing the meaning of an already included Block template.
+namespace Catlass::Conv::DgradExecutionPolicy {
+enum class BlockFamily
+{
+    General,
+    Packed,
+    Direct,
+    Wide,
+    ChannelTail
+};
+
+struct Baseline {
+    static constexpr BlockFamily Family = BlockFamily::General;
+};
+struct ChannelTail {
+    static constexpr BlockFamily Family = BlockFamily::ChannelTail;
+};
+} // namespace Catlass::Conv::DgradExecutionPolicy
+
 #endif // CATLASS_CONV_DISPATCH_POLICY_HPP

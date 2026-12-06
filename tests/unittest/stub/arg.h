@@ -11,6 +11,7 @@
 #ifndef ASCENDC_STUB_ARG_H
 #define ASCENDC_STUB_ARG_H
 
+#include <cstdint>
 #include <typeindex>
 #include <memory>
 #include <type_traits>

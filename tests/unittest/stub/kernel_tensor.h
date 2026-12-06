@@ -81,6 +81,20 @@ public:
         return result;
     }
 
+    // Like the other stub APIs, scalar access records calls without simulating storage.
+    void SetValue(uint32_t index, T value) const
+    {
+        const std::vector<Arg> args = {*this, index, value};
+        ASCENDC_LOG_CALL(SetValue, args);
+    }
+
+    T GetValue(uint32_t index) const
+    {
+        const std::vector<Arg> args = {*this, index};
+        ASCENDC_LOG_CALL(GetValue, args);
+        return T{};
+    }
+
     std::string toString() const
     {
         char buffer[256];
@@ -135,6 +149,20 @@ public:
         result.addr_ = reinterpret_cast<U*>(addr_);
         result.bufferSize_ = bufferSize_;
         return result;
+    }
+
+    // Like the other stub APIs, scalar access records calls without simulating storage.
+    void SetValue(uint64_t index, T value) const
+    {
+        const std::vector<Arg> args = {*this, index, value};
+        ASCENDC_LOG_CALL(SetValue, args);
+    }
+
+    T GetValue(uint64_t index) const
+    {
+        const std::vector<Arg> args = {*this, index};
+        ASCENDC_LOG_CALL(GetValue, args);
+        return T{};
     }
 
     std::string toString() const

@@ -104,6 +104,21 @@ inline uint32_t GetRuntimeUBSize()
     return 256 * 1024;
 }
 
+
+#if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
+enum class CacheLine : uint64_t { SINGLE_CACHE_LINE = 0, ENTIRE_DATA_CACHE = 1 };
+enum class DcciDst : uint64_t { CACHELINE_ALL = 0, CACHELINE_UB = 1, CACHELINE_OUT = 2, CACHELINE_ATOMIC = 3 };
+
+template <typename T, CacheLine Line, DcciDst Destination>
+inline void DataCacheCleanAndInvalid(const GlobalTensor<T>& tensor)
+{
+    const std::vector<Arg> argsT = {
+        Arg::MakeArg<T>(), Arg::MakeArgWithValue(Line), Arg::MakeArgWithValue(Destination)};
+    const std::vector<Arg> args = {tensor};
+    ASCENDC_LOG_CALL_T(DataCacheCleanAndInvalid, argsT, args);
+}
+#endif
+
 } // namespace AscendC
 
 #endif

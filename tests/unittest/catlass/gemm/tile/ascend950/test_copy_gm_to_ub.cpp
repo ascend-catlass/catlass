@@ -336,3 +336,64 @@ INSTANTIATE_TEST_SUITE_P(
 );
 
 #endif // CATLASS_ARCH == 3510
+
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 3510
+
+TEST_F(AscendCTest, DgradNdCopyRecordsAxesAndRank)
+{
+    using Copy = Catlass::Epilogue::Tile::CopyGm2UbNd<Catlass::Arch::Ascend950, uint16_t, 3>;
+    Copy::Params params{};
+    Copy::Axis(params, 0, 17, 2, 2, 15);
+    Copy::Axis(params, 1, 3, 34, 64);
+    Copy::Axis(params, 2, 2, 102, 192);
+    AscendC::LocalTensor<uint16_t> dst(0, 384);
+    AscendC::GlobalTensor<uint16_t> src;
+    Copy{}(dst, src, params);
+    const auto& logs = ASCENDC_GET_LOGS();
+    ASSERT_EQ(logs.size(), 1U);
+    EXPECT_EQ(logs[0].name, "DataCopy");
+    EXPECT_EQ(*logs[0].GetArgsTAt(1).InstValue<uint8_t>(), 3);
+    const auto* recorded = logs[0].GetArgsAt(2).InstValue<Copy::Params>();
+    ASSERT_NE(recorded, nullptr);
+    EXPECT_EQ(recorded->loopInfo.loopSize[0], 17U);
+    EXPECT_EQ(recorded->loopInfo.loopRpSize[0], 15U);
+    EXPECT_EQ(recorded->loopInfo.loopSrcStride[2], 102U);
+    EXPECT_EQ(recorded->loopInfo.loopDstStride[2], 192U);
+}
+
+TEST_F(AscendCTest, DgradPaddingRecordsClearAndScalarCopy)
+{
+    using Copy = Catlass::Epilogue::Tile::CopyGm2UbNd<Catlass::Arch::Ascend950, uint16_t, 1>;
+    AscendC::LocalTensor<uint16_t> dst(0, 32), src(64, 32);
+    Copy::ClearPadding(dst, 32);
+    Copy::CopyPaddingPrefix(dst, src, 1, 1, 16, 16);
+    const auto& logs = ASCENDC_GET_LOGS();
+    ASSERT_EQ(logs.size(), 6U);
+    EXPECT_EQ(logs[1].name, "Duplicate");
+    EXPECT_EQ(logs[4].name, "GetValue");
+    EXPECT_EQ(logs[5].name, "SetValue");
+}
+
+#endif
+
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 3510
+TEST_F(AscendCTest, DgradPackedWindowDescriptorBounds)
+{
+    using Catlass::Conv::Detail::Conv3dDgradResources::PackedWindowFits;
+    // A single output and a 1x1 filter have zero steps and taps, so their
+    // products cannot validate the stride and dilation instruction fields.
+    EXPECT_TRUE(PackedWindowFits(1, 1, 1, 63, 255, 0, 1));
+    EXPECT_FALSE(PackedWindowFits(1, 1, 1, 64, 1, 0, 1));
+    EXPECT_FALSE(PackedWindowFits(1, 1, 1, 1, 256, 0, 1));
+    EXPECT_FALSE(PackedWindowFits(1, 1, 1, 0, 1, 0, 1));
+    EXPECT_FALSE(PackedWindowFits(1, 1, 1, 1, 0, 0, 1));
+    EXPECT_TRUE(PackedWindowFits(512, 512, 256, 1, 1, 255, 1));
+    EXPECT_FALSE(PackedWindowFits(512, 512, 257, 1, 1, 255, 1));
+    EXPECT_FALSE(PackedWindowFits(512, 512, 511, 1, 1, 255, 1));
+    EXPECT_FALSE(PackedWindowFits(512, 512, 3, 1, 1, 256, 1));
+    EXPECT_TRUE(PackedWindowFits(512, 512, 3, 1, 1, 1, 254));
+    EXPECT_FALSE(PackedWindowFits(512, 512, 3, 1, 1, 1, 255));
+    EXPECT_FALSE(PackedWindowFits(UINT32_MAX, 1, 1, 1, 1, 0, 1));
+    EXPECT_FALSE(PackedWindowFits(1, UINT32_MAX, UINT32_MAX, UINT32_MAX, UINT32_MAX, 0, UINT32_MAX));
+}
+#endif

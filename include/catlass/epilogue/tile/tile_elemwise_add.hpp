@@ -44,4 +44,42 @@ struct TileElemWiseAdd {
 
 } // namespace Catlass::Epilogue::Tile
 
+// Dgrad independent interface additions.
+namespace Catlass::Epilogue::Tile {
+// FP32 TwoSum with caller-owned scratch. Instruction order preserves rounding residuals.
+template <class ArchTag>
+struct CompensatedTileAdd {
+    CATLASS_DEVICE static void Clear(AscendC::LocalTensor<float> const& dst, uint32_t count)
+    {
+        AscendC::Duplicate(dst, 0.0f, count);
+    }
+    CATLASS_DEVICE static void Accumulate(
+        AscendC::LocalTensor<float> const& value, AscendC::LocalTensor<float> const& input,
+        AscendC::LocalTensor<float> const& correction, AscendC::LocalTensor<float> const& total,
+        AscendC::LocalTensor<float> const& virtualInput, AscendC::LocalTensor<float> const& residual, uint32_t count)
+    {
+        AscendC::Add(total, value, input, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Sub(virtualInput, total, value, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Sub(residual, total, virtualInput, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Sub(residual, value, residual, count);
+        AscendC::Sub(virtualInput, input, virtualInput, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Add(residual, residual, virtualInput, count);
+        AscendC::PipeBarrier<PIPE_V>();
+        AscendC::Add(correction, correction, residual, count);
+        AscendC::Adds(value, total, 0.0f, count);
+        AscendC::PipeBarrier<PIPE_V>();
+    }
+    CATLASS_DEVICE static void Finish(
+        AscendC::LocalTensor<float> const& value, AscendC::LocalTensor<float> const& correction, uint32_t count)
+    {
+        AscendC::Add(value, value, correction, count);
+        AscendC::PipeBarrier<PIPE_V>();
+    }
+};
+
+} // namespace Catlass::Epilogue::Tile
 #endif

@@ -143,4 +143,130 @@ struct CopyL1ToL0ATla {
 
 } // namespace Catlass::Conv::Tile
 
+// Dgrad independent interface additions.
+// BEGIN DGRAD VIEW EXTENSIONS: original interfaces above are unchanged.
+#include <type_traits>
+#if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)
+namespace Catlass::Conv::Tile {
+template <class Element, bool ExtendPadding = false, bool Transpose = false>
+struct CopyL1ToL0AView {
+    using LayoutDst = std::conditional_t<ExtendPadding || Transpose, layout::zN, layout::zZ>;
+    using LayoutSrc = std::conditional_t<Transpose, layout::nZ, layout::NDC1HWC0>;
+    static constexpr uint8_t RIGHT_MOVE_8 = 8;
+
+    CATLASS_DEVICE
+    CopyL1ToL0AView(
+        uint32_t strideW = 0, uint32_t strideH = 0, uint32_t filterW = 0, uint32_t filterH = 0,
+        uint32_t dilationFilterW = 0, uint32_t dilationFilterH = 0)
+    {
+        fullStrideW = strideW;
+        fullStrideH = strideH;
+        fullFilterW = filterW;
+        fullFilterH = filterH;
+        fullDilationW = dilationFilterW;
+        fullDilationH = dilationFilterH;
+        params.strideW = strideW;
+        params.strideH = strideH;
+        params.filterW = filterW;
+        params.filterSizeW = filterW >> RIGHT_MOVE_8;
+        params.filterH = filterH;
+        params.filterSizeH = filterH >> RIGHT_MOVE_8;
+        params.dilationFilterW = dilationFilterW;
+        params.dilationFilterH = dilationFilterH;
+    }
+
+    CATLASS_DEVICE
+    static CopyL1ToL0AView MakeCopyL1ToL0A(
+        uint32_t strideW = 0, uint32_t strideH = 0, uint32_t filterW = 0, uint32_t filterH = 0,
+        uint32_t dilationFilterW = 0, uint32_t dilationFilterH = 0)
+    {
+        return CopyL1ToL0AView(strideW, strideH, filterW, filterH, dilationFilterW, dilationFilterH);
+    }
+
+    CATLASS_DEVICE
+    void operator()(
+        AscendC::LocalTensor<Element> dstTensor, AscendC::LocalTensor<Element> srcTensor, LayoutDst layoutDst,
+        LayoutSrc layoutSrc, uint32_t kStartPt, uint32_t mStartPt, uint32_t l1H, uint32_t l1W, uint8_t const* padList,
+        uint32_t actualM = 0, uint32_t actualChannels = 0)
+    {
+        if constexpr (Transpose) {
+            using Copy = Gemm::Tile::CopyL1ToL0A<
+                Arch::Ascend950, Gemm::GemmType<Element, layout::nZ, AscendC::TPosition::A1>,
+                Gemm::GemmType<Element, layout::zN, AscendC::TPosition::A2>>;
+            Copy{}(dstTensor, srcTensor[layoutSrc.GetOffset(MatrixCoord{mStartPt, kStartPt})], layoutDst, layoutSrc);
+        } else {
+            uint8_t adjustedPads[4] = {padList[0], padList[1], padList[2], padList[3]};
+            if constexpr (ExtendPadding) {
+                const uint32_t kernelW = (fullFilterW - 1) * fullDilationW + 1;
+                const uint32_t kernelH = (fullFilterH - 1) * fullDilationH + 1;
+                const uint32_t availableW = (l1W + adjustedPads[0] + adjustedPads[1] - kernelW) / fullStrideW + 1;
+                const uint32_t roundedM = CeilDiv<C0_NUM_PER_FRACTAL>(layoutDst.orgShape(0)) * C0_NUM_PER_FRACTAL;
+                const uint32_t requiredH = (CeilDiv(mStartPt + roundedM, availableW) - 1) * fullStrideH + kernelH;
+                const uint32_t paddedH = l1H + adjustedPads[2] + adjustedPads[3];
+                if (requiredH > paddedH)
+                    adjustedPads[3] += requiredH - paddedH;
+            }
+            padList = adjustedPads;
+            params.l1H = static_cast<uint16_t>(l1H);
+            params.l1W = static_cast<uint16_t>(l1W);
+            params.padList[0] = padList[0];
+            params.padList[1] = padList[1];
+            params.padList[2] = padList[2];
+            params.padList[3] = padList[3];
+            params.kStartPt = static_cast<uint16_t>(kStartPt);
+            params.mStartPt = static_cast<uint16_t>(mStartPt);
+            params.kExtension = static_cast<uint16_t>(layoutDst.orgShape(1));
+            // L0A storage is fractal-aligned, but LOAD3D must receive the logical
+            // M tail. Using the aligned storage extent here can make
+            // mStartPt + mExtension exceed the F-matrix on a row-ending tail.
+            params.mExtension = static_cast<uint16_t>(actualM == 0 ? layoutDst.orgShape(0) : actualM);
+            params.channelSize = static_cast<uint16_t>(
+                actualChannels == 0 ? layoutSrc.orgShape(1) * layoutSrc.orgShape(2) * layoutSrc.orgShape(5) :
+                                      actualChannels);
+            params.enTranspose = false;
+            params.enSmallK = false;
+            params.padValue = static_cast<half>(0);
+
+            const uint16_t dstStride = CeilDiv<C0_NUM_PER_FRACTAL>(layoutDst.orgShape(0));
+            AscendC::SetLoadDataRepeatWithStride({0, 1, 0, dstStride});
+            AscendC::LoadDataWithStride(dstTensor, srcTensor, params);
+        }
+    }
+
+    CATLASS_DEVICE explicit CopyL1ToL0AView(Conv2dFilterParams const& p)
+        : CopyL1ToL0AView(p.strideW(), p.strideH(), p.kw(), p.kh(), p.dilationW(), p.dilationH())
+    {}
+    template <class Dst, class Src>
+    CATLASS_DEVICE void operator()(Dst const& dst, Src const& src, uint8_t* pads) const
+    {
+        const uint32_t k = tla::get<1, 0>(dst.shape()) * tla::get<1, 1>(dst.shape());
+        const uint32_t channels =
+            k / (fullFilterH * fullFilterW * (BYTE_PER_C0 / sizeof(Element))) * (BYTE_PER_C0 / sizeof(Element));
+        (*this)(dst, src, pads, channels, 0, k);
+    }
+    // A flat-K interval is supplied explicitly; storage alignment does not infer logical channels.
+    template <class Dst, class Src>
+    CATLASS_DEVICE void operator()(
+        Dst const& dst, Src const& src, uint8_t* pads, uint32_t channels, uint32_t kStart, uint32_t kCount,
+        uint16_t mStart = 0) const
+    {
+        const uint32_t m = tla::get<0, 0>(dst.shape()) * tla::get<0, 1>(dst.shape());
+        const uint32_t h = tla::get<2>(src.shape()), w = tla::get<3>(src.shape());
+        using Copy = CopyL1ToL0AView<Element>;
+        Copy copy(fullStrideW, fullStrideH, fullFilterW, fullFilterH, fullDilationW, fullDilationH);
+        copy(
+            dst.data()[dst.layout()(dst.coord())], src.data()[src.layout()(src.coord())],
+            layout::zZ::template MakeLayout<Element>(m, kCount),
+            layout::NDC1HWC0::MakeLayout(1, 1, CeilDiv(channels, 16U), h, w, 16), kStart, mStart, h, w, pads,
+            uint32_t(tla::get<0>(dst.originShape())), channels);
+    }
+
+private:
+    uint32_t fullStrideW, fullStrideH, fullFilterW, fullFilterH, fullDilationW, fullDilationH;
+    AscendC::LoadData3DParamsV2<Element> params;
+};
+
+} // namespace Catlass::Conv::Tile
+#endif
+// END DGRAD VIEW EXTENSIONS
 #endif // CATLASS_CONV_TILE_ASCEND950_COPY_L1_TO_L0A_HPP
