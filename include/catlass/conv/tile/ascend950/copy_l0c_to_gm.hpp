@@ -116,6 +116,58 @@ struct CopyL0CToGmTla<Catlass::Arch::Ascend950, TensorSrc_, TensorDst_, ScaleGra
     }
 };
 
+/// L0C -> GM writeback of one weight-gradient tile.
+///
+/// The accumulator tile is an (m, n) FP32 fractal block and gradWeight is a real
+/// OIHW/OIDHW tensor, so the store is one COLUMN_MAJOR burst: its m rows step by
+/// the channel pitch, its n lanes are the C0 lanes of one channel block, and the
+/// filter positions are walked inside the burst by `dnNum`.  The same burst
+/// serves the windowed scatter and the flat 1x1 landing (where a store tile is a
+/// single im2col period), so there is no second row-major form to keep.
+///
+/// `atomic` accumulates into gradWeight instead of overwriting it, which is how
+/// the reduction split-K partitions after the first one publish their partial
+/// sums.  The atomic mode is a device state, so the empty-tile check runs before
+/// it is entered and an empty tile never leaves the pipe in accumulate mode.
+template <class ArchTag, class ElementDst>
+struct CopyL0CToGmWgrad {
+    template <class TensorDst, class TensorSrc>
+    CATLASS_DEVICE void operator()(TensorDst const& dstTensor, TensorSrc const& srcTensor, bool atomic) const
+    {
+        uint32_t const mRound =
+            static_cast<uint32_t>(tla::get<0, 0>(srcTensor.shape()) * tla::get<0, 1>(srcTensor.shape()));
+        uint32_t const withinBurst = static_cast<uint32_t>(tla::get<2>(dstTensor.shape()));
+        uint32_t const lanes = static_cast<uint32_t>(tla::get<1>(dstTensor.shape()));
+        uint32_t const rows = static_cast<uint32_t>(tla::get<0>(dstTensor.shape()));
+        if (withinBurst == 0u || lanes == 0u || rows == 0u) {
+            return;
+        }
+        auto const dstOffset = static_cast<uint64_t>(dstTensor.layout()(dstTensor.coord()));
+        auto const srcOffset = static_cast<uint64_t>(srcTensor.layout()(srcTensor.coord()));
+
+        if (atomic) {
+            AscendC::SetAtomicAdd<ElementDst>();
+        }
+        AscendC::FixpipeParamsArch3510<AscendC::CO2Layout::COLUMN_MAJOR> fp;
+        fp.nSize = static_cast<uint16_t>(lanes);
+        fp.mSize = static_cast<uint16_t>(withinBurst);
+        fp.srcStride = static_cast<uint16_t>(withinBurst * mRound);
+        fp.dstStride = static_cast<uint32_t>(tla::get<1>(dstTensor.stride()));
+        fp.params.dnNum = static_cast<uint16_t>(rows);
+        fp.params.srcNzMatrixStride = 1;
+        fp.params.dstDnMatrixStride = static_cast<uint32_t>(tla::get<0>(dstTensor.stride()));
+        fp.params.srcNzC0Stride = static_cast<uint16_t>(mRound);
+        fp.quantPre = CopyL0CToDstQuantMode<ArchTag, float, ElementDst>::VALUE;
+        fp.reluEn = false;
+        fp.unitFlag = 0;
+        AscendC::Fixpipe<ElementDst, float, AscendC::CFG_COLUMN_MAJOR>(
+            dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], fp);
+        if (atomic) {
+            AscendC::SetAtomicNone();
+        }
+    }
+};
+
 } // namespace Catlass::Conv::Tile
 
 #include "catlass/gemm/tile/tile_copy_tla.hpp"

@@ -141,6 +141,42 @@ struct CopyL1ToL0ATla {
     }
 };
 
+template <class ArchTag>
+struct CopyL1ToL0AWgrad {
+    static constexpr uint32_t ELE_NUM_PER_C0 = BytesToBits(BYTE_PER_C0) / SizeOfBits<half>::value;
+    static constexpr uint32_t ELE_NUM_PER_FRACTAL = BytesToBits(BYTE_PER_FRACTAL) / SizeOfBits<half>::value;
+
+    template <class TensorDst, class TensorSrc>
+    CATLASS_DEVICE void operator()(TensorDst const& dstTensor, TensorSrc const& srcTensor) const
+    {
+        using ElementSrc = typename TensorSrc::Element;
+        constexpr uint32_t ELE_PER_C0 = BytesToBits(BYTE_PER_C0) / SizeOfBits<ElementSrc>::value;
+        constexpr uint32_t ELE_PER_FRACTAL = BytesToBits(BYTE_PER_FRACTAL) / SizeOfBits<ElementSrc>::value;
+
+        uint32_t const l0M = static_cast<uint32_t>(tla::get<0>(dstTensor.originShape()));
+        uint32_t const l0K = static_cast<uint32_t>(tla::get<1>(dstTensor.originShape()));
+        uint32_t const dstOuterStrideCol = static_cast<uint32_t>(tla::get<1, 1>(dstTensor.stride()));
+        auto const srcCoord = srcTensor.coord();
+
+        AscendC::LoadData2DParamsV2 loadDataParams;
+        // nZ source: the rows of the tile are the reduction rows, so the
+        // descriptor walks them as the transposed k axis.
+        loadDataParams.mStartPosition = static_cast<uint16_t>(CeilDiv<C0_NUM_PER_FRACTAL>(tla::get<1>(srcCoord)));
+        loadDataParams.kStartPosition = static_cast<uint16_t>(CeilDiv<ELE_PER_C0>(tla::get<0>(srcCoord)));
+        loadDataParams.mStep = static_cast<uint16_t>(CeilDiv<C0_NUM_PER_FRACTAL>(l0K));
+        loadDataParams.kStep = static_cast<uint16_t>(CeilDiv<ELE_PER_C0>(l0M));
+        if constexpr (AscendC::Std::is_one_of_v<ElementSrc, float, uint32_t, int32_t>) {
+            loadDataParams.kStep = static_cast<uint16_t>(RoundUp<2>(loadDataParams.kStep));
+        }
+        loadDataParams.srcStride = static_cast<uint16_t>(CeilDiv<ELE_PER_FRACTAL>(tla::get<0, 1>(srcTensor.stride())));
+        loadDataParams.ifTranspose = true;
+        loadDataParams.dstStride = static_cast<uint16_t>(CeilDiv<ELE_PER_FRACTAL>(dstOuterStrideCol));
+
+        auto const dstOffset = dstTensor.layout()(dstTensor.coord());
+        AscendC::LoadData(dstTensor.data()[dstOffset], srcTensor.data(), loadDataParams);
+    }
+};
+
 } // namespace Catlass::Conv::Tile
 
 // Dgrad independent interface additions.

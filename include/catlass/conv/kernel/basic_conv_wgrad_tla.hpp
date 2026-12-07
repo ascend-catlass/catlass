@@ -1,0 +1,369 @@
+/**
+ * Copyright (c) 2026 Huawei Technologies Co., Ltd.
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
+ * Please refer to the License for details. You may not use this file except in compliance with the License.
+ * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+ * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+ * See LICENSE in the root of the software repository for the full text of the License.
+ */
+
+#ifndef CATLASS_CONV_KERNEL_BASIC_CONV_WGRAD_TLA_HPP
+#define CATLASS_CONV_KERNEL_BASIC_CONV_WGRAD_TLA_HPP
+
+#include <acl/acl.h>
+#include <cstdint>
+#include "catlass/arch/resource.hpp"
+#include "catlass/catlass.hpp"
+#include "catlass/conv_coord.hpp"
+#include "catlass/arch/cross_core_sync.hpp"
+#include "catlass/detail/kernel_adapter.hpp"
+#include "catlass/epilogue/block/block_epilogue_linear_cast.hpp"
+#include "catlass/layout/layout.hpp"
+#include "catlass/conv/block/block_swizzle.hpp"
+#include "catlass/conv/dispatch_policy.hpp"
+#include "tla/layout.hpp"
+#include "tla/tensor.hpp"
+
+namespace Catlass::Conv::Kernel {
+
+/// Rank-agnostic Conv weight-gradient kernel.
+///
+/// The split-K protocol, phase barrier, workspace handling and the AIV cast live
+/// here only once.  Everything rank-specific -- the problem and task types, the
+/// layouts derived from a problem, the tile slices and the staging contract -- is
+/// read from `BlockWgrad`, which the registry already binds to a rank and a
+/// problem type, so the kernel carries no geometry of its own.
+///
+/// `BasicConv2dWgradTla` / `BasicConv3dWgradTla` at the bottom are thin aliases,
+/// so callers keep using the rank-specific names.
+template <class BlockWgrad_, class BlockScheduler_>
+class BasicConvWgradTla {
+public:
+    using BlockWgrad = BlockWgrad_;
+    using ArchTag = typename BlockWgrad::ArchTag;
+    using ElementInput = typename BlockWgrad::ElementInput;
+    using ElementAccumulator = typename BlockWgrad::ElementAccumulator;
+
+    using Problem = typename BlockWgrad::Problem;
+    using TaskCoord = typename BlockWgrad::TaskCoord;
+    using BlockParams = typename BlockWgrad::BlockParams;
+
+    using LayoutDy = typename BlockWgrad::LayoutDy;
+    using LayoutX = typename BlockWgrad::LayoutX;
+    using LayoutDw = typename BlockWgrad::LayoutDw;
+
+    /// Public output dtype: the operand dtype, published by an AIV cast of the
+    /// finished FP32 accumulator.
+    using ElementOutput = ElementInput;
+    using OutputCast = Epilogue::Block::BlockEpilogueLinearCast<ArchTag, ElementAccumulator, ElementOutput>;
+
+    using BlockScheduler = BlockScheduler_;
+
+    /// Split-K phase barrier id; the plain phase publishes its stores with it.
+    static constexpr Arch::FlagID PHASE_FLAG_ID = 11;
+    /// Completion barrier of the AIC reduction, awaited by the AIV cast.
+    static constexpr Arch::FlagID CAST_FLAG_ID = 12;
+
+    /// Kernel-side inputs: the problem, its filter geometry in the 8-bit Load3D
+    /// form, the four GM pointers and the layouts derived from the problem.
+    struct Params {
+        Problem problem;
+        Conv2dFilterParams filterParams;
+        GM_ADDR ptrDy;
+        LayoutDy layoutDy;
+        GM_ADDR ptrX;
+        LayoutX layoutX;
+        /// FP32 split-K accumulator.  It lives in the caller's workspace buffer.
+        GM_ADDR ptrDwAccum;
+        LayoutDw layoutDwAccum;
+        GM_ADDR ptrDw;
+        uint32_t splitkFactor;
+    };
+
+    /// User-facing arguments.  Everything geometry-shaped is derived from the
+    /// problem, so a caller cannot pass a layout that disagrees with it.  The
+    /// reduction buffer is not an argument: it is the workspace
+    /// GetWorkspaceSize reports.
+    struct Arguments {
+        Problem problem;
+        GM_ADDR ptrDy;
+        GM_ADDR ptrX;
+        /// Public operator output in the operand dtype.  Null asks for the
+        /// accumulator alone; the FP32 result then stays in the workspace.
+        GM_ADDR ptrDw;
+        uint32_t splitkFactor{1};
+    };
+
+    /// Problem-only precheck: everything a launch depends on except the buffers.
+    static bool CanImplement(Problem const& p, uint32_t splitkFactor)
+    {
+        if (splitkFactor == 0) {
+            return false;
+        }
+        if (!BlockWgrad::CanImplementProblem(p)) {
+            return false;
+        }
+        auto scheduler = BlockScheduler::template Make<BlockWgrad>(p, splitkFactor);
+        if (!scheduler.TaskSpaceFits()) {
+            return false;
+        }
+        // The accumulator workspace is zeroed before every launch, so a tile
+        // whose partition has no contributing chunk is published as zero.
+        return true;
+    }
+
+    static bool CanImplement(const Arguments& args)
+    {
+        return CanImplement(args.problem, args.splitkFactor);
+    }
+
+    /// Host hook used by DeviceConv before the compute launch.  The MemSet
+    /// kernel runs on the same stream, so the reduction always sees zeroed
+    /// accumulator storage regardless of how the caller allocated it.
+    static aclError LaunchMemSet(Params const& params, aclrtStream stream);
+
+    /// The split-K accumulator is the workspace; publishing into the same bytes
+    /// would destroy the sums the cast still has to read.  Compare full ranges:
+    /// comparing only the bases would accept a partially overlapping output.
+    static bool ValidateWorkspace(const Arguments& args, uint8_t* workspace)
+    {
+        if (args.ptrDw == nullptr) {
+            return true;
+        }
+        if (workspace == nullptr) {
+            return false;
+        }
+
+        uint64_t const elements = OutputElements(args.problem);
+        uint64_t const accumulatorBytes = elements * sizeof(ElementAccumulator);
+        uint64_t const outputBytes = elements * sizeof(ElementOutput);
+
+        auto const workspaceBegin = reinterpret_cast<uintptr_t>(workspace);
+        auto const outputBegin = reinterpret_cast<uintptr_t>(args.ptrDw);
+        if (accumulatorBytes > uint64_t(UINTPTR_MAX) - workspaceBegin ||
+            outputBytes > uint64_t(UINTPTR_MAX) - outputBegin) {
+            return false;
+        }
+
+        uintptr_t const workspaceEnd = workspaceBegin + accumulatorBytes;
+        uintptr_t const outputEnd = outputBegin + outputBytes;
+        return outputEnd <= workspaceBegin || outputBegin >= workspaceEnd;
+    }
+
+    /// Elements of the public gradWeight: the published run is exactly this many
+    /// elements.  The FP32 accumulator and the workspace share this extent.
+    CATLASS_HOST_DEVICE
+    static uint64_t OutputElements(Problem const& p)
+    {
+        return BlockWgrad::OutputElements(p);
+    }
+
+    static uint64_t AccumulatorElements(Problem const& p)
+    {
+        return OutputElements(p);
+    }
+
+    static size_t GetWorkspaceSize(const Arguments& args)
+    {
+        // The split-K reduction accumulates into an FP32 buffer.  Owning it here
+        // keeps the kernel inside the CATLASS workspace contract: a caller
+        // allocates exactly these bytes and passes them to Initialize().
+        uint64_t const bytes = AccumulatorElements(args.problem) * sizeof(ElementAccumulator);
+        return static_cast<size_t>(bytes);
+    }
+
+    static Conv2dFilterParams MakeFilterParams(Problem const& p)
+    {
+        return MakeWgradFilterParams(
+            p.kh, p.kw, p.padLeft, p.padRight, p.padTop, p.padBottom, p.strideH, p.strideW, p.dilationH, p.dilationW);
+    }
+
+    static Params ToUnderlyingArguments(const Arguments& args, uint8_t* workspace)
+    {
+        Problem const& p = args.problem;
+        Params params;
+        params.problem = p;
+        params.filterParams = MakeFilterParams(p);
+        params.ptrDy = args.ptrDy;
+        params.ptrX = args.ptrX;
+        // DeviceConv::Initialize refuses a null workspace when GetWorkspaceSize is
+        // non-zero, so the accumulator is always backed here.
+        params.ptrDwAccum = workspace;
+        params.layoutDy = BlockWgrad::MakeLayoutDy(p);
+        params.layoutX = BlockWgrad::MakeLayoutX(p);
+        params.layoutDwAccum = BlockWgrad::MakeLayoutDw(p);
+        params.ptrDw = args.ptrDw;
+        params.splitkFactor = args.splitkFactor;
+        return params;
+    }
+
+    CATLASS_DEVICE
+    BasicConvWgradTla()
+    {}
+
+    template <int32_t CORE_TYPE = g_coreType>
+    CATLASS_DEVICE void operator()(Params const& params);
+
+    /// AIC side: build the GM tensors from the layouts, create the block and the
+    /// scheduler, then hand one task at a time to the block.
+    template <>
+    CATLASS_DEVICE void operator()<AscendC::AIC>(Params const& params)
+    {
+        Problem const& problem = params.problem;
+
+        AscendC::GlobalTensor<ElementInput> gmDy;
+        gmDy.SetGlobalBuffer((__gm__ ElementInput*)params.ptrDy);
+        gmDy.SetL2CacheHint(AscendC::CacheMode::CACHE_MODE_NORMAL);
+        AscendC::GlobalTensor<ElementInput> gmX;
+        gmX.SetGlobalBuffer((__gm__ ElementInput*)params.ptrX);
+        gmX.SetL2CacheHint(AscendC::CacheMode::CACHE_MODE_NORMAL);
+        AscendC::GlobalTensor<ElementAccumulator> gmDwAccum;
+        gmDwAccum.SetGlobalBuffer((__gm__ ElementAccumulator*)params.ptrDwAccum);
+
+        auto tensorDy = tla::MakeTensor(gmDy, params.layoutDy, Arch::PositionGM{});
+        auto tensorX = tla::MakeTensor(gmX, params.layoutX, Arch::PositionGM{});
+        auto tensorDwAccum = tla::MakeTensor(gmDwAccum, params.layoutDwAccum, Arch::PositionGM{});
+
+        Arch::Resource<ArchTag> resource;
+        BlockWgrad blockWgrad(resource, problem);
+
+        auto scheduler = BlockScheduler::template Make<BlockWgrad>(problem, params.splitkFactor);
+        uint32_t const phases = scheduler.IsPartitioned() ? 2u : 1u;
+
+        for (uint32_t phase = 0; phase < phases; ++phase) {
+            if (phase == 1) {
+                AscendC::CrossCoreWaitFlag<0, PIPE_FIX>(PHASE_FLAG_ID);
+            }
+            uint32_t const tasks = scheduler.GetTaskCount(phase);
+            for (uint64_t taskIdx = AscendC::GetBlockIdx(); taskIdx < tasks; taskIdx += AscendC::GetBlockNum()) {
+                TaskCoord const task = scheduler.GetBlockCoord(static_cast<uint32_t>(taskIdx), phase);
+                bool const atomicWriteback = phase != 0;
+                uint32_t const mBegin = task.mIdx * BlockWgrad::BASE_M;
+                uint32_t const mCount =
+                    (mBegin + BlockWgrad::BASE_M <= problem.cout) ? BlockWgrad::BASE_M : (problem.cout - mBegin);
+
+                // dY of the whole batch: the block decodes the chunks of its
+                // phase itself, because one task accumulates across chunks.
+                auto tensorDyTile = BlockWgrad::MakeDyTile(tensorDy, problem, mBegin, mCount);
+                // X is addressed by absolute input coordinates inside the block's
+                // window, so it is passed whole.
+                auto tensorXTile = BlockWgrad::MakeXTile(tensorX, problem);
+                // gradWeight crop: one C0 channel block of the task's filter slice.
+                auto tensorDwTile = BlockWgrad::MakeDwTile(tensorDwAccum, problem, task, mBegin, mCount);
+
+                BlockParams blockParams =
+                    BlockWgrad::MakeBlockParams(problem, params.filterParams, task, atomicWriteback);
+                blockWgrad(tensorDyTile, tensorXTile, tensorDwTile, blockParams);
+            }
+            // Every core publishes its plain stores before the atomic
+            // partitions may read-modify-write the same gradWeight elements.
+            if (phases == 2 && phase == 0) {
+                AscendC::CrossCoreSetFlag<0, PIPE_FIX>(PHASE_FLAG_ID);
+            }
+        }
+        // The reduction is complete on every AIC, including the cores that found no
+        // task: restore the atomic state, drain the pipes, and publish the completion
+        // so the AIV half may read the accumulator.
+        AscendC::SetAtomicNone();
+        AscendC::PipeBarrier<PIPE_ALL>();
+        AscendC::CrossCoreSetFlag<0x2, PIPE_FIX>(CAST_FLAG_ID);
+    }
+
+    /// AIV side: publish the finished FP32 accumulator in the operand dtype.
+    ///
+    /// Every AIV waits for its AIC and then all of them meet at the inter-block
+    /// barrier, so the first read of the accumulator happens after the last atomic
+    /// update.  A null `ptrDw` asks for the accumulator alone and skips the cast.
+    template <>
+    CATLASS_DEVICE void operator()<AscendC::AIV>(Params const& params)
+    {
+        Catlass::Arch::CrossCoreFlag flagAicFinishCast(CAST_FLAG_ID);
+        Catlass::Arch::CrossCoreWaitFlag(flagAicFinishCast);
+        Catlass::Arch::CrossCoreBarrier<0x0, PIPE_MTE3>();
+        if (params.ptrDw == nullptr) {
+            return;
+        }
+
+        AscendC::GlobalTensor<ElementAccumulator> gmAccum;
+        gmAccum.SetGlobalBuffer(reinterpret_cast<__gm__ ElementAccumulator*>(params.ptrDwAccum));
+        AscendC::GlobalTensor<ElementOutput> gmOutput;
+        gmOutput.SetGlobalBuffer(reinterpret_cast<__gm__ ElementOutput*>(params.ptrDw));
+
+        Arch::Resource<ArchTag> castResource;
+        OutputCast cast(castResource);
+        cast(gmOutput, gmAccum, OutputElements(params.problem));
+
+        AscendC::PipeBarrier<PIPE_ALL>();
+    }
+};
+
+/// Clear the FP32 split-K accumulator before the wgrad launch.
+///
+/// The accumulator is device memory, so a host memset is not a valid
+/// initialisation.  This tiny AIV kernel is launched on the same stream ahead of
+/// the wgrad kernel and fills the whole workspace with zero using one reusable
+/// UB block; DataCopyPad handles the non-32-Byte tail.
+class WgradMemSetKernel {
+public:
+    struct Params {
+        GM_ADDR ptr;
+        uint64_t bytes;
+    };
+
+    template <int32_t CORE_TYPE = g_coreType>
+    CATLASS_DEVICE void operator()(Params const& params);
+
+    template <>
+    CATLASS_DEVICE void operator()<AscendC::AIV>(Params const& params)
+    {
+        if (params.ptr == nullptr || params.bytes < sizeof(float)) {
+            return;
+        }
+
+        using Element = float;
+        using ArchTag = Arch::Ascend950;
+        constexpr uint32_t CHUNK = 8192;
+
+        Arch::Resource<ArchTag> resource;
+        auto ub = resource.ubBuf.template GetBufferByByte<Element>(0);
+        AscendC::GlobalTensor<Element> gm;
+        gm.SetGlobalBuffer(reinterpret_cast<__gm__ Element*>(params.ptr));
+
+        uint64_t const total = params.bytes / sizeof(Element);
+        uint32_t const block = AscendC::GetBlockIdx();
+        uint32_t const blocks = AscendC::GetBlockNum();
+        for (uint64_t offset = uint64_t(block) * CHUNK; offset < total; offset += uint64_t(blocks) * CHUNK) {
+            uint64_t const left = total - offset;
+            uint32_t const count = static_cast<uint32_t>(left < CHUNK ? left : CHUNK);
+            AscendC::Duplicate(ub, Element(0), count);
+            AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+            AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+            AscendC::DataCopyExtParams copyParams(1, static_cast<uint32_t>(count * sizeof(Element)), 0, 0, 0);
+            AscendC::DataCopyPad(gm[offset], ub, copyParams);
+        }
+    }
+};
+
+template <class BlockWgrad, class BlockScheduler>
+aclError BasicConvWgradTla<BlockWgrad, BlockScheduler>::LaunchMemSet(Params const& params, aclrtStream stream)
+{
+    WgradMemSetKernel::Params clear{
+        params.ptrDwAccum, static_cast<uint64_t>(AccumulatorElements(params.problem)) * sizeof(ElementAccumulator)};
+    Catlass::KernelAdapter<WgradMemSetKernel><<<1, nullptr, stream>>>(clear);
+    return ACL_SUCCESS;
+}
+
+/// Compatibility aliases: the rank-specific class names stay available, without a
+/// rank policy parameter.  The block they are instantiated with already names the
+/// rank, so a mismatch between the alias and the block is a compile-time error in
+/// the block's own `static_assert(Tiling::RANK == ...)`.
+template <class BlockWgrad, class BlockScheduler>
+using BasicConv2dWgradTla = BasicConvWgradTla<BlockWgrad, BlockScheduler>;
+
+template <class BlockWgrad, class BlockScheduler>
+using BasicConv3dWgradTla = BasicConvWgradTla<BlockWgrad, BlockScheduler>;
+
+} // namespace Catlass::Conv::Kernel
+
+#endif // CATLASS_CONV_KERNEL_BASIC_CONV_WGRAD_TLA_HPP

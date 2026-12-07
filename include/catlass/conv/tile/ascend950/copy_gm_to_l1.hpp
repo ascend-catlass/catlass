@@ -290,6 +290,124 @@ struct CopyGmToL1BTla {
     }
 };
 
+namespace wgrad {
+
+/// Narrow fields of the data-copy descriptors (ndNum/dnNum, nValue, the two
+/// nZ strides) are 16 bit on this architecture.
+constexpr uint32_t FIELD_LIMIT = 32768;
+
+/// Destination pitches of one nZ landing, in descriptor units: the C0 pitch and
+/// the n pitch count 32-byte blocks, the matrix pitch counts elements.
+struct NzPitches {
+    uint16_t c0Stride{1};
+    uint16_t nStride{1};
+};
+
+/// Pitches of a zN / nZ L1 landing: the n axis steps one 32-byte block, the C0
+/// axis steps a whole set of 16-lane rows, the matrix axis is the row pitch.
+template <class TensorDst>
+CATLASS_DEVICE NzPitches PitchesOfZ(TensorDst const& dst)
+{
+    NzPitches p;
+    p.nStride = static_cast<uint16_t>(tla::get<1, 0>(dst.stride()) / C0_NUM_PER_FRACTAL);
+    p.c0Stride = static_cast<uint16_t>(tla::get<0, 1>(dst.stride()) / C0_NUM_PER_FRACTAL);
+    return p;
+}
+
+/// Pitches of a CI1HWC0 L1 map ([batch][cin1][h][w][c0]): one 16-lane row of the
+/// map is one 32-byte block, so the C0 pitch is the pixel count and the row
+/// pitch is one row of pixels.
+template <class TensorDst>
+CATLASS_DEVICE NzPitches PitchesOfFmap(TensorDst const& dst)
+{
+    uint32_t const h = static_cast<uint32_t>(tla::get<2>(dst.shape()));
+    uint32_t const w = static_cast<uint32_t>(tla::get<3>(dst.shape()));
+    NzPitches p;
+    p.c0Stride = static_cast<uint16_t>(h * w);
+    p.nStride = 1;
+    return p;
+}
+
+template <class TensorDst>
+CATLASS_DEVICE NzPitches PitchesOf(TensorDst const& dst)
+{
+    if constexpr (TensorDst::rank == 5) {
+        return PitchesOfFmap(dst);
+    } else {
+        return PitchesOfZ(dst);
+    }
+}
+
+} // namespace wgrad
+
+/// GM -> L1 nZ, Dn source: the source is read as rank-3 [matrix][d][n] with the
+/// n axis contiguous.  Every window stage uses this form - one matrix per output
+/// row (2d) or per output depth slice (3d), with the C0 lanes walked by the
+/// source pitch.
+template <class ArchTag>
+struct CopyGmToL1DnWgrad {
+    template <class TensorDst, class TensorSrc>
+    CATLASS_DEVICE void operator()(TensorDst const& dstTensor, TensorSrc const& srcTensor) const
+    {
+        uint32_t const matrices = static_cast<uint32_t>(tla::get<0>(srcTensor.shape()));
+        uint32_t const dLength = static_cast<uint32_t>(tla::get<1>(srcTensor.shape()));
+        uint32_t const nLength = static_cast<uint32_t>(tla::get<2>(srcTensor.shape()));
+        if (matrices == 0 || nLength == 0 || dLength == 0) {
+            return;
+        }
+        auto const pitches = wgrad::PitchesOf(dstTensor);
+        uint64_t const srcOffset = static_cast<uint64_t>(srcTensor.layout()(srcTensor.coord()));
+        uint64_t const dstOffset = static_cast<uint64_t>(dstTensor.layout()(dstTensor.coord()));
+        uint64_t const srcMatrixStride = static_cast<uint64_t>(tla::get<0>(srcTensor.stride()));
+        uint64_t const dstMatrixStride = static_cast<uint64_t>(nLength) * C0_NUM_PER_FRACTAL;
+        uint64_t const srcDValue = static_cast<uint64_t>(tla::get<1>(srcTensor.stride()));
+
+        bool const splitMatrices = matrices > 1 && (pitches.c0Stride >= wgrad::FIELD_LIMIT ||
+                                                    nLength >= wgrad::FIELD_LIMIT || matrices >= wgrad::FIELD_LIMIT);
+        uint32_t const nChunk = pitches.nStride >= wgrad::FIELD_LIMIT ?
+                                    1u :
+                                    (nLength < wgrad::FIELD_LIMIT - 1u ? nLength : wgrad::FIELD_LIMIT - 1u);
+
+        AscendC::Dn2NzParams q;
+        q.dValue = dLength;
+        q.srcDValue = srcDValue;
+        q.dstNzC0Stride = splitMatrices ? static_cast<uint16_t>(1) : pitches.c0Stride;
+        q.dstNzMatrixStride = dstMatrixStride;
+        q.dstNzNStride = static_cast<uint16_t>(nChunk == nLength ? pitches.nStride : 1);
+        if (nChunk == nLength) {
+            q.nValue = static_cast<uint16_t>(nLength);
+            if (!splitMatrices) {
+                q.dnNum = static_cast<uint16_t>(matrices);
+                q.srcDnMatrixStride = srcMatrixStride;
+                AscendC::DataCopy(dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], q);
+                return;
+            }
+            q.dnNum = 1;
+            q.srcDnMatrixStride = 0;
+            for (uint32_t m = 0; m < matrices; ++m) {
+                AscendC::DataCopy(
+                    dstTensor.data()[dstOffset + static_cast<uint64_t>(m) * dstMatrixStride],
+                    srcTensor.data()[srcOffset + static_cast<uint64_t>(m) * srcMatrixStride], q);
+            }
+            return;
+        }
+        q.dnNum = 1;
+        q.srcDnMatrixStride = 0;
+        for (uint32_t m = 0; m < matrices; ++m) {
+            uint64_t const srcMatrix = srcOffset + static_cast<uint64_t>(m) * srcMatrixStride;
+            uint64_t const dstMatrix = dstOffset + static_cast<uint64_t>(m) * dstMatrixStride;
+            for (uint32_t n0 = 0; n0 < nLength; n0 += nChunk) {
+                uint32_t const left = nLength - n0;
+                uint32_t const len = left < nChunk ? left : nChunk;
+                q.nValue = static_cast<uint16_t>(len);
+                AscendC::DataCopy(
+                    dstTensor.data()[dstMatrix + static_cast<uint64_t>(n0) * pitches.nStride * C0_NUM_PER_FRACTAL],
+                    srcTensor.data()[srcMatrix + static_cast<uint64_t>(n0)], q);
+            }
+        }
+    }
+};
+
 } // namespace Catlass::Conv::Tile
 
 // Dgrad independent interface additions.

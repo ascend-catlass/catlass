@@ -12,11 +12,35 @@
 #define CATLASS_CONV_DEVICE_DEVICE_CONV_HPP
 
 #include <acl/acl.h>
+#include <type_traits>
+#include <utility>
 #include "catlass/catlass.hpp"
 #include "catlass/status.hpp"
 #include "catlass/detail/kernel_adapter.hpp"
 
 namespace Catlass::Conv::Device {
+
+/// Detects a kernel-provided workspace validator.  `Arguments` is kernel
+/// specific, so the generic device layer can only enforce the buffer checks a
+/// kernel exposes.
+template <class Kernel, class = void>
+struct HasWorkspaceValidator : std::false_type {};
+
+template <class Kernel>
+struct HasWorkspaceValidator<
+    Kernel, std::void_t<decltype(Kernel::ValidateWorkspace(
+                std::declval<typename Kernel::Arguments const&>(), std::declval<uint8_t*>()))>> : std::true_type {};
+
+/// Detects a wgrad-style kernel-provided workspace initializer.  Only kernels
+/// that expose LaunchMemSet(Params const&, aclrtStream) run it; every other Conv
+/// kernel keeps the original DeviceConv launch path.
+template <class Kernel, class = void>
+struct HasWorkspaceMemSet : std::false_type {};
+
+template <class Kernel>
+struct HasWorkspaceMemSet<
+    Kernel, std::void_t<decltype(Kernel::LaunchMemSet(
+                std::declval<typename Kernel::Params const&>(), std::declval<aclrtStream>()))>> : std::true_type {};
 
 template <class ConvKernel>
 class DeviceConv {
@@ -28,7 +52,7 @@ public:
 
 private:
     /// kernel API parameters object
-    Params params_;
+    Params params_{};
 
 public:
     DeviceConv()
@@ -63,6 +87,20 @@ public:
     /// Initializes Conv state from arguments
     Status Initialize(Arguments const& args, uint8_t* workspace = nullptr, aclrtStream stream = nullptr)
     {
+        // The kernel's workspace is part of its contract: when GetWorkspaceSize
+        // reports bytes, a caller that allocates nothing would have the kernel
+        // write through address zero.  The check is on the host and before the
+        // pointer is stored, so a rejected call leaves the state untouched.
+        if (GetWorkspaceSize(args) != 0) {
+            if (workspace == nullptr) {
+                return Status::kInvalid;
+            }
+            if constexpr (HasWorkspaceValidator<ConvKernel>::value) {
+                if (!ConvKernel::ValidateWorkspace(args, workspace)) {
+                    return Status::kInvalid;
+                }
+            }
+        }
         // Initialize the Params structure
         params_ = ConvKernel::ToUnderlyingArguments(args, workspace);
         return Status::kSuccess;
@@ -72,6 +110,11 @@ public:
     /// Supplied params struct must be construct by calling matmul Kernel::to_underlying arguments
     inline Status Run(aclrtStream stream, uint32_t blockDim, uint64_t hardwareSyncAddr)
     {
+        if constexpr (HasWorkspaceMemSet<ConvKernel>::value) {
+            if (ConvKernel::LaunchMemSet(params_, stream) != ACL_SUCCESS) {
+                return Status::kInvalid;
+            }
+        }
         if (hardwareSyncAddr == 0) {
             Catlass::KernelAdapter<ConvKernel><<<blockDim, dynUBufSize, stream>>>(params_);
         } else {

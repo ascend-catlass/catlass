@@ -164,6 +164,47 @@ struct PackedTileCopyTla {
 #endif
 };
 
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+/// Tile-copy bundle of the weight-gradient pipeline.
+///
+/// The bundle mirrors `PackedTileCopyTla`: the four copy directions of the
+/// pipeline under the names the forward blocks use, so a wgrad block reads the
+/// same way as a forward block.  A is the gradient tile (dY), B the input tile
+/// (X); both take the one GM->L1 staging direction the reduction has (DN: one
+/// matrix per output row or depth slice, C0 lanes carried by the source pitch),
+/// and the writeback is gradWeight's OIHW/OIDHW column-major burst.
+///
+/// The two loads differ in what the L1 tensor already says: L0A carries no
+/// filter window, L0B walks it, so `Dense` picks the 1x1 form of that walk (the
+/// pixel run is the K axis) over the windowed one.  Every descriptor is derived
+/// here from the tensor shape/stride/coord plus the policy arguments no Tensor
+/// can express: the filter geometry (stride/dilation) and the task's padding
+/// list for the windowed load, the atomic flag of the writeback.
+template <class ArchTag_, class ElementInput_, class ElementAccumulator_ = float>
+struct WgradTileCopyTla {
+    using ArchTag = ArchTag_;
+    using ElementInput = ElementInput_;
+    using ElementAccumulator = ElementAccumulator_;
+    static constexpr uint32_t ELE_NUM_PER_C0 = Catlass::BYTE_PER_C0 / sizeof(ElementInput);
+
+    /// dY staged into L1 from a rank-3 [matrix][d][n] source view (DN form: the n
+    /// axis is contiguous).  Lands either in a nZ dY tile or in the CI1HWC0 map
+    /// Load3D reads, which is a property of the destination tensor.
+    using CopyGmToL1A = Conv::Tile::CopyGmToL1DnWgrad<ArchTag>;
+    /// X staged into L1 through the same DN walk; only the destination differs.
+    using CopyGmToL1B = Conv::Tile::CopyGmToL1DnWgrad<ArchTag>;
+    /// dY tile L1 -> L0A.
+    using CopyL1ToL0A = Conv::Tile::CopyL1ToL0AWgrad<ArchTag>;
+    /// X tile L1 -> L0B; `Dense` picks the 1x1 walk over the windowed one.
+    template <bool Dense = false>
+    using CopyL1ToL0B = Conv::Tile::CopyL1ToL0BWgrad<ArchTag, Dense>;
+    /// gradWeight writeback: the OIHW/OIDHW column-major burst, accumulating into
+    /// gradWeight when `atomic` says this is a split-K partition after the first.
+    template <class TensorOut>
+    using CopyL0CToGm = Conv::Tile::CopyL0CToGmWgrad<ArchTag, typename TensorOut::Element>;
+};
+#endif
+
 } // namespace Catlass::Conv::Tile
 
 #endif // CATLASS_CONV_TILE_TILE_COPY_HPP

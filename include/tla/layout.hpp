@@ -655,6 +655,80 @@ CATLASS_HOST_DEVICE constexpr auto MakeLayoutFilter(T1 const& cin1, T2 const& kh
             static_cast<uint32_t>(coutRound), ELE_NUM_PER_C0));
 }
 
+// Physical (unpadded) convolution tensor layouts.
+//
+// These factories describe plain contiguous memories: no channel-lane padding,
+// no im2col and no filter-position rounding.  A weight-gradient block uses them
+// to expose the physical index space it gathers from and scatters to; window
+// resolution (stride, dilation, padding, clamping) is the block's business,
+// never the layout's.
+template <class Element, class T1, class T2, class T3, class T4>
+CATLASS_HOST_DEVICE constexpr auto MakeLayoutNchw(T1 const& n, T2 const& c, T3 const& h, T4 const& w)
+{
+    const int64_t strideW = 1;
+    const int64_t strideH = static_cast<int64_t>(w);
+    const int64_t strideC = static_cast<int64_t>(h) * strideH;
+    const int64_t strideN = static_cast<int64_t>(c) * strideC;
+    return MakeLayout(
+        MakeShape(
+            static_cast<uint32_t>(n), static_cast<uint32_t>(c), static_cast<uint32_t>(h), static_cast<uint32_t>(w)),
+        MakeStride(strideN, strideC, strideH, strideW),
+        MakeShape(
+            static_cast<uint32_t>(n), static_cast<uint32_t>(c), static_cast<uint32_t>(h), static_cast<uint32_t>(w)));
+}
+
+template <class Element, class T1, class T2, class T3, class T4, class T5>
+CATLASS_HOST_DEVICE constexpr auto MakeLayoutNcdhw(T1 const& n, T2 const& c, T3 const& d, T4 const& h, T5 const& w)
+{
+    const int64_t strideW = 1;
+    const int64_t strideH = static_cast<int64_t>(w);
+    const int64_t strideD = static_cast<int64_t>(h) * strideH;
+    const int64_t strideC = static_cast<int64_t>(d) * strideD;
+    const int64_t strideN = static_cast<int64_t>(c) * strideC;
+    return MakeLayout(
+        MakeShape(
+            static_cast<uint32_t>(n), static_cast<uint32_t>(c), static_cast<uint32_t>(d), static_cast<uint32_t>(h),
+            static_cast<uint32_t>(w)),
+        MakeStride(strideN, strideC, strideD, strideH, strideW),
+        MakeShape(
+            static_cast<uint32_t>(n), static_cast<uint32_t>(c), static_cast<uint32_t>(d), static_cast<uint32_t>(h),
+            static_cast<uint32_t>(w)));
+}
+
+template <class Element, class T1, class T2, class T3, class T4>
+CATLASS_HOST_DEVICE constexpr auto MakeLayoutOihw(T1 const& co, T2 const& ci, T3 const& kh, T4 const& kw)
+{
+    const int64_t strideKw = 1;
+    const int64_t strideKh = static_cast<int64_t>(kw) * strideKw;
+    const int64_t strideCi = static_cast<int64_t>(kh) * strideKh;
+    const int64_t strideCo = static_cast<int64_t>(ci) * strideCi;
+    return MakeLayout(
+        MakeShape(
+            static_cast<uint32_t>(co), static_cast<uint32_t>(ci), static_cast<uint32_t>(kh), static_cast<uint32_t>(kw)),
+        MakeStride(strideCo, strideCi, strideKh, strideKw),
+        MakeShape(
+            static_cast<uint32_t>(co), static_cast<uint32_t>(ci), static_cast<uint32_t>(kh),
+            static_cast<uint32_t>(kw)));
+}
+
+template <class Element, class T1, class T2, class T3, class T4, class T5>
+CATLASS_HOST_DEVICE constexpr auto MakeLayoutOidhw(T1 const& co, T2 const& ci, T3 const& kd, T4 const& kh, T5 const& kw)
+{
+    const int64_t strideKw = 1;
+    const int64_t strideKh = static_cast<int64_t>(kw) * strideKw;
+    const int64_t strideKd = static_cast<int64_t>(kh) * strideKh;
+    const int64_t strideCi = static_cast<int64_t>(kd) * strideKd;
+    const int64_t strideCo = static_cast<int64_t>(ci) * strideCi;
+    return MakeLayout(
+        MakeShape(
+            static_cast<uint32_t>(co), static_cast<uint32_t>(ci), static_cast<uint32_t>(kd), static_cast<uint32_t>(kh),
+            static_cast<uint32_t>(kw)),
+        MakeStride(strideCo, strideCi, strideKd, strideKh, strideKw),
+        MakeShape(
+            static_cast<uint32_t>(co), static_cast<uint32_t>(ci), static_cast<uint32_t>(kd), static_cast<uint32_t>(kh),
+            static_cast<uint32_t>(kw)));
+}
+
 // Layout type predicates
 namespace detail {
 

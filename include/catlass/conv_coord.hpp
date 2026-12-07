@@ -1570,6 +1570,409 @@ struct Conv3dTileParams {
     bool biasFullLoad = false;
 };
 
+// so the produced tile space is mSize() x nSize(), reduced over kSize()
+// pixels.  Both structs describe physical tensors only: X/dY are plain
+// contiguous NCHW / NCDHW, dW is plain contiguous OIHW / OIDHW.  There is no
+// padding, no im2col, no channel-lane packing and no groups/transposed flag;
+// those are either the block's private business or unsupported.
+// ---------------------------------------------------------------------------
+
+/// Shape of a conv2d weight-gradient problem (gradOutput, input -> gradWeight).
+struct Conv2dWgradParams {
+public:
+    typedef uint32_t Index;
+
+    Index batch{0}; // N of the forward convolution
+    Index cin{0};   // forward input channels
+    Index cout{0};  // forward output channels (dW's first axis)
+    Index hi{0};    // forward input height
+    Index wi{0};    // forward input width
+    Index ho{0};    // gradOutput height
+    Index wo{0};    // gradOutput width
+    // Filter geometry and the backward "convolution config" stay at the full problem width so a
+    // request wider than the descriptor fields is rejected by CanImplement() instead of being
+    // truncated on its way in.
+    Index kh{0};
+    Index kw{0};
+    Index strideH{1};
+    Index strideW{1};
+    Index dilationH{1};
+    Index dilationW{1};
+    Index padTop{0};
+    Index padBottom{0};
+    Index padLeft{0};
+    Index padRight{0};
+
+    CATLASS_HOST_DEVICE
+    Conv2dWgradParams()
+    {}
+
+    CATLASS_HOST_DEVICE
+    Conv2dWgradParams(
+        Index batch_, Index cin_, Index cout_, Index hi_, Index wi_, Index ho_, Index wo_, Index kh_, Index kw_,
+        Index strideH_, Index strideW_, Index dilationH_, Index dilationW_, Index padTop_, Index padBottom_,
+        Index padLeft_, Index padRight_)
+        : batch(batch_),
+          cin(cin_),
+          cout(cout_),
+          hi(hi_),
+          wi(wi_),
+          ho(ho_),
+          wo(wo_),
+          kh(kh_),
+          kw(kw_),
+          strideH(strideH_),
+          strideW(strideW_),
+          dilationH(dilationH_),
+          dilationW(dilationW_),
+          padTop(padTop_),
+          padBottom(padBottom_),
+          padLeft(padLeft_),
+          padRight(padRight_)
+    {}
+
+    /// Output positions of one batch: ho * wo.
+    CATLASS_HOST_DEVICE
+    Index howo() const
+    {
+        return ho * wo;
+    }
+
+    /// Reduction extent: batch * ho * wo.
+    CATLASS_HOST_DEVICE
+    Index kSize() const
+    {
+        return batch * howo();
+    }
+
+    /// Filter-gradient extent: cin * kh * kw.
+    CATLASS_HOST_DEVICE
+    Index nSize() const
+    {
+        return cin * kh * kw;
+    }
+
+    /// Output-channel extent (dW's first axis).
+    CATLASS_HOST_DEVICE
+    Index mSize() const
+    {
+        return cout;
+    }
+};
+
+/// Shape of a conv3d weight-gradient problem (gradOutput, input -> gradWeight).
+struct Conv3dWgradParams {
+public:
+    typedef uint32_t Index;
+
+    Index batch{0};
+    Index cin{0};
+    Index cout{0};
+    Index di{0};   // forward input depth
+    Index hi{0};   // forward input height
+    Index wi{0};   // forward input width
+    Index dout{0}; // gradOutput depth
+    Index ho{0};   // gradOutput height
+    Index wo{0};   // gradOutput width
+    // Full width for the same reason as Conv2dWgradParams: no silent truncation before CanImplement().
+    Index kd{0};
+    Index kh{0};
+    Index kw{0};
+    Index strideD{1};
+    Index strideH{1};
+    Index strideW{1};
+    Index dilationD{1};
+    Index dilationH{1};
+    Index dilationW{1};
+    Index padFront{0};
+    Index padBack{0};
+    Index padTop{0};
+    Index padBottom{0};
+    Index padLeft{0};
+    Index padRight{0};
+
+    CATLASS_HOST_DEVICE
+    Conv3dWgradParams()
+    {}
+
+    CATLASS_HOST_DEVICE
+    Conv3dWgradParams(
+        Index batch_, Index cin_, Index cout_, Index di_, Index hi_, Index wi_, Index dout_, Index ho_, Index wo_,
+        Index kd_, Index kh_, Index kw_, Index strideD_, Index strideH_, Index strideW_, Index dilationD_,
+        Index dilationH_, Index dilationW_, Index padFront_, Index padBack_, Index padTop_, Index padBottom_,
+        Index padLeft_, Index padRight_)
+        : batch(batch_),
+          cin(cin_),
+          cout(cout_),
+          di(di_),
+          hi(hi_),
+          wi(wi_),
+          dout(dout_),
+          ho(ho_),
+          wo(wo_),
+          kd(kd_),
+          kh(kh_),
+          kw(kw_),
+          strideD(strideD_),
+          strideH(strideH_),
+          strideW(strideW_),
+          dilationD(dilationD_),
+          dilationH(dilationH_),
+          dilationW(dilationW_),
+          padFront(padFront_),
+          padBack(padBack_),
+          padTop(padTop_),
+          padBottom(padBottom_),
+          padLeft(padLeft_),
+          padRight(padRight_)
+    {}
+
+    /// Output positions of one batch: dout * ho * wo.
+    CATLASS_HOST_DEVICE
+    Index dhowo() const
+    {
+        return dout * ho * wo;
+    }
+
+    /// Reduction extent: batch * dout * ho * wo.
+    CATLASS_HOST_DEVICE
+    Index kSize() const
+    {
+        return batch * dhowo();
+    }
+
+    /// Filter-gradient extent: cin * kd * kh * kw.
+    CATLASS_HOST_DEVICE
+    Index nSize() const
+    {
+        return cin * static_cast<Index>(kd) * static_cast<Index>(kh) * static_cast<Index>(kw);
+    }
+
+    /// Output-channel extent (dW's first axis).
+    CATLASS_HOST_DEVICE
+    Index mSize() const
+    {
+        return cout;
+    }
+};
+
+// Weight-gradient L1 / L0 tile shapes.
+//
+// dY is staged as a [M, K] matrix (M = output channels, K = reduction
+// positions); X is staged as the dense input window the reduction covers, so
+// its shape is the window extent plus the channel block.  N is always one C0
+// channel block per MMAD, matching OIHW's [cout][cin] inner run.
+template <uint32_t M_ = 64, uint32_t K_ = 128>
+struct Conv3dWgradDyL1Shape {
+    static constexpr uint32_t M = M_;
+    static constexpr uint32_t K = K_;
+};
+
+template <uint32_t D_ = 4, uint32_t H_ = 8, uint32_t W_ = 8, uint32_t N_ = 64>
+struct Conv3dWgradXL1Shape {
+    static constexpr uint32_t D = D_;
+    static constexpr uint32_t H = H_;
+    static constexpr uint32_t W = W_;
+    static constexpr uint32_t N = N_;
+};
+
+template <uint32_t M_ = 64, uint32_t N_ = 16, uint32_t K_ = 64>
+struct Conv3dWgradL0Shape {
+    static constexpr uint32_t M = M_;
+    static constexpr uint32_t N = N_;
+    static constexpr uint32_t K = K_;
+};
+
+/// L1 tile of the dY operand of a 2d weight gradient: [M = cout rows, K =
+/// reduction pixels] staged as one matrix.
+template <uint32_t M_ = 64, uint32_t K_ = 512>
+struct Conv2dWgradDyL1Shape {
+    static constexpr uint32_t M = M_;
+    static constexpr uint32_t K = K_;
+};
+
+/// L1 window of the X operand of a 2d weight gradient.  `H`/`W` are the output
+/// chunk (reduction rows/cols) whose receptive field is staged; `N` is the C0
+/// channel block the Load3D unit reads at one filter position.
+template <uint32_t H_ = 4, uint32_t W_ = 8, uint32_t N_ = 16>
+struct Conv2dWgradXL1Shape {
+    static constexpr uint32_t H = H_;
+    static constexpr uint32_t W = W_;
+    static constexpr uint32_t N = N_;
+};
+
+/// L0 tile of the wgrad pipeline: [M = cout, N = filter positions x C0, K =
+/// reduction pixels per MMAD].
+template <uint32_t M_ = 64, uint32_t N_ = 16, uint32_t K_ = 32>
+struct Conv2dWgradL0Shape {
+    static constexpr uint32_t M = M_;
+    static constexpr uint32_t N = N_;
+    static constexpr uint32_t K = K_;
+};
+
+/// Reduction chunk of one 3d wgrad task: the (dout, ho, wo) output box whose
+/// pixels are the K extent, and whose receptive field is the input box staged
+/// into L1.
+template <uint32_t D_ = 1, uint32_t H_ = 4, uint32_t W_ = 8>
+struct Conv3dWgradChunkShape {
+    static constexpr uint32_t D = D_;
+    static constexpr uint32_t H = H_;
+    static constexpr uint32_t W = W_;
+};
+
+/// Field widths of the descriptors a weight-gradient block emits.  The LoadData3D filter/dilation/
+/// pad fields are 8-bit and the extent fields are 16-bit, so a problem whose geometry exceeds them
+/// cannot be expressed; the blocks reject it in CanImplement() rather than let the descriptor
+/// truncate the value silently.
+constexpr uint32_t WGRAD_FIELD_MAX_U8 = 255u;
+constexpr uint32_t WGRAD_FIELD_MAX_U16 = 65535u;
+
+/// Largest H/W stride the Load3D descriptor can carry.  The bit-mode descriptor both wgrad L0 reads
+/// emit (Load3DBitModeConfig1 in the asc-devkit dav_3510 basic API) stores strideW and strideH in six
+/// bits, so a larger value would be truncated to (stride & 0x3f) and the block would silently walk
+/// the wrong window.  The depth stride never enters this descriptor -- the 3d block walks depth in
+/// software -- so it keeps the 8-bit bound.
+constexpr uint32_t WGRAD_LOAD3D_MAX_STRIDE_HW = 63u;
+
+/// True when every conv2d wgrad attribute fits the fields the tile descriptors write.
+inline CATLASS_HOST_DEVICE bool Wgrad2dFieldsFitHardware(Conv2dWgradParams const& p)
+{
+    return p.kh <= WGRAD_FIELD_MAX_U8 && p.kw <= WGRAD_FIELD_MAX_U8 && p.strideH <= WGRAD_LOAD3D_MAX_STRIDE_HW &&
+           p.strideW <= WGRAD_LOAD3D_MAX_STRIDE_HW && p.dilationH <= WGRAD_FIELD_MAX_U8 &&
+           p.dilationW <= WGRAD_FIELD_MAX_U8 && p.padTop <= WGRAD_FIELD_MAX_U8 && p.padBottom <= WGRAD_FIELD_MAX_U8 &&
+           p.padLeft <= WGRAD_FIELD_MAX_U8 && p.padRight <= WGRAD_FIELD_MAX_U8 && p.kh * p.kw <= WGRAD_FIELD_MAX_U16 &&
+           p.cin <= WGRAD_FIELD_MAX_U16 && p.cout <= WGRAD_FIELD_MAX_U16;
+}
+
+/// True when every conv3d wgrad attribute fits the fields the tile descriptors write.
+inline CATLASS_HOST_DEVICE bool Wgrad3dFieldsFitHardware(Conv3dWgradParams const& p)
+{
+    return p.kd <= WGRAD_FIELD_MAX_U8 && p.kh <= WGRAD_FIELD_MAX_U8 && p.kw <= WGRAD_FIELD_MAX_U8 &&
+           p.strideD <= WGRAD_FIELD_MAX_U8 && p.strideH <= WGRAD_LOAD3D_MAX_STRIDE_HW &&
+           p.strideW <= WGRAD_LOAD3D_MAX_STRIDE_HW && p.dilationD <= WGRAD_FIELD_MAX_U8 &&
+           p.dilationH <= WGRAD_FIELD_MAX_U8 && p.dilationW <= WGRAD_FIELD_MAX_U8 && p.padFront <= WGRAD_FIELD_MAX_U8 &&
+           p.padBack <= WGRAD_FIELD_MAX_U8 && p.padTop <= WGRAD_FIELD_MAX_U8 && p.padBottom <= WGRAD_FIELD_MAX_U8 &&
+           p.padLeft <= WGRAD_FIELD_MAX_U8 && p.padRight <= WGRAD_FIELD_MAX_U8 &&
+           p.kd * p.kh * p.kw <= WGRAD_FIELD_MAX_U16 && p.cin <= WGRAD_FIELD_MAX_U16 && p.cout <= WGRAD_FIELD_MAX_U16;
+}
+
+/// Largest element count the 32-bit wgrad tile schedulers address.  The task space of a problem is
+/// the count of (output channel, reduction position) pairs a task walk enumerates, so a problem
+/// above this is refused rather than wrapped.
+constexpr uint64_t WGRAD_MAX_ADDRESSED_ELEMENTS = 0xffffffffu;
+
+/// True when a 2d wgrad problem describes a real convolution: every field that indexes a walk is at
+/// least one, the padded image still contains the receptive field, and the declared gradOutput is
+/// exactly the geometry the filter produces.  All intermediate maths is 64-bit, because
+/// `(k - 1) * dilation` overflows uint32_t for the largest filter a caller may pass.
+inline CATLASS_HOST_DEVICE bool Wgrad2dOutputShapeMatches(Conv2dWgradParams const& p)
+{
+    if (p.batch == 0u || p.cin == 0u || p.cout == 0u || p.hi == 0u || p.wi == 0u || p.ho == 0u || p.wo == 0u ||
+        p.kh == 0u || p.kw == 0u || p.strideH == 0u || p.strideW == 0u || p.dilationH == 0u || p.dilationW == 0u) {
+        return false;
+    }
+    uint64_t const kEffH = uint64_t(p.kh - 1u) * p.dilationH + 1u;
+    uint64_t const kEffW = uint64_t(p.kw - 1u) * p.dilationW + 1u;
+    uint64_t const hiPadded = uint64_t(p.hi) + p.padTop + p.padBottom;
+    uint64_t const wiPadded = uint64_t(p.wi) + p.padLeft + p.padRight;
+    if (hiPadded < kEffH || wiPadded < kEffW) {
+        return false;
+    }
+    uint64_t const hoExpect = (hiPadded - kEffH) / p.strideH + 1u;
+    uint64_t const woExpect = (wiPadded - kEffW) / p.strideW + 1u;
+    // Divide the limit before multiplying spatial axes: even uint64_t cannot
+    // hold the product of all unchecked uint32_t caller fields.
+    if (uint64_t(p.batch) * p.cout > WGRAD_MAX_ADDRESSED_ELEMENTS / hoExpect / woExpect) {
+        return false;
+    }
+    return p.ho == hoExpect && p.wo == woExpect;
+}
+
+/// Conv3d twin of Wgrad2dOutputShapeMatches, with the extra depth axis and depth pad pair.
+inline CATLASS_HOST_DEVICE bool Wgrad3dOutputShapeMatches(Conv3dWgradParams const& p)
+{
+    if (p.batch == 0u || p.cin == 0u || p.cout == 0u || p.di == 0u || p.hi == 0u || p.wi == 0u || p.dout == 0u ||
+        p.ho == 0u || p.wo == 0u || p.kd == 0u || p.kh == 0u || p.kw == 0u || p.strideD == 0u || p.strideH == 0u ||
+        p.strideW == 0u || p.dilationD == 0u || p.dilationH == 0u || p.dilationW == 0u) {
+        return false;
+    }
+    uint64_t const kEffD = uint64_t(p.kd - 1u) * p.dilationD + 1u;
+    uint64_t const kEffH = uint64_t(p.kh - 1u) * p.dilationH + 1u;
+    uint64_t const kEffW = uint64_t(p.kw - 1u) * p.dilationW + 1u;
+    uint64_t const diPadded = uint64_t(p.di) + p.padFront + p.padBack;
+    uint64_t const hiPadded = uint64_t(p.hi) + p.padTop + p.padBottom;
+    uint64_t const wiPadded = uint64_t(p.wi) + p.padLeft + p.padRight;
+    if (diPadded < kEffD || hiPadded < kEffH || wiPadded < kEffW) {
+        return false;
+    }
+    uint64_t const doutExpect = (diPadded - kEffD) / p.strideD + 1u;
+    uint64_t const hoExpect = (hiPadded - kEffH) / p.strideH + 1u;
+    uint64_t const woExpect = (wiPadded - kEffW) / p.strideW + 1u;
+    if (uint64_t(p.batch) * p.cout > WGRAD_MAX_ADDRESSED_ELEMENTS / doutExpect / hoExpect / woExpect) {
+        return false;
+    }
+    return p.dout == doutExpect && p.ho == hoExpect && p.wo == woExpect;
+}
+
+/// Filter geometry of a weight-gradient problem in the 8-bit form the Load3D tile writes.  Both
+/// wgrad kernels build the same descriptor inputs from their problem, so the narrowing lives here
+/// once; the problem's own fields stay at full width until Wgrad*dFieldsFitHardware has accepted
+/// them.
+inline CATLASS_HOST_DEVICE Conv2dFilterParams MakeWgradFilterParams(
+    uint32_t kh, uint32_t kw, uint32_t padLeft, uint32_t padRight, uint32_t padTop, uint32_t padBottom,
+    uint32_t strideH, uint32_t strideW, uint32_t dilationH, uint32_t dilationW)
+{
+    return Conv2dFilterParams(
+        static_cast<uint8_t>(kh), static_cast<uint8_t>(kw), static_cast<uint8_t>(padLeft),
+        static_cast<uint8_t>(padRight), static_cast<uint8_t>(padTop), static_cast<uint8_t>(padBottom),
+        static_cast<uint8_t>(strideH), static_cast<uint8_t>(strideW), static_cast<uint8_t>(dilationH),
+        static_cast<uint8_t>(dilationW));
+}
+
+/// Receptive rectangle of one reduction chunk, clipped to the image.
+///
+/// Both wgrad blocks cut the same rectangle: the wanted window is the chunk's output rectangle
+/// expanded by the dilated filter and shifted by the pad, and the pads are the part of it that falls
+/// outside the image.  The intersection runs in the signed domain because a chunk can start above the
+/// image (start < 0) or lie entirely above it (end < 0), and narrowing such an end to uint32_t would
+/// wrap it to a huge value and stage a huge window.
+struct WgradWindowClip {
+    uint32_t validHiStart;
+    uint32_t validWiStart;
+    uint32_t validRows;
+    uint32_t validCols;
+    /// Outside-of-image counts in the descriptor's order: left, right, top, bottom.
+    uint8_t pads[4];
+    bool empty;
+};
+
+inline CATLASS_HOST_DEVICE WgradWindowClip ClipWgradWindow(
+    uint32_t rowBegin, uint32_t rows, uint32_t colBegin, uint32_t cols, uint32_t hi, uint32_t wi, uint32_t kh,
+    uint32_t kw, uint32_t strideH, uint32_t strideW, uint32_t dilationH, uint32_t dilationW, uint32_t padTop,
+    uint32_t padLeft)
+{
+    int64_t const hiWantedStart = int64_t(rowBegin) * strideH - padTop;
+    int64_t const hiWantedEnd = int64_t(rowBegin + rows - 1) * strideH + int64_t(kh - 1) * dilationH + 1 - padTop;
+    int64_t const wiWantedStart = int64_t(colBegin) * strideW - padLeft;
+    int64_t const wiWantedEnd = int64_t(colBegin + cols - 1) * strideW + int64_t(kw - 1) * dilationW + 1 - padLeft;
+    int64_t const hiStart = hiWantedStart < 0 ? 0 : hiWantedStart;
+    int64_t const hiEnd = hiWantedEnd > int64_t(hi) ? int64_t(hi) : hiWantedEnd;
+    int64_t const wiStart = wiWantedStart < 0 ? 0 : wiWantedStart;
+    int64_t const wiEnd = wiWantedEnd > int64_t(wi) ? int64_t(wi) : wiWantedEnd;
+
+    WgradWindowClip out;
+    out.validHiStart = static_cast<uint32_t>(hiStart);
+    out.validWiStart = static_cast<uint32_t>(wiStart);
+    out.validRows = hiEnd > hiStart ? static_cast<uint32_t>(hiEnd - hiStart) : 0u;
+    out.validCols = wiEnd > wiStart ? static_cast<uint32_t>(wiEnd - wiStart) : 0u;
+    out.pads[0] = static_cast<uint8_t>(wiWantedStart < 0 ? -wiWantedStart : 0);
+    out.pads[1] = static_cast<uint8_t>(wiWantedEnd > int64_t(wi) ? wiWantedEnd - int64_t(wi) : 0);
+    out.pads[2] = static_cast<uint8_t>(hiWantedStart < 0 ? -hiWantedStart : 0);
+    out.pads[3] = static_cast<uint8_t>(hiWantedEnd > int64_t(hi) ? hiWantedEnd - int64_t(hi) : 0);
+    out.empty = (out.validRows == 0u) || (out.validCols == 0u);
+    return out;
+}
+
 } // namespace Catlass
 
 #include <limits>

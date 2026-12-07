@@ -15,6 +15,7 @@
 #include "catlass/detail/alignment.hpp"
 #include "catlass/conv_coord.hpp"
 #include "catlass/matrix_coord.hpp"
+#include "catlass/conv/dispatch_policy.hpp"
 
 namespace Catlass::Conv::Block {
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
@@ -576,6 +577,429 @@ struct Conv2dIdentityBlockSwizzle {
         uint32_t cin1Actual = problemShape.cin1();
         return Conv2dCoord{1, hoActual, woActual, coutActual, cin1Actual};
     }
+};
+// Weight-gradient schedulers.
+//
+// The reduction axis of a wgrad problem is the batch * output-position space.
+// It is cut into reduction chunks (a contiguous pixel run for the 1x1 identity
+// path, an output rectangle for the window path) that never cross a batch, and
+// each chunk is staged once per N tile.  Partitioning the chunk list into
+// `splitk` partitions is the reduction split-K: partition 0 stores its
+// gradWeight tiles plainly, the later partitions atomic-add on top of it, so
+// the accumulator must be zeroed (and the plain phase completed) first.
+//
+// N tiling: the identity path cuts the flat [cout][cin] gradWeight into baseN
+// channel runs; the window path cuts it into (C0 channel block) x (tap group)
+// tiles, because a filter-position column pair is not contiguous in OIHW.
+/////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+/// One wgrad2d task: m tile, n tile and reduction chunk.
+struct Wgrad2dTaskCoord {
+    uint32_t mIdx{0};
+    uint32_t nIdx{0};
+    uint32_t channelBegin{0}; // first cin channel of the n tile
+    uint32_t channelCount{0}; // channels covered by the n tile
+    uint32_t tapBegin{0};     // first filter position of the n tile
+    uint32_t tapCount{0};     // filter positions covered by the n tile
+    uint32_t batch{0};        // batch of the reduction chunk
+    uint32_t kBegin{0};       // identity: first pixel of the batch's run
+    uint32_t kCount{0};       // identity: pixels in the run
+    uint32_t rowBegin{0};     // window: first output row of the chunk
+    uint32_t rows{0};         // window: output rows in the chunk
+    uint32_t colBegin{0};     // window: first output column of the chunk
+    uint32_t cols{0};         // window: output columns in the chunk
+};
+
+/// One wgrad3d task: m tile, n tile and (dout, ho, wo) reduction chunk.
+struct Wgrad3dTaskCoord {
+    uint32_t mIdx{0};
+    uint32_t nIdx{0};
+    uint32_t channelBegin{0};
+    uint32_t channelCount{0};
+    uint32_t tapBegin{0};
+    uint32_t tapCount{0};
+    uint32_t depthTap{0};
+    uint32_t kBegin{0};
+    uint32_t kCount{0};
+    uint32_t batch{0};
+    uint32_t doutBegin{0};
+    uint32_t douts{0};
+    uint32_t rowBegin{0};
+    uint32_t rows{0};
+    uint32_t colBegin{0};
+    uint32_t cols{0};
+};
+
+inline CATLASS_HOST_DEVICE uint32_t WgradCeilDiv(uint32_t a, uint32_t b)
+{
+    return a / b + (a % b != 0 ? 1u : 0u);
+}
+
+inline CATLASS_HOST_DEVICE uint64_t WgradCeilDiv64(uint64_t a, uint64_t b)
+{
+    return a / b + (a % b != 0 ? 1u : 0u);
+}
+
+/// Split of the reduction chunk list into `splitk` partitions, as the task walk
+/// uses it.  The chunk count is `batch * perBatch`, which both schedulers form in
+/// 64 bits: a 32-bit product would wrap on a large problem and make the walk
+/// enumerate more (or fewer) chunks than the partition range it derived.
+struct WgradChunkSpace {
+    uint32_t chunks{1};
+    uint32_t parts{1};
+    uint32_t perPart{1};
+    bool fits{true};
+};
+
+inline CATLASS_HOST_DEVICE WgradChunkSpace MakeWgradChunkSpace(uint64_t chunksPerBatch, uint32_t batch, uint32_t splitk)
+{
+    WgradChunkSpace space;
+    uint64_t const chunks = chunksPerBatch * batch;
+    // Task coordinates, the block index and the chunk index are uint32, so a
+    // chunk list above 2^32-1 cannot be walked; the schedulers report it as
+    // not fitting instead of wrapping.
+    space.fits = chunks <= uint64_t(0xffffffffu);
+    space.chunks = space.fits ? static_cast<uint32_t>(chunks) : 1u;
+    // An empty chunk list still yields one partition; CanImplement refuses
+    // zero-shaped problems before a launch, so this only keeps the division
+    // defined for a default-constructed scheduler.
+    uint32_t const wanted = splitk ? splitk : 1u;
+    space.parts = wanted < space.chunks ? wanted : space.chunks;
+    space.perPart = WgradCeilDiv(space.chunks, space.parts);
+    return space;
+}
+
+class Wgrad2dBlockScheduler {
+public:
+    CATLASS_DEVICE
+    Wgrad2dBlockScheduler()
+    {}
+
+    /// Build the scheduler a 2d wgrad block instance needs for one problem.
+    ///
+    /// The instance owns every constant the scheduler reads, so the kernel never
+    /// repeats its tile plan: the block decides whether the identity or the window
+    /// decomposition applies.  Only the identity block defines `IdentityPixels`,
+    /// and the discarded branch of the `if constexpr` is never instantiated, so a
+    /// window instance does not have to declare a fake one.
+    template <class BlockWgrad>
+    CATLASS_HOST_DEVICE static Wgrad2dBlockScheduler Make(Conv2dWgradParams const& p, uint32_t splitk)
+    {
+        if constexpr (BlockWgrad::MODE == Catlass::Conv::Conv2dWgradComputeMode::Identity1x1) {
+            return Wgrad2dBlockScheduler(
+                p, BlockWgrad::BASE_M, BlockWgrad::BASE_N, BlockWgrad::K_TILE, BlockWgrad::ROW_CHUNK,
+                BlockWgrad::COL_CHUNK, 1u, true, splitk, BlockWgrad::CHANNEL_BLOCKS, BlockWgrad::IdentityPixels(p));
+        } else {
+            return Wgrad2dBlockScheduler(
+                p, BlockWgrad::BASE_M, BlockWgrad::BASE_N, BlockWgrad::K_TILE, BlockWgrad::ROW_CHUNK,
+                BlockWgrad::COL_CHUNK, BlockWgrad::TAP_TILE, false, splitk, BlockWgrad::CHANNEL_BLOCKS, 0u);
+        }
+    }
+
+    /// `identity` selects the flat 1x1 n/k decomposition; otherwise n tiles are
+    /// (C0 channel block) x (tap group) and k chunks are rowChunk x colChunk
+    /// output rectangles.
+    CATLASS_HOST_DEVICE
+    Wgrad2dBlockScheduler(
+        Conv2dWgradParams const& problem, uint32_t baseM, uint32_t baseN, uint32_t kTile, uint32_t rowChunk,
+        uint32_t colChunk, uint32_t tapTile, bool identity, uint32_t splitk, uint32_t channelBlocks = 1,
+        uint32_t identityPixels = 0)
+        : problem_(problem),
+          baseM_(baseM),
+          baseN_(baseN),
+          kTile_(kTile),
+          rowChunk_(rowChunk),
+          colChunk_(colChunk),
+          tapTile_(tapTile ? tapTile : 1u),
+          identity_(identity),
+          splitk_(splitk ? splitk : 1u),
+          channelBlocks_(channelBlocks ? channelBlocks : 1u)
+    {
+        mTiles_ = WgradCeilDiv(problem.cout, baseM_);
+        uint64_t chunksPerBatch = 1;
+        if (identity_) {
+            nTiles_ = WgradCeilDiv(problem.cin, baseN_);
+            // The 1x1 path reduces one contiguous pixel run at a time.  Its length
+            // is the caller's staging budget when that is tighter than a row
+            // band, so a very wide input still lands inside L1.
+            rowBands_ = WgradCeilDiv(problem.ho, rowChunk_);
+            colBands_ = 1;
+            colChunk_ = problem.wo;
+            uint64_t const hw = uint64_t(problem.ho) * problem.wo;
+            chunksPerBatch = identityPixels == 0 ? rowBands_ : WgradCeilDiv64(hw, identityPixels);
+        } else {
+            uint32_t const taps = static_cast<uint32_t>(problem.kh) * problem.kw;
+            tapGroups_ = WgradCeilDiv(taps, tapTile_);
+            // The whole-window tasks own `channelBlocks_` im2col channel blocks,
+            // so one task pays for its dY staging once for all of them.
+            channelSpan_ = Catlass::C0_NUM_PER_FRACTAL * channelBlocks_;
+            nTiles_ = WgradCeilDiv(problem.cin, channelSpan_) * tapGroups_;
+            rowBands_ = WgradCeilDiv(problem.ho, rowChunk_);
+            colBands_ = WgradCeilDiv(problem.wo, colChunk_);
+            chunksPerBatch = uint64_t(rowBands_) * colBands_;
+        }
+        WgradChunkSpace const space = MakeWgradChunkSpace(chunksPerBatch, problem.batch, splitk_);
+        chunkSpaceFits_ = space.fits;
+        kChunks_ = space.chunks;
+        // Empty partitions do not contribute and must not multiply the task grid.
+        splitk_ = space.parts;
+        // Partition the chunk list contiguously; every chunk is reduced exactly
+        // once by exactly one partition.
+        chunkPerPart_ = space.perPart;
+    }
+
+    CATLASS_HOST_DEVICE bool TaskSpaceFits() const
+    {
+        if (!chunkSpaceFits_) {
+            return false;
+        }
+        uint64_t const tiles = uint64_t(mTiles_) * nTiles_;
+        uint32_t const parts = splitk_ > 1u ? splitk_ - 1u : 1u;
+        return tiles <= uint64_t(0xffffffffu) / parts;
+    }
+
+    CATLASS_DEVICE bool IsPartitioned() const
+    {
+        return splitk_ > 1;
+    }
+
+    /// Number of (m, n) accumulator tiles the problem needs.
+    CATLASS_DEVICE uint32_t GetTileCount() const
+    {
+        return mTiles_ * nTiles_;
+    }
+
+    /// Phase 0 runs reduction partition 0, which stores its partial sum plainly.
+    /// Every later phase runs the remaining partitions, which add atomically
+    /// into the same accumulator tiles; they run after partition 0 has written
+    /// them, so a plain store followed by atomic adds is well defined.
+    CATLASS_DEVICE uint32_t GetTaskCount(uint32_t phase) const
+    {
+        if (!IsPartitioned()) {
+            return GetTileCount();
+        }
+        uint32_t const parts = phase == 0 ? 1u : (splitk_ - 1u);
+        return GetTileCount() * parts;
+    }
+
+    CATLASS_DEVICE Wgrad2dTaskCoord GetBlockCoord(uint32_t index, uint32_t phase) const
+    {
+        Wgrad2dTaskCoord task;
+        uint32_t partition = 0;
+        if (IsPartitioned() && phase != 0) {
+            partition = 1u + index / GetTileCount();
+            index %= GetTileCount();
+        }
+        // n varies fastest so the dY tile of one m stays hot in L2 while the
+        // reduction-axis loads walk the channel blocks of that m.
+        task.nIdx = index % nTiles_;
+        task.mIdx = index / nTiles_;
+        PartChunkRange(partition, task.kBegin, task.kCount);
+        if (identity_) {
+            task.channelBegin = task.nIdx * baseN_;
+            uint32_t const remain = problem_.cin - task.channelBegin;
+            task.channelCount = remain < baseN_ ? remain : baseN_;
+            task.tapBegin = 0;
+            task.tapCount = 1;
+        } else {
+            uint32_t const c0Block = task.nIdx / tapGroups_;
+            task.channelBegin = c0Block * channelSpan_;
+            uint32_t const remain = problem_.cin - task.channelBegin;
+            task.channelCount = remain < channelSpan_ ? remain : channelSpan_;
+            uint32_t const tapBegin = (task.nIdx % tapGroups_) * tapTile_;
+            uint32_t const taps = static_cast<uint32_t>(problem_.kh) * problem_.kw;
+            task.tapBegin = tapBegin;
+            task.tapCount = (tapBegin + tapTile_ <= taps) ? tapTile_ : (taps - tapBegin);
+        }
+        return task;
+    }
+
+private:
+    /// Reduction chunk range of one partition: the chunk list is cut into
+    /// `splitk_` contiguous slices, so every chunk is reduced exactly once and
+    /// the slices of one output tile cover the whole reduction axis.
+    CATLASS_DEVICE void PartChunkRange(uint32_t partition, uint32_t& begin, uint32_t& count) const
+    {
+        uint64_t const first = uint64_t(partition) * uint64_t(chunkPerPart_);
+        if (first >= uint64_t(kChunks_)) {
+            begin = kChunks_;
+            count = 0;
+            return;
+        }
+        uint64_t const last =
+            first + uint64_t(chunkPerPart_) < uint64_t(kChunks_) ? first + uint64_t(chunkPerPart_) : uint64_t(kChunks_);
+        begin = static_cast<uint32_t>(first);
+        count = static_cast<uint32_t>(last - first);
+    }
+
+    Conv2dWgradParams problem_{};
+    uint32_t baseM_{1};
+    uint32_t baseN_{1};
+    uint32_t kTile_{1};
+    uint32_t rowChunk_{1};
+    uint32_t colChunk_{1};
+    uint32_t tapTile_{1};
+    bool identity_{true};
+    uint32_t splitk_{1};
+    uint32_t mTiles_{1};
+    uint32_t nTiles_{1};
+    uint32_t tapGroups_{1};
+    uint32_t channelBlocks_{1};
+    uint32_t channelSpan_{1};
+    uint32_t rowBands_{1};
+    uint32_t colBands_{1};
+    bool chunkSpaceFits_{true};
+    uint32_t kChunks_{1};
+    uint32_t chunkPerPart_{1};
+};
+
+class Wgrad3dBlockScheduler {
+public:
+    CATLASS_DEVICE
+    Wgrad3dBlockScheduler()
+    {}
+
+    /// Build the scheduler a 3d wgrad block instance needs for one problem.  Every
+    /// extent comes from the instance's own constants, including the channel span
+    /// one task stages, so the kernel repeats no tile plan.
+    template <class BlockWgrad>
+    CATLASS_HOST_DEVICE static Wgrad3dBlockScheduler Make(Conv3dWgradParams const& p, uint32_t splitk)
+    {
+        return Wgrad3dBlockScheduler(
+            p, BlockWgrad::BASE_M, BlockWgrad::BASE_N, BlockWgrad::ROW_CHUNK, BlockWgrad::COL_CHUNK,
+            BlockWgrad::TAP_TILE, BlockWgrad::CHANNEL_BLOCKS * BlockWgrad::MMAD_N, splitk);
+    }
+
+    /// Reduction chunks are rowChunk x colChunk boxes of one (batch, dout) plane.
+    /// N tiles are (C0 channel block) x (one depth tap) x (tap group): Load3D
+    /// walks the H/W filter positions of a single input depth plane, so a depth
+    /// tap and a tap group are separate accumulator column groups.
+    CATLASS_HOST_DEVICE
+    Wgrad3dBlockScheduler(
+        Conv3dWgradParams const& problem, uint32_t baseM, uint32_t baseN, uint32_t rowChunk, uint32_t colChunk,
+        uint32_t tapTile, uint32_t channelsPerTask, uint32_t splitk)
+        : problem_(problem),
+          baseM_(baseM),
+          baseN_(baseN),
+          rowChunk_(rowChunk ? rowChunk : 1u),
+          colChunk_(colChunk ? colChunk : 1u),
+          tapTile_(tapTile ? tapTile : 1u),
+          splitk_(splitk ? splitk : 1u),
+          channelsPerTask_(channelsPerTask ? channelsPerTask : Catlass::C0_NUM_PER_FRACTAL)
+    {
+        mTiles_ = WgradCeilDiv(problem.cout, baseM_);
+        kdTaps_ = problem.kd ? problem.kd : 1u;
+        uint32_t const hwTaps = static_cast<uint32_t>(problem.kh) * problem.kw;
+        tapGroups_ = WgradCeilDiv(hwTaps, tapTile_);
+        nTiles_ = WgradCeilDiv(problem.cin, channelsPerTask_) * kdTaps_ * tapGroups_;
+        rowBands_ = WgradCeilDiv(problem.ho, rowChunk_);
+        colBands_ = WgradCeilDiv(problem.wo, colChunk_);
+        // (dout, rowBands, colBands) is formed in 64 bits: the three factors can
+        // exceed the uint32 chunk index on a large volume even though each one
+        // alone fits.
+        uint64_t const chunksPerBatch = uint64_t(problem.dout) * rowBands_ * colBands_;
+        WgradChunkSpace const space = MakeWgradChunkSpace(chunksPerBatch, problem.batch, splitk_);
+        chunkSpaceFits_ = space.fits;
+        kChunks_ = space.chunks;
+        splitk_ = space.parts;
+        chunkPerPart_ = space.perPart;
+    }
+
+    CATLASS_HOST_DEVICE bool TaskSpaceFits() const
+    {
+        if (!chunkSpaceFits_) {
+            return false;
+        }
+        uint64_t const tiles = uint64_t(mTiles_) * nTiles_;
+        uint32_t const parts = splitk_ > 1u ? splitk_ - 1u : 1u;
+        return tiles <= uint64_t(0xffffffffu) / parts;
+    }
+
+    CATLASS_DEVICE bool IsPartitioned() const
+    {
+        return splitk_ > 1;
+    }
+
+    /// Number of (m, n) accumulator tiles the problem needs.
+    CATLASS_DEVICE uint32_t GetTileCount() const
+    {
+        return mTiles_ * nTiles_;
+    }
+
+    /// Phase 0 runs reduction partition 0, which stores its partial sum plainly.
+    /// Every later phase runs the remaining partitions, which add atomically
+    /// into the same accumulator tiles after partition 0 has written them.
+    CATLASS_DEVICE uint32_t GetTaskCount(uint32_t phase) const
+    {
+        if (!IsPartitioned()) {
+            return GetTileCount();
+        }
+        uint32_t const parts = phase == 0 ? 1u : (splitk_ - 1u);
+        return GetTileCount() * parts;
+    }
+
+    CATLASS_DEVICE Wgrad3dTaskCoord GetBlockCoord(uint32_t index, uint32_t phase) const
+    {
+        Wgrad3dTaskCoord task;
+        uint32_t partition = 0;
+        if (IsPartitioned() && phase != 0) {
+            partition = 1u + index / GetTileCount();
+            index %= GetTileCount();
+        }
+        task.mIdx = index % mTiles_;
+        task.nIdx = index / mTiles_;
+        uint32_t const perChannel = kdTaps_ * tapGroups_;
+        uint32_t const c0Block = task.nIdx / perChannel;
+        uint32_t const inChannel = task.nIdx % perChannel;
+        uint32_t const dk = inChannel / tapGroups_;
+        uint32_t const tapGroup = inChannel % tapGroups_;
+        task.channelBegin = c0Block * channelsPerTask_;
+        uint32_t const remain = problem_.cin - task.channelBegin;
+        task.channelCount = remain < channelsPerTask_ ? remain : channelsPerTask_;
+        uint32_t const hwTaps = static_cast<uint32_t>(problem_.kh) * problem_.kw;
+        uint32_t const groupTapBegin = tapGroup * tapTile_;
+        task.tapBegin = dk * hwTaps + groupTapBegin;
+        task.tapCount = (groupTapBegin + tapTile_ <= hwTaps) ? tapTile_ : (hwTaps - groupTapBegin);
+        task.depthTap = dk;
+        PartChunkRange(partition, task.kBegin, task.kCount);
+        return task;
+    }
+
+private:
+    /// Reduction chunk range of one partition: the chunk list is cut into
+    /// `splitk_` contiguous slices so every chunk is reduced exactly once.
+    CATLASS_DEVICE void PartChunkRange(uint32_t partition, uint32_t& begin, uint32_t& count) const
+    {
+        uint64_t const first = uint64_t(partition) * uint64_t(chunkPerPart_);
+        if (first >= uint64_t(kChunks_)) {
+            begin = kChunks_;
+            count = 0;
+            return;
+        }
+        uint64_t const last =
+            first + uint64_t(chunkPerPart_) < uint64_t(kChunks_) ? first + uint64_t(chunkPerPart_) : uint64_t(kChunks_);
+        begin = static_cast<uint32_t>(first);
+        count = static_cast<uint32_t>(last - first);
+    }
+
+    Conv3dWgradParams problem_{};
+    uint32_t baseM_{1};
+    uint32_t baseN_{1};
+    uint32_t rowChunk_{1};
+    uint32_t colChunk_{1};
+    uint32_t tapTile_{1};
+    uint32_t splitk_{1};
+    uint32_t channelsPerTask_{Catlass::C0_NUM_PER_FRACTAL};
+    uint32_t mTiles_{1};
+    uint32_t nTiles_{1};
+    uint32_t tapGroups_{1};
+    uint32_t kdTaps_{1};
+    uint32_t dBands_{1};
+    uint32_t rowBands_{1};
+    uint32_t colBands_{1};
+    bool chunkSpaceFits_{true};
+    uint32_t kChunks_{1};
+    uint32_t chunkPerPart_{1};
 };
 } // namespace Catlass::Conv::Block
 

@@ -108,6 +108,25 @@ struct Conv3dDispatchPolicy
     static constexpr Conv3dResidencyPolicy RESIDENCY_POLICY = RESIDENCY_POLICY_;
 };
 
+/// Compile-time dataflow selected by a 2d weight-gradient block.
+enum class Conv2dWgradComputeMode : uint8_t
+{
+    Identity1x1,
+    WholeWindow,
+};
+
+/// Dispatch policy for the 2d weight-gradient mainloop.  The compute mode and
+/// every local-buffer stage count live in one policy so an instance cannot
+/// advertise a pipeline configuration that its Block does not execute.
+template <
+    class ArchTag_, Conv2dWgradComputeMode ComputeMode_, uint32_t L1A_STAGES_, uint32_t L1B_STAGES_,
+    uint32_t L0A_STAGES_, uint32_t L0B_STAGES_, uint32_t L0C_STAGES_, bool ENABLE_UNIT_FLAG_>
+struct Conv2dWgradPingpong
+    : public ConvPingpong<
+          ArchTag_, L1A_STAGES_, L1B_STAGES_, L0A_STAGES_, L0B_STAGES_, L0C_STAGES_, ENABLE_UNIT_FLAG_> {
+    static constexpr Conv2dWgradComputeMode COMPUTE_MODE = ComputeMode_;
+};
+
 } // namespace Catlass::Conv
 
 // Component policy values are part of the type. Different assemblies may

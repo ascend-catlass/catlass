@@ -20,6 +20,32 @@
 
 namespace Catlass::Conv::Tile {
 
+namespace wgrad {
+
+/// Fill the window fields of one Load3D descriptor from a filter geometry.
+///
+/// Local copy of the window exchange: this header owns the walk it describes,
+/// so it must not include the forward L0A tile to borrow it.  The ten 8-bit
+/// fields are the whole window contract and both copies write exactly the same
+/// ones, which is why the body is repeated verbatim.
+template <class Element, class FilterParams>
+CATLASS_DEVICE void SetLoad3dWindowFields(
+    AscendC::LoadData3DParamsV2<Element>& params, FilterParams const& filter, uint8_t const* pads)
+{
+    params.strideW = static_cast<uint8_t>(filter.strideW());
+    params.strideH = static_cast<uint8_t>(filter.strideH());
+    params.filterW = static_cast<uint8_t>(filter.kw());
+    params.filterH = static_cast<uint8_t>(filter.kh());
+    params.dilationFilterW = static_cast<uint8_t>(filter.dilationW());
+    params.dilationFilterH = static_cast<uint8_t>(filter.dilationH());
+    params.padList[0] = pads[0];
+    params.padList[1] = pads[1];
+    params.padList[2] = pads[2];
+    params.padList[3] = pads[3];
+}
+
+} // namespace wgrad
+
 /// CopyL1ToL0BTla, Ascend950, CI1KHKWCOCI0 in and nZ out.
 template <class Element>
 struct CopyL1ToL0BTla {
@@ -53,6 +79,74 @@ struct CopyL1ToL0BTla {
         auto srcOffset = srcTensor.layout()(srcTensor.coord());
 
         AscendC::LoadData(dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], loadDataParams);
+    }
+};
+
+/// L1 -> L0B of one weight-gradient X tile.
+///
+/// The X side of the reduction is one Load3D walk of the staged CI1HWC0 map: the
+/// descriptor's K axis is the im2col axis (filter tap x C0 lane) and its M axis
+/// is the pixel axis of the staged window, which is why the reduction's two
+/// staging forms differ only in the filter geometry they hand over.  `Dense`
+/// selects the 1x1 form (unit filter, no padding: the K axis is the pixel run
+/// itself), the windowed form walks the filter at the requested tap offset.
+template <class ArchTag, bool Dense>
+struct CopyL1ToL0BWgrad {
+    template <class TensorDst, class TensorSrc, class FilterParams>
+    CATLASS_DEVICE void operator()(
+        TensorDst const& dstTensor, TensorSrc const& srcTensor, FilterParams const& filterParams,
+        uint8_t const* padList, uint32_t kStartPt, uint32_t mStartPt) const
+    {
+        // The two extents are properties of the destination tile: its N
+        // (im2col-lane) size is the K extent of the walk and its K size is the
+        // M extent, so the caller never restates them.
+        uint32_t const kExtent = static_cast<uint32_t>(tla::get<1>(dstTensor.originShape()));
+        uint32_t const mExtent = static_cast<uint32_t>(tla::get<0>(dstTensor.originShape()));
+        using ElementSrc = typename TensorSrc::Element;
+        constexpr uint32_t ELE_PER_C0 = BytesToBits(BYTE_PER_C0) / SizeOfBits<ElementSrc>::value;
+
+        uint32_t const cin1 = static_cast<uint32_t>(tla::get<1>(srcTensor.shape()));
+        uint32_t const l1H = static_cast<uint32_t>(tla::get<2>(srcTensor.shape()));
+        uint32_t const l1W = static_cast<uint32_t>(tla::get<3>(srcTensor.shape()));
+
+        AscendC::LoadData3DParamsV2<ElementSrc> loadDataParams;
+        loadDataParams.padList[0] = 0;
+        loadDataParams.padList[1] = 0;
+        loadDataParams.padList[2] = 0;
+        loadDataParams.padList[3] = 0;
+        loadDataParams.l1H = static_cast<uint16_t>(l1H);
+        loadDataParams.l1W = static_cast<uint16_t>(l1W);
+        // The hardware walks the L1 map as a [C][H][W] channel-first volume, so it
+        // has to be told the whole channel count of the staged map: the K axis above
+        // it is a walk over (tap, channel-group) lanes, and kStartPt selects which
+        // lane the request starts from.
+        loadDataParams.channelSize = static_cast<uint16_t>(cin1 * ELE_PER_C0);
+        loadDataParams.kExtension = static_cast<uint16_t>(kExtent);
+        loadDataParams.mExtension = static_cast<uint16_t>(mExtent);
+        loadDataParams.kStartPt = static_cast<uint16_t>(kStartPt);
+        loadDataParams.mStartPt = static_cast<uint16_t>(mStartPt);
+        loadDataParams.strideW = 1;
+        loadDataParams.strideH = 1;
+        loadDataParams.filterW = 1;
+        loadDataParams.filterH = 1;
+        loadDataParams.dilationFilterW = 1;
+        loadDataParams.dilationFilterH = 1;
+        loadDataParams.enTranspose = false;
+        loadDataParams.enSmallK = false;
+        loadDataParams.padValue = ElementSrc(0);
+        if constexpr (!Dense) {
+            wgrad::SetLoad3dWindowFields(loadDataParams, filterParams, padList);
+        } else {
+            (void)filterParams;
+            (void)padList;
+        }
+
+        uint16_t const dstGroups = static_cast<uint16_t>(CeilDiv<C0_NUM_PER_FRACTAL>(kExtent));
+        AscendC::SetLoadDataRepeatWithStride({0, 1, 0, dstGroups});
+
+        auto const dstOffset = dstTensor.layout()(dstTensor.coord());
+        auto const srcOffset = srcTensor.layout()(srcTensor.coord());
+        AscendC::LoadDataWithStride(dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], loadDataParams);
     }
 };
 
