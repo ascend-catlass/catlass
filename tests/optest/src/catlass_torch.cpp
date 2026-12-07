@@ -47,6 +47,8 @@
 #include "template/sparse_matmul.h"
 #include "template/strided_batched_matmul.h"
 #include "template/w4a4_matmul_per_token_per_channel_dequant.h"
+#include "template/ascend950_conv3d_dgrad.h"
+#include "template/ascend950_conv2d_dgrad.h"
 #include "template/w4a8_matmul.h"
 #include "template/ascend950_basic_conv2d_tla.h"
 #include "template/ascend950_conv2d_bias_silu.h"
@@ -472,6 +474,11 @@ REGISTER_TORCH_FUNC(ascend950_flash_attention_chunk_prefill);
 static auto& ascend950_rain_fusion_attention = Ascend950RainFusionAttentionOp::Run;
 REGISTER_TORCH_FUNC(ascend950_rain_fusion_attention);
 
+static auto& ascend950_conv3d_dgrad = Ascend950Conv3dDgradOp::Run;
+REGISTER_TORCH_FUNC(ascend950_conv3d_dgrad);
+
+static auto& ascend950_conv2d_dgrad = Ascend950Conv2dDgradOp::Run;
+REGISTER_TORCH_FUNC(ascend950_conv2d_dgrad);
 static auto& ascend950_basic_conv2d_tla = Ascend950BasicConv2dTLAOp::Run;
 REGISTER_TORCH_FUNC(ascend950_basic_conv2d_tla);
 

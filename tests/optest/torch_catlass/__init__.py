@@ -31,6 +31,8 @@ os.environ["CATLASS_JIT_VERSION"] = _vers["full"]
 
 __all__ = [
     "ops",
+    "ascend950_conv2d_dgrad",
+    "ascend950_conv3d_dgrad",
     "basic_matmul",
     "batched_matmul",
     "grouped_matmul_slice_m",

@@ -340,6 +340,11 @@ add_subdirectory(88_ascend950_bmm_broadcast)
 add_subdirectory(88_ascend950_matmul_permute)
 add_subdirectory(89_ascend950_hif8_quant_batch_matmul)
 
+# Dgrad reuses the Conv3D components introduced by PR #1649.
+# Requires the Conv3D device components from PR #1878.
+add_subdirectory(111_ascend950_conv3d_dgrad)
+add_subdirectory(112_ascend950_conv2d_dgrad)
+
 if(_JIT_KERNEL_ENTRIES)
     set(_JIT_TARGET catlass_kernel_jit)
     add_library(${_JIT_TARGET} SHARED ${_JIT_KERNEL_ENTRIES})

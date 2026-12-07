@@ -34,6 +34,18 @@ struct PrebuiltParams {
 /**
  * @brief Runtime parameters for convolution examples.
  */
+struct ConvDgradParams : PrebuiltParams {
+    aclDataType dataType;
+    std::vector<int64_t> inputShape, gradOutputShape, weightShape;
+    std::vector<int64_t> stride, padding, dilation;
+    int64_t groups;
+};
+
+// Dgrad blockNum is reserved; the static launcher selects the actual core count.
+// stream must be the current Torch NPU stream used by the workspace allocator.
+__attribute__((weak)) void Ascend950Conv3dDgrad(uint32_t blockNum, aclrtStream stream, const ConvDgradParams& params);
+__attribute__((weak)) void Ascend950Conv2dDgrad(uint32_t blockNum, aclrtStream stream, const ConvDgradParams& params);
+
 struct ConvParams : public PrebuiltParams {
     aclDataType inputDataType = aclDataType::ACL_FLOAT16;  ///< Input tensor element type.
     aclDataType biasDataType = aclDataType::ACL_FLOAT;     ///< Bias tensor element type.

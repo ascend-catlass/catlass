@@ -10,6 +10,8 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 
 from .a2_fp8_e4m3_matmul import a2_fp8_e4m3_matmul  # example 29
+from .ascend950_conv3d_dgrad import ascend950_conv3d_dgrad  # example 111
+from .ascend950_conv2d_dgrad import ascend950_conv2d_dgrad  # example 112
 from .ascend950_basic_conv2d_tla import ascend950_basic_conv2d_tla  # example 56
 from .ascend950_conv2d_bias_silu import ascend950_conv2d_bias_silu  # example 56 (conv2d_bias_silu)
 from .ascend950_basic_matmul import ascend950_basic_matmul  # example 43
@@ -145,6 +147,8 @@ from .ascend950_quant_matmul import (  # example 79, 81
 from .ascend950_bmm_broadcast import ascend950_bmm_broadcast
 
 __all__ = [
+    "ascend950_conv2d_dgrad",
+    "ascend950_conv3d_dgrad",
     "ascend950_bmm_broadcast",
     "basic_matmul",  # example 00
     "batched_matmul",  # example 01
