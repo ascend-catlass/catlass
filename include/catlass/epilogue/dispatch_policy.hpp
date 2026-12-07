@@ -412,6 +412,30 @@ struct EpilogueAtlasA2FAGDtmAdd {
     using ArchTag = Arch::AtlasA2;
 };
 
+struct EpilogueAscend950Mamba2SsdIntra {
+    using ArchTag = Arch::Ascend950;
+};
+
+struct EpilogueAscend950Mamba2SsdStateOutput {
+    using ArchTag = Arch::Ascend950;
+};
+
+// STORE_INTERMEDIATE_STATE 控制逐 chunk GM 写回，末块 Fstate 始终输出。
+template <bool STORE_INTERMEDIATE_STATE_ = false>
+struct EpilogueAscend950Mamba2SsdStateUpdate {
+    using ArchTag = Arch::Ascend950;
+    static constexpr bool STORE_INTERMEDIATE_STATE = STORE_INTERMEDIATE_STATE_;
+};
+
+// D_HAS_HDIM 选择按通道或按 head 的残差系数；HAS_Z 启用 SiLU 门控。
+template <bool HAS_D_ = false, bool D_HAS_HDIM_ = false, bool HAS_Z_ = false>
+struct EpilogueAscend950Mamba2SsdOutput {
+    using ArchTag = Arch::Ascend950;
+    static constexpr bool HAS_D = HAS_D_;
+    static constexpr bool D_HAS_HDIM = D_HAS_HDIM_;
+    static constexpr bool HAS_Z = HAS_Z_;
+};
+
 } // namespace Catlass::Epilogue
 
 #endif // CATLASS_EPILOGUE_DISPATCH_POLICY_HPP

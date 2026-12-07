@@ -203,4 +203,12 @@ struct BlockMmadFAG {
 #endif
 #include "catlass/gemm/block/block_mmad_xfai_qk.hpp"
 #include "catlass/gemm/block/block_mmad_xfai_pv.hpp"
+#if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)
+#include "catlass/gemm/block/block_mmad_mamba2_ssd_bc.hpp"
+#include "catlass/gemm/block/block_mmad_mamba2_ssd_state_c.hpp"
+#include "catlass/gemm/block/block_mmad_mamba2_ssd_wx.hpp"
+#include "catlass/gemm/block/block_mmad_mamba2_ssd_xb.hpp"
+#include "catlass/gemm/block/block_prologue_mamba2_ssd_state.hpp"
+#endif
+
 #endif // CATLASS_GEMM_BLOCK_BLOCK_MMAD_HPP

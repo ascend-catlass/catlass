@@ -738,6 +738,41 @@ struct MmadAtlasA2FagdQKV : public MmadBase<Arch::AtlasA2, false> {
     static constexpr bool ENABLE_UNIT_FLAG = ENABLE_UNIT_FLAG_;
 };
 
+// MIX_AIC_1_2 的行切分与 L1 双槽预取约定。
+constexpr uint32_t MAMBA2_SSD_AIV_NUM = 2;
+constexpr uint32_t MAMBA2_SSD_L1_STAGES = 2;
+
+struct PrologueAscend950Mamba2SsdState {
+    using ArchTag = Arch::Ascend950;
+};
+
+// 四个 BMM 共用 L0 分区，槽间距与具体 BMM 形状无关。
+constexpr uint32_t MAMBA2_SSD_L0A_STAGE_BYTES = Arch::Ascend950::L0A_SIZE / 2;
+constexpr uint32_t MAMBA2_SSD_L0B_STAGE_BYTES = Arch::Ascend950::L0B_SIZE / 2;
+constexpr uint32_t MAMBA2_SSD_L0C_STAGE_BYTES = Arch::Ascend950::L0C_SIZE / 2;
+static_assert(2 * MAMBA2_SSD_L0C_STAGE_BYTES <= Arch::Ascend950::L0C_SIZE);
+
+// BC/XB 使用 L0 槽 0，StateC/WX 使用槽 1。
+template <class ArchTag_>
+struct MmadAscend950Mamba2SsdBC : public MmadBase<ArchTag_, false> {
+    static constexpr uint32_t L0_STAGE_ID = 0;
+};
+
+template <class ArchTag_>
+struct MmadAscend950Mamba2SsdWX : public MmadBase<ArchTag_, false> {
+    static constexpr uint32_t L0_STAGE_ID = 1;
+};
+
+template <class ArchTag_>
+struct MmadAscend950Mamba2SsdXB : public MmadBase<ArchTag_, false> {
+    static constexpr uint32_t L0_STAGE_ID = 0;
+};
+
+template <class ArchTag_>
+struct MmadAscend950Mamba2SsdStateC : public MmadBase<ArchTag_, false> {
+    static constexpr uint32_t L0_STAGE_ID = 1;
+};
+
 } // namespace Catlass::Gemm
 
 #endif // CATLASS_GEMM_DISPATCH_POLICY_HPP

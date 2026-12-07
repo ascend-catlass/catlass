@@ -81,4 +81,11 @@ class BlockEpilogue {
 #include "catlass/epilogue/block/block_epilogue_silu_scale.hpp"
 #endif
 
+#if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)
+#include "catlass/epilogue/block/block_epilogue_mamba2_ssd_intra.hpp"
+#include "catlass/epilogue/block/block_epilogue_mamba2_ssd_output.hpp"
+#include "catlass/epilogue/block/block_epilogue_mamba2_ssd_state_output.hpp"
+#include "catlass/epilogue/block/block_epilogue_mamba2_ssd_state_update.hpp"
+#endif
+
 #endif // CATLASS_EPILOGUE_BLOCK_BLOCK_EPILOGUE_HPP
