@@ -18,6 +18,7 @@
 #include "tla/tensor.hpp"
 
 #if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510)
+constexpr AscendC::FixpipeConfig CFG_NZ_UB = {AscendC::CO2Layout::NZ, true};
 constexpr AscendC::FixpipeConfig CFG_ROW_MAJOR_UB = {AscendC::CO2Layout::ROW_MAJOR, true};
 constexpr AscendC::FixpipeConfig CFG_COLUMN_MAJOR_UB = {AscendC::CO2Layout::COLUMN_MAJOR, true};
 #endif
@@ -635,6 +636,36 @@ struct CopyL0CToUBTla<
     }
 };
 #endif
+
+// FP32 NZ output retains L0C's 16-column fractals; ordinary FP32 zN uses only 8 columns.
+template <class TensorSrc_, class LayoutDst_, class CoordDst_, bool ReluEnable_>
+struct CopyL0CToUBTla<
+    Catlass::Arch::Ascend950, TensorSrc_,
+    tla::Tensor<AscendC::LocalTensor<float>, LayoutDst_, CoordDst_, AscendC::TPosition::VECCALC>,
+    CopyL0CToUBMode::SPLIT_M, ScaleGranularity::NO_QUANT, ReluEnable_,
+    std::enable_if_t<
+        std::is_same_v<typename TensorSrc_::Element, float> &&
+        std::is_same_v<LayoutDst_, decltype(tla::MakeLayoutL0C(uint32_t{}, uint32_t{}))>>> {
+    template <class TensorDst, class TensorSrc>
+    CATLASS_DEVICE void operator()(TensorDst const& dstTensor, TensorSrc const& srcTensor, uint8_t unitFlag = 0)
+    {
+        static_assert(TensorSrc::position == AscendC::TPosition::CO1);
+        AscendC::FixpipeParamsC310<AscendC::CO2Layout::NZ> intriParams;
+        intriParams.mSize = RoundUp(tla::get<0>(dstTensor.originShape()), 2);
+        intriParams.nSize = tla::get<1>(dstTensor.originShape());
+        intriParams.srcStride = tla::get<1, 1>(srcTensor.stride()) / tla::get<0, 0>(srcTensor.stride());
+        // Each AIV receives half of the rows in every 16-column fractal stripe.
+        intriParams.dstStride = CeilDiv<2>(tla::get<1, 1>(dstTensor.stride()));
+        intriParams.quantPre = QuantMode_t::NoQuant;
+        intriParams.reluEn = ReluEnable_;
+        intriParams.unitFlag = unitFlag;
+        intriParams.dualDstCtl = 1;
+        auto dstOffset = dstTensor.layout()(dstTensor.coord());
+        auto srcOffset = srcTensor.layout()(srcTensor.coord());
+        AscendC::Fixpipe<float, float, CFG_NZ_UB>(
+            dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], intriParams);
+    }
+};
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////
 

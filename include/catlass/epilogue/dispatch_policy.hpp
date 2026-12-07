@@ -135,6 +135,19 @@ struct EpilogueAscend950XACombineScale {
     using ArchTag = Arch::Ascend950;
 };
 
+// For Ascend950, HSTU Backward Score
+struct EpilogueAscend950HstuBackwardScore {
+    using ArchTag = Arch::Ascend950;
+    // Ping-pong buffer count for the score UB arena. Keep in sync with
+    // static_assert(SCORE_ARENA_COUNT == 2) in hstu_backward.hpp.
+    static constexpr uint32_t SCORE_ARENA_COUNT = 2;
+};
+
+// For Ascend950, HSTU Backward DQ Finalize
+struct EpilogueAscend950HstuBackwardDqFinalize {
+    using ArchTag = Arch::Ascend950;
+};
+
 // For AtlasA2, MLA RescaleO
 struct EpilogueAtlasA2MLARescaleO {
     using ArchTag = Arch::AtlasA2;

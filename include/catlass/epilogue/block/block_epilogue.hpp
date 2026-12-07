@@ -79,6 +79,9 @@ class BlockEpilogue {
 #include "catlass/epilogue/block/block_epilogue_xa_unshared_softmax_ascend950.hpp"
 #include "catlass/epilogue/block/block_epilogue_xa_combine_scale_ascend950.hpp"
 #include "catlass/epilogue/block/block_epilogue_silu_scale.hpp"
+#include "catlass/epilogue/block/block_epilogue_hstu_backward_mask.hpp"
+#include "catlass/epilogue/block/block_epilogue_hstu_backward_score.hpp"
+#include "catlass/epilogue/block/block_epilogue_hstu_backward_dq_finalize.hpp"
 #endif
 
 #if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)

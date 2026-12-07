@@ -192,6 +192,7 @@ struct BlockMmadFAG {
 #include "catlass/gemm/block/block_mmad_syrk_tla.hpp"
 #include "catlass/gemm/block/block_mmad_hstu_qk_split_row_tla.hpp"
 #include "catlass/gemm/block/block_mmad_hstu_pv_split_row_tla.hpp"
+#include "catlass/gemm/block/block_mmad_hstu_backward.hpp"
 #include "catlass/gemm/block/block_mmad_iterbatch_broadcast_tla.hpp"
 // FAG block layer: the FAG950 event/cell table plus one header per block component
 #include "catlass/gemm/block/fag_ascend950_events.hpp"
