@@ -222,9 +222,7 @@ TRANSIENT_STATUSES = (429,)
 def _http_status(url: str, timeout: float) -> tuple[str, str]:
     """Return ``(kind, message)`` with kind in ``{"ok", "broken", "transient"}``."""
     for method in ("HEAD", "GET"):
-        req = urllib.request.Request(
-            url, method=method, headers={"User-Agent": USER_AGENT}
-        )
+        req = urllib.request.Request(url, method=method, headers={"User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 return "ok", f"HTTP {resp.status}"
@@ -282,16 +280,10 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Check links inside Markdown files.")
     parser.add_argument("files", nargs="*", help="Markdown files to check")
     parser.add_argument("--no-external", action="store_true", help="skip http(s) links")
-    parser.add_argument(
-        "--timeout", type=float, default=20.0, help="per-request timeout in seconds"
-    )
-    parser.add_argument(
-        "--retries", type=int, default=1, help="retries for a failing external link"
-    )
+    parser.add_argument("--timeout", type=float, default=20.0, help="per-request timeout in seconds")
+    parser.add_argument("--retries", type=int, default=1, help="retries for a failing external link")
     parser.add_argument("--jobs", type=int, default=8, help="parallel requests")
-    parser.add_argument(
-        "--skip-host", action="append", default=[], help="host to ignore (repeatable)"
-    )
+    parser.add_argument("--skip-host", action="append", default=[], help="host to ignore (repeatable)")
     args = parser.parse_args()
 
     if os.environ.get("MDLINK_NO_EXTERNAL") == "1":
@@ -305,7 +297,9 @@ def main() -> int:
     checked = 0
 
     for path in files:
-        if not path.exists():
+        if not path.is_file():
+            if args.files:
+                problems.append(f"{path}: Markdown input does not exist or is not a file")
             continue
         raw = path.read_text(encoding="utf-8", errors="replace")
         masked = _mask_code(raw)
@@ -339,9 +333,7 @@ def main() -> int:
                 if anchor and target.suffix.lower() in (".md", ".markdown"):
                     ok, msg = check_anchor(target, anchor, anchor_cache)
                     if not ok:
-                        rel = (
-                            path.relative_to(REPO_ROOT) if path.is_absolute() else path
-                        )
+                        rel = path.relative_to(REPO_ROOT) if path.is_absolute() else path
                         problems.append(f"{rel}:{line}: {msg}")
             elif anchor and path.suffix.lower() in (".md", ".markdown"):
                 ok, msg = check_anchor(path, anchor, anchor_cache)
@@ -351,10 +343,7 @@ def main() -> int:
 
     if ext_urls and not args.no_external:
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.jobs) as pool:
-            futures = {
-                pool.submit(check_external, url, args.timeout, args.retries): url
-                for url in ext_urls
-            }
+            futures = {pool.submit(check_external, url, args.timeout, args.retries): url for url in ext_urls}
             for fut in concurrent.futures.as_completed(futures):
                 url = futures[fut]
                 kind, msg = fut.result()
@@ -363,9 +352,7 @@ def main() -> int:
                 for path, line, dest in ext_urls[url]:
                     rel = path.relative_to(REPO_ROOT) if path.is_absolute() else path
                     if kind == "transient":
-                        warnings.append(
-                            f"{rel}:{line}: unverified link '{dest}' ({msg})"
-                        )
+                        warnings.append(f"{rel}:{line}: unverified link '{dest}' ({msg})")
                     else:
                         problems.append(f"{rel}:{line}: broken link '{dest}' ({msg})")
 
