@@ -101,25 +101,25 @@ include/catlass/epilogue/block/
 
 #### 创建并运行新样例
 
-选择与目标算子和设备架构最接近的已有样例作为代码骨架。以下以 Atlas A2系列产品、Atlas A3系列产品上的`44_quant_matmul_full_loadA_tla`为起点，先验证新样例能独立构建和运行，再修改算子实现。
+选择与目标算子和设备架构最接近的已有样例作为代码骨架。以下以Atlas A2系列产品、Atlas A3系列产品上的`44_quant_matmul_full_loadA_tla`为起点，先验证新样例能独立构建和运行，再修改算子实现。
 
-1. 启用 CANN 环境后，在仓库根目录创建一个新样例目录并复制源码。这里使用 `quant_matmul_full_loadA_demo` 作为练习目录名和构建目标名。
+1. 启用CANN环境后，在仓库根目录创建一个新样例目录并复制源码。这里使用 `quant_matmul_full_loadA_demo` 作为练习目录名和构建目标名。
 
    ```bash
    mkdir examples/quant_matmul_full_loadA_demo
    cp examples/44_quant_matmul_full_loadA_tla/quant_matmul_full_loadA_tla.cpp examples/quant_matmul_full_loadA_demo/
    ```
 
-2. 创建 `examples/quant_matmul_full_loadA_demo/CMakeLists.txt`，写入以下内容。第一行将源码标记为 Ascend C，第二行用 `catlass_example_add_executable` 注册可执行目标。该样例实现 CV 融合算子，第二个参数沿用 `44_quant_matmul_full_loadA_tla` 的写法 `mix`。
+2. 创建 `examples/quant_matmul_full_loadA_demo/CMakeLists.txt`，写入以下内容。第一行将源码标记为AscendC，第二行用 `catlass_example_add_executable` 注册可执行目标。该样例实现CV融合算子，第二个参数沿用 `44_quant_matmul_full_loadA_tla` 的写法 `mix`。
 
    ```cmake
    set_source_files_properties(quant_matmul_full_loadA_tla.cpp PROPERTIES LANGUAGE ASC)
    catlass_example_add_executable(quant_matmul_full_loadA_demo mix quant_matmul_full_loadA_tla.cpp)
    ```
 
-3. 在 [`examples/CMakeLists.txt`](../../../examples/CMakeLists.txt) 的 `EXAMPLE_ATLASA2` 列表中新增一项 `quant_matmul_full_loadA_demo`，使构建系统加载该目录。开发 Ascend 950 样例时，应选用支持该平台的代码骨架，注册到 `EXAMPLE_ASCEND950`，并在构建命令中添加 `-DCATLASS_ARCH=3510`。更多配置说明见 [Host侧样例组装 - 编译与运行](./02_host_example_assembly.md#编译与运行)。
+3. 在 [`examples/CMakeLists.txt`](../../../examples/CMakeLists.txt) 的 `EXAMPLE_ATLASA2` 列表中新增一项 `quant_matmul_full_loadA_demo`，使构建系统加载该目录。开发Ascend 950样例时，应选用支持该平台的代码骨架，注册到 `EXAMPLE_ASCEND950`，并在构建命令中添加 `-DCATLASS_ARCH=3510`。更多配置说明见 [Host侧样例组装 - 编译与运行](./02_host_example_assembly.md#编译与运行)。
 
-4. 在仓库根目录编译并运行新目标。前三个参数依次为矩阵的 M、N、K，最后一个参数为 Device ID。若设备 0 不可用，将末尾的 `0` 改为可用设备的 ID。
+4. 在仓库根目录编译并运行新目标。前三个参数依次为矩阵的M、N、K，最后一个参数为Device ID。若设备0不可用，将末尾的 `0` 改为可用设备的ID。
 
    ```bash
    bash scripts/build.sh quant_matmul_full_loadA_demo -DCATLASS_ARCH=2201
@@ -134,7 +134,7 @@ include/catlass/epilogue/block/
 
 5. 确认程序输出 `Compare success.`，表示算子输出与标杆结果的精度比对通过。
 
-此时，新样例运行的是`44_quant_matmul_full_loadA_tla` 的实现。开发自己的样例时，先在 Host 侧选择并组装所需组件，再根据已有 Kernel 对这些组件的调度方式，决定是否需要修改 Kernel。修改后，按新算子的输入约束和标杆结果更新验证代码，重新编译并运行样例。
+此时，新样例运行的是`44_quant_matmul_full_loadA_tla` 的实现。开发自己的样例时，先在Host侧选择并组装所需组件，再根据已有Kernel对这些组件的调度方式，决定是否需要修改Kernel。修改后，按新算子的输入约束和标杆结果更新验证代码，重新编译并运行样例。
 
 ### Host侧组装
 

@@ -38,7 +38,7 @@
 - 理论模板：[`Common模板`](#理论模板清单)
 - 工程优化：
 - [`流水优化(Multi Buffer)`](#工程优化清单)
-- [`读取带宽优化(Padding)- PaddingMatrixND`](#工程优化清单)
+- [`读取带宽优化(Padding)-PaddingMatrixND`](#工程优化清单)
 - 关键交付件
   - host：[04_padding_matmul](../../../../examples/04_padding_matmul/padding_matmul.cpp)
   - kernel：[padding_matmul.hpp](../../../../include/catlass/gemm/kernel/padding_matmul.hpp)
@@ -104,7 +104,7 @@
 - 理论模板：[`多核切K模板 MultiCoreSplitK`](#理论模板清单)
 - 工程优化：
 - [`流水优化(Multi Buffer)`](#工程优化清单)
-- [`读取带宽优化(Padding)- PaddingMatrixND`](#工程优化清单)
+- [`读取带宽优化(Padding)-PaddingMatrixND`](#工程优化清单)
 - 关键交付件
   - host：[22_padding_splitk_matmul](../../../../examples/22_padding_splitk_matmul/padding_splitk_matmul.cpp)
   - kernel：[padding_splitk_matmul.hpp](../../../../include/catlass/gemm/kernel/padding_splitk_matmul.hpp)
@@ -122,7 +122,7 @@
 
 - 理论模板：[`Common模板`](#理论模板清单)
 - 工程优化：
-- [`流水优化(Multi Buffer)`](#工程优化清单)(全载的A矩阵在L1上不使用多缓冲)
+- [`流水优化(Multi Buffer)`](#工程优化清单)（全载的A矩阵在L1上不使用多缓冲）
 - [`读取带宽优化(L1常驻)`](#工程优化清单)
 - 关键交付件
   - host：[25_matmul_full_loadA](../../../../examples/25_matmul_full_loadA/matmul_full_loadA.cpp)
@@ -196,7 +196,7 @@
 如图展示一个常规的fp16的矩阵运算（L0C上按照fp32累加），定义相关参数：
 
 - 问题shape：$M$、$N$、$K$
-- 搬入L1Cache时的TileShape：$m_1$、$n_1$、$k_1$
+- 搬入L1 Buffer时的TileShape：$m_1$、$n_1$、$k_1$
 - 搬入L0A/L0B、搬出L0C时的TileShape：$m_0$、$n_0$、$k_0$
 
 采用 $M$、$N$ 方向分核，按照$m_1$、$n_1$切分，产生$\frac{MN}{m_1n_1}$个基本任务块、分配给AIC核完成搬运和计算，每个基本任务块需要搬运$m_1K+Kn_1$的数据、计算得到$m_1n_1$的结果并搬出。由此产生约束：
@@ -241,7 +241,7 @@ $2MNK$
 如图展示一个常规的fp16的矩阵运算（L0C上按照fp32累加），$MN$方向共切分12个基本任务块，假设有24个AIC物理核，此时负载不均衡，故引入$K$轴切分成2个$k$、产生24个基本任务块，在AIC上负载均衡。定义相关参数：
 
 - 问题shape：$M$、$N$、$K$
-- 搬入L1Cache时的TileShape：$m_1$、$n_1$、$k_1$
+- 搬入L1 Buffer时的TileShape：$m_1$、$n_1$、$k_1$
 - 搬入L0A/L0B、搬出L0C时的TileShape：$m_0$、$n_0$、$k_0$
 - <font color="red">相较Common模板</font>，新增$K$方向切分长度$k$
 
@@ -277,7 +277,7 @@ $2Byte * MNK / k$
 如图展示一个常规的fp16的矩阵运算（L0C上按照fp32累加），定义相关参数：
 
 - 问题shape：$M$、$N$、$K$
-- 搬入L1Cache时的TileShape：$m_1$、$n_1$、$k_1$
+- 搬入L1 Buffer时的TileShape：$m_1$、$n_1$、$k_1$
 - 搬入L0A/L0B、搬出L0C时的TileShape：$m_0$、$n_0$、$k_0$
 
 相比`Common模板`，为了减少读取数据量，进一步增大抽象上的$m_1$、$n_1$，考虑将$m_1k_1$的tile块直接与对应的所有$k_1n_1$的tile块完成计算（等同于将$n_1$放大到$N$），此时输出$m_0n_0$的tile块无法在$L0C$常驻累加，需要及时搬出，通过[`atomicAdd`](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/920beta2/API/ascendcopapi/docs/zh/api/SIMD-API/basic_api/atomic_operations/atomic_operations_overview.md)在`GM`上累加。硬件上约束如下：
@@ -398,29 +398,29 @@ for ... {
 
 当数据读取为主流水时，优化读取带宽能带来性能收益，以fp16的A矩阵为例，目前有以下几种低带宽场景：
 
-- **Stride非512Byte对齐导致的低带宽**。搬运参数srcDValue（详见[昇腾文档：DataCopy-随路转换ND2NZ搬运](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/API/ascendcopapi/docs/zh/api/SIMD-API/basic_api/cube_compute_ISASI/cube_compute_load/DataCopy_GMToL1_ND2NZ.md)）非512Byte对齐时，单次搬运会被拆分为更短的片段并向上取整，有效带宽下降。CANN官方最佳实践[《GM地址尽量512B对齐》](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/920beta2/programug/Ascendcopdevg/docs/zh/guide/operator_practice/simd_operator_optimization/memory_access/gm_address_512b_alignment.md)在Atlas A2系列产品上的实测显示，最差情况下（32Byte对齐）单核带宽仅为512Byte对齐的70%，即带宽下降约30%。
+- **Stride非512Byte对齐导致的低带宽**。搬运参数srcDValue（详见[昇腾文档：DataCopy-随路转换ND2NZ搬运](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/API/ascendcopapi/docs/zh/api/SIMD-API/basic_api/cube_compute_ISASI/cube_compute_load/DataCopy_GMToL1_ND2NZ.md)）非512Byte对齐时，单次搬运会被拆分为更短的片段并向上取整，有效带宽下降。CANN官方最佳实践《[GM地址尽量512B对齐](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/920beta2/programug/Ascendcopdevg/docs/zh/guide/operator_practice/simd_operator_optimization/memory_access/gm_address_512b_alignment.md)》在Atlas A2系列产品上的实测显示，最差情况下（32Byte对齐）单核带宽仅为512Byte对齐的70%，即带宽下降约30%。
 - **搬运指令限制导致的低带宽**。ND2NZ的搬运指令，参数srcDValue是uint16类型，最大值65535。当K>65535时，只能通过取ndNum = 1，在m方向循环调用搬运指令，降低了读取带宽。
 - 相比ND2ND不转换排布，**ND2NZ随路转换有带宽损失**。
 
 ### 优化方案
 
-针对上述情况，可以使用AIV对数据格式进行重排（预处理动作），当重排开销低于带宽损失时，会有性能收益。从复杂度和能应对的场景出发，有下列三种不同的重排方式。
+针对上述情况，可以使用AIV对数据格式进行重排（预处理动作），当重排开销低于带宽损失时，会有性能收益。从复杂度和能应对的场景出发，有下列三种不同的重排方式：
 
 #### PaddingMatrixND
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/80501346-2ea2-42ba-8cc0-b6f614630606/4paddingND.png" alt="PaddingMatrixND示意图：GM上的ND矩阵写入workSpace时K轴按512Byte对齐，尾部补dummy数据" width="100%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/80501346-2ea2-42ba-8cc0-b6f614630606/4paddingND.png" alt="PaddingMatrixND示意图：GM上的ND矩阵写入Workspace时K轴按512Byte对齐，尾部补dummy数据" width="100%">
 
 如图所示，将Stride方向按照512Byte对齐，实现复杂度最低，可以处理Stride非对齐导致的带宽下降。
 
 #### PaddingMatrixBlockND
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/9e5e0d37-ef6a-41e0-b54a-1f6d079e1179/4paddingBlockND.png" alt="PaddingMatrixBlockND示意图：GM上的矩阵按m1、k1分块写入workSpace并对齐补dummy" width="100%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/9e5e0d37-ef6a-41e0-b54a-1f6d079e1179/4paddingBlockND.png" alt="PaddingMatrixBlockND示意图：GM上的矩阵按m1、k1分块写入Workspace并对齐补dummy" width="100%">
 
 如图所示，按$m_1*k_1$作为“block”粒度重排，block内行优先、block间行优先，且$k_1$为512Byte对齐，实现复杂度适中，可以处理Stride非对齐和Stride超过65535导致的带宽下降。
 
 #### PaddingMatrixNZ
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/11728de5-073d-481b-a030-b262f425161f/4paddingNZ.png" alt="PaddingMatrixNZ示意图：GM上的NZ矩阵按16对齐写入workSpace，尾部补dummy数据" width="100%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/11728de5-073d-481b-a030-b262f425161f/4paddingNZ.png" alt="PaddingMatrixNZ示意图：GM上的NZ矩阵按16对齐写入Workspace，尾部补dummy数据" width="100%">
 
 如图所示，重排为NZ格式，实现复杂度最高（在介绍的几种Padding策略内），因为和L1上数据排布一致，搬运带宽也最高，可以处理Stride非对齐、Stride超过65535、ND2NZ随路转换导致的带宽下降。
 
@@ -513,7 +513,7 @@ struct TileCopyOpt : public Catlass::Gemm::Tile::TileCopy<ArchTag, AType, BType,
 
 ### 现象分析
 
-当读取为主流水，且A矩阵（或B矩阵）沿M（或N）方向被多个基本任务块重复读取时，`aic_mte2_time`随方向上的基本块数量线性增长。若L1剩余容量足以容纳完整的A矩阵（$M*K$个元素），同一份矩阵数据在多个基本块间的重复搬运就是可以消除的读取带宽浪费。
+当读取为主流水，且A矩阵（或B矩阵）沿M（或N）方向被多个基本任务块重复读取时，`aic_mte2_time`随该方向上的基本块数量线性增长。若L1剩余容量足以容纳完整的A矩阵（$M*K$个元素），同一份矩阵数据在多个基本块间的重复搬运就是可以消除的读取带宽浪费。
 
 ### 优化方案
 
@@ -571,29 +571,29 @@ struct TileCopyOpt : public Catlass::Gemm::Tile::TileCopy<ArchTag, AType, BType,
 
 当数据写出为主流水时，优化写出带宽能够带来性能收益。
 
-- 当写出时`dstStride`未进行512Byte对齐，写出带宽下降。CANN官方最佳实践[《GM地址尽量512B对齐》](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/920beta2/programug/Ascendcopdevg/docs/zh/guide/operator_practice/simd_operator_optimization/memory_access/gm_address_512b_alignment.md)在Atlas A2系列产品上的实测显示，最差情况下（32Byte对齐）单核带宽仅为512Byte对齐的70%，即带宽下降约30%。
+- 当写出时`dstStride`未进行512Byte对齐，写出带宽下降。CANN官方最佳实践《[GM地址尽量512B对齐](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/920beta2/programug/Ascendcopdevg/docs/zh/guide/operator_practice/simd_operator_optimization/memory_access/gm_address_512b_alignment.md)》在Atlas A2系列产品上的实测显示，最差情况下（32Byte对齐）单核带宽仅为512Byte对齐的70%，即带宽下降约30%。
 - 写出时用NZ2ND随路格式转换，产生带宽损失
 
 ### 优化方案
 
-针对上述情况，可使用AIV对数据格式进行重排，在重排开销低于带宽损失时，会有性能收益。以下提供四种重排方式。
-<img src="https://raw.gitcode.com/user-images/assets/7801479/89afcf74-a193-431b-aea3-a8de2abcb4f9/7rmPadding1.png" alt="写出重排方式一：局部workSpace，ND写出到GM时按512Byte对齐（n0尾部补dummy），再按block粒度在UB上重排写回GM" width="80%">
+针对上述情况，可使用AIV对数据格式进行重排，在重排开销低于带宽损失时，会有性能收益。以下提供四种重排方式：
+<img src="https://raw.gitcode.com/user-images/assets/7801479/89afcf74-a193-431b-aea3-a8de2abcb4f9/7rmPadding1.png" alt="写出重排方式一：局部Workspace，ND写出到GM时按512Byte对齐（n0尾部补dummy），再按block粒度在UB上重排写回GM" width="80%">
 
-（↑）**方式一**：使用局部workSpace，ND写出到GM时512Byte对齐，随后按block块粒度在UB上重排，再写出到GM上。
+（↑）**方式一**：使用局部Workspace，ND写出到GM时512Byte对齐，随后按block块粒度在UB上重排，再写出到GM上。
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/12665171-d86f-4208-8c11-3bef2359cfa1/7rmPadding2.png" alt="写出重排方式二：全量workSpace，ND写出到GM时按512Byte对齐（N尾部补dummy），全量写完后在UB上重排再写回GM" width="80%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/12665171-d86f-4208-8c11-3bef2359cfa1/7rmPadding2.png" alt="写出重排方式二：全量Workspace，ND写出到GM时按512Byte对齐（N尾部补dummy），全量写完后在UB上重排再写回GM" width="80%">
 
-（↑）**方式二**：使用全量workSpace，ND写出到GM时512Byte对齐，等全量结果写完后，再启动UB上数据重排，写入到GM上。
+（↑）**方式二**：使用全量Workspace，ND写出到GM时512Byte对齐，等全量结果写完后，再启动UB上数据重排，写入到GM上。
 
 <img src="https://raw.gitcode.com/user-images/assets/7801479/13bd80b2-d6ab-4520-839c-cf5e700db0d5/7rmPadding3.png" alt="写出重排方式三示意图" width="80%">
 
-（↑）**方式三**：使用局部workSpace，NZ写出到GM时512Byte对齐，再按block块粒度在UB上重排，ND写出到GM上。
+（↑）**方式三**：使用局部Workspace，NZ写出到GM时512Byte对齐，再按block块粒度在UB上重排，ND写出到GM上。
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/204d24e9-5dc8-4318-bfe1-7f958598c514/7rmPadding4.png" alt="写出重排方式四：全量workSpace，NZ写出到GM时按512Byte对齐（N尾部补dummy），全量写完后在UB上重排为ND后写回GM" width="80%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/204d24e9-5dc8-4318-bfe1-7f958598c514/7rmPadding4.png" alt="写出重排方式四：全量Workspace，NZ写出到GM时按512Byte对齐（N尾部补dummy），全量写完后在UB上重排为ND后写回GM" width="80%">
 
-（↑）**方式四**：使用全量workSpace，NZ写出到GM时512Byte对齐，等全量结果写完后，再启动UB上数据重排，ND写出到GM上。
+（↑）**方式四**：使用全量Workspace，NZ写出到GM时512Byte对齐，等全量结果写完后，再启动UB上数据重排，ND写出到GM上。
 
-选择依据：方式一、方式三使用局部workSpace，额外GM占用小，适合输出规模较大或GM容量紧张的场景；方式二、方式四使用全量workSpace，需额外申请与输出矩阵等大的GM空间，可在全量结果写完后统一重排。ND写出（方式一、方式二）无需额外的格式转换，NZ写出（方式三、方式四）搬运带宽更高，但需要NZ2ND重排。
+选择依据：方式一、方式三使用局部Workspace，额外GM占用小，适合输出规模较大或GM容量紧张的场景；方式二、方式四使用全量Workspace，需额外申请与输出矩阵等大的GM空间，可在全量结果写完后统一重排。ND写出（方式一、方式二）无需额外的格式转换，NZ写出（方式三、方式四）搬运带宽更高，但需要NZ2ND重排。
 
 ### 特性承载代码
 
@@ -605,7 +605,7 @@ struct TileCopyOpt : public Catlass::Gemm::Tile::TileCopy<ArchTag, AType, BType,
 
 ## 模板应用
 
-参考[102_dynamic_optimized_matmul的select_kernel策略](../../../../examples/102_dynamic_optimized_matmul/include/select_kernel_b16.h)
+参考[102_dynamic_optimized_matmul的select_kernel策略](../../../../examples/102_dynamic_optimized_matmul/include/select_kernel_b16.h)。
 
 <details>
 <summary><strong><font size="4">模板选择</font></strong></summary>
@@ -638,7 +638,7 @@ struct TileCopyOpt : public Catlass::Gemm::Tile::TileCopy<ArchTag, AType, BType,
   - 满足下列两种场景之一：
     - 基本任务块少于一半AIC数，且$K$轴够深：$taskBlocks < aicCoreNum / 2$ 且 $K > 5120$
     - 基本任务块不超过2块，且$K$轴较深：$taskBlocks \le 2$ 且 $K > 1024$
-  - 阈值说明：切K的收益来自沿$K$方向分摊基本块以用满AIC，代价是每份部分和写出workspace、全核同步和Vector累加，$K$越短，这部分固定开销占比越高。按$k_1 = 256$计，$K > 1024$对应$K$方向至少4个$k_1$基本块，也是[splitk_matmul.hpp](../../../../include/catlass/gemm/kernel/splitk_matmul.hpp)中`GetSplitkFactor`允许切分份数由2份提升到4份的下界；$K > 5120$对应至少20个$k_1$基本块，用于$taskBlocks < aicCoreNum / 2$时每份仍能保留足够多的基本块以摊薄累加开销。上述阈值为模板调优得到的经验值，AIC核数或$k_1$不同时需按比例重新评估，推荐范围见[09_splitk_matmul](../../../../examples/09_splitk_matmul/README.md)
+  - 阈值说明：切K的收益来自沿$K$方向分摊基本块以用满AIC，代价是每份部分和写出Workspace、全核同步和Vector累加，$K$越短，这部分固定开销占比越高。按$k_1 = 256$计，$K > 1024$对应$K$方向至少4个$k_1$基本块，也是[splitk_matmul.hpp](../../../../include/catlass/gemm/kernel/splitk_matmul.hpp)中`GetSplitkFactor`允许切分份数由2份提升到4份的下界；$K > 5120$对应至少20个$k_1$基本块，用于$taskBlocks < aicCoreNum / 2$时每份仍能保留足够多的基本块以摊薄累加开销。上述阈值为模板调优得到的经验值，AIC核数或$k_1$不同时需按比例重新评估，推荐范围见[09_splitk_matmul](../../../../examples/09_splitk_matmul/README.md)
 - [06_optimized_matmul](../../../../examples/06_optimized_matmul/optimized_matmul.cpp)（带Padding前处理）和[21_basic_matmul_preload_zN](../../../../examples/21_basic_matmul_preload_zN/basic_matmul_preload_zN.cpp)（手动改为ND输入）
   - 泛化性更强，适用于剩余场景
   - 不需要使用Padding时，为了节约MIX算子编译启动的开销，建议使用[21_basic_matmul_preload_zN](../../../../examples/21_basic_matmul_preload_zN/basic_matmul_preload_zN.cpp)模板

@@ -121,16 +121,16 @@ Choose an existing example that matches your operator and device architecture. T
 
 4. Build and run the new target from the repository root. The first three arguments are the matrix dimensions M, N, and K. The last argument is the device ID. If device 0 is unavailable, replace the final `0` with the ID of an available device.
 
-   ```bash
-   bash scripts/build.sh quant_matmul_full_loadA_demo -DCATLASS_ARCH=2201
-   ```
+      ```bash
+      bash scripts/build.sh quant_matmul_full_loadA_demo -DCATLASS_ARCH=2201
+      ```
 
-After the build succeeds, enter the output directory and run the new example.
+   After the build succeeds, enter the output directory and run the new example.
 
-   ```bash
-   cd output/bin
-   ./quant_matmul_full_loadA_demo 512 4096 1024 0
-   ```
+      ```bash
+      cd output/bin
+      ./quant_matmul_full_loadA_demo 512 4096 1024 0
+      ```
 
 5. Confirm that the program prints `Compare success.`, indicating that the operator output passed the precision check against the reference result.
 

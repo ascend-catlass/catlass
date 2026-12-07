@@ -206,7 +206,7 @@ Cube和Vector/Scalar分开计算后再求和，因为三者可并行执行到一
 
 1. 根据算子数据量计算理论搬运耗时和理论计算耗时。
 2. 计算搬运耗时比 `aic_mte2_time` / 理论搬运耗时，按该比值判定：
-   - 不大于1.5：属正常范围。GM地址未512字节对齐、搬运指令拆分和ND2NZ随路转换都会带来额外开销；CANN官方最佳实践[《GM地址尽量512B对齐》](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/920beta2/programug/Ascendcopdevg/docs/zh/guide/operator_practice/simd_operator_optimization/memory_access/gm_address_512b_alignment.md)在Atlas A2系列产品上的实测显示，最差情况下（32字节对齐）带宽仅为512字节对齐的70%，对应耗时约为理论值的1.43倍。
+   - 不大于1.5：属正常范围。GM地址未512字节对齐、搬运指令拆分和ND2NZ随路转换都会带来额外开销；CANN官方最佳实践《[GM地址尽量512B对齐](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/920beta2/programug/Ascendcopdevg/docs/zh/guide/operator_practice/simd_operator_optimization/memory_access/gm_address_512b_alignment.md)》在Atlas A2系列产品上的实测显示，最差情况下（32字节对齐）带宽仅为512字节对齐的70%，对应耗时约为理论值的1.43倍。
    - 大于1.5且不大于2：需检查搬运地址对齐、单次搬运长度（单次16KB以上才能发挥较佳带宽）以及是否启用双缓冲。
    - 大于2：判为数据重复搬运或搬运效率严重偏低。前者指基本块之间无法复用已搬入的数据（如输入数据总量超过L1容量），后者指有效带宽不足理论带宽的一半。
 3. 检查`aic_mac_ratio`，按经验阈值判定计算单元是否充分发挥：
