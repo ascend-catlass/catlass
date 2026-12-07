@@ -266,6 +266,9 @@ class RepoIndex:
                 text = path.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
+            text = "\n".join(
+                line for line in text.splitlines() if not line.lstrip().startswith("#")
+            )
             cmake_dir = str(path.parent.relative_to(root))
             for match in CMAKE_TARGET_RE.finditer(text):
                 name = match.group(2)
