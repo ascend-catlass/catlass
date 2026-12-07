@@ -56,6 +56,48 @@ struct CopyL0CToGmTla<
         AscendC::DataCopy(dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], intriParams);
     }
 
+    // Same transfer through the Fixpipe instruction itself: the loop3 parameters and
+    //   the unitFlag travel in FixpipeParamsC310, so the unitFlag chain with the
+    //   preceding Mmad runs without a write to the global FPC register.
+    // mSize is the effective M of the destination view, never the M of the L0C tile:
+    //   L0C holds ceil16(M) rows (a one-row tail is padded to 16 rows by the Mmad), and
+    //   writing those padded rows would reach the gradient segment stored below the
+    //   view. Only the mSize rows of the view are written, so an M=1 view writes one row.
+    template <class TensorDst, class TensorSrc>
+    CATLASS_DEVICE void operator()(
+        TensorDst const& dstTensor, TensorSrc const& srcTensor, uint8_t unitFlag, FixpipeInstr)
+    {
+        static_assert(
+            tla::detail::isRowMajor<typename TensorDst::Layout>::value &&
+                TensorSrc::position == AscendC::TPosition::CO1 && TensorDst::position == AscendC::TPosition::GM,
+            "The input parameters do not match. TensorSrc must be L0C, while TensorDst must be GM and RowMajor");
+
+        const uint32_t nRaw = tla::get<1>(dstTensor.originShape());
+        const uint32_t mRaw = tla::get<0>(dstTensor.originShape());
+
+        AscendC::FixpipeParamsC310<AscendC::CO2Layout::ROW_MAJOR> intriParams;
+        // nSize keeps the 32B burst granularity of the instruction. HEAD_SIZE is a
+        //   multiple of 64 at every call site, so this never widens the view.
+        intriParams.nSize = static_cast<uint16_t>((nRaw + 7) >> 3 << 3);
+        intriParams.mSize = static_cast<uint16_t>(mRaw); // effective M, no padded row
+        // Distance between two N-fractals of the source in C0 blocks. The L0C tile is
+        //   M-aligned to 16 rows, which is the aligned view height.
+        intriParams.srcStride = static_cast<uint16_t>(((mRaw + 15) >> 4) << 4);
+        intriParams.dstStride = tla::get<0>(dstTensor.stride());
+
+        intriParams.dualDstCtl = 0; // single destination
+        intriParams.unitFlag = unitFlag;
+        intriParams.params.ndNum = 1;
+        intriParams.params.srcNdStride = 0;
+        intriParams.params.dstNdStride = 0;
+
+        constexpr static AscendC::FixpipeConfig CFG = {AscendC::CO2Layout::ROW_MAJOR, false};
+        auto dstOffset = dstTensor.layout()(dstTensor.coord());
+        auto srcOffset = srcTensor.layout()(srcTensor.coord());
+        AscendC::Fixpipe<typename TensorDst::Element, typename TensorSrc::Element, CFG>(
+            dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], intriParams);
+    }
+
     template <class TensorDst, class TensorSrc>
     CATLASS_DEVICE void operator()(
         TensorDst const& dstTensor, TensorSrc const& srcTensor, uint32_t l0Batch, uint32_t dstNdStride)

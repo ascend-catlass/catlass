@@ -511,6 +511,31 @@ struct MmadFAITailPV : public MmadBase<ArchTag_, false> {
 template <class ArchTag_, bool PAGED_CACHE_FLAG_ = false, bool ENABLE_UNIT_FLAG_ = false>
 struct MmadFAIPVMx : public MmadFAIPV<ArchTag_, PAGED_CACHE_FLAG_, ENABLE_UNIT_FLAG_> {};
 
+// ---- Ascend950 FMHA/FAG backward (105) ----
+// One policy per MM component. STAGES / PAGED_CACHE_FLAG are exposed by the policy;
+// HEAD_SIZE selects the DQ/KV slot count and transpose path at compile time.
+template <class ArchTag_, bool PAGED_CACHE_FLAG_ = false, uint32_t STAGES_ = 1>
+struct MmadFAGQK950 : public MmadBase<ArchTag_, false> {
+    static constexpr uint32_t STAGES = STAGES_;
+    static constexpr bool PAGED_CACHE_FLAG = PAGED_CACHE_FLAG_;
+};
+
+template <class ArchTag_, bool PAGED_CACHE_FLAG_ = false, uint32_t STAGES_ = 1>
+struct MmadFAGPV950 : public MmadBase<ArchTag_, false> {
+    static constexpr uint32_t STAGES = STAGES_;
+    static constexpr bool PAGED_CACHE_FLAG = PAGED_CACHE_FLAG_;
+};
+
+template <class ArchTag_, uint32_t HEAD_SIZE_ = 128>
+struct MmadFAGDQ950 : public MmadBase<ArchTag_, false> {
+    static constexpr uint32_t HEAD_SIZE = HEAD_SIZE_;
+};
+
+template <class ArchTag_, uint32_t HEAD_SIZE_ = 128>
+struct MmadFAGKV950 : public MmadBase<ArchTag_, false> {
+    static constexpr uint32_t HEAD_SIZE = HEAD_SIZE_;
+};
+
 template <
     class ArchTag_, bool ENABLE_UNIT_FLAG_ = false, uint32_t L1_SCALE_FACTOR_K_ = 16, uint32_t L0C_STAGES_ = 1,
     bool ENABLE_L1_RESIDENT_ = false, uint32_t L1A_STAGES_ = 2, uint32_t L1B_STAGES_ = 2, uint32_t L0A_STAGES_ = 2,

@@ -192,6 +192,12 @@ struct CopyL0CToGm {
 struct CopyToGM {};
 struct CopyToL1 {};
 
+// Selects the Fixpipe instruction form whose loop3 parameters travel inside
+//   FixpipeParamsC310, so a unitFlag handshake with the preceding Mmad needs no
+//   write to the global FPC register. See the operator() overload with this tag in
+//   copy_l0c_to_gm.hpp.
+struct FixpipeInstr {};
+
 template <
     class ArchTag, class TensorSrc, class TensorDst, ScaleGranularity DEQUANT_GRANULARITY = ScaleGranularity::NO_QUANT,
     bool ReluEnable = false, class Enable = void>
