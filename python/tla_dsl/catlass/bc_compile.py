@@ -2,7 +2,7 @@
 
 Compiles BC stub sources using the user's own ``ccec`` / ``llvm-link``
 and caches the result. Cache identity includes the Catlass version, ccec
-identity (ELF build-id), and system-counter helper source contents.
+identity (ELF build-id), and tracked helper source contents.
 
 The cache is also built on first import (see :func:`autobuild_on_import`), so
 running an operator needs no separate precompile step.  That import happens in
@@ -222,6 +222,7 @@ def _ccec_id(ccec: Path) -> str:
 
 _CACHE_SOURCE_FILES = (
     "Cube/system_counter.cpp",
+    "Scalar/store_bypass_dcache.cpp",
     "Vector/arange_reg.cpp",
     "Vector/axpy.cpp",
     "Vector/basic_arithmetic.cpp",

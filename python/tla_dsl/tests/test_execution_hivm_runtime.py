@@ -3277,6 +3277,8 @@ def test_bc_build_identity_invalidates_counter_and_b64_arithmetic_kernels(
     for core in ("Cube", "Vector"):
         (stubs / core).mkdir(parents=True)
         (stubs / core / "system_counter.cpp").write_text("original source")
+    (stubs / "Scalar").mkdir()
+    (stubs / "Scalar" / "store_bypass_dcache.cpp").write_text("original source")
     (stubs / "Vector" / "basic_arithmetic.cpp").write_text("original source")
     (stubs / "Vector" / "log.cpp").write_text("original source")
     for op in ("arange_reg", "sub_abs", "axpy", "mul_inplace_add", "muls_cast"):

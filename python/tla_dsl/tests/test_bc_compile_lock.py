@@ -34,6 +34,8 @@ def fake_build(tmp_path: Path, monkeypatch):
         (stubs / subdir).mkdir(parents=True)
         (stubs / subdir / "dma.cpp").write_text("dma")
         (stubs / subdir / "system_counter.cpp").write_text("counter")
+    (stubs / "Scalar").mkdir()
+    (stubs / "Scalar" / "store_bypass_dcache.cpp").write_text("store_bypass_dcache")
     (stubs / "Vector" / "basic_arithmetic.cpp").write_text("arithmetic")
     (stubs / "Vector" / "log.cpp").write_text("log")
     for op in ("arange_reg", "sub_abs", "axpy", "mul_inplace_add", "muls_cast"):
@@ -348,7 +350,6 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         for variant in ("normal", "print"):
             (previous / bc_compile._meta_op_filename(core, "c310", variant)).touch()
     scalar_stubs = cfg.paths.bc_stubs / "Scalar"
-    scalar_stubs.mkdir()
     for name in ("icache", "icache_status"):
         (scalar_stubs / f"{name}.cpp").write_text(name)
 
@@ -361,7 +362,12 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
     assert aic.parent != previous
     assert ("aic", "icache_status") in compiled
     assert ("aiv", "icache") in compiled
-    assert set(aic.read_text().splitlines()) == {"dma", "counter", "icache_status"}
+    assert set(aic.read_text().splitlines()) == {
+        "dma",
+        "counter",
+        "icache_status",
+        "store_bypass_dcache",
+    }
     assert set(aiv.read_text().splitlines()) == {
         "arange_reg",
         "sub_abs",
@@ -375,4 +381,5 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "log",
         "mul_inplace_add",
         "muls_cast",
+        "store_bypass_dcache",
     }

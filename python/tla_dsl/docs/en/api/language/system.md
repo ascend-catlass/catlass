@@ -461,7 +461,14 @@ def read_first(src: tla.Tensor, dst: tla.Tensor):
 
 Description:
 
-Write one Int32 GM scalar while bypassing DCache.
+Write one GM integer scalar while bypassing DCache.
+
+| GM pointee type | Instruction |
+| --- | --- |
+| `Int8`, `UInt8` | `ST_DEV.b8` |
+| `Int16`, `UInt16` | `ST_DEV.b16` |
+| `Int32`, `UInt32` | `ST_DEV.b32` |
+| `Int64`, `UInt64` | `ST_DEV.b64` |
 
 Prototype:
 
@@ -471,14 +478,16 @@ tla.arch.store_bypass_dcache(ptr: Pointer, value: IndexLike) -> None
 
 Parameters:
 
-- `ptr` (`Pointer`): GM pointer to the element to write.
-- `value` (`IndexLike`): Integer scalar converted to Int32.
+- `ptr` (`Pointer`): GM pointer to a signed or unsigned 8-, 16-,
+  32-, or 64-bit integer.
+- `value` (`IndexLike`): Integer scalar converted to the pointee type.
 
 Constraints:
 
 - On Ascend 950, call inside `tla.cube()` or `tla.vector()` and outside
   `tla.vec.func()`.
-- The pointer must name a valid, naturally aligned Int32 GM element.
+- The pointer must refer to a valid GM element and be naturally aligned
+  for its pointee type.
 - Before publishing a ready word, wait for the producing pipe when
   required, such as MTE3→SCALAR on AIV or FIX→SCALAR on AIC.
 

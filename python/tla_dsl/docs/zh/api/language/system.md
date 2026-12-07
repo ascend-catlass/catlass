@@ -446,7 +446,14 @@ def read_first(src: tla.Tensor, dst: tla.Tensor):
 
 功能说明：
 
-绕过 DCache，向 GM 写入一个 Int32 标量。
+绕过 DCache，向 GM 写入一个整数标量。
+
+| GM 元素类型 | 指令 |
+| --- | --- |
+| `Int8`、`UInt8` | `ST_DEV.b8` |
+| `Int16`、`UInt16` | `ST_DEV.b16` |
+| `Int32`、`UInt32` | `ST_DEV.b32` |
+| `Int64`、`UInt64` | `ST_DEV.b64` |
 
 函数原型：
 
@@ -456,13 +463,13 @@ tla.arch.store_bypass_dcache(ptr: Pointer, value: IndexLike) -> None
 
 参数说明：
 
-- `ptr`（`Pointer`）：指向待写入元素的 GM 指针。
-- `value`（`IndexLike`）：转换为 Int32 的整数标量。
+- `ptr`（`Pointer`）：指向 8 位、16 位、32 位或 64 位有符号或无符号整数的 GM 指针。
+- `value`（`IndexLike`）：转换为指针所指元素类型的整数标量。
 
 约束：
 
 - 在 Ascend 950 上，须在 `tla.cube()` 或 `tla.vector()` 内调用，并位于 `tla.vec.func()` 外。
-- 指针须指向有效且自然对齐的 Int32 GM 元素。
+- 指针须指向有效的 GM 元素，并满足该元素类型的自然对齐要求。
 - 发布就绪标志前，按需等待生产端流水完成，例如 AIV 上的 MTE3→SCALAR，或 AIC 上的 FIX→SCALAR。
 
 示例：

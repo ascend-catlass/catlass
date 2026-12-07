@@ -387,9 +387,12 @@ public:
 
         SmallVector<::tla::ArchStoreBypassDcacheOp, 8> bypassStores;
         module.walk([&](::tla::ArchStoreBypassDcacheOp op) { bypassStores.push_back(op); });
-        for (::tla::ArchStoreBypassDcacheOp op : bypassStores)
-            if (failed(replaceWithHelperCall(op, "_mlir_ciface_tla_store_bypass_dcache_i32")))
+        for (::tla::ArchStoreBypassDcacheOp op : bypassStores) {
+            unsigned width = cast<IntegerType>(op.getValue().getType()).getWidth();
+            std::string callee = ("_mlir_ciface_tla_store_bypass_dcache_i" + llvm::Twine(width)).str();
+            if (failed(replaceWithHelperCall(op, callee)))
                 return signalPassFailure();
+        }
 
         SmallVector<::tla::ArchDcciCachelineOp, 8> cachelines;
         module.walk([&](::tla::ArchDcciCachelineOp op) { cachelines.push_back(op); });

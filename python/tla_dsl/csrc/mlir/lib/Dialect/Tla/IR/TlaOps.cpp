@@ -885,7 +885,12 @@ mlir::LogicalResult ArchLoadBypassDcacheOp::verify()
 
 mlir::LogicalResult ArchStoreBypassDcacheOp::verify()
 {
-    return verifyDcacheBypassPlacement(getOperation());
+    if (mlir::failed(verifyDcacheBypassPlacement(getOperation())))
+        return mlir::failure();
+    auto valueType = mlir::cast<mlir::IntegerType>(getValue().getType());
+    if (!llvm::is_contained(llvm::ArrayRef<unsigned>{8, 16, 32, 64}, valueType.getWidth()))
+        return emitOpError("value must be an 8-, 16-, 32-, or 64-bit integer");
+    return mlir::success();
 }
 
 static mlir::LogicalResult verifyScalarArchPlacement(mlir::Operation* op)

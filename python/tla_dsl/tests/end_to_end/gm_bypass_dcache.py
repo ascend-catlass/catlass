@@ -1,4 +1,4 @@
-"""Check that a GM bypass read can feed a scalar tensor assignment."""
+"""Check scalar GM bypass reads and stores on Ascend 950."""
 
 import argparse
 
@@ -36,6 +36,41 @@ def read_after_dma_write(
         tla.wait_flag(written)
         observed[1] = target[0, 0]
         observed[2] = tla.arch.load_bypass_dcache(target.ptr)
+
+
+@tla.kernel
+def store_integer(target: tla.Tensor, dtype: tla.Constexpr, cube: tla.Constexpr):
+    ptr = tla.recast_ptr(target.ptr, dtype=dtype)
+    if cube:
+        with tla.cube():
+            tla.arch.store_bypass_dcache(ptr + 1, tla.arch.load_bypass_dcache(ptr + 3))
+    else:
+        with tla.vector():
+            tla.arch.store_bypass_dcache(ptr + 1, tla.arch.load_bypass_dcache(ptr + 3))
+
+
+def check_integer_stores(torch, from_dlpack):
+    for width in (8, 16, 32, 64):
+        # Keep the high bit set for both the signed and unsigned cases. Use
+        # signed Torch storage to pass identical bits to each specialization.
+        value = -(1 << (width - 1)) + 3
+        source = torch.tensor([17, 29, 53, value], dtype=getattr(torch, f"int{width}"))
+        expected = source.clone()
+        expected[1] = value
+        for prefix in ("Int", "UInt"):
+            dtype = getattr(tla, f"{prefix}{width}")
+            for cube in (True, False):
+                target = source.npu()
+                tensor = from_dlpack(target, layout_tag=tla.arch.RowMajor)
+                artifact = tla.compile(
+                    store_integer, tensor, dtype, cube, options="--npu-arch 3510"
+                )
+                artifact(tensor, block_num=1)
+                core = "AIC" if cube else "AIV"
+                torch.testing.assert_close(
+                    target.cpu(), expected, msg=f"{core} {dtype.__name__}"
+                )
+                print(f"{core} {dtype.__name__} GM bypass store passed", flush=True)
 
 
 def main():
@@ -78,6 +113,7 @@ def main():
     torch.testing.assert_close(
         observed.cpu(), torch.tensor([11, 11, 29], dtype=torch.int32)
     )
+    check_integer_stores(torch, from_dlpack)
 
 
 if __name__ == "__main__":

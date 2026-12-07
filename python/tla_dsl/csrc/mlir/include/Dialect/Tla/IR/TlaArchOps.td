@@ -257,10 +257,10 @@ def Tla_ArchLoadBypassDcacheOp : Tla_Op<"arch.load_bypass_dcache", []> {
 }
 
 def Tla_ArchStoreBypassDcacheOp : Tla_Op<"arch.store_bypass_dcache", [MemoryEffects<[MemWrite]>]> {
-  let summary = "Write an Int32 GM word bypassing scalar DCache";
-  let arguments = (ins I64:$address, I32:$value);
+  let summary = "Write one GM integer scalar bypassing DCache";
+  let arguments = (ins I64:$address, AnySignlessInteger:$value);
   let hasVerifier = 1;
-  let assemblyFormat = "$address `,` $value attr-dict";
+  let assemblyFormat = "$address `,` $value attr-dict `:` type($value)";
 }
 
 // Cache maintenance changes the issuing scalar core's cache state.

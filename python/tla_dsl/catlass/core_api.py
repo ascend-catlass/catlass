@@ -1,5 +1,8 @@
 """Explicit user-facing TLA Python op helpers with inline preconditions."""
 
+# Keep imports in their existing order around module and namespace initialization.
+# ruff: noqa: E402
+
 from __future__ import annotations
 
 import builtins as _builtins
@@ -3340,9 +3343,8 @@ def _tree_crop_origin(parent_origin: Any, tile_shape: Any, tile_coord: Any) -> A
             raise TlaLoweringError("tensor metadata tree rank mismatch in origin crop")
         if len(parent_origin) != len(tile_shape) or len(parent_origin) != len(tile_coord):
             raise TlaLoweringError("tensor metadata tree rank mismatch in origin crop")
-        return tuple(
-            _tree_crop_origin(po, ts, tc) for po, ts, tc in zip(parent_origin, tile_shape, tile_coord, strict=True)
-        )
+        leaves = zip(parent_origin, tile_shape, tile_coord, strict=True)
+        return tuple(_tree_crop_origin(po, ts, tc) for po, ts, tc in leaves)
     if isinstance(parent_origin, str) or isinstance(tile_shape, str) or isinstance(tile_coord, str):
         return "?"
     if isinstance(parent_origin, int) and isinstance(tile_shape, int) and isinstance(tile_coord, int):
@@ -10440,6 +10442,7 @@ def _runtime_scalar_as_signless_integer(
     scalar: Numeric,
     element_type: mlir_ir.Type,
     *,
+    source_unsigned: bool | None = None,
     loc: mlir_ir.Location | None = None,
 ) -> mlir_ir.Value:
     """Convert a runtime integer scalar to the signless carrier of ``element_type``.
@@ -10448,6 +10451,7 @@ def _runtime_scalar_as_signless_integer(
     the scalar ABI is signless. A signed scalar widening to the element width
     sign-extends (an ``Int32`` threshold compared with a ``UInt64`` vector
     becomes ``i64``); an unsigned source zero-extends.
+    ``source_unsigned`` overrides the signedness of the source MLIR type.
     """
     int_ty = mlir_ir.IntegerType(element_type)
     width = int(int_ty.width)
@@ -10464,7 +10468,6 @@ def _runtime_scalar_as_signless_integer(
         )
     src_int = mlir_ir.IntegerType(value.type)
     src_width = int(src_int.width)
-    src_unsigned = bool(src_int.is_unsigned)
     if not src_int.is_signless:
         # arith integer casts are signless-only.
         signless_src = mlir_ir.IntegerType.get_signless(src_width)
@@ -10478,6 +10481,7 @@ def _runtime_scalar_as_signless_integer(
         return value
     op = "arith.trunci"
     if src_width < width:
+        src_unsigned = src_int.is_unsigned if source_unsigned is None else source_unsigned
         op = "arith.extui" if src_unsigned else "arith.extsi"
     return mlir_ir.Operation.create(op, operands=[value], results=[signless_ty], loc=loc).results[0]
 
@@ -10839,7 +10843,7 @@ def _emit_vector_shift(
         emitter = getattr(_tla_ops_gen, op_name)
     else:
         shift_num = _as_vector_scalar_numeric(shift)
-        if shift_num is None or not type(shift_num).is_integer or type(shift_num) is Bool:
+        if not isinstance(shift_num, _Integer) or isinstance(shift_num, Bool):
             _op_error(
                 op_name,
                 f"invalid argument 'shift' (position 1): expected integer scalar "
@@ -14677,16 +14681,25 @@ def arch_store_bypass_dcache(ptr: Pointer, value: IndexLike, *, loc: mlir_ir.Loc
     """Directory: System Variable Access / Architecture Helpers
 
     Description:
-        Write one Int32 GM scalar while bypassing DCache.
+        Write one GM integer scalar while bypassing DCache.
+
+        | GM pointee type | Instruction |
+        | --- | --- |
+        | `Int8`, `UInt8` | `ST_DEV.b8` |
+        | `Int16`, `UInt16` | `ST_DEV.b16` |
+        | `Int32`, `UInt32` | `ST_DEV.b32` |
+        | `Int64`, `UInt64` | `ST_DEV.b64` |
 
     Parameters:
-        - `ptr` (`Pointer`): GM pointer to the element to write.
-        - `value` (`IndexLike`): Integer scalar converted to Int32.
+        - `ptr` (`Pointer`): GM pointer to a signed or unsigned 8-, 16-,
+          32-, or 64-bit integer.
+        - `value` (`IndexLike`): Integer scalar converted to the pointee type.
 
     Constraints:
         - On Ascend 950, call inside `tla.cube()` or `tla.vector()` and outside
           `tla.vec.func()`.
-        - The pointer must name a valid, naturally aligned Int32 GM element.
+        - The pointer must refer to a valid GM element and be naturally aligned
+          for its pointee type.
         - Before publishing a ready word, wait for the producing pipe when
           required, such as MTE3→SCALAR on AIV or FIX→SCALAR on AIC.
 
@@ -14705,9 +14718,15 @@ def arch_store_bypass_dcache(ptr: Pointer, value: IndexLike, *, loc: mlir_ir.Loc
     pointer = _coerce_pointer_arg(ptr)
     if pointer.addrspace != AddressSpace.gm:
         _op_error(name, "ptr must point to GM")
-    if pointer.dtype != Int32:
-        _op_error(name, "ptr must point to an Int32 element")
-    if _bypass_dcache_alignment(pointer) < 4:
+    pointee = pointer.pointee
+    if not isinstance(pointee, mlir_ir.IntegerType) or pointee.width not in (
+        8,
+        16,
+        32,
+        64,
+    ):
+        _op_error(name, "ptr must point to an 8-, 16-, 32-, or 64-bit integer")
+    if _bypass_dcache_alignment(pointer) < pointee.width // 8:
         _op_error(name, "ptr must be naturally aligned for its pointee type")
 
     try:
@@ -14717,8 +14736,14 @@ def arch_store_bypass_dcache(ptr: Pointer, value: IndexLike, *, loc: mlir_ir.Loc
     if not type(scalar).is_integer:
         _op_error(name, "value must be an integer scalar")
 
+    if isinstance(scalar.value, mlir_ir.Value):
+        stored_value = _runtime_scalar_as_signless_integer(
+            name, scalar, pointee, source_unsigned=not type(scalar).signed, loc=loc
+        )
+    else:
+        stored_value = scalar.to(pointer.dtype, loc=loc)._literal_ir_value(normalize_unsigned=True, loc=loc)
     byte_address = _tla_ops_gen.ptrtoint(mlir_ir.IntegerType.get_signless(64), pointer.value, loc=loc)
-    _tla_ops_gen.arch_store_bypass_dcache(byte_address, scalar.to(Int32, loc=loc).ir_value(loc=loc), loc=loc)
+    _tla_ops_gen.arch_store_bypass_dcache(byte_address, stored_value, loc=loc)
 
 
 # --- SIMD scalar atomics ---------------------------------------------------
@@ -17535,7 +17560,7 @@ __all__ = [
     "fast_div_get_divisor",
     "dsl_user_op",
     "arch",
-    "mask",
+    "mask",  # noqa: F822 - provided by __getattr__.
     "create_mask",
     "update_mask",
     "tile_view",

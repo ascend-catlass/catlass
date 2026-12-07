@@ -1216,6 +1216,15 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
                     loc=loc,
                 ).results[0]
             return self.value
+        return self._literal_ir_value(loc=loc)
+
+    def _literal_ir_value(
+        self,
+        *,
+        normalize_unsigned: bool = False,
+        loc: mlir_ir.Location | None = None,
+    ) -> mlir_ir.Value:
+        """Materialize a host literal, optionally using a signless carrier."""
         cls = type(self)
         if cls.dtype in ("f4e2m1x2", "f4e1m2x2", "i4x2"):
             raise TypeError(
@@ -1237,7 +1246,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
             # The IntegerAttr binding accepts int64_t when given signless i64.
             # Pass the signed spelling of the same unsigned bit pattern.
             int_value -= 1 << cls.width
-        return _emit_integer_literal(element_type, int_value, loc=loc)
+        return _emit_integer_literal(element_type, int_value, normalize_unsigned=normalize_unsigned, loc=loc)
 
     @dsl_user_op
     def to(

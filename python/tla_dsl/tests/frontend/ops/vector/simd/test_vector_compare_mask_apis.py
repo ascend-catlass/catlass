@@ -73,7 +73,7 @@ def scalar_cmp_lane_kernel(lhs: tla.Tensor, lanes: tla.Constexpr[int]) -> None:
 
 
 @tla.kernel
-def runtime_threshold_cmp_kernel(lhs: tla.Tensor, threshold: tla.Int32) -> None:
+def runtime_threshold_cmp_kernel(lhs: tla.Tensor, threshold: tla.Numeric) -> None:
     lhs_tile = tla.tile_view(lhs, tla.make_shape(32), tla.make_coord(0))
     with tla.vector():
         with tla.vec.func(mode="simd"):
@@ -270,13 +270,23 @@ def test_scalar_cmp_unsigned_literal_uses_signless_carrier() -> None:
     assert "!tla.vector<32xui64>, i64" in cmp_line
 
 
-def test_uint64_scalar_cmp_accepts_int32_runtime_threshold() -> None:
+@pytest.mark.parametrize(
+    "threshold,op,source_type",
+    (
+        (tla.Int32(1), "arith.extsi", "i32"),
+        (tla.UInt32(1 << 31), "arith.extui", "i32"),
+        (tla.Bool(True), "arith.extsi", "i1"),
+    ),
+)
+def test_uint64_scalar_cmp_preserves_runtime_threshold_extension(
+    threshold, op, source_type
+) -> None:
     tensor = _vector_tensor(shape=32, dtype=tla.UInt64)
-    mlir = runtime_threshold_cmp_kernel.dump_mlir(type_args=(tensor, 1))
+    mlir = runtime_threshold_cmp_kernel.dump_mlir(type_args=(tensor, threshold))
     (cmp_line,) = [line for line in mlir.splitlines() if "tla.cmp" in line]
     assert "!tla.vector<32xui64>, i64" in cmp_line
-    # The runtime Int32 threshold must widen to signless i64, not unsigned ui64.
-    assert "-> ui64" not in mlir
+    (cast_line,) = [line for line in mlir.splitlines() if op in line]
+    assert cast_line.endswith(f": {source_type} to i64")
 
 
 @pytest.mark.parametrize(
