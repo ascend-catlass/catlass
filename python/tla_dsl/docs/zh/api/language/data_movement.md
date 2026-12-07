@@ -34,8 +34,9 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 
 - `dst`（`Tensor`）：目的 tile。必填。
 - `src`（`Tensor`）：源 tile。必填。
-- `params`（`CopyParams | None`）：通路参数：`CopyL0C2DstParams`、
-  `CopyGmToUbParams`、`CopyUbToGmParams` 或 `CopyPadParams`。默认 `None`
+- `params`（`CopyParams | None`）：通路参数，包括 `CopyL0C2DstParams`、
+  `CopyGmToUbParams`、`CopyUbToGmParams`、`CopyPadParams`，以及用于 L1 -> UB
+  或 L1 -> BiasTable 的 `CopyBlockParams`。默认 `None`
   （精确字节拷贝 / 无 pad / fixpipe 默认行为）。各类字段见下。
     - `CopyL0C2DstParams`：L0C → GM/L1/UB 的 fixpipe 选项。支持的
       dtype/quant/relu/split 组合见下方 Cube fixpipe 通路表。字段：
@@ -75,6 +76,10 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
         - `right_padding`：最内维**右侧**填充的元素个数（类型规则同
           `left_padding`）。
         - `padding_value`：填充区写入值。默认 `0` 表示零填充。
+    - `CopyBlockParams` 指定 L1 -> UB 或 L1 -> BiasTable 线性拷贝的块数、
+      源块长度及源端和目的端的块间隔。块长和间隔均以 32 字节为单位。
+      对于 L1 -> UB，`aiv_id` 在 C1V2 混合内核中选择向量核 0 或 1。
+      省略参数时，连续拷贝到向量核 0 的 UB。
 - `scale`（`Tensor | None`）：L1 上的 OCP `f8e8m0` 共享指数 tile，用于
   L1→L0A/L0B 的 MX load。以 `i8`/`u8` 存储；目的为 L0A 时 tag
   `tla.arch.zZMxScale`，为 L0B 时 tag `tla.arch.nNMxScale`。默认 `None`。
@@ -167,8 +172,12 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 - UB→UB 按整 32 字节块计数，行向上取整。起始未 32B 对齐、或多行 pitch
   容不下取整行时拒绝。目的 tag 为 `ColumnMajor` 时为转置：tile 形状须为
   整块 16×C0，1 字节类型为 32×32。
-- `GM`→`L1` / `L1`→`biasbuf` 连续平铺用 rank-1 `VectorLayout`；多行 bias
-  tile 不可表示，请切出单行。
+- GM -> L1、L1 -> UB 和 L1 -> BiasTable 的线性拷贝使用一维 `VectorLayout`。
+  L1 -> UB 和 L1 -> BiasTable 可通过 `CopyBlockParams` 搬运多个块。
+  L1 和 UB 地址须按 32 字节对齐，BiasTable 地址须按 64 字节对齐。
+- BiasTable 拷贝支持 `f32` -> `f32`、`i32` -> `i32`、`f16` -> `f32` 和
+  `bf16` -> `f32`。显式传入块参数时，`block_len` 须为偶数，`aiv_id` 须为 0。
+  连续转换时，源长度须为 64 字节的整数倍，目的 tile 至少须容纳源 tile 的全部元素。
 - PER_CHANNEL 反量化参数（`CopyL0C2DstParams.quant_tensor`）为位于 `L1`
   地址空间的 rank-1 `VectorLayout` tile，元素类型 `u64`、单位 stride。
   每个元素携带一个输出通道内全部元素共享的反量化参数，因此长度须与目的
@@ -214,12 +223,13 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 |`gm`|`RowMajorMxScaleB`|`l1`|`nNMxScale`|`f8e8m0`|
 |`gm`|`ColMajorMxScaleB`|`l1`|`nNMxScale`|`f8e8m0`|
 |`gm`|`VectorLayout`|`l1`|`VectorLayout`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`i64`,`u8`,`u16`,`u32`,`u64`,`f64`,`f8e4m3fn`,`f8e5m2`,`hif8`|
-|`l1`|`VectorLayout`|`biasbuf`|`VectorLayout`|`f32`,`i32`|
-|`l1`|`zN`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`|
-|`l1`|`nZ`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`|
+|`l1`|`VectorLayout`|`ub`|`VectorLayout`|`i1`,`i8`,`u8`,`hif8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`i16`,`u16`,`f16`,`f32`,`bf16`|
+|`l1`|`VectorLayout`|`biasbuf`|`VectorLayout`|`f32`,`i32`,`f16`,`bf16`|
+|`l1`|`zN`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
+|`l1`|`nZ`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
 |`l1`|`VectorLayout`|`l0a`|`VectorLayout`|`f32`,`f16`,`bf16`,`i8`,`f8e4m3fn`,`f8e5m2`,`hif8`|
-|`l1`|`zN`|`l0b`|`nZ`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`|
-|`l1`|`nZ`|`l0b`|`nZ`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`|
+|`l1`|`zN`|`l0b`|`nZ`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
+|`l1`|`nZ`|`l0b`|`nZ`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
 
 带 scale 的 Cube 拷贝通路（供 `tla.mmad_mx`），即
 `tla.copy(dst=l0a|l0b, src=l1, scale=scale)`；scale 仅支持 `f8e8m0`，

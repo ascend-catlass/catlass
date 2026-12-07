@@ -11,8 +11,7 @@ from catlass._mlir import ir as mlir_ir
 from ... import runtime as _runtime
 from ...base_dsl.op import dsl_user_op
 from ...core_api import (
-    _IMG2COL_L0A_DTYPES,
-    _IMG2COL_L0B_DTYPES,
+    _IMG2COL_DTYPES,
     IndexLike,
     _as_index_value,
     _as_value,
@@ -244,8 +243,8 @@ def img2col(
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.cube()`.
-        - L0A and L0B support `f16`, `bf16`, `f32`, `i32` and `u32`.
-          L0A also supports `i8`, `u8`, `hif8`, `f8e4m3fn` and `f8e5m2`.
+        - L0A and L0B support `f16`, `bf16`, `f32`, `i32`, `u32`,
+          `i8`, `u8`, `hif8`, `f8e4m3fn`, and `f8e5m2`.
         - `src` and `dst` must share an element type.
         - Source channels come from the NC1HWC0 source shape, independently of
           the destination K window. Source C0/C1 and destination K extent and
@@ -257,7 +256,8 @@ def img2col(
         - The K transfer length is the destination logical K extent rounded up
           to a source C0. The storage must fit that length. For example,
           8 FP32 channels can be loaded into L0B storage padded to 16 columns.
-          The K start must align to C0 for L0A or 16 elements for L0B.
+          The K start must align to C0 for L0A and to the larger of C0
+          and 16 elements for L0B.
           Every K window, including the last load in a width repeat, must fit
           within the full K axis of the source channel/filter combination.
           Source channels and the K transfer length must fit in 1..65535.
@@ -317,12 +317,11 @@ def img2col(
             "img2col",
             f"src and dst element types must match, got {src_desc.element_type} and {dst_desc.element_type}",
         )
-    supported_dtypes = _IMG2COL_L0B_DTYPES if dst_is_l0b else _IMG2COL_L0A_DTYPES
-    if src_desc.element_type not in supported_dtypes:
+    if src_desc.element_type not in _IMG2COL_DTYPES:
         _op_error(
             "img2col",
             f"{dst_desc.addrspace} element type must be one of "
-            f"{'/'.join(supported_dtypes)}, got {src_desc.element_type}",
+            f"{'/'.join(_IMG2COL_DTYPES)}, got {src_desc.element_type}",
         )
 
     filter_hw = params.filter_hw
@@ -364,10 +363,11 @@ def img2col(
     if k_extent > dst_k_block * k_blocks:
         _op_error("img2col", "destination K storage is smaller than the K transfer length")
     k_start = dst_coord[1]
-    if not isinstance(k_start, int) or not 0 <= k_start <= 65535 or k_start % dst_k_block:
+    k_alignment = max(c0, dst_k_block)
+    if not isinstance(k_start, int) or not 0 <= k_start <= 65535 or k_start % k_alignment:
         _op_error(
             "img2col",
-            f"destination K coordinate must be static, within 0..65535 and aligned to {dst_k_block} elements",
+            f"destination K coordinate must be static, within 0..65535 and aligned to {k_alignment} elements",
         )
 
     def _pair(name: str, value: Any, count: int) -> tuple[mlir_ir.Value, ...]:

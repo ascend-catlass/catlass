@@ -1828,6 +1828,15 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "img2col-dst-layout",
         [["end_to_end/img2col_dst_layout.py", *dev]],
     )
+    yield (
+        "fp4-l1-l0-unscaled",
+        [["end_to_end/fp4_l1_to_l0_copy.py", *dev]],
+    )
+    for target in ("ub", "bias"):
+        yield (
+            f"l1-{target}-block-copy",
+            [["end_to_end/l1_block_copy.py", *dev, "--case", target]],
+        )
 
     # --- end_to_end: GM↔UB bool + GM→L1 bool/hif8 (needs L1 debug readback) ---
     yield (

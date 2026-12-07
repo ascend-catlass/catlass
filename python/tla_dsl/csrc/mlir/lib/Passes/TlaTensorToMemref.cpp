@@ -1085,14 +1085,21 @@ std::string getCopyRouteCallee(
             return {};
         return Twine("copy_l1_nZ_to_l0b_nZ_").concat(suffix).str();
     }
+    if (*srcSpace == hivm::AddressSpace::L1 && *dstSpace == hivm::AddressSpace::UB &&
+        srcLayout == LayoutTag::VectorLayout && dstLayout == LayoutTag::VectorLayout) {
+        StringRef suffix = copyRuntimeElemSuffix(srcElementType);
+        if (srcElementType != dstElem || suffix.empty())
+            return {};
+        return (Twine("copy_l1_VectorLayout_to_ub_VectorLayout_") + suffix).str();
+    }
     if (*srcSpace == hivm::AddressSpace::L1 && *dstSpace == hivm::AddressSpace::BiasBUF &&
         srcLayout == LayoutTag::VectorLayout && dstLayout == LayoutTag::VectorLayout) {
-        if (srcElementType != dstElem)
-            return {};
-        StringRef suffix = copyRuntimeElemSuffix(srcElementType);
-        if (suffix.empty())
-            return {};
-        return Twine("copy_l1_VectorLayout_to_biasbuf_VectorLayout_").concat(suffix).str();
+        constexpr StringLiteral prefix = "copy_l1_VectorLayout_to_biasbuf_VectorLayout_";
+        if (dstElem.isF32() && (srcElementType.isF16() || srcElementType.isBF16()))
+            return (Twine(prefix) + copyRuntimeElemSuffix(srcElementType) + "_float").str();
+        if (srcElementType == dstElem && (dstElem.isF32() || dstElem.isSignlessInteger(32)))
+            return (Twine(prefix) + copyRuntimeElemSuffix(srcElementType)).str();
+        return {};
     }
     // The per-tensor (PRE) quant modes reach narrower destinations than the
     // plain route, so the legal (src, dst) set depends on the quant mode that
@@ -1312,14 +1319,16 @@ static bool isAicTemplateRuntimeCall(StringRef name)
     // The img2col L1 -> L0A load, and the NC1HWC0 feature-map copy that feeds it.
     if (name.starts_with("img2col_l1_") || name.starts_with("copy_gm_zNUnAlign_to_l1_zNUnAlign_"))
         return true;
-    // fp4 operands are packed two-per-byte, so their GM -> L1 routes are named by
-    // the fp4 encoding rather than by a storage type suffix.
-    if (name.starts_with("copy_gm_") && (name.ends_with("_float4_e2m1x2_t") || name.ends_with("_float4_e1m2x2_t")))
+    // Packed FP4 uploads and L0 loads use symbols named by their encoding.
+    if ((name.starts_with("copy_gm_") || name.starts_with("copy_l1_")) &&
+        (name.ends_with("_float4_e2m1x2_t") || name.ends_with("_float4_e1m2x2_t")))
         return true;
     // MX scale GM -> L1 with the reorder done by the DMA. The wrapper is
     // instantiated for float8_e8m0_t: the ABI storage is one byte either way, but
     // the catlass MxScale copy specialisations key on the e8m0 element type.
     if (name.starts_with("copy_gm_") && name.find("MxScale") != StringRef::npos && name.ends_with("_float8_e8m0_t"))
+        return true;
+    if (name.starts_with("copy_l1_VectorLayout_to_ub_VectorLayout_"))
         return true;
     // L1 operand and MX scale fill templates execute on the cube core.
     if (name.starts_with("fill_l1_zN_") || name.starts_with("fill_l1_nZ_") || name.starts_with("fill_l1_zZMxScale_") ||

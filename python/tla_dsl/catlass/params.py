@@ -433,6 +433,34 @@ class MaskLoadParams(LoadParams):
 
 
 @dataclass
+class CopyBlockParams(CopyParams):
+    """Hardware block geometry for L1 to UB or BiasTable copies.
+
+    `block_len`, `src_gap` and `dst_gap` are in 32-byte blocks, with
+    `block_len` measured on the source. `aiv_id` selects UB 0 or 1 in a
+    C1V2 kernel and is zero for BiasTable.
+    """
+
+    block_count: int
+    block_len: int
+    src_gap: int = 0
+    dst_gap: int = 0
+    aiv_id: int = 0
+
+    def _validate(self) -> None:
+        for name, limit in (
+            ("block_count", 4095),
+            ("block_len", 65535),
+            ("src_gap", 65535),
+            ("dst_gap", 65535),
+            ("aiv_id", 1),
+        ):
+            value = getattr(self, name)
+            if type(value) is not int or not 0 <= value <= limit:
+                raise ValueError(f"CopyBlockParams.{name} must be an integer in [0, {limit}]")
+
+
+@dataclass
 class CopyGmToUbParams(CopyParams):
     """Load packed UB rows with `compact=True` on Ascend 950."""
 

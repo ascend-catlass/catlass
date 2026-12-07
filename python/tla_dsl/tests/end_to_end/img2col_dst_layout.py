@@ -133,11 +133,12 @@ def load_tile(
         elif tla.const_expr(scenario == "sub_tile"):
             tla.experimental.img2col(l0_loaded, l1_initial, params)
             m_start = 32 if to_l0b else 16
+            m_extent = 48 if to_l0b and c0 != 32 else 32
             k_start = 32 if c0 == 32 else 16
             dst = tla.get_tile(
                 l0_loaded,
                 tla.make_coord(m_start, k_start),
-                tla.make_shape(48 if to_l0b else 32, 32),
+                tla.make_shape(m_extent, 32),
             )
             tla.experimental.img2col(dst, l1_fmap, params)
         elif tla.const_expr(scenario != "padding"):
@@ -207,9 +208,7 @@ def main() -> None:
         torch_out_dtype = torch.int32 if c0 == 32 else torch.float32
         pad_bytes = torch.tensor([2], dtype=torch_dtype).view(torch.uint8).tolist()
         pad_bits = int.from_bytes(bytes(pad_bytes), "little")
-        destinations = [(False, CHANNELS)]
-        if c0 != 32:
-            destinations.append((True, CHANNELS))
+        destinations = [(False, CHANNELS), (True, CHANNELS)]
         if dtype is tla.Float32:
             destinations.append((True, 8))
         for to_l0b, channels in destinations:
@@ -276,9 +275,11 @@ def main() -> None:
                     reference[16:32] = expected[32:48]
                 elif scenario == "sub_tile":
                     reference = torch.full_like(expected, 2)
+                    m_start = 32 if to_l0b else 16
+                    m_extent = 48 if to_l0b and c0 != 32 else 32
                     k_start = 32 if c0 == 32 else 16
                     window = (
-                        slice(32, 80) if to_l0b else slice(16, 48),
+                        slice(m_start, m_start + m_extent),
                         slice(k_start, k_start + 32),
                     )
                     reference[window] = expected[window]

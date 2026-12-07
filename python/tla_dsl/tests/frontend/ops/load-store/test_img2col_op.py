@@ -201,6 +201,7 @@ def img2col_dtype(
     c0: tla.Constexpr,
     dst_space: tla.Constexpr,
     dst_layout: tla.Constexpr,
+    k_start: tla.Constexpr,
 ) -> None:
     k = CIN1 * KH * KW * c0
     l1_ptr = tla.allocate(CIN1 * FMAP_ROWS * c0, dtype, tla.AddressSpace.l1, 512)
@@ -225,6 +226,8 @@ def img2col_dtype(
             ),
         )
         dst = tla.make_tensor_like(l0_ptr, ref, dst_layout)
+        if tla.const_expr(k_start != 0):
+            dst = tla.get_tile(dst, tla.make_coord(0, k_start), tla.make_shape(M, c0))
         tla.experimental.img2col(
             dst,
             l1_a,
@@ -415,8 +418,6 @@ def test_img2col_rejects_zn_l0b_destination() -> None:
     [
         (tla.Int16, 16, tla.AddressSpace.l0a, tla.arch.zN),
         (tla.UInt16, 16, tla.AddressSpace.l0b, tla.arch.nZ),
-        (tla.Int8, 32, tla.AddressSpace.l0b, tla.arch.nZ),
-        (tla.Float8E4M3FN, 32, tla.AddressSpace.l0b, tla.arch.nZ),
     ],
 )
 def test_img2col_rejects_unsupported_element_type(dtype, c0, space, layout) -> None:
@@ -428,6 +429,39 @@ def test_img2col_rejects_unsupported_element_type(dtype, c0, space, layout) -> N
                 c0,
                 space,
                 layout,
+                0,
+            )
+        )
+
+
+@pytest.mark.parametrize(
+    "dtype", [tla.Int8, tla.UInt8, tla.HiFloat8, tla.Float8E4M3FN, tla.Float8E5M2]
+)
+def test_img2col_accepts_b8_l0b_destination(compiler_tlair, dtype) -> None:
+    mlir = compiler_tlair(
+        img2col_dtype,
+        type_args=(
+            _gm_tensor(dtype, cols=CIN1 * KH * KW * 32),
+            dtype,
+            32,
+            tla.AddressSpace.l0b,
+            tla.arch.nZ,
+            0,
+        ),
+    )
+    assert "tla.img2col" in mlir
+
+
+def test_img2col_b8_l0b_requires_c0_aligned_k_start() -> None:
+    with pytest.raises(tla.TlaCoreAPIError, match=r"aligned to 32 elements"):
+        img2col_dtype.dump_mlir(
+            type_args=(
+                _gm_tensor(tla.Int8, cols=CIN1 * KH * KW * 32),
+                tla.Int8,
+                32,
+                tla.AddressSpace.l0b,
+                tla.arch.nZ,
+                16,
             )
         )
 

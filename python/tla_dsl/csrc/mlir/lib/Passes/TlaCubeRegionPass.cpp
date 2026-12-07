@@ -759,6 +759,12 @@ struct LowerTlaCopyPattern : public OpRewritePattern<::tla::CopyOp> {
         }
         StringRef srcAddrspace = srcDesc.addrspace;
         StringRef dstAddrspace = dstDesc.addrspace;
+        if (srcAddrspace == "l1" && dstAddrspace == "ub") {
+            auto funcOp = op->getParentOfType<func::FuncOp>();
+            auto ratio = funcOp->getAttrOfType<DenseI64ArrayAttr>("tla.core_ratio");
+            if (!ratio || ratio.size() != 2 || ratio[0] != 1 || ratio[1] != 2)
+                return op.emitError("L1 to UB copy requires a C1V2 mixed kernel");
+        }
         std::string src2Dst = std::string(srcDesc.addrspace) + "2" + std::string(dstAddrspace);
         if (srcAddrspace == "l0c") {
             if (op->getNumOperands() != 3) {
@@ -867,6 +873,15 @@ struct LowerTlaCopyPattern : public OpRewritePattern<::tla::CopyOp> {
                         operandTypes.push_back(quantValue.getType());
                         operands.push_back(quantValue);
                     }
+                }
+            }
+            if (srcAddrspace == "l1" && (dstAddrspace == "ub" || dstAddrspace == "biasbuf")) {
+                const int32_t defaultParams[] = {1, -1, 0, 0, 0};
+                auto attr = op.getBlockParamsAttr();
+                auto params = attr ? attr.asArrayRef() : ArrayRef<int32_t>(defaultParams);
+                for (int32_t value : params) {
+                    operandTypes.push_back(rewriter.getI32Type());
+                    operands.push_back(rewriter.create<arith::ConstantIntOp>(op.getLoc(), value, 32));
                 }
             }
             // Trailing gmCachePolicy for GM-endpoint stubs (after unitFlag/quant).

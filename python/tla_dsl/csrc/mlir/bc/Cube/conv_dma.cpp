@@ -189,6 +189,11 @@ REGISTER_IMG2COL(half, l0b, nZ, __cb__, makeL0BTensor)
 REGISTER_IMG2COL(bf16, l0b, nZ, __cb__, makeL0BTensor)
 REGISTER_IMG2COL(int32_t, l0b, nZ, __cb__, makeL0BTensor)
 REGISTER_IMG2COL(uint32_t, l0b, nZ, __cb__, makeL0BTensor)
+REGISTER_IMG2COL(int8_t, l0b, nZ, __cb__, makeL0BTensor)
+REGISTER_IMG2COL(uint8_t, l0b, nZ, __cb__, makeL0BTensor)
+REGISTER_IMG2COL(hifloat8_t, l0b, nZ, __cb__, makeL0BTensor)
+REGISTER_IMG2COL(fp8_e4m3fn_t, l0b, nZ, __cb__, makeL0BTensor)
+REGISTER_IMG2COL(fp8_e5m2_t, l0b, nZ, __cb__, makeL0BTensor)
 
 #endif
 } // extern "C"

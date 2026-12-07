@@ -24,11 +24,8 @@
 
 // FMTMIXED: mmadmx_float4_e1m2x2_t_float4_e2m1x2_t_float
 
-// Packed fp4 is microscaling-only: an unscaled fp4 tile has no L1->L0A/L0B
-// route at all, so the frontend stops it earlier, at the tla.copy that would
-// load it. That check is a Python-side one and lives with the other copy
-// checks (tests/test_copy_lowering.py). For IR the frontend did not produce,
-// tla-cube-region still names the missing scale block on the matmul itself.
+// The unscaled L1->L0 load is available independently of MMAD. MMAD with
+// packed FP4 operands still requires an MX load carrying the scale block.
 
 // mxfp8 raises the L0A / L0B alignment to 1024. The frontend cannot enforce it:
 // tla.allocate sees only the address space, and 512 is what every other L0 user

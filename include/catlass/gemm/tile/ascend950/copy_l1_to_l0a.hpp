@@ -284,11 +284,12 @@ struct TileCopyTla<
         const uint32_t dstOuterStrideCol = tla::get<1, 1>(dstTensor.stride());
         auto srcCoord = srcTensor.coord();
 
+        constexpr uint32_t mStepPerC0 = ELE_NUM_PER_C0 / C0_NUM_PER_FRACTAL;
         AscendC::LoadData2DParamsV2 loadDataParams;
         if (RoundUp<C0_NUM_PER_FRACTAL>(L0MOrigin) % ELE_NUM_PER_C0 == 0) {
             loadDataParams.mStartPosition = CeilDiv<C0_NUM_PER_FRACTAL>(tla::get<1>(srcCoord));
             loadDataParams.kStartPosition = CeilDiv<ELE_NUM_PER_C0>(tla::get<0>(srcCoord));
-            loadDataParams.mStep = RoundUp<2>(CeilDiv<C0_NUM_PER_FRACTAL>(L0KOrigin));
+            loadDataParams.mStep = RoundUp<mStepPerC0>(CeilDiv<C0_NUM_PER_FRACTAL>(L0KOrigin));
             loadDataParams.kStep = CeilDiv<ELE_NUM_PER_C0>(L0MOrigin);
             loadDataParams.srcStride = CeilDiv<ELE_NUM_PER_FRACTAL>(srcOuterStrideRow);
             loadDataParams.dstStride = CeilDiv<ELE_NUM_PER_FRACTAL>(dstOuterStrideCol);
@@ -298,9 +299,9 @@ struct TileCopyTla<
             AscendC::LoadData(dstTensor.data()[dstOffset], srcTensor.data(), loadDataParams);
         } else {
             for (uint32_t kIdx = 0; kIdx < CeilDiv<ELE_NUM_PER_C0>(L0KOrigin); kIdx++) {
-                loadDataParams.mStartPosition = CeilDiv<C0_NUM_PER_FRACTAL>(tla::get<1>(srcCoord)) + kIdx * 2;
+                loadDataParams.mStartPosition = CeilDiv<C0_NUM_PER_FRACTAL>(tla::get<1>(srcCoord)) + kIdx * mStepPerC0;
                 loadDataParams.kStartPosition = CeilDiv<ELE_NUM_PER_C0>(tla::get<0>(srcCoord));
-                loadDataParams.mStep = 2;
+                loadDataParams.mStep = mStepPerC0;
                 loadDataParams.kStep = CeilDiv<ELE_NUM_PER_C0>(L0MOrigin);
                 loadDataParams.srcStride = CeilDiv<ELE_NUM_PER_FRACTAL>(srcOuterStrideRow);
                 loadDataParams.dstStride = CeilDiv<ELE_NUM_PER_FRACTAL>(dstOuterStrideCol);

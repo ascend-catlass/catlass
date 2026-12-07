@@ -34,8 +34,9 @@ Parameters:
 - `dst` (`Tensor`): Destination tile. Required.
 - `src` (`Tensor`): Source tile. Required.
 - `params` (`CopyParams | None`): Path-specific params:
-  `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`, or
-  `CopyPadParams`. Default `None` (exact-byte copy / no pad /
+  `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`,
+  `CopyPadParams`, or `CopyBlockParams` for L1 -> UB or L1 -> BiasTable.
+  Default `None` (exact-byte copy / no pad /
   default fixpipe). Field details for each class follow.
     - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options. Supported
       dtype/quant/relu/split combinations are listed in the Cube
@@ -87,6 +88,11 @@ Parameters:
           axis (same type rules as `left_padding`).
         - `padding_value`: fill for padded elements. Default `0` means
           zero-fill.
+    - `CopyBlockParams` sets the block count, source block length, and source
+      and destination gaps for flat L1 -> UB or L1 -> BiasTable copies.
+      Length and gaps use 32-byte units. For L1 -> UB, `aiv_id` selects
+      vector core 0 or 1 in a C1V2 mixed kernel. Omitting the params
+      copies a contiguous run to vector core 0's UB.
 - `scale` (`Tensor | None`): L1 OCP `f8e8m0` shared-exponent tile for
   L1→L0A/L0B MX load. Stored as `i8`/`u8`; destination tag is
   `tla.arch.zZMxScale` (L0A) or `tla.arch.nNMxScale` (L0B).
@@ -203,8 +209,15 @@ Constraints:
   origin is not 32B-aligned, or multi-row pitch cannot hold the rounded
   row. Destination tagged `ColumnMajor` is a transpose: tile shape must
   be whole 16×C0 blocks, or 32×32 for 1-byte types.
-- `GM`→`L1` / `L1`→`biasbuf` contiguous runs use rank-1 `VectorLayout`;
-  multi-row bias tiles are not representable — slice one row.
+- Flat GM -> L1, L1 -> UB, and L1 -> BiasTable copies use rank-1
+  `VectorLayout`. L1 -> UB and L1 -> BiasTable accept `CopyBlockParams`
+  for multi-block transfers. L1 and UB addresses must be aligned
+  to 32 bytes, and BiasTable addresses to 64 bytes.
+- BiasTable copies support `f32` -> `f32`, `i32` -> `i32`,
+  `f16` -> `f32`, and `bf16` -> `f32`. With explicit block parameters,
+  `block_len` must be even and `aiv_id` must be 0. For a contiguous
+  conversion, the source extent must be a multiple of 64 bytes, and
+  the destination must hold at least as many elements as the source.
 - PER_CHANNEL dequant parameters (`CopyL0C2DstParams.quant_tensor`)
   are a rank-1 `VectorLayout` tile in the `L1` address space, element
   type `u64`, unit stride. One element carries the dequant parameter
@@ -258,12 +271,13 @@ Supported cube copy routes without scale, `tla.copy(dst, src, scale=None)`
 |`gm`|`RowMajorMxScaleB`|`l1`|`nNMxScale`|`f8e8m0`|
 |`gm`|`ColMajorMxScaleB`|`l1`|`nNMxScale`|`f8e8m0`|
 |`gm`|`VectorLayout`|`l1`|`VectorLayout`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`i64`,`u8`,`u16`,`u32`,`u64`,`f64`,`f8e4m3fn`,`f8e5m2`,`hif8`|
-|`l1`|`VectorLayout`|`biasbuf`|`VectorLayout`|`f32`,`i32`|
-|`l1`|`zN`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`|
-|`l1`|`nZ`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`|
+|`l1`|`VectorLayout`|`ub`|`VectorLayout`|`i1`,`i8`,`u8`,`hif8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`i16`,`u16`,`f16`,`f32`,`bf16`|
+|`l1`|`VectorLayout`|`biasbuf`|`VectorLayout`|`f32`,`i32`,`f16`,`bf16`|
+|`l1`|`zN`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
+|`l1`|`nZ`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
 |`l1`|`VectorLayout`|`l0a`|`VectorLayout`|`f32`,`f16`,`bf16`,`i8`,`f8e4m3fn`,`f8e5m2`,`hif8`|
-|`l1`|`zN`|`l0b`|`nZ`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`|
-|`l1`|`nZ`|`l0b`|`nZ`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`|
+|`l1`|`zN`|`l0b`|`nZ`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
+|`l1`|`nZ`|`l0b`|`nZ`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
 
 
 Supported cube copy routes carrying a scale (tla.mmad_mx),

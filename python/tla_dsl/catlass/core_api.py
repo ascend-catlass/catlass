@@ -93,6 +93,7 @@ from .params import (
     ComputeOrder,
     CopyGmToUbParams,
     CopyL0C2DstParams,
+    CopyBlockParams,
     CopyPadParams,
     CopyParams,
     CopyUbToGmParams,
@@ -6390,8 +6391,50 @@ _DISABLED_COPY_ROUTES_C1V1 = {
 }
 
 # Data types of the Ascend C LoadDataWithStride operands and their L1 staging copy.
-_IMG2COL_L0B_DTYPES = ("f16", "bf16", "f32", "i32", "u32")
-_IMG2COL_L0A_DTYPES = (*_IMG2COL_L0B_DTYPES, "i8", "u8", "hif8", "f8e4m3fn", "f8e5m2")
+_IMG2COL_DTYPES = (
+    "f16",
+    "bf16",
+    "f32",
+    "i32",
+    "u32",
+    "i8",
+    "u8",
+    "hif8",
+    "f8e4m3fn",
+    "f8e5m2",
+)
+_L1_TO_UB_DTYPES = (
+    "i1",
+    "i8",
+    "u8",
+    "hif8",
+    "f8e4m3fn",
+    "f8e5m2",
+    "f8e8m0",
+    "i16",
+    "u16",
+    "f16",
+    "f32",
+    "bf16",
+)
+_L1_TO_BIAS_DTYPE_PAIRS = {
+    ("f32", "f32"),
+    ("i32", "i32"),
+    ("f16", "f32"),
+    ("bf16", "f32"),
+}
+_L1_TO_L0_2D_DTYPES = (
+    "f32",
+    "f16",
+    "bf16",
+    "i8",
+    "u32",
+    "f8e4m3fn",
+    "f8e5m2",
+    "hif8",
+    "f4e2m1",
+    "f4e1m2",
+)
 
 # fmt: off
 # Cube copy
@@ -6475,7 +6518,7 @@ _SUPPORTED_CUBE_COPY_ROUTES = {
     ),
     # NC1HWC0 feature map: the same tree on both sides, so this is a run of
     # contiguous C1 slices rather than a re-layout. It is what feeds tla.experimental.img2col.
-    ("gm", "zNUnAlign", "l1", "zNUnAlign"): _IMG2COL_L0A_DTYPES,
+    ("gm", "zNUnAlign", "l1", "zNUnAlign"): _IMG2COL_DTYPES,
     ("gm", "RowMajorMxScaleA", "l1", "zZMxScale"): ("f8e8m0",),
     ("gm", "ColMajorMxScaleA", "l1", "zZMxScale"): ("f8e8m0",),
     ("gm", "RowMajorMxScaleB", "l1", "nNMxScale"): ("f8e8m0",),
@@ -6500,15 +6543,16 @@ _SUPPORTED_CUBE_COPY_ROUTES = {
         "f8e5m2",
         "hif8",
     ),
-    ("l1", "VectorLayout", "biasbuf", "VectorLayout"): ("f32", "i32"),
+    ("l1", "VectorLayout", "ub", "VectorLayout"): _L1_TO_UB_DTYPES,
+    ("l1", "VectorLayout", "biasbuf", "VectorLayout"): ("f32", "i32", "f16", "bf16"),
 
     # L1->L0 — AscendC LoadData 2dv2 accepts u32 but not u16 on dav-3510.
-    ("l1", "zN", "l0a", "zN"): ("f32", "f16", "bf16", "i8", "u32", "f8e4m3fn", "f8e5m2", "hif8"),
-    ("l1", "nZ", "l0a", "zN"): ("f32", "f16", "bf16", "i8", "u32", "f8e4m3fn", "f8e5m2", "hif8"),
+    ("l1", "zN", "l0a", "zN"): _L1_TO_L0_2D_DTYPES,
+    ("l1", "nZ", "l0a", "zN"): _L1_TO_L0_2D_DTYPES,
     # gemv A operand: a flat L1 row moved into a flat L0A row.
     ("l1", "VectorLayout", "l0a", "VectorLayout"): ("f32", "f16", "bf16", "i8", "f8e4m3fn", "f8e5m2", "hif8"),
-    ("l1", "zN", "l0b", "nZ"): ("f32", "f16", "bf16", "i8", "u32", "f8e4m3fn", "f8e5m2", "hif8"),
-    ("l1", "nZ", "l0b", "nZ"): ("f32", "f16", "bf16", "i8", "u32", "f8e4m3fn", "f8e5m2", "hif8"),
+    ("l1", "zN", "l0b", "nZ"): _L1_TO_L0_2D_DTYPES,
+    ("l1", "nZ", "l0b", "nZ"): _L1_TO_L0_2D_DTYPES,
 }
 
 # Cube copy that carries a scale
@@ -7726,8 +7770,9 @@ def copy(
         - `dst` (`Tensor`): Destination tile. Required.
         - `src` (`Tensor`): Source tile. Required.
         - `params` (`CopyParams | None`): Path-specific params:
-          `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`, or
-          `CopyPadParams`. Default `None` (exact-byte copy / no pad /
+          `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`,
+          `CopyPadParams`, or `CopyBlockParams` for L1 -> UB or L1 -> BiasTable.
+          Default `None` (exact-byte copy / no pad /
           default fixpipe). Field details for each class follow.
             - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options. Supported
               dtype/quant/relu/split combinations are listed in the Cube
@@ -7779,6 +7824,11 @@ def copy(
                   axis (same type rules as `left_padding`).
                 - `padding_value`: fill for padded elements. Default `0` means
                   zero-fill.
+            - `CopyBlockParams` sets the block count, source block length, and source
+              and destination gaps for flat L1 -> UB or L1 -> BiasTable copies.
+              Length and gaps use 32-byte units. For L1 -> UB, `aiv_id` selects
+              vector core 0 or 1 in a C1V2 mixed kernel. Omitting the params
+              copies a contiguous run to vector core 0's UB.
         - `scale` (`Tensor | None`): L1 OCP `f8e8m0` shared-exponent tile for
           L1→L0A/L0B MX load. Stored as `i8`/`u8`; destination tag is
           `tla.arch.zZMxScale` (L0A) or `tla.arch.nNMxScale` (L0B).
@@ -7894,8 +7944,15 @@ def copy(
           origin is not 32B-aligned, or multi-row pitch cannot hold the rounded
           row. Destination tagged `ColumnMajor` is a transpose: tile shape must
           be whole 16×C0 blocks, or 32×32 for 1-byte types.
-        - `GM`→`L1` / `L1`→`biasbuf` contiguous runs use rank-1 `VectorLayout`;
-          multi-row bias tiles are not representable — slice one row.
+        - Flat GM -> L1, L1 -> UB, and L1 -> BiasTable copies use rank-1
+          `VectorLayout`. L1 -> UB and L1 -> BiasTable accept `CopyBlockParams`
+          for multi-block transfers. L1 and UB addresses must be aligned
+          to 32 bytes, and BiasTable addresses to 64 bytes.
+        - BiasTable copies support `f32` -> `f32`, `i32` -> `i32`,
+          `f16` -> `f32`, and `bf16` -> `f32`. With explicit block parameters,
+          `block_len` must be even and `aiv_id` must be 0. For a contiguous
+          conversion, the source extent must be a multiple of 64 bytes, and
+          the destination must hold at least as many elements as the source.
         - PER_CHANNEL dequant parameters (`CopyL0C2DstParams.quant_tensor`)
           are a rank-1 `VectorLayout` tile in the `L1` address space, element
           type `u64`, unit stride. One element carries the dequant parameter
@@ -8115,6 +8172,61 @@ def copy(
         if src_layout != "RowMajor" or dst_layout != "RowMajor":
             _op_error("copy", "compact requires RowMajor src and dst")
 
+    bias_copy = _route == ("l1", "biasbuf")
+    l1_to_ub = _route == ("l1", "ub")
+    if bias_copy and (src_dtype, dst_dtype) not in _L1_TO_BIAS_DTYPE_PAIRS:
+        _op_error("copy", f"unsupported L1 to BiasTable conversion {src_dtype} -> {dst_dtype}")
+
+    block_params = None
+    if isinstance(params, CopyBlockParams):
+        if not (bias_copy or l1_to_ub):
+            _op_error("copy", "CopyBlockParams requires L1 to UB or L1 to BiasTable")
+        try:
+            params._validate()
+        except ValueError as exc:
+            _op_error("copy", str(exc))
+        if bias_copy and (params.aiv_id or params.block_len % 2):
+            _op_error("copy", "BiasTable copies require aiv_id=0 and an even block_len")
+        block_params = (
+            params.block_count,
+            params.block_len,
+            params.src_gap,
+            params.dst_gap,
+            params.aiv_id,
+        )
+    if (bias_copy or l1_to_ub) and src_layout == dst_layout == "VectorLayout":
+        for name, desc, alignment in (
+            ("source", src_desc, 32),
+            ("destination", dst_desc, 64 if bias_copy else 32),
+        ):
+            (coord,) = desc.coord
+            if coord is not None and coord * dtype_size_bytes(desc.element_type) % alignment:
+                _op_error("copy", f"{name} coordinate must be aligned to {alignment} bytes")
+
+    if block_params is not None and src_layout == dst_layout == "VectorLayout":
+        count, length, src_gap, dst_gap, _ = block_params
+        src_bytes = dtype_size_bytes(src_dtype)
+        if count and length and src_bytes:
+            elements_per_block = length * 32 // src_bytes
+            for name, desc, gap in (
+                ("source", src_desc, src_gap),
+                ("destination", dst_desc, dst_gap),
+            ):
+                (extent,) = desc.origin_shape
+                elem_bytes = dtype_size_bytes(desc.element_type)
+                span = count * elements_per_block * elem_bytes + (count - 1) * gap * 32
+                if extent is not None and elem_bytes and span > extent * elem_bytes:
+                    _op_error("copy", f"CopyBlockParams exceeds the {name} view")
+    elif block_params is None and (l1_to_ub or (bias_copy and not same_dtype)):
+        elem_bytes = dtype_size_bytes(src_dtype)
+        align = 32 if l1_to_ub else 64
+        (src_extent,) = src_desc.origin_shape if src_layout == "VectorLayout" else (None,)
+        (dst_extent,) = dst_desc.origin_shape if dst_layout == "VectorLayout" else (None,)
+        if src_extent is not None and elem_bytes > 0 and src_extent * elem_bytes % align:
+            _op_error("copy", f"contiguous source extent must be a multiple of {align} bytes")
+        if src_extent is not None and dst_extent is not None and dst_extent < src_extent:
+            _op_error("copy", "destination extent must cover the contiguous source extent")
+
     if _route[0] == "l0c":
         if params is None:
             params = CopyL0C2DstParams()  # use default
@@ -8244,20 +8356,15 @@ def copy(
             quant_tensor=quant_tensor,
         )
     else:
-        if not same_dtype:
+        if not same_dtype and not bias_copy:
             _op_error(
                 "copy",
-                f"Except the fixpipe pipe, other copy src and dst dtype must be same, got {src_dtype} and {dst_dtype}",
+                "Except for fixpipe and BiasTable, copy src and dst dtype "
+                f"must be same, got {src_dtype} and {dst_dtype}",
             )
         if scale is None:
             copy_route = (_route[0], src_layout, _route[1], dst_layout, src_dtype)
-            # fp4 l1->l0a/l0b will be checked in the `if scale is not None` bellow
-            if _route[1] in ("l0a", "l0b") and src_dtype in _FP4_FORMATS:
-                _op_error(
-                    "copy",
-                    "packed fp4 to l0a/l0b must carry scale, tla.copy(l0, l1, scale=...)",
-                )
-            elif not _validate_supported_copy(*copy_route):
+            if not _validate_supported_copy(*copy_route):
                 _op_error(
                     "copy",
                     f"unsupported copy route {_route[0]},{src_layout} -> {_route[1]},{dst_layout} {src_dtype}",
@@ -8443,7 +8550,7 @@ def copy(
                 "copy",
                 f"UB-to-GM copy expects CopyUbToGmParams, got {type(params).__name__}",
             )
-    elif params is not None and not isinstance(params, (CopyGmToUbParams, CopyL0C2DstParams)):
+    elif params is not None and not isinstance(params, (CopyGmToUbParams, CopyL0C2DstParams, CopyBlockParams)):
         # Reject unknown CopyParams subclasses early when they lack atomic_mode.
         if not hasattr(params, "atomic_mode") and _route[0] != "l0c":
             _op_error(
@@ -8482,6 +8589,8 @@ def copy(
     copy_attrs: dict[str, Any] = {}
     if compact:
         copy_attrs["compact"] = True
+    if block_params is not None:
+        copy_attrs["block_params"] = mlir_ir.DenseI32ArrayAttr.get(block_params, context=ctx)
     # Non-NORMAL policies are only returned for GM endpoints by the helper above.
     if src_cache_policy != CachePolicy.NORMAL:
         copy_attrs["src_cache_policy"] = mlir_ir.Attribute.parse(

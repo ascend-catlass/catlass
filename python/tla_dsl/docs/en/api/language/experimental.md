@@ -138,8 +138,8 @@ Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.cube()`.
-- L0A and L0B support `f16`, `bf16`, `f32`, `i32` and `u32`.
-  L0A also supports `i8`, `u8`, `hif8`, `f8e4m3fn` and `f8e5m2`.
+- L0A and L0B support `f16`, `bf16`, `f32`, `i32`, `u32`,
+  `i8`, `u8`, `hif8`, `f8e4m3fn`, and `f8e5m2`.
 - `src` and `dst` must share an element type.
 - Source channels come from the NC1HWC0 source shape, independently of
   the destination K window. Source C0/C1 and destination K extent and
@@ -151,7 +151,8 @@ Constraints:
 - The K transfer length is the destination logical K extent rounded up
   to a source C0. The storage must fit that length. For example,
   8 FP32 channels can be loaded into L0B storage padded to 16 columns.
-  The K start must align to C0 for L0A or 16 elements for L0B.
+  The K start must align to C0 for L0A and to the larger of C0
+  and 16 elements for L0B.
   Every K window, including the last load in a width repeat, must fit
   within the full K axis of the source channel/filter combination.
   Source channels and the K transfer length must fit in 1..65535.

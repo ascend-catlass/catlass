@@ -66,6 +66,8 @@ def Tla_CopyOp : Tla_Op<"copy", []> {
     ``pad_enable,left,right,value_bits`` after ``gmCachePolicy`` on normal GM→UB stubs.
 
     ``compact`` selects packed UB rows on the Ascend 950 RowMajor GM↔UB routes.
+    ``block_params`` carries block count, length, source gap, destination gap
+    and AIV ID for L1 to UB or BiasTable copies. Length and gaps use 32-byte units.
 
     A microscaling (MX) L1->L0A/L0B load is ``tla.copy_mx``, which carries the
     operand's e8m0 scale block. The frontend spells that as ``tla.copy`` with a
@@ -78,7 +80,8 @@ def Tla_CopyOp : Tla_Op<"copy", []> {
     OptionalAttr<Tla_AtomicModeAttr>:$atomic_mode,
     OptionalAttr<Tla_CachePolicyAttr>:$src_cache_policy,
     OptionalAttr<Tla_CachePolicyAttr>:$dst_cache_policy,
-    UnitAttr:$compact);
+    UnitAttr:$compact,
+    OptionalAttr<DenseI32ArrayAttr>:$block_params);
   let assemblyFormat = [{
     $dst `,` $src (`,` $params^)? attr-dict `:`
     qualified(type($dst)) `,` qualified(type($src)) (`,` qualified(type($params))^)?

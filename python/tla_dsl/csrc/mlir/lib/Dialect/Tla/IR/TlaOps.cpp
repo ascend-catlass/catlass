@@ -672,7 +672,7 @@ mlir::LogicalResult Img2colOp::verify()
         return emitOpError("img2col source and destination element types must match");
     ::mlir::Type elem = srcTy.getPtr().getPointee();
     int64_t elementBytes = getByteSizeOfFixedWidthScalarType(elem);
-    if (!isImg2colElementType(elem) || (toL0B && elementBytes == 1))
+    if (!isImg2colElementType(elem))
         return emitOpError("unsupported img2col element type for ") << (toL0B ? "l0b: " : "l0a: ") << elem;
 
     // Validate the packing contract before lowering narrows hardware fields.
@@ -768,9 +768,10 @@ mlir::LogicalResult Img2colOp::verify()
     if ((kExtent + dstKBlock - 1) / dstKBlock > kBlocks)
         return emitOpError("destination K storage is smaller than the K transfer length");
     int64_t kStart = dstCoord[1];
-    if (kStart < 0 || kStart > 65535 || kStart % dstKBlock != 0)
+    int64_t kAlignment = std::max(c0, dstKBlock);
+    if (kStart < 0 || kStart > 65535 || kStart % kAlignment != 0)
         return emitOpError("destination K coordinate must be static, within 0..65535 and aligned to ")
-               << dstKBlock << " elements";
+               << kAlignment << " elements";
     int64_t outerStride = dstStride[toL0B ? 1 : 3];
     int64_t elementsPerFractal = 16 * c0;
     if (outerStride != mlir::ShapedType::kDynamic &&
@@ -3468,13 +3469,26 @@ mlir::LogicalResult CopyOp::verify()
                 return emitOpError("batch-matrix copy logical extents must match");
     }
 
-    // Cube data-path copies: GM->L1, L1->L0A, L1->L0B, L0C->GM, L0C->UB, L0C->L1, L1->UB.
-    bool cubeRoute =
-        (src == AddressSpace::gm && dst == AddressSpace::l1) || (src == AddressSpace::l1 && dst == AddressSpace::l0a) ||
-        (src == AddressSpace::l1 && dst == AddressSpace::l0b) ||
-        (src == AddressSpace::l0c && dst == AddressSpace::gm) ||
-        (src == AddressSpace::l0c && dst == AddressSpace::ub) ||
-        (src == AddressSpace::l0c && dst == AddressSpace::l1) || (src == AddressSpace::l1 && dst == AddressSpace::ub);
+    const bool l1ToUb = src == AddressSpace::l1 && dst == AddressSpace::ub;
+    const bool l1ToBias = src == AddressSpace::l1 && dst == AddressSpace::biasbuf;
+    if (auto params = getBlockParamsAttr()) {
+        if ((!l1ToUb && !l1ToBias) || getParams())
+            return emitOpError("block_params requires L1 to UB or BiasTable without another copy parameter");
+        auto values = params.asArrayRef();
+        if (values.size() != 5 || values[0] < 0 || values[0] > 4095 ||
+            llvm::any_of(values.slice(1, 3), [](int32_t v) { return v < 0 || v > 65535; }) || values[4] < 0 ||
+            values[4] > 1)
+            return emitOpError("invalid block count, length, gaps or AIV ID in block_params");
+        if (l1ToBias && (values[4] || values[1] % 2))
+            return emitOpError("BiasTable copies require aiv_id=0 and an even block_len");
+    }
+
+    bool cubeRoute = (src == AddressSpace::gm && dst == AddressSpace::l1) ||
+                     (src == AddressSpace::l1 && dst == AddressSpace::l0a) ||
+                     (src == AddressSpace::l1 && dst == AddressSpace::l0b) ||
+                     (src == AddressSpace::l0c && dst == AddressSpace::gm) ||
+                     (src == AddressSpace::l0c && dst == AddressSpace::ub) ||
+                     (src == AddressSpace::l0c && dst == AddressSpace::l1) || l1ToUb || l1ToBias;
     // Vector staging copies: GM->UB, UB->GM, UB->L1.
     bool vectorRoute =
         (src == AddressSpace::gm && dst == AddressSpace::ub) || (src == AddressSpace::ub && dst == AddressSpace::gm) ||

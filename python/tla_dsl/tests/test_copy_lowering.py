@@ -118,28 +118,45 @@ def test_frontend_accepts_fp8_gm_to_ub_copy() -> None:
 
 
 @tla.kernel
-def copy_fp4_to_l0a_without_scale_kernel() -> None:
-    """A packed fp4 tile loaded into L0A with no scale block attached."""
-    l1 = tla.make_tensor(
-        tla.allocate((128, 64), tla.Float4E2M1, tla.AddressSpace.l1, 512),
-        tla.make_layout(tla.make_shape(128, 64), tla.make_stride(64, 1)),
+def copy_fp4_to_l0_without_scale_kernel(
+    dtype: tla.Constexpr,
+    src_layout: tla.Constexpr,
+    dst_space: tla.Constexpr,
+    dst_layout: tla.Constexpr,
+) -> None:
+    src_ptr = tla.allocate((128, 128), dtype, tla.AddressSpace.l1, 512)
+    dst_ptr = tla.allocate((128, 128), dtype, dst_space, 512)
+    ref = tla.make_tensor(
+        src_ptr, tla.make_layout(tla.make_shape(128, 128), tla.make_stride(128, 1))
     )
-    l0a = tla.make_tensor_like(
-        tla.allocate((128, 64), tla.Float4E2M1, tla.AddressSpace.l0a, 512),
-        l1,
-        tla.arch.zN,
-    )
+    source = tla.make_tensor_like(src_ptr, ref, src_layout)
+    destination = tla.make_tensor_like(dst_ptr, ref, dst_layout)
     with tla.cube():
-        tla.copy(l0a, l1)
+        tla.copy(destination, source)
 
 
-def test_frontend_rejects_unscaled_fp4_l1_to_l0a_copy() -> None:
-    """fp4 is microscaling-only: the L1->L0A load has to carry a scale."""
-    with pytest.raises(
-        runtime_mod.TlaCoreAPIError,
-        match=r"packed fp4 to l0a/l0b must carry scale",
-    ):
-        copy_fp4_to_l0a_without_scale_kernel.dump_mlir()
+@pytest.mark.parametrize(
+    "dtype,suffix",
+    [(tla.Float4E2M1, "float4_e2m1x2_t"), (tla.Float4E1M2, "float4_e1m2x2_t")],
+)
+@pytest.mark.parametrize("src_layout", [tla.arch.zN, tla.arch.nZ])
+@pytest.mark.parametrize(
+    "dst_space,dst_layout",
+    [(tla.AddressSpace.l0a, tla.arch.zN), (tla.AddressSpace.l0b, tla.arch.nZ)],
+)
+def test_unscaled_fp4_l1_to_l0_copy(
+    compiler_tlair, dtype, suffix, src_layout, dst_space, dst_layout
+) -> None:
+    ir = compiler_tlair(
+        copy_fp4_to_l0_without_scale_kernel,
+        type_args=(dtype, src_layout, dst_space, dst_layout),
+    )
+    result = subprocess.run(
+        [str(_require_hivm_tla_compile()), "-", "-o", "-"],
+        input=ir, text=True, capture_output=True, check=True,
+    )
+    expected = f"copy_l1_{src_layout}_to_{dst_space.name}_{dst_layout}_{suffix}"
+    assert expected in result.stdout
 
 
 def test_frontend_copy_gm_to_l1_lowers_to_runtime_call(tmp_path) -> None:

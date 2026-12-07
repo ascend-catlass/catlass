@@ -79,8 +79,7 @@ def test_c1v2_still_accepts_l0c_to_ub() -> None:
     assert "tla.copy" in mlir
 
 
-def test_c1v2_l1_to_ub_keeps_the_generic_unsupported_route_diagnostic() -> None:
-    """Only C1V1 closes L1->UB; C1V2 keeps the pre-existing route diagnostic."""
+def test_c1v2_rejects_non_vector_layout_l1_to_ub() -> None:
     with pytest.raises(
         TlaCoreAPIError, match="copy: unsupported copy route"
     ) as excinfo:
