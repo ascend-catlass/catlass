@@ -1046,6 +1046,16 @@ mlir::LogicalResult ArchLanemaskOp::verify()
     return mlir::success();
 }
 
+mlir::LogicalResult SimtFastDivOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
+mlir::LogicalResult SimtFastModOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
 mlir::LogicalResult ArchWarpReduceOp::verify()
 {
     if (failed(requireSimtVecFunc(getOperation())))

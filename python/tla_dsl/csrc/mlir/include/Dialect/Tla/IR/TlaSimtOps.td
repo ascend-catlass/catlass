@@ -156,6 +156,58 @@ def Tla_SimtAbsOp   : Tla_SimtUnaryOp<"simt_abs",   "Per-thread scalar absolute 
 def Tla_SimtLogOp   : Tla_SimtUnaryOp<"simt_log",   "Per-thread scalar natural logarithm",
     "``llvm.intr.log``">;
 
+// Per-thread fast unsigned division / remainder. These are consumed by the
+// reflected FastDivDivisor operators when they are used inside a
+// ``tla.vec.func`` with ``mode = "simt"``: the (magic, shift) pair was
+// precomputed outside the region on the scalar unit and is captured here, and
+// the per-thread multiply-high is the SIMT ``__umulhi`` / ``__umul64hi``.
+def Tla_SimtFastDivOp : Tla_Op<"simt_fast_div",
+    [Pure, AllTypesMatch<["dividend", "magic", "shift", "result"]>]> {
+  let summary = "Per-thread fast unsigned division";
+  let description = [{
+    Divide a per-thread unsigned ``dividend`` by a fixed divisor using a
+    ``(magic, shift)`` pair taken from ``tla.scalar_fast_div_divisor``:
+
+    ``quotient = (dividend + umulhi(dividend, magic)) >> shift``
+
+    The multiplier is the SIMT ``__umulhi`` / ``__umul64hi``. ``dividend``,
+    ``magic``, ``shift`` and the result share one width (``i32`` or ``i64``).
+    ``tla-vector-region-simt`` lowers this to the ``_mlir_ciface_tla_simt_fast_div_*``
+    bitcode helper.
+  }];
+  let arguments = (ins AnyTypeOf<[I32, I64]>:$dividend,
+                       AnyTypeOf<[I32, I64]>:$magic,
+                       AnyTypeOf<[I32, I64]>:$shift);
+  let results = (outs AnyTypeOf<[I32, I64]>:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = [{
+    $dividend `,` $magic `,` $shift attr-dict `:` type($result)
+  }];
+}
+
+def Tla_SimtFastModOp : Tla_Op<"simt_fast_mod",
+    [Pure, AllTypesMatch<["dividend", "divisor", "magic", "shift", "result"]>]> {
+  let summary = "Per-thread fast unsigned remainder";
+  let description = [{
+    Remainder of a per-thread unsigned ``dividend`` by a fixed ``divisor``. The
+    quotient is ``(dividend + umulhi(dividend, magic)) >> shift`` and the
+    remainder is ``dividend - quotient * divisor``.
+
+    The multiplier is the SIMT ``__umulhi`` / ``__umul64hi``. All operands and
+    the result share one width (``i32`` or ``i64``). ``tla-vector-region-simt``
+    lowers this to the ``_mlir_ciface_tla_simt_fast_mod_*`` bitcode helper.
+  }];
+  let arguments = (ins AnyTypeOf<[I32, I64]>:$dividend,
+                       AnyTypeOf<[I32, I64]>:$divisor,
+                       AnyTypeOf<[I32, I64]>:$magic,
+                       AnyTypeOf<[I32, I64]>:$shift);
+  let results = (outs AnyTypeOf<[I32, I64]>:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = [{
+    $dividend `,` $divisor `,` $magic `,` $shift attr-dict `:` type($result)
+  }];
+}
+
 def Tla_SimtLoadOp : Tla_Op<"simt_load", [MemoryEffects<[MemRead]>]> {
   let summary = "Per-thread tensor element read";
   let description = [{

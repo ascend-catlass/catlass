@@ -32,29 +32,29 @@
 
 namespace {
 
-constexpr int64_t kBit32Len = 32;
-constexpr int64_t kBit64Len = 64;
-constexpr uint64_t kUint64Max = 0xFFFFFFFFFFFFFFFFull;
-constexpr uint64_t kUint64HighestBitMask = 0x8000000000000000ull;
-constexpr uint64_t kFullMaskB32 = 0xFFFFFFFFull;
+constexpr int64_t B32_BIT_LEN = 32;
+constexpr int64_t B64_BIT_LEN = 64;
+constexpr uint64_t U64_MAX = 0xFFFFFFFFFFFFFFFFull;
+constexpr uint64_t U64_HIGH_BIT_MASK = 0x8000000000000000ull;
+constexpr uint64_t B32_FULL_MASK = 0xFFFFFFFFull;
 
 // --- magic/shift precomputation -------------------------------------------
 
 // Software long division on the unsigned 64-bit domain: floor(dividend /
 // divisor) + 1. Used only by the uint64_t magic branch; for a positive divisor
 // the two's-complement subtraction below cannot wrap.
-__aicore__ inline uint64_t GetUintDivMagic(uint64_t dividend, uint64_t divisor)
+__aicore__ inline uint64_t GetUintDivMagicU64(uint64_t dividend, uint64_t divisor)
 {
     uint64_t quotient = 0;
     uint64_t remainder = dividend;
     uint64_t borrow = 0;
 
-    for (int i = 0; i < kBit64Len; ++i) {
+    for (int i = 0; i < B64_BIT_LEN; ++i) {
         quotient <<= 1;
-        borrow = (remainder & kUint64HighestBitMask) > 0 ? 1 : 0;
+        borrow = (remainder & U64_HIGH_BIT_MASK) > 0 ? 1 : 0;
         remainder <<= 1;
         if (borrow == 1) {
-            remainder = kUint64Max - divisor + 1 + remainder;
+            remainder = U64_MAX - divisor + 1 + remainder;
             quotient |= 1;
         } else if (remainder >= divisor) {
             remainder -= divisor;
@@ -72,7 +72,7 @@ __aicore__ inline T ComputeFastDivShift(T divisor)
     static_assert(
         std::is_same<T, uint32_t>::value || std::is_same<T, uint64_t>::value,
         "Input type T only supports uint32_t, uint64_t.");
-    const int64_t pos = kBit64Len - clz(static_cast<uint64_t>(divisor));
+    const int64_t pos = B64_BIT_LEN - clz(static_cast<uint64_t>(divisor));
     const int64_t cnt1 = bcnt1(static_cast<uint64_t>(divisor));
     return static_cast<T>(cnt1 == 1 ? pos - 1 : pos);
 }
@@ -96,29 +96,21 @@ __aicore__ inline T ComputeFastDivMagic(T divisor, T shift)
         return 0;
     }
     if constexpr (std::is_same<T, uint32_t>::value) {
-        if (shift >= kBit32Len) {
+        if (shift >= B32_BIT_LEN) {
             return 0;
         }
         // The divisor is required to be <= INT32_MAX, which keeps the signed
         // 64-bit intermediate below from overflowing even though the closed
         // form multiplies by 2^32.
         return static_cast<T>(
-            (static_cast<uint64_t>(1) << kBit32Len) * ((static_cast<uint64_t>(1) << shift) - divisor) / divisor + 1);
+            (static_cast<uint64_t>(1) << B32_BIT_LEN) * ((static_cast<uint64_t>(1) << shift) - divisor) / divisor + 1);
     } else {
-        if (shift >= kBit64Len) {
+        if (shift >= B64_BIT_LEN) {
             return 0;
         }
         uint64_t dividend = (static_cast<uint64_t>(1) << shift) - divisor;
-        return static_cast<T>(GetUintDivMagic(dividend, divisor));
+        return static_cast<T>(GetUintDivMagicU64(dividend, divisor));
     }
-}
-
-// Reference shape of the asc-devkit helper: both results in one pass.
-template <typename T>
-__aicore__ inline void GetUintDivMagicAndShiftImpl(T& magic, T& shift, T divisor)
-{
-    shift = ComputeFastDivShift<T>(divisor);
-    magic = ComputeFastDivMagic<T>(divisor, shift);
 }
 
 // --- SIMD // and % consumers ----------------------------------------------
@@ -132,30 +124,30 @@ __aicore__ inline T UMulHi(T dividend, T magic)
         "Input type T only supports uint32_t, uint64_t.");
 
     if constexpr (std::is_same<T, uint32_t>::value) {
-        return static_cast<T>((static_cast<uint64_t>(dividend) * static_cast<uint64_t>(magic)) >> kBit32Len);
+        return static_cast<T>((static_cast<uint64_t>(dividend) * static_cast<uint64_t>(magic)) >> B32_BIT_LEN);
     } else {
-        uint64_t dividendHigh = dividend >> kBit32Len;
-        uint64_t dividendLow = dividend & kFullMaskB32;
-        uint64_t magicHigh = magic >> kBit32Len;
-        uint64_t magicLow = magic & kFullMaskB32;
+        uint64_t dividendHigh = dividend >> B32_BIT_LEN;
+        uint64_t dividendLow = dividend & B32_FULL_MASK;
+        uint64_t magicHigh = magic >> B32_BIT_LEN;
+        uint64_t magicLow = magic & B32_FULL_MASK;
 
         uint64_t dividendLowMagicLow = dividendLow * magicLow;
-        uint64_t dividendLowMagicLowHigh = dividendLowMagicLow >> kBit32Len;
+        uint64_t dividendLowMagicLowHigh = dividendLowMagicLow >> B32_BIT_LEN;
 
         uint64_t dividendHighMagicLow = dividendHigh * magicLow;
-        uint64_t dividendHighMagicLowHigh = dividendHighMagicLow >> kBit32Len;
-        uint64_t dividendHighMagicLowLow = dividendHighMagicLow & kFullMaskB32;
+        uint64_t dividendHighMagicLowHigh = dividendHighMagicLow >> B32_BIT_LEN;
+        uint64_t dividendHighMagicLowLow = dividendHighMagicLow & B32_FULL_MASK;
 
         uint64_t dividendLowMagicHigh = dividendLow * magicHigh;
-        uint64_t dividendLowMagicHighHigh = dividendLowMagicHigh >> kBit32Len;
-        uint64_t dividendLowMagicHighLow = dividendLowMagicHigh & kFullMaskB32;
+        uint64_t dividendLowMagicHighHigh = dividendLowMagicHigh >> B32_BIT_LEN;
+        uint64_t dividendLowMagicHighLow = dividendLowMagicHigh & B32_FULL_MASK;
 
         uint64_t dividendHighMagicHigh = dividendHigh * magicHigh;
 
         uint64_t bitFrom32To63 = dividendLowMagicLowHigh + dividendHighMagicLowLow + dividendLowMagicHighLow;
 
         return dividendHighMagicHigh + dividendHighMagicLowHigh + dividendLowMagicHighHigh +
-               (bitFrom32To63 >> kBit32Len);
+               (bitFrom32To63 >> B32_BIT_LEN);
     }
 }
 
@@ -166,11 +158,11 @@ template <typename T>
 __aicore__ inline T FastDivImpl(T dividend, T magic, T shift)
 {
     if constexpr (std::is_same<T, uint32_t>::value) {
-        if (shift >= kBit32Len) {
+        if (shift >= B32_BIT_LEN) {
             return 0;
         }
     } else {
-        if (shift >= kBit64Len) {
+        if (shift >= B64_BIT_LEN) {
             return 0;
         }
     }

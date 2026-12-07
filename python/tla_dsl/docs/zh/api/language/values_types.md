@@ -313,6 +313,8 @@ zero = tla.ceil_div(129, 0)
 
 当除数位于 `[1, INT32_MAX]`（`i32`）或 `[1, INT64_MAX]`（`i64`），且被除数不超过 `INT32_MAX` / `INT64_MAX` 时，预计算结果精确。除数必须非零且非负（即大于 0），`shift` 小于操作数位宽。运行期值不会做动态校验，须由调用方保证这些约束。`magic` 是同宽的无符号位模式，可能超过 `INT_MAX`；`shift` 是预计算得到的移位量。
 
+应在 `tla.vec.func` 之外创建该对象。其 `x // fd` / `x % fd` 运算符随后也可在 `tla.vec.func(mode="simt")` 内使用，此时走 per-thread 的 `__umulhi` / `__umul64hi` 路径。
+
 函数原型：
 
 ```python
@@ -326,7 +328,8 @@ tla.fast_div_get_divisor(divisor: Any) -> FastDivDivisor
 约束说明：
 
 - 必须在 `@tla.kernel` 装饰的 kernel 函数内调用。
-- 必须位于 `tla.cube()` 或 `tla.vector()` 区域，且在 `tla.vec.func` 之外。
+- 必须位于 `tla.cube()` 或 `tla.vector()` 区域，且在 `tla.vec.func` 之外（预计算本身是标量单元代码）。
+- 反射运算符 `x // fd` / `x % fd` 额外支持放在 `tla.vec.func(mode="simt")` 内。
 - 除数必须非零、非负，且不超过 `INT32_MAX`（32 位变体）或 `INT64_MAX`（64 位变体）；大于 `INT32_MAX` 的 Python `int` 会选择 64 位变体。运行期值不做校验。
 - `shift` 小于操作数位宽（32 或 64 位）。
 - 后续 `x // fd` / `x % fd` 的被除数同样不得超过 `INT32_MAX` / `INT64_MAX`（运行期值由调用方保证）。

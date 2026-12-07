@@ -1039,6 +1039,12 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "fast-divmod-simd",
         [["end_to_end/fast_divmod_simd.py", *dev]],
     )
+    # Continuing work: the same operators inside tla.vec.func(mode="simt") use
+    # the per-thread __umulhi / __umul64hi path.
+    yield (
+        "fast-divmod-simt",
+        [["end_to_end/fast_divmod_simt.py", *dev]],
+    )
 
     # --- multi_core_splitk_matmul and tail_multi_core_splitk_matmul ---
     for script in ("multi_core_splitk_matmul.py", "tail_multi_core_splitk_matmul.py"):

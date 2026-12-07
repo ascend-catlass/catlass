@@ -16563,82 +16563,128 @@ def _wrap_bare_uint_ssa(value: mlir_ir.Value, width: int, *, what: str, loc: mli
     return target(_as_unsigned_view(signless_src, width, loc=loc))
 
 
+def _fast_div_uint_operand(
+    value: Any,
+    *,
+    target_width: int,
+    op_name: str,
+    what: str,
+    is_divisor: bool,
+    loc: mlir_ir.Location | None,
+) -> Numeric:
+    """Coerce a fast-division operand to ``UInt32`` / ``UInt64`` of ``target_width``.
+
+    A runtime value is read as an unsigned bit pattern: a same-width unsigned
+    view is zero-extended to the target, never sign-extended. A divisor must be
+    non-zero (host value); a dividend may be 0. Host values are bounded by the
+    target width's ``INT*_MAX``.
+    """
+    target = UInt32 if target_width == 32 else UInt64
+    limit = _FAST_DIV_INT32_MAX if target_width == 32 else _FAST_DIV_INT64_MAX
+
+    def _check_host(v: int) -> None:
+        # Static range check for a host-known value (Python int / host Numeric).
+        # A runtime SSA value cannot be checked here; its domain is the caller's
+        # contract.
+        if is_divisor:
+            if v <= 0:
+                _op_error(op_name, f"{what} must be positive, got {v}")
+        elif v < 0:
+            _op_error(op_name, f"{what} must be non-negative, got {v}")
+        if v > limit:
+            _op_error(op_name, f"{what} must be at most {limit}, got {v}")
+
+    if isinstance(value, bool) or isinstance(value, Bool):
+        _op_error(op_name, f"{what} must be an integer, not bool")
+    resolved = _resolve_bound_value(value)
+
+    if isinstance(resolved, Numeric):
+        if not type(resolved).is_integer:
+            _op_error(op_name, f"{what} must be an integer, got {type(resolved).__name__}")
+        if isinstance(resolved, Bool):
+            _op_error(op_name, f"{what} must be an integer, not Bool")
+        if type(resolved).width > target_width:
+            _op_error(
+                op_name,
+                f"{what} is {type(resolved).width}-bit, wider than the {target_width}-bit target",
+            )
+        host = resolved.value
+        if isinstance(host, float):
+            if not host.is_integer():
+                _op_error(op_name, f"{what} must be an integer, got {host!r}")
+            host = int(host)
+        if isinstance(host, int) and not isinstance(host, bool):
+            _check_host(host)
+            return target(host)
+        if isinstance(resolved, target):
+            return resolved
+        # Narrow unsigned first: a same-width signless/unsigned bit pattern,
+        # then zero-extend to the target (never `arith.extsi`).
+        return _wrap_bare_uint_ssa(resolved.ir_value(loc=loc), target_width, what=what, loc=loc)
+
+    if isinstance(resolved, int) and not isinstance(resolved, bool):
+        _check_host(resolved)
+        return target(resolved)
+
+    if isinstance(resolved, mlir_ir.Value):
+        value_width = _bare_int_ssa_width(resolved, op_name=op_name, what=what)
+        if value_width > target_width:
+            _op_error(
+                op_name,
+                f"{what} is {value_width}-bit, wider than the {target_width}-bit target",
+            )
+        return _wrap_bare_uint_ssa(resolved, target_width, what=what, loc=loc)
+
+    _op_error(
+        op_name,
+        f"{what} must be a UInt32/UInt64 scalar or a Python int, got {_type_name(value)}",
+    )
+
+
 def _fast_div_divisor_numeric(divisor: Any, *, loc: mlir_ir.Location | None) -> Numeric:
     """Coerce a fast-division divisor to ``UInt32`` or ``UInt64``.
 
-    A ``Numeric`` (host literal or runtime proxy) is converted by its bit width;
-    a Python ``int`` is converted by its value range. The 32-bit variant only
-    accepts divisors up to ``INT32_MAX`` and the 64-bit one up to ``INT64_MAX``,
-    which is the domain its closed form / long division is defined on. The
-    divisor must be positive.
+    The 32/64-bit variant is selected from the operand's width (or a Python
+    int's value range); the operand itself is then read as an unsigned bit
+    pattern and zero-extended to that width. The divisor must be positive.
     """
     if isinstance(divisor, bool) or isinstance(divisor, Bool):
         _op_error("fast_div_get_divisor", "divisor must be an integer, not bool")
     resolved = _resolve_bound_value(divisor)
-
     if isinstance(resolved, Numeric):
         if not type(resolved).is_integer:
             _op_error(
                 "fast_div_get_divisor",
                 f"divisor must be an integer, got {type(resolved).__name__}",
             )
-        if isinstance(resolved, Bool):
-            _op_error("fast_div_get_divisor", "divisor must be an integer, not Bool")
         width = type(resolved).width
-        if width <= 32:
-            target, limit = UInt32, _FAST_DIV_INT32_MAX
-        elif width <= 64:
-            target, limit = UInt64, _FAST_DIV_INT64_MAX
-        else:
-            _op_error(
-                "fast_div_get_divisor",
-                f"divisor width {width} is wider than 64 bits",
-            )
-        host = resolved.value
-        if isinstance(host, int) and not isinstance(host, bool):
-            if not 1 <= host <= limit:
-                _op_error(
-                    "fast_div_get_divisor",
-                    f"divisor must be in [1, {limit}] for {target.__name__}, got {host}",
-                )
-            return target(host)
-        if isinstance(resolved, target):
-            # Already the requested unsigned width (runtime value / proxy).
-            return resolved
-        # Another integer width or signedness: keep the width, view it as
-        # unsigned. ``arith.bitcast`` rejects an unsigned result, so use the
-        # placeholder cast that the backend resolves to a no-op.
-        signless = _as_signless_int_ssa(
-            resolved.ir_value(loc=loc),
-            target.width,
-            what="fast_div_get_divisor divisor",
-            loc=loc,
-        )
-        return target(_as_unsigned_view(signless, target.width, loc=loc))
-
-    if isinstance(resolved, int) and not isinstance(resolved, bool):
+    elif isinstance(resolved, int) and not isinstance(resolved, bool):
         if not 1 <= resolved <= _FAST_DIV_INT64_MAX:
             _op_error(
                 "fast_div_get_divisor",
                 f"divisor must be in [1, {_FAST_DIV_INT64_MAX}], got {resolved}",
             )
-        if resolved <= _FAST_DIV_INT32_MAX:
-            return UInt32(resolved)
-        return UInt64(resolved)
-
-    if isinstance(resolved, mlir_ir.Value):
-        value_width = _bare_int_ssa_width(resolved, op_name="fast_div_get_divisor", what="divisor")
-        if value_width > 64:
-            _op_error(
-                "fast_div_get_divisor",
-                f"divisor width {value_width} is wider than 64 bits",
-            )
-        target_width = 32 if value_width <= 32 else 64
-        return _wrap_bare_uint_ssa(resolved, target_width, what="fast_div_get_divisor divisor", loc=loc)
-
-    _op_error(
-        "fast_div_get_divisor",
-        f"divisor must be a UInt32/UInt64 scalar or a Python int, got {_type_name(divisor)}",
+        width = 32 if resolved <= _FAST_DIV_INT32_MAX else 64
+    elif isinstance(resolved, mlir_ir.Value):
+        width = _bare_int_ssa_width(resolved, op_name="fast_div_get_divisor", what="divisor")
+    else:
+        _op_error(
+            "fast_div_get_divisor",
+            f"divisor must be a UInt32/UInt64 scalar or a Python int, got {_type_name(divisor)}",
+        )
+    if width > 64:
+        _op_error(
+            "fast_div_get_divisor",
+            f"divisor width {width} is wider than 64 bits",
+        )
+    target_width = 32 if width <= 32 else 64
+    return _fast_div_uint_operand(
+        divisor,
+        target_width=target_width,
+        op_name="fast_div_get_divisor",
+        what="divisor",
+        is_divisor=True,
+        loc=loc,
     )
 
 
@@ -16686,62 +16732,19 @@ def _emit_fast_div_divisor(divisor: Numeric, *, loc: mlir_ir.Location | None) ->
 def _fast_div_dividend_numeric(value: Any, width: int, *, loc: mlir_ir.Location | None) -> Numeric:
     """Coerce a fast-division dividend to ``UInt32`` / ``UInt64``.
 
-    The dividend is forced to the divisor's width: a narrower integer widens, a
-    wider one is rejected. The asc-devkit algorithm is only exact while the
-    dividend is at most ``INT32_MAX`` (32-bit) / ``INT64_MAX`` (64-bit), which
-    also keeps ``dividend + mulhi`` from wrapping.
+    The dividend is forced to the divisor's width: a narrower integer widens
+    (zero-extended from its own unsigned bit pattern), a wider one is rejected.
+    The asc-devkit algorithm is only exact while the dividend is at most
+    ``INT32_MAX`` (32-bit) / ``INT64_MAX`` (64-bit), which also keeps
+    ``dividend + mulhi`` from wrapping.
     """
-    target = UInt32 if width == 32 else UInt64
-    limit = _FAST_DIV_INT32_MAX if width == 32 else _FAST_DIV_INT64_MAX
-    if isinstance(value, bool) or isinstance(value, Bool):
-        _op_error(_FAST_DIVMOD_OP, "dividend must be an integer, not bool")
-    resolved = _resolve_bound_value(value)
-
-    if isinstance(resolved, Numeric):
-        if not type(resolved).is_integer:
-            _op_error(
-                _FAST_DIVMOD_OP,
-                f"dividend must be an integer, got {type(resolved).__name__}",
-            )
-        if isinstance(resolved, Bool):
-            _op_error(_FAST_DIVMOD_OP, "dividend must be an integer, not Bool")
-        if type(resolved).width > width:
-            _op_error(
-                _FAST_DIVMOD_OP,
-                f"dividend is {type(resolved).width}-bit, wider than the {width}-bit divisor",
-            )
-        host = resolved.value
-        if isinstance(host, int) and not isinstance(host, bool):
-            if not 0 <= host <= limit:
-                _op_error(_FAST_DIVMOD_OP, f"dividend must be in [0, {limit}], got {host}")
-            return target(host)
-        if isinstance(resolved, target):
-            return resolved
-        signless = _as_signless_int_ssa(
-            resolved.ir_value(loc=loc),
-            width,
-            what="fast_divmod dividend",
-            loc=loc,
-        )
-        return target(_as_unsigned_view(signless, width, loc=loc))
-
-    if isinstance(resolved, int) and not isinstance(resolved, bool):
-        if not 0 <= resolved <= limit:
-            _op_error(_FAST_DIVMOD_OP, f"dividend must be in [0, {limit}], got {resolved}")
-        return target(resolved)
-
-    if isinstance(resolved, mlir_ir.Value):
-        value_width = _bare_int_ssa_width(resolved, op_name=_FAST_DIVMOD_OP, what="dividend")
-        if value_width > width:
-            _op_error(
-                _FAST_DIVMOD_OP,
-                f"dividend is {value_width}-bit, wider than the {width}-bit divisor",
-            )
-        return _wrap_bare_uint_ssa(resolved, width, what="fast_divmod dividend", loc=loc)
-
-    _op_error(
-        _FAST_DIVMOD_OP,
-        f"dividend must be a UInt32/UInt64 scalar or a Python int, got {_type_name(value)}",
+    return _fast_div_uint_operand(
+        value,
+        target_width=width,
+        op_name=_FAST_DIVMOD_OP,
+        what="dividend",
+        is_divisor=False,
+        loc=loc,
     )
 
 
@@ -16752,9 +16755,12 @@ class FastDivDivisor:
     dividend before the shift: ``(x + mulhi_w(x, magic)) >> shift``. Dropping
     the add would need a different magic.
 
-    Construct it inside a ``tla.cube()`` or ``tla.vector()`` region (it runs on
-    the scalar unit). ``divisor_mlir`` keeps the coerced `UInt32` / `UInt64`
-    divisor; ``magic`` and ``shift`` are same-width `UInt32` / `UInt64` values.
+    Construct it outside ``tla.vec.func`` (the precompute runs on the scalar
+    unit). ``divisor_mlir`` keeps the coerced `UInt32` / `UInt64` divisor;
+    ``magic`` and ``shift`` are same-width `UInt32` / `UInt64` values. Its
+    reflected operators ``x // fd`` / ``x % fd`` work both outside
+    ``tla.vec.func`` (scalar-unit bitcode) and inside
+    ``tla.vec.func(mode="simt")`` (per-thread ``__umulhi`` / ``__umul64hi``).
     """
 
     def __init__(self, divisor: Any, *, loc: mlir_ir.Location | None = None) -> None:
@@ -16784,48 +16790,70 @@ class FastDivDivisor:
 
     @dsl_user_op
     def __rfloordiv__(self, dividend: Any, *, loc: mlir_ir.Location | None = None) -> Numeric:
-        """Fast ``dividend // divisor`` using this pair (SIMD: ``x // fd``).
+        """Fast ``dividend // divisor`` using this pair (``x // fd``).
 
-        The dividend must fit the divisor's width and be at most ``INT32_MAX``
-        (32-bit) / ``INT64_MAX`` (64-bit), the domain the asc-devkit magic is
-        exact on. Returns a `UInt32` / `UInt64` quotient.
+        Selects the implementation from the enclosing region: outside
+        ``tla.vec.func`` it uses the scalar-unit bitcode; inside
+        ``tla.vec.func(mode="simt")`` it emits the per-thread
+        ``tla.simt_fast_div`` that uses ``__umulhi`` / ``__umul64hi``. The
+        dividend must fit the divisor's width and be at most ``INT32_MAX``
+        (32-bit) / ``INT64_MAX`` (64-bit). Returns a `UInt32` / `UInt64`
+        quotient.
         """
         _require_frontend_state(_FAST_DIVMOD_OP)
-        _require_core_region(_FAST_DIVMOD_OP)
+        simt = _runtime._in_simt_vec_func()
+        if not simt:
+            _require_core_region(_FAST_DIVMOD_OP)
         width = type(self.divisor_mlir).width
         target = UInt32 if width == 32 else UInt64
         value = _fast_div_dividend_numeric(dividend, width, loc=loc)
         int_type = mlir_ir.IntegerType.get_signless(width)
-        quotient = _tla_ops_gen.scalar_simd_fast_div(
-            int_type,
-            _numeric_to_signless_int(value, width, what="fast_divmod dividend", loc=loc),
-            self._magic_ssa,
-            self._shift_ssa,
-            loc=loc,
-        )
+        dividend_ssa = _numeric_to_signless_int(value, width, what="fast_divmod dividend", loc=loc)
+        if simt:
+            quotient = _tla_ops_gen.simt_fast_div(int_type, dividend_ssa, self._magic_ssa, self._shift_ssa, loc=loc)
+        else:
+            quotient = _tla_ops_gen.scalar_simd_fast_div(
+                int_type, dividend_ssa, self._magic_ssa, self._shift_ssa, loc=loc
+            )
         return target(_as_unsigned_view(quotient, width, loc=loc))
 
     @dsl_user_op
     def __rmod__(self, dividend: Any, *, loc: mlir_ir.Location | None = None) -> Numeric:
-        """Fast ``dividend % divisor`` using this pair (SIMD: ``x % fd``).
+        """Fast ``dividend % divisor`` using this pair (``x % fd``).
 
-        Same dividend/divisor domain as ``__rfloordiv__``. Returns a `UInt32` /
-        `UInt64` remainder, computed as ``dividend - quotient * divisor``.
+        Same mode dispatch and dividend domain as ``__rfloordiv__``: outside
+        ``tla.vec.func`` it uses the scalar-unit bitcode, inside
+        ``tla.vec.func(mode="simt")`` the per-thread ``tla.simt_fast_mod``.
+        Returns a `UInt32` / `UInt64` remainder.
         """
         _require_frontend_state(_FAST_DIVMOD_OP)
-        _require_core_region(_FAST_DIVMOD_OP)
+        simt = _runtime._in_simt_vec_func()
+        if not simt:
+            _require_core_region(_FAST_DIVMOD_OP)
         width = type(self.divisor_mlir).width
         target = UInt32 if width == 32 else UInt64
         value = _fast_div_dividend_numeric(dividend, width, loc=loc)
         int_type = mlir_ir.IntegerType.get_signless(width)
-        remainder = _tla_ops_gen.scalar_simd_fast_mod(
-            int_type,
-            _numeric_to_signless_int(value, width, what="fast_divmod dividend", loc=loc),
-            _numeric_to_signless_int(self.divisor_mlir, width, what="fast_divmod divisor", loc=loc),
-            self._magic_ssa,
-            self._shift_ssa,
-            loc=loc,
-        )
+        dividend_ssa = _numeric_to_signless_int(value, width, what="fast_divmod dividend", loc=loc)
+        divisor_ssa = _numeric_to_signless_int(self.divisor_mlir, width, what="fast_divmod divisor", loc=loc)
+        if simt:
+            remainder = _tla_ops_gen.simt_fast_mod(
+                int_type,
+                dividend_ssa,
+                divisor_ssa,
+                self._magic_ssa,
+                self._shift_ssa,
+                loc=loc,
+            )
+        else:
+            remainder = _tla_ops_gen.scalar_simd_fast_mod(
+                int_type,
+                dividend_ssa,
+                divisor_ssa,
+                self._magic_ssa,
+                self._shift_ssa,
+                loc=loc,
+            )
         return target(_as_unsigned_view(remainder, width, loc=loc))
 
 
@@ -16849,6 +16877,10 @@ def fast_div_get_divisor(divisor: Any, *, loc: mlir_ir.Location | None = None) -
         unsigned bit pattern of the same width and may exceed `INT_MAX`;
         `shift` is the precomputed shift amount.
 
+        Create the object outside `tla.vec.func`. Its `x // fd` / `x % fd`
+        operators then also work inside a `tla.vec.func(mode="simt")`, where the
+        per-thread path uses `__umulhi` / `__umul64hi`.
+
     Parameters:
         - `divisor`: a `UInt32` / `UInt64` scalar, a bare integer SSA, a runtime
           kernel scalar argument, or a Python `int`. A `Numeric` or SSA is
@@ -16858,7 +16890,9 @@ def fast_div_get_divisor(divisor: Any, *, loc: mlir_ir.Location | None = None) -
     Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be placed in a `tla.cube()` or `tla.vector()` region, outside
-          `tla.vec.func`.
+          `tla.vec.func` (the precompute itself is scalar-unit code).
+        - The reflected `x // fd` / `x % fd` operators additionally accept a
+          `tla.vec.func(mode="simt")` placement.
         - The divisor must be non-zero, non-negative, and no larger than
           `INT32_MAX` (32-bit variant) or `INT64_MAX` (64-bit variant); a
           Python `int` above `INT32_MAX` selects the 64-bit variant. Runtime
@@ -17110,6 +17144,8 @@ _require_generated("scalar_bit_op")
 _require_generated("scalar_fast_div_divisor")
 _require_generated("scalar_simd_fast_div")
 _require_generated("scalar_simd_fast_mod")
+_require_generated("simt_fast_div")
+_require_generated("simt_fast_mod")
 _require_generated("simt_add")
 _require_generated("simt_sub")
 _require_generated("simt_mul")

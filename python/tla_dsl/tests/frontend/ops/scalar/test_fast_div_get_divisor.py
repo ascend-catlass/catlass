@@ -300,3 +300,77 @@ def test_runtime_divisor_emits_no_guard() -> None:
     assert "tla.scalar_fast_div_divisor" in mlir
     assert "tla.trap" not in mlir
     assert "scf.if" not in mlir
+
+
+@tla.kernel
+def _signless_narrow_divisor_kernel(out: tla.Tensor, d: tla.Int16) -> None:
+    with tla.vector():
+        fd = tla.fast_div_get_divisor(d)
+        out[0] = fd.magic
+
+
+def test_signless_narrow_divisor_zero_extends() -> None:
+    out = make_fake_tensor(tla.UInt32, (4,), (1,))
+    mlir = _signless_narrow_divisor_kernel.dump_mlir(type_args=(out, tla.Int16(0)))
+    assert "tla.scalar_fast_div_divisor" in mlir
+    assert "arith.extui" in mlir
+    assert "arith.extsi" not in mlir
+
+
+# --- host Numeric (not Python int) operands go through the Numeric branch ---
+
+
+@tla.kernel
+def _host_numeric_divisor_kernel(out: tla.Tensor) -> None:
+    with tla.vector():
+        fd = tla.fast_div_get_divisor(tla.UInt32(7))
+        out[0] = fd.magic
+
+
+def test_accepts_host_numeric_divisor() -> None:
+    out = make_fake_tensor(tla.UInt32, (4,), (1,))
+    mlir = _host_numeric_divisor_kernel.dump_mlir(type_args=(out,))
+    assert "tla.scalar_fast_div_divisor" in mlir
+    assert "7 : i32" in mlir
+
+
+@tla.kernel
+def _negative_host_numeric_divisor_kernel(out: tla.Tensor) -> None:
+    with tla.vector():
+        fd = tla.fast_div_get_divisor(tla.Int32(-1))
+        out[0] = fd.magic
+
+
+def test_rejects_negative_host_numeric_divisor() -> None:
+    out = make_fake_tensor(tla.UInt32, (4,), (1,))
+    with pytest.raises(tla.TlaCoreAPIError, match="divisor"):
+        _negative_host_numeric_divisor_kernel.dump_mlir(type_args=(out,))
+
+
+# --- float hosts on an integer Numeric must still be range-checked ---
+
+
+@tla.kernel
+def _negative_float_divisor_kernel(out: tla.Tensor) -> None:
+    with tla.vector():
+        fd = tla.fast_div_get_divisor(tla.Int16(-1.0))
+        out[0] = fd.magic
+
+
+def test_rejects_negative_float_host_divisor() -> None:
+    out = make_fake_tensor(tla.UInt32, (4,), (1,))
+    with pytest.raises(tla.TlaCoreAPIError, match="positive"):
+        _negative_float_divisor_kernel.dump_mlir(type_args=(out,))
+
+
+@tla.kernel
+def _fractional_divisor_kernel(out: tla.Tensor) -> None:
+    with tla.vector():
+        fd = tla.fast_div_get_divisor(tla.Int16(1.5))
+        out[0] = fd.magic
+
+
+def test_rejects_fractional_host_divisor() -> None:
+    out = make_fake_tensor(tla.UInt32, (4,), (1,))
+    with pytest.raises(tla.TlaCoreAPIError, match="must be an integer"):
+        _fractional_divisor_kernel.dump_mlir(type_args=(out,))

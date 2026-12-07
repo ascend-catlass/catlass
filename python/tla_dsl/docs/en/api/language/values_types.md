@@ -332,6 +332,10 @@ runtime values, so the caller must guarantee these. `magic` is the
 unsigned bit pattern of the same width and may exceed `INT_MAX`;
 `shift` is the precomputed shift amount.
 
+Create the object outside `tla.vec.func`. Its `x // fd` / `x % fd`
+operators then also work inside a `tla.vec.func(mode="simt")`, where the
+per-thread path uses `__umulhi` / `__umul64hi`.
+
 Prototype:
 
 ```python
@@ -349,7 +353,9 @@ Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be placed in a `tla.cube()` or `tla.vector()` region, outside
-  `tla.vec.func`.
+  `tla.vec.func` (the precompute itself is scalar-unit code).
+- The reflected `x // fd` / `x % fd` operators additionally accept a
+  `tla.vec.func(mode="simt")` placement.
 - The divisor must be non-zero, non-negative, and no larger than
   `INT32_MAX` (32-bit variant) or `INT64_MAX` (64-bit variant); a
   Python `int` above `INT32_MAX` selects the 64-bit variant. Runtime

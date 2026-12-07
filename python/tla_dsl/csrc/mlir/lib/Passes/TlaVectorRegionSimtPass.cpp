@@ -539,6 +539,55 @@ static void lowerSimtArithmeticIn(func::FuncOp vf)
     }
 }
 
+// Declare (once) a per-thread bitcode helper and mark it as a SIMT callable so
+// hivmc resolves it against the vector meta-op bitcode and inlines it.
+static func::FuncOp getOrCreateSimtCallee(ModuleOp module, StringRef name, TypeRange operands, TypeRange results)
+{
+    if (auto existing = module.lookupSymbol<func::FuncOp>(name))
+        return existing;
+    OpBuilder builder(module.getBodyRegion());
+    builder.setInsertionPointToStart(module.getBody());
+    auto func = builder.create<func::FuncOp>(module.getLoc(), name, builder.getFunctionType(operands, results));
+    func.setPrivate();
+    MLIRContext* ctx = module.getContext();
+    func->setAttr(hacc::stringifyEnum(hacc::HACCToLLVMIRTranslateAttr::ALWAYS_INLINE), UnitAttr::get(ctx));
+    func->setAttr(hivm::TFuncCoreTypeAttr::name, hivm::TFuncCoreTypeAttr::get(ctx, hivm::TFuncCoreType::AIV));
+    func->setAttr(hivm_regbaseintrins::kDavinciCallingConvAttrName, hivm_regbaseintrins::SIMT_CallableAttr::get(ctx));
+    return func;
+}
+
+// Lower the per-thread fast unsigned division/remainder pair to the bitcode
+// helpers that use __umulhi / __umul64hi.
+static void lowerSimtFastDivIn(func::FuncOp vf)
+{
+    ModuleOp module = vf->getParentOfType<ModuleOp>();
+
+    auto replace = [&](Operation* op, StringRef stem, ValueRange operands, Value result) {
+        std::string name(stem);
+        name += result.getType().isInteger(32) ? "_32" : "_64";
+        SmallVector<Type> operandTypes(operands.getTypes().begin(), operands.getTypes().end());
+        auto callee = getOrCreateSimtCallee(module, name, operandTypes, TypeRange{result.getType()});
+        OpBuilder builder(op);
+        auto call = builder.create<func::CallOp>(op->getLoc(), callee, operands);
+        result.replaceAllUsesWith(call.getResult(0));
+        op->erase();
+    };
+
+    SmallVector<::tla::SimtFastDivOp, 4> divs;
+    vf.walk([&](::tla::SimtFastDivOp op) { divs.push_back(op); });
+    for (::tla::SimtFastDivOp op : divs)
+        replace(
+            op.getOperation(), "_mlir_ciface_tla_simt_fast_div",
+            ValueRange{op.getDividend(), op.getMagic(), op.getShift()}, op.getResult());
+
+    SmallVector<::tla::SimtFastModOp, 4> mods;
+    vf.walk([&](::tla::SimtFastModOp op) { mods.push_back(op); });
+    for (::tla::SimtFastModOp op : mods)
+        replace(
+            op.getOperation(), "_mlir_ciface_tla_simt_fast_mod",
+            ValueRange{op.getDividend(), op.getDivisor(), op.getMagic(), op.getShift()}, op.getResult());
+}
+
 // Raw device pointer for a memref, the three steps the SIMT ABI expects.
 static Value memrefToRawPointer(OpBuilder& builder, Location loc, Value memref, int addressSpace)
 {
@@ -1198,6 +1247,7 @@ public:
             ::tla::ThreadBlockDimOp, hivm_regbaseintrins::BlockDimXOp, hivm_regbaseintrins::BlockDimYOp,
             hivm_regbaseintrins::BlockDimZOp>(vf);
         lowerSimtArithmeticIn(vf);
+        lowerSimtFastDivIn(vf);
         if (failed(lowerSimtWarpOpsIn(vf, blockDimX, blockDimY, blockDimZ)))
             return failure();
         lowerSimtSyncThreadsIn(vf);
