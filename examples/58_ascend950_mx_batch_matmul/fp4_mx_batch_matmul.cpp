@@ -61,7 +61,7 @@ bool SaveResult(const std::string& filename, const std::vector<T>& data)
     return static_cast<bool>(file);
 }
 
-static void Run(const Options& options)
+static int Run(const Options& options)
 {
     // Input shape constraints: batch_size/m/n/k must be greater than 0.
     // GroupedGemmOptions::Parse does not reject zero values, so check them here
@@ -72,7 +72,13 @@ static void Run(const Options& options)
     const uint32_t k = options.problemShape.k();
     if (batchCount == 0 || m == 0 || n == 0 || k == 0) {
         std::cerr << "batch_size, m, n and k must be greater than 0" << std::endl;
-        return;
+        return 1;
+    }
+
+    // Batch strides use the logical K, while odd-K FP4 rows are padded to an even length.
+    if (batchCount > 1 && k % 2 != 0) {
+        std::cerr << "FP4 batched matmul requires even k when batch_size is greater than 1" << std::endl;
+        return 1;
     }
 
     aclrtStream stream{nullptr};
@@ -143,19 +149,19 @@ static void Run(const Options& options)
     };
     if (!ReadFile(kDataRoot + "/input/a_4.bin", hostA.data(), sizeA)) {
         cleanupAndFinalize();
-        return;
+        return 1;
     }
     if (!ReadFile(kDataRoot + "/input/b_4.bin", hostB.data(), sizeB)) {
         cleanupAndFinalize();
-        return;
+        return 1;
     }
     if (!ReadFile(kDataRoot + "/input/a_scale.bin", hostMxScaleA.data(), sizeMxScaleA)) {
         cleanupAndFinalize();
-        return;
+        return 1;
     }
     if (!ReadFile(kDataRoot + "/input/b_scale.bin", hostMxScaleB.data(), sizeMxScaleB)) {
         cleanupAndFinalize();
-        return;
+        return 1;
     }
 
     ACL_CHECK(aclrtMalloc(reinterpret_cast<void**>(&deviceA), sizeA, ACL_MEM_MALLOC_HUGE_FIRST));
@@ -220,7 +226,7 @@ static void Run(const Options& options)
         if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
             std::cerr << "Cannot implement the arguments for MatmulKernel" << std::endl;
             cleanupAndFinalize();
-            return;
+            return 1;
         }
         sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         if (sizeWorkspace > 0) {
@@ -244,7 +250,7 @@ static void Run(const Options& options)
         if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
             std::cerr << "Cannot implement the arguments for MatmulKernel" << std::endl;
             cleanupAndFinalize();
-            return;
+            return 1;
         }
         sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         if (sizeWorkspace > 0) {
@@ -271,7 +277,7 @@ static void Run(const Options& options)
         } else {
             std::cerr << "Compare failed. Error count: " << errorIndices.size() << std::endl;
         }
-        return true;
+        return errorIndices.empty();
     };
 
     if constexpr (!std::is_same_v<ElementC, float>) {
@@ -281,7 +287,7 @@ static void Run(const Options& options)
         std::cout << "Result saved to: " << resultFileName << std::endl;
         if (!compareAndReport(hostC)) {
             cleanupAndFinalize();
-            return;
+            return 1;
         }
     } else {
         // ElementC = float，直接用 float 拷回并比对
@@ -291,11 +297,12 @@ static void Run(const Options& options)
         std::cout << "Result saved to: " << resultFileName << std::endl;
         if (!compareAndReport(hostC)) {
             cleanupAndFinalize();
-            return;
+            return 1;
         }
     }
 
     cleanupAndFinalize();
+    return 0;
 }
 
 int main(int argc, const char** argv)
@@ -304,6 +311,5 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options);
 }
