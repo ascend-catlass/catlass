@@ -94,9 +94,6 @@ public:
 private:
     FailureOr<TensorDescriptor> lookupDescriptor(Value value, Operation* diagnosticOp)
     {
-        auto it = derivation.descriptorByValue.find(value);
-        if (it != derivation.descriptorByValue.end())
-            return it->second;
         if (auto descOp = value.getDefiningOp<::tla::TensorDescOp>())
             return descriptorFromTensorDescOp(descOp);
         diagnosticOp->emitError("tensor-valued SCF carrier operand is not a materialized tla.tensor_desc");
@@ -262,6 +259,10 @@ private:
 
     LogicalResult lowerDerivableTensorProducers()
     {
+        // SCF rewrites create tensor_desc ops directly. Once all views have been
+        // materialized, entering another region cannot expose a new producer.
+        if (!hasPendingViewProducers)
+            return success();
         if (failed(derivation.derive(funcOp)))
             return failure();
 
@@ -271,12 +272,15 @@ private:
                 producers.push_back(op);
         });
 
+        hasPendingViewProducers = false;
         for (Operation* op : producers) {
             if (!op || !op->getBlock())
                 continue;
             auto it = derivation.descriptorByValue.find(op->getResult(0));
-            if (it == derivation.descriptorByValue.end())
+            if (it == derivation.descriptorByValue.end()) {
+                hasPendingViewProducers = true;
                 continue;
+            }
             const TensorDescriptor& desc = it->second;
             if (!validateTensorDescriptor(op, desc, "malformed descriptor for tla.tensor_desc lowering"))
                 return failure();
@@ -619,6 +623,7 @@ private:
 
     func::FuncOp funcOp;
     TensorDescriptorDerivation& derivation;
+    bool hasPendingViewProducers = true;
 };
 
 class TlaLowerTensorDescPass : public PassWrapper<TlaLowerTensorDescPass, OperationPass<ModuleOp>> {
