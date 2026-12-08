@@ -2,7 +2,7 @@
 
 ## 功能说明
 
-- 算子功能：完成 MX（微缩放）量化 FP4 矩阵乘计算，不含 Bias。
+- 算子功能：完成 MX（微缩放）量化 FP4 矩阵乘计算，不含 Bias。恒等块 swizzle 变体按块分配任务，ASWT 变体使用窗口调度。
 - 计算公式：
 
   $$
@@ -17,25 +17,27 @@
 
 - 实现变体：本样例提供两个可执行文件，对应同一 MX FP4 矩阵乘算子的两种 block 调度实现：
   - `fp4_mx_matmul`：采用恒等块 swizzle 调度。
-  - `fp4_mx_matmul_aswt`：采用 ASWT 窗口调度，支持尾部 tile 多核拆分。
+  - `fp4_mx_matmul_aswt`：采用 ASWT 窗口调度，FP4 路径不启用尾部 tile 多核拆分。
 
 - 支持产品型号：Ascend 950PR&950DT系列产品
 
 ## 样例参数说明
 
-| 参数       | 属性   | shape             | dtype             | 说明                                                             |
-| ---------- | ------ | ----------------- | ----------------- | ---------------------------------------------------------------- |
-| `A`        | Input  | `(m,k)`           | `float4_e2m1x2_t` / `float4_e1m2x2_t` | 左矩阵，layout 支持 `RowMajor`（默认）和`ColumnMajor`，K 轴按 64 对齐显式补零        |
-| `B`        | Input  | `(k,n)`           | `float4_e2m1x2_t` / `float4_e1m2x2_t` | 右矩阵，layout 支持 `ColumnMajor`（默认）和`RowMajor`，K 轴按 64 对齐显式补零     |
-| `MxScaleA` | Input  | `(m, ceil(k/32))` | `float8_e8m0_t`   | A 的 MX 缩放因子，沿 K 轴每 32 个元素分组，存储时按 2 对齐补齐（补 scale=1.0）   |
-| `MxScaleB` | Input  | `(ceil(k/32), n)` | `float8_e8m0_t`   | B 的 MX 缩放因子，沿 K 轴每 32 个元素分组，存储时按 2 对齐补齐（补 scale=1.0）   |
-| `C`        | Output | `(m,n)`           | `fp32`            | 量化结果矩阵，layout 支持 `RowMajor`                         |
+| 参数 | 属性 | shape | dtype | 说明 |
+| --- | --- | --- | --- | --- |
+| `A` | Input | `(m,k)` | `float4_e2m1x2_t` | 左矩阵，layout支持`RowMajor` |
+| `B` | Input | `(k,n)` | `float4_e2m1x2_t` | 右矩阵，layout支持`ColumnMajor` |
+| `MxScaleA` | Input | `(m,ceil(k/32))` | `float8_e8m0_t` | 左矩阵的微缩放因子，沿 K 轴每32个元素分组 |
+| `MxScaleB` | Input | `(ceil(k/32),n)` | `float8_e8m0_t` | 右矩阵的微缩放因子，沿 K 轴每32个元素分组 |
+| `C` | Output | `(m,n)` | `fp32` | 微缩放反量化后的矩阵乘输出，layout支持`RowMajor` |
 
 ## 使用范围说明
 
+本样例在基础矩阵乘上增加微缩放反量化，使用L1分块`256*256*512`、L0分块`256*256*256`，提供恒等块 swizzle 和 ASWT 两种调度实现。
+
 推荐范围：
 
-- `m`、`n` 对齐 256，`k` 对齐 512，与 L1 分块 256 * 256 * 512 一致。
+- `m`、`n` 对齐256，`k` 对齐512，与L1分块一致
 
 ## 代码组织
 
@@ -86,21 +88,11 @@ python3 gen_data.py [m] [n] [k] [trans_a] [trans_b] [--type-a TYPE] [--type-b TY
 | `m` | 无 | 矩阵 m 轴大小 |
 | `n` | 无 | 矩阵 n 轴大小 |
 | `k` | 无 | 矩阵 k 轴大小 |
-| `trans_a` | 无 | A 矩阵是否转置（0 不转置 / 1 转置） |
-| `trans_b` | 无 | B 矩阵是否转置（0 不转置 / 1 转置） |
-| `--type-a` | `e2m1` | A 矩阵 FP4 类型（`e2m1` 或 `e1m2`） |
-| `--type-b` | `e2m1` | B 矩阵 FP4 类型（`e2m1` 或 `e1m2`） |
-| `--data-root` | 脚本所在目录 | 生成数据的根目录，`input/` 与 `golden/` 子目录创建在其下 |
-
-其中 `MxScaleA`、`MxScaleB` 的 shape 分两层理解：
-
-- 参数表中的 `(m, ceil(k/32))`、`(ceil(k/32), n)` 为逻辑 shape，表示沿 K 轴每 32 个元素共用一个 scale。
-- 实际存储时按 2 字节对齐：把 scale 分组数补齐到偶数后，将相邻 2 个 scale 打包成一组，物理存储维度展开为三维（`ceil(k/32)` 补偶后等于 `2 × ceil(k/64)`）。各 layout 下的存储 shape 如下：
-
-  - A 为 `RowMajor`：`MxScaleA` 存储 shape 为 `(m, ceil(k/64), 2)`
-  - A 为 `ColumnMajor`：`MxScaleA` 存储 shape 为 `(ceil(k/64), m, 2)`
-  - B 为 `RowMajor`：`MxScaleB` 存储 shape 为 `(ceil(k/64), n, 2)`
-  - B 为 `ColumnMajor`：`MxScaleB` 存储 shape 为 `(n, ceil(k/64), 2)`
+| `trans_a` | 无 | 本样例为`0`，对应左矩阵行主序 |
+| `trans_b` | 无 | 本样例为`1`，对应右矩阵列主序 |
+| `--type-a` | `e2m1` | 本样例固定为`e2m1` |
+| `--type-b` | `e2m1` | 本样例固定为`e2m1` |
+| `--data-root` | 脚本所在目录 | 生成数据的根目录，`data/input/`与`data/golden/`子目录创建在其下；样例读取路径不随该选项改变 |
 
 ### 执行示例
 
@@ -136,6 +128,14 @@ python3 gen_data.py [m] [n] [k] [trans_a] [trans_b] [--type-a TYPE] [--type-b TY
     ```
 
 ## 补充说明
+
+样例参数中`MxScaleA`、`MxScaleB` 的 shape 分两层理解：
+
+- 参数表中的 `(m, ceil(k/32))`、`(ceil(k/32), n)` 为逻辑 shape，表示沿 K 轴每 32 个元素共用一个 scale。
+- 实际存储时按 2 字节对齐：把 scale 分组数补齐到偶数后，将相邻 2 个 scale 打包成一组，物理存储维度展开为三维（`ceil(k/32)` 补偶后等于 `2 × ceil(k/64)`）。各 layout 下的存储 shape 如下：
+
+  - A 为 `RowMajor`：`MxScaleA` 存储 shape 为 `(m, ceil(k/64), 2)`
+  - B 为 `ColumnMajor`：`MxScaleB` 存储 shape 为 `(n, ceil(k/64), 2)`
 
 `MxMatmulTla` 与 `BlockMmadTla` 搭配使用的 DispatchPolicy 为 **`Gemm::MmadMx`**（定义见 `include/catlass/gemm/dispatch_policy.hpp`），模板参数顺序与默认值如下：
 

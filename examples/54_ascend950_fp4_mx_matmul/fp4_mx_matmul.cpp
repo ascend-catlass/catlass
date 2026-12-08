@@ -75,8 +75,8 @@ static void Run(const Options& options)
     size_t lenB = tagB.Capacity();
     // compute mxScale len, k must be multiples of 2
     uint32_t mxScaleAlignedK = RoundUp<2>(mxScaleK);
-    size_t lenMxScaleA = m * mxScaleAlignedK;
-    size_t lenMxScaleB = mxScaleAlignedK * n;
+    size_t lenMxScaleA = static_cast<size_t>(m) * mxScaleAlignedK;
+    size_t lenMxScaleB = static_cast<size_t>(mxScaleAlignedK) * n;
     size_t lenC = tagC.Capacity();
     size_t lenBias = static_cast<size_t>(n);
 
