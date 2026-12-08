@@ -1,3 +1,4 @@
+#include "Passes/PipelineExtension.h"
 #include "PassesCommon.h"
 #include "mlir/Dialect/SCF/Transforms/Patterns.h"
 
@@ -99,6 +100,31 @@ private:
         op->emitError() << "expected " << op->getName().getStringRef()
                         << " to have a 'flag' attribute or a tla.flag operand";
         return failure();
+    }
+
+    static LogicalResult readReservedPipeEvents(ModuleOp module, DenseMap<PipePair, uint32_t, PipePairInfo>& usedIds)
+    {
+        Attribute attr = module->getAttr(reservedPipeEventsAttr);
+        if (!attr)
+            return success();
+        auto entries = dyn_cast<ArrayAttr>(attr);
+        if (!entries)
+            return module.emitOpError() << reservedPipeEventsAttr << " must be an array";
+        for (Attribute entry : entries) {
+            auto fields = dyn_cast<ArrayAttr>(entry);
+            if (!fields || fields.size() != 3 || !isa<PipeAttr>(fields[0]) || !isa<PipeAttr>(fields[1]) ||
+                !isa<IntegerAttr>(fields[2]) || !cast<IntegerAttr>(fields[2]).getType().isSignlessInteger(32))
+                return module.emitOpError()
+                       << reservedPipeEventsAttr << " expects [source pipe, destination pipe, i32 id]";
+            int64_t id = cast<IntegerAttr>(fields[2]).getInt();
+            if (id < 0 || id > kMaxHivmPipePairEventIndex)
+                return module.emitOpError() << reservedPipeEventsAttr << " event id must be in range 0..7";
+            PipePair pair{
+                static_cast<int32_t>(cast<PipeAttr>(fields[0]).getPipe()),
+                static_cast<int32_t>(cast<PipeAttr>(fields[1]).getPipe())};
+            usedIds[pair] |= 1u << id;
+        }
+        return success();
     }
 
     LogicalResult ensureEventId(
@@ -394,6 +420,10 @@ public:
         llvm::StringMap<CrossFlagInfo> crossFlagInfoByName;
         SmallVector<Operation*, 8> toErase;
 
+        if (failed(readReservedPipeEvents(module, usedEventIdsByPipe))) {
+            signalPassFailure();
+            return;
+        }
         module.walk([&](Operation* op) {
             if (auto flagOp = dyn_cast<::tla::FlagOp>(op))
                 tlaFlagOps.push_back(flagOp);
@@ -576,8 +606,11 @@ public:
         patterns.add<CrossUseOpConversion>(
             ::tla::CrossCoreWaitFlagOp::getOperationName(), crossFlagTypeConverter, &getContext(), false);
         scf::populateSCFStructuralTypeConversionsAndLegality(crossFlagTypeConverter, patterns, target);
-        if (failed(applyPartialConversion(module, target, std::move(patterns))))
+        if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
             signalPassFailure();
+            return;
+        }
+        module->removeAttr(reservedPipeEventsAttr);
     }
 };
 

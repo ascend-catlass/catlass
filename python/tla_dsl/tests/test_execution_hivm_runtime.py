@@ -931,6 +931,7 @@ def test_generated_kernel_bridge_lowers_live_module(monkeypatch, tmp_path) -> No
         (
             lowered_module,
             {
+                "pipeline_extension": None,
                 "mlir_print_ir_before": (),
                 "mlir_print_ir_after": (),
                 "mlir_print_ir_before_all": False,
@@ -1950,6 +1951,13 @@ def test_typed_bridge_preserves_diagnostics_on_runtime_error(
 
     assert exc_info.value.diagnostics == (diagnostic,)
     assert exc_info.value.pass_ir_dump == "pass dump"
+
+
+def test_lower_tlair_module_to_mlir_rejects_wrong_capsule_name() -> None:
+    module = _empty_mlir_module()
+    # The module capsule has a valid MLIR name distinct from the pipeline extension name.
+    with pytest.raises(ValueError, match="PyCapsule_GetPointer called with incorrect name"):
+        compiler_bridge.lower_tlair_module_to_mlir(module, pipeline_extension=module._CAPIPtr)
 
 
 def test_lower_tlair_module_to_mlir_requires_typed_extension(monkeypatch) -> None:

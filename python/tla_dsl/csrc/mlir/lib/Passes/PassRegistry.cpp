@@ -1,3 +1,4 @@
+#include "Passes/PipelineExtension.h"
 #include "PassesCommon.h"
 #include "PassesInternal.h"
 
@@ -49,6 +50,13 @@ void registerTlaPasses()
 
 void buildTlaPipeline(OpPassManager& pm)
 {
+    buildTlaPipeline(pm, PipelineExtension{});
+}
+
+void buildTlaPipeline(OpPassManager& pm, const PipelineExtension& extension)
+{
+    if (extension.addCommValidateAutoSyncPasses)
+        extension.addCommValidateAutoSyncPasses(pm);
     // Lower Tla function containers to func.func before HIVM lowering so
     // downstream passes and tools inspect func.func. This single pass classifies
     // each device function's AIC/AIV/MIX core type from its tla.cube/tla.vector
@@ -58,6 +66,8 @@ void buildTlaPipeline(OpPassManager& pm)
     pm.addPass(createTlaLowerFuncPass());
     pm.addPass(createTlaInsertAutoMutexPass());
     pm.addPass(createTlaLowerExternCallPass());
+    if (extension.addCommLowerPtrPasses)
+        extension.addCommLowerPtrPasses(pm);
     pm.addPass(createTlaLowerPtrPass());
     pm.addPass(createTlaSplitMixedFuncPass());
     // Fill UnAlign UPDATE ureg while scf.for still carries !tla.tensor
@@ -67,6 +77,11 @@ void buildTlaPipeline(OpPassManager& pm)
     // passes consume them. Runs after tla-lower-ptr so descriptor bases use the
     // bridged memref or !tla.ptr produced by the standard pipeline.
     pm.addPass(createTlaLowerTensorDescPass());
+    // Record event reservations while extension operations are still available.
+    if (extension.addCommEventReservationPasses)
+        extension.addCommEventReservationPasses(pm);
+    if (extension.addCommLowerOpPasses)
+        extension.addCommLowerOpPasses(pm);
     // Lower all GM scalar accesses from the materialized descriptor form.
     pm.addPass(createTlaLowerScalarAccessPass());
     pm.addPass(createTlaVectorRegionSimtPass());

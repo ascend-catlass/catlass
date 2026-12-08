@@ -385,6 +385,7 @@ def _module_asm(module: Any) -> str:
 def lower_tlair_module_to_mlir(
     module: mlir_ir.Module,
     *,
+    pipeline_extension: Any = None,
     mlir_print_ir_before: Sequence[str] = (),
     mlir_print_ir_after: Sequence[str] = (),
     mlir_print_ir_before_all: bool = False,
@@ -404,6 +405,8 @@ def lower_tlair_module_to_mlir(
         list(mlir_print_ir_after),
         bool(mlir_print_ir_before_all),
         bool(mlir_print_ir_after_all),
+        # Older native bridges accept only the five positional arguments above.
+        **({"pipeline_extension": pipeline_extension} if pipeline_extension is not None else {}),
     )
     pass_ir_dump = str(result.get("pass_ir_dump", ""))
     if result.get("success", True) is False:

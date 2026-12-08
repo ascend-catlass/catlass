@@ -1,0 +1,25 @@
+// RUN: split-file %s %t
+// RUN: not %tla_compile %t/non-array.mlir -o - 2>&1 | %filecheck %s --check-prefix=ARRAY
+// RUN: not %tla_compile %t/missing-field.mlir -o - 2>&1 | %filecheck %s --check-prefix=ENTRY
+// RUN: not %tla_compile %t/wrong-id-type.mlir -o - 2>&1 | %filecheck %s --check-prefix=ENTRY
+// RUN: not %tla_compile %t/negative-id.mlir -o - 2>&1 | %filecheck %s --check-prefix=RANGE
+// RUN: not %tla_compile %t/high-id.mlir -o - 2>&1 | %filecheck %s --check-prefix=RANGE
+
+// ARRAY: tla.reserved_pipe_events must be an array
+// ENTRY: tla.reserved_pipe_events expects [source pipe, destination pipe, i32 id]
+// RANGE: tla.reserved_pipe_events event id must be in range 0..7
+
+//--- non-array.mlir
+module attributes {tla.reserved_pipe_events = 0 : i32} {}
+
+//--- missing-field.mlir
+module attributes {tla.reserved_pipe_events = [[#tla.pipe<mte2>, #tla.pipe<mte3>]]} {}
+
+//--- wrong-id-type.mlir
+module attributes {tla.reserved_pipe_events = [[#tla.pipe<mte2>, #tla.pipe<mte3>, 0 : i64]]} {}
+
+//--- negative-id.mlir
+module attributes {tla.reserved_pipe_events = [[#tla.pipe<mte2>, #tla.pipe<mte3>, -1 : i32]]} {}
+
+//--- high-id.mlir
+module attributes {tla.reserved_pipe_events = [[#tla.pipe<mte2>, #tla.pipe<mte3>, 8 : i32]]} {}

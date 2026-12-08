@@ -2,6 +2,7 @@
 
 #include "Dialect/Tla/IR/TlaDialect.h"
 #include "Passes.h"
+#include "Passes/PipelineExtension.h"
 
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
@@ -54,6 +55,11 @@ void buildTlaCompilePassManagers(MLIRContext& context, PassManager& tlaPm)
 {
     (void)context;
     ::tla::buildTlaPipeline(tlaPm);
+}
+
+void buildTlaCompilePassManagers(MLIRContext&, PassManager& tlaPm, const PipelineExtension& extension)
+{
+    ::tla::buildTlaPipeline(tlaPm, extension);
 }
 
 bool runTlaCompilePipelinesWithManagers(

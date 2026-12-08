@@ -3,6 +3,7 @@
 #include "Dialect/Tla/IR/TlaOps.h"
 #include "Dialect/Tla/IR/TlaTypes.h"
 #include "Passes.h"
+#include "Passes/PipelineExtension.h"
 #include "Passes/TlaSimtUbLimits.h"
 #include "Passes/TlaTensorDescriptor.h"
 #include "Tools/AddressSpaceConversion.h"
@@ -1018,9 +1019,18 @@ py::dict buildRuntimeMetadata(ModuleOp module, StringRef entrypoint, const py::d
     return result;
 }
 
+const tla::PipelineExtension& getPipelineExtension(py::handle capsule)
+{
+    auto* extension =
+        static_cast<const tla::PipelineExtension*>(PyCapsule_GetPointer(capsule.ptr(), tla::pipelineExtensionCapsule));
+    if (!extension)
+        throw py::error_already_set();
+    return *extension;
+}
+
 py::dict lowerToMlir(
     MlirModule cModule, std::vector<std::string> printBefore, std::vector<std::string> printAfter, bool printBeforeAll,
-    bool printAfterAll)
+    bool printAfterAll, py::object extension)
 {
     ModuleOp module = moduleFromCapsule(cModule);
     ::tla::registerTlaPasses();
@@ -1030,7 +1040,10 @@ py::dict lowerToMlir(
     ::tla::tools::loadTlaCompileDialects(*context);
 
     PassManager tlaPm(context);
-    ::tla::tools::buildTlaCompilePassManagers(*context, tlaPm);
+    if (extension.is_none())
+        ::tla::tools::buildTlaCompilePassManagers(*context, tlaPm);
+    else
+        ::tla::tools::buildTlaCompilePassManagers(*context, tlaPm, getPipelineExtension(extension));
     KernelPointerProvenance pointerProvenance = collectKernelPointerProvenance(module);
     py::dict sourceTensors = collectPrintTensorMetadata(module);
 
@@ -1187,5 +1200,5 @@ PYBIND11_MODULE(_tla_type_bridge_native, m)
     m.def(
         "lower_to_mlir", &lowerToMlir, py::arg("module"), py::arg("mlir_print_ir_before"),
         py::arg("mlir_print_ir_after"), py::arg("mlir_print_ir_before_all"), py::arg("mlir_print_ir_after_all"),
-        "Lower an mlir.ir.Module through the typed MLIR Python bridge.");
+        py::arg("pipeline_extension") = py::none(), "Lower an mlir.ir.Module through the typed MLIR Python bridge.");
 }

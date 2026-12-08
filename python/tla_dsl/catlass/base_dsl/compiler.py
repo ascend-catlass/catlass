@@ -56,7 +56,7 @@ def _check_jit_call_is_pure_forwarding(
 
 
 def _resolve_kernel_target(func: Any, *, error_type: type[Exception]) -> tuple[Any, Any]:
-    """Return ``(kernel, receiver)`` for one ``tla.compile`` entry."""
+    """Resolve the kernel and its receiver for compilation."""
 
     from ..dsl import TlaJitFunction, is_jit_callable, unwrap_jit_callable
     from .runtime.jit_arg_adapters import receiver_argument_name
@@ -64,13 +64,13 @@ def _resolve_kernel_target(func: Any, *, error_type: type[Exception]) -> tuple[A
     if isinstance(func, TlaJitFunction):
         return func, func.receiver
     if isinstance(func, (type, functools.partial)) or inspect.isroutine(func):
-        raise error_type("tla.compile expects a @tla.kernel function, or an instance of a class that declares one.")
+        raise error_type("Compilation expects a @tla.kernel function, or an instance of a class that declares one.")
     class_name = type(func).__name__
     # The class's own ``__call__``, not the metaclass's.
     call = next((vars(k)["__call__"] for k in type(func).__mro__ if "__call__" in vars(k)), None)
     if call is None or not is_jit_callable(call):
         raise error_type(
-            f"tla.compile() received an instance of {class_name!r}, but that class "
+            f"Compilation received an instance of {class_name!r}, but that class "
             "declares no @tla.jit __call__. Add one that names the kernel to compile:\n"
             "    @tla.jit\n"
             "    def __call__(self, ...):\n"
@@ -161,28 +161,35 @@ class CompileCallable:
             ```
 
         """
-        from ..execution import TlaUnsupportedAbiError
-        from ..dsl import _bind_kernel_call_args
+        kernel, samples, options = bind_compile_call(func, args, kwargs)
+        return kernel.compile(type_args=samples, **options)
 
-        if func is None:
-            raise TlaUnsupportedAbiError("Function is not set or invalid.")
 
-        kernel, receiver = _resolve_kernel_target(func, error_type=TlaUnsupportedAbiError)
-        if "type_args" in kwargs:
-            raise TypeError(
-                "tla.compile() does not accept `type_args`; pass compile-time sample arguments positionally."
+def bind_compile_call(func: Any, args: tuple[Any, ...], kwargs: dict[str, Any]):
+    """Resolve the entry kernel and separate its specialization samples from compile options."""
+    from ..execution import TlaUnsupportedAbiError
+    from ..dsl import _bind_kernel_call_args
+
+    if func is None:
+        raise TlaUnsupportedAbiError("Function is not set or invalid.")
+
+    kernel, receiver = _resolve_kernel_target(func, error_type=TlaUnsupportedAbiError)
+    if "type_args" in kwargs:
+        raise TypeError(
+            "Compilation does not accept `type_args`; pass compile-time sample arguments "
+            "positionally or by kernel parameter name."
+        )
+    if receiver is not None:
+        if args and args[0] is receiver:
+            raise TlaUnsupportedAbiError(
+                "Compilation got the receiver instance as its first argument "
+                "too; the instance already rides along as the receiver, so drop "
+                "the extra one."
             )
-        if receiver is not None:
-            if args and args[0] is receiver:
-                raise TlaUnsupportedAbiError(
-                    "tla.compile() got the receiver instance as its first argument "
-                    "too; the instance already rides along as the receiver, so drop "
-                    "the extra one."
-                )
-            args = (receiver, *args)
-        # Kernel args passed by name arrive mixed in with the compile options.
-        args, kwargs = _bind_kernel_call_args(kernel.fn, args, kwargs)
-        return kernel.compile(type_args=args if args else None, **kwargs)
+        args = (receiver, *args)
+    # Kernel args passed by name arrive mixed in with the compile options.
+    args, kwargs = _bind_kernel_call_args(kernel.fn, args, kwargs)
+    return kernel, args or None, kwargs
 
 
 compile = CompileCallable()

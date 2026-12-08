@@ -2518,6 +2518,7 @@ def _run_typed_bridge_to_mlir(
     lowered_module: Any | None,
     mlir_path: Path,
     compile_option: TlaCompileOption | None = None,
+    pipeline_extension: Any = None,
 ) -> Any:
     if lowered_module is None:
         raise TlaCompilerBridgeUnavailableError(
@@ -2531,6 +2532,7 @@ def _run_typed_bridge_to_mlir(
         print_ir = bool(compile_option.print_ir) if compile_option else False
         result = lower_tlair_module_to_mlir(
             lowered_module,
+            pipeline_extension=pipeline_extension,
             mlir_print_ir_before=(),
             mlir_print_ir_after=(),
             mlir_print_ir_before_all=print_ir,
