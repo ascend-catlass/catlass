@@ -14,7 +14,7 @@ jobs:
   # 原 pre_smoke_catlass job：保留 job 名，负责轻量的 self_contained + unittest。
   # 若 OBS 上的 pre_smoke.sh 尚不支持分组（旧脚本），由本 job 回退执行全量，其余分项 job 跳过。
   JOB_pre_smoke:
-    name: pre_smoke_catlass
+    name: UT_catlass
     steps:
       -
         name: Checkout
@@ -63,7 +63,7 @@ jobs:
       image: swr.cn-north-4.myhuaweicloud.com/hw-ascend/${{ inputs.image_version }}
 
   JOB_pre_smoke_example:
-    name: pre_smoke_example
+    name: UT_example
     steps:
       -
         name: Checkout
@@ -113,7 +113,7 @@ jobs:
       image: swr.cn-north-4.myhuaweicloud.com/hw-ascend/${{ inputs.image_version }}
 
   JOB_pre_smoke_optest:
-    name: pre_smoke_optest
+    name: UT_optest
     steps:
       -
         name: Checkout
@@ -163,7 +163,7 @@ jobs:
       image: swr.cn-north-4.myhuaweicloud.com/hw-ascend/${{ inputs.image_version }}
 
   JOB_pre_smoke_pyext:
-    name: pre_smoke_python_extension
+    name: UT_python_extension
     steps:
       -
         name: Checkout
@@ -213,7 +213,7 @@ jobs:
       image: swr.cn-north-4.myhuaweicloud.com/hw-ascend/${{ inputs.image_version }}
 
   JOB_pre_smoke_cppgen:
-    name: pre_smoke_cppgen
+    name: UT_cppgen
     steps:
       -
         name: Checkout
@@ -263,7 +263,7 @@ jobs:
       image: swr.cn-north-4.myhuaweicloud.com/hw-ascend/${{ inputs.image_version }}
 
   JOB_pre_smoke_mstuner:
-    name: pre_smoke_mstuner
+    name: UT_mstuner
     steps:
       -
         name: Checkout

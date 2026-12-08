@@ -12,7 +12,7 @@ on:
 
 jobs:
   JOB_staticcheck:
-    name: CodeCheck_staticcheck
+    name: staticcheck
     steps:
       -
         name: Checkout

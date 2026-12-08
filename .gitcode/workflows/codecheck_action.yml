@@ -12,7 +12,7 @@ on:
 
 jobs:
   JOB_precommit:
-    name: precommit
+    name: pre-commit
     steps:
       -
         name: Checkout
@@ -99,7 +99,7 @@ jobs:
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ci_cann/${{ inputs.codecheck_image_version }}
   JOB_sca:
-    name: sca
+    name: SCA
     steps:
       -
         name: Checkout
@@ -126,8 +126,8 @@ jobs:
     runs-on: [self-hosted, arch=x64, spec=small]
     container:
       image: swr.cn-north-4.myhuaweicloud.com/ci_cann/${{ inputs.codecheck_image_version }}
-  JOB_antiposion:
-    name: antiposion
+  JOB_antipoison:
+    name: Antipoison
     steps:
       -
         name: Checkout
@@ -145,39 +145,11 @@ jobs:
           ref: refs/heads/master
           path: "./runner/CI"
       -
-        name: antiposion
+        name: Antipoison
         run: |
           cd ${{ steps.process_checkout.outputs.path }}
           cd CI/scripts
           python3 anti_virus_gitcode.py --access_key ${{secrets.ANTI_AK}} --secret_access_key ${{secrets.ANTI_SK}} --access_key_get ${{secrets.ANTI_AK_GET}} --secret_access_key_get ${{secrets.ANTI_SK_GET}} --org_name ${org_name} --pr_id ${MERGE_ID} --repo ${repo_name} --commit_id "${{ atomgit.event.pull_request.merge_commit_sha || atomgit.sha }}" --online "${{ env.online }}" --project_name Ascend-CANN
-    if: "${{ default() }}"
-    runs-on: [self-hosted, arch=x64, spec=small]
-    container:
-      image: swr.cn-north-4.myhuaweicloud.com/ci_cann/${{ inputs.codecheck_image_version }}
-  JOB_codecheck:
-    name: codecheck
-    steps:
-      -
-        name: Checkout
-        identifier: process_checkout
-        uses: checkout
-        with:
-          ref: ${{ atomgit.event.pull_request.merge_commit_sha || atomgit.sha }}
-          allow-unsafe-pr-checkout: true
-          path: "./runner"
-      -
-        name: Checkout
-        uses: checkout
-        with:
-          repository: ${{ vars.CI_PATH }}
-          ref: refs/heads/master
-          path: "./runner/CI"
-      -
-        name: codecheck
-        run: |
-          cd ${{ steps.process_checkout.outputs.path }}
-          cd CI/scripts
-          python3 codecheck_gitcode.py --access_key ${{secrets.CODECHECK_AK}} --secret_access_key ${{secrets.CODECHECK_SK}} --access_key_get ${{secrets.CODECHECK_AK_GET}} --secret_access_key_get ${{secrets.CODECHECK_SK_GET}} --org_name ${org_name} --pr_id ${MERGE_ID} --repo ${repo_name} --commit_id "${{ atomgit.event.pull_request.merge_commit_sha || atomgit.sha }}" --online "${{ env.online }}" --project_name Ascend-CANN
     if: "${{ default() }}"
     runs-on: [self-hosted, arch=x64, spec=small]
     container:

@@ -33,7 +33,7 @@ stages:
     name: PreBuild
     jobs:
       JOB_image:
-        name: Test_image
+        name: revise_image
         steps:
           - name: revise_image
             identifier: revise_image
@@ -55,7 +55,7 @@ stages:
         permissions:
           repository: read
           id-token: write
-        name: Test_PreBuild
+        name: PreBuild
         uses: cann/.gitcode/.gitcode/workflows/pre_action.yml@master
     pre:
     - type: auto
@@ -63,11 +63,11 @@ stages:
   stage2:
     name: Compile
     jobs:
-      JOB_codecheck_action:
+      JOB_staticcheck_action:
         permissions:
           repository: read
           id-token: write
-        name: codecheck_action
+        name: staticcheck_action
         uses: .gitcode/workflows/codecheck_action.yml
         with:
           precommit_image_version: ${{ jobs.JOB_image.outputs.precommit }}
@@ -116,5 +116,5 @@ stages:
 post:
   jobs:
     job_post:
-      name: Test_post
+      name: PostBuild
       uses: cann/.gitcode/.gitcode/workflows/post_action.yml@master
