@@ -1835,7 +1835,7 @@ constexpr uint32_t WGRAD_FIELD_MAX_U16 = 65535u;
 constexpr uint32_t WGRAD_LOAD3D_MAX_STRIDE_HW = 63u;
 
 /// True when every conv2d wgrad attribute fits the fields the tile descriptors write.
-inline CATLASS_HOST_DEVICE bool Wgrad2dFieldsFitHardware(Conv2dWgradParams const& p)
+CATLASS_HOST_DEVICE constexpr bool Wgrad2dFieldsFitHardware(Conv2dWgradParams const& p)
 {
     return p.kh <= WGRAD_FIELD_MAX_U8 && p.kw <= WGRAD_FIELD_MAX_U8 && p.strideH <= WGRAD_LOAD3D_MAX_STRIDE_HW &&
            p.strideW <= WGRAD_LOAD3D_MAX_STRIDE_HW && p.dilationH <= WGRAD_FIELD_MAX_U8 &&
@@ -1845,7 +1845,7 @@ inline CATLASS_HOST_DEVICE bool Wgrad2dFieldsFitHardware(Conv2dWgradParams const
 }
 
 /// True when every conv3d wgrad attribute fits the fields the tile descriptors write.
-inline CATLASS_HOST_DEVICE bool Wgrad3dFieldsFitHardware(Conv3dWgradParams const& p)
+CATLASS_HOST_DEVICE constexpr bool Wgrad3dFieldsFitHardware(Conv3dWgradParams const& p)
 {
     return p.kd <= WGRAD_FIELD_MAX_U8 && p.kh <= WGRAD_FIELD_MAX_U8 && p.kw <= WGRAD_FIELD_MAX_U8 &&
            p.strideD <= WGRAD_FIELD_MAX_U8 && p.strideH <= WGRAD_LOAD3D_MAX_STRIDE_HW &&
@@ -1865,7 +1865,7 @@ constexpr uint64_t WGRAD_MAX_ADDRESSED_ELEMENTS = 0xffffffffu;
 /// least one, the padded image still contains the receptive field, and the declared gradOutput is
 /// exactly the geometry the filter produces.  All intermediate maths is 64-bit, because
 /// `(k - 1) * dilation` overflows uint32_t for the largest filter a caller may pass.
-inline CATLASS_HOST_DEVICE bool Wgrad2dOutputShapeMatches(Conv2dWgradParams const& p)
+CATLASS_HOST_DEVICE constexpr bool Wgrad2dOutputShapeMatches(Conv2dWgradParams const& p)
 {
     if (p.batch == 0u || p.cin == 0u || p.cout == 0u || p.hi == 0u || p.wi == 0u || p.ho == 0u || p.wo == 0u ||
         p.kh == 0u || p.kw == 0u || p.strideH == 0u || p.strideW == 0u || p.dilationH == 0u || p.dilationW == 0u) {
@@ -1889,7 +1889,7 @@ inline CATLASS_HOST_DEVICE bool Wgrad2dOutputShapeMatches(Conv2dWgradParams cons
 }
 
 /// Conv3d twin of Wgrad2dOutputShapeMatches, with the extra depth axis and depth pad pair.
-inline CATLASS_HOST_DEVICE bool Wgrad3dOutputShapeMatches(Conv3dWgradParams const& p)
+CATLASS_HOST_DEVICE constexpr bool Wgrad3dOutputShapeMatches(Conv3dWgradParams const& p)
 {
     if (p.batch == 0u || p.cin == 0u || p.cout == 0u || p.di == 0u || p.hi == 0u || p.wi == 0u || p.dout == 0u ||
         p.ho == 0u || p.wo == 0u || p.kd == 0u || p.kh == 0u || p.kw == 0u || p.strideD == 0u || p.strideH == 0u ||
@@ -1914,21 +1914,6 @@ inline CATLASS_HOST_DEVICE bool Wgrad3dOutputShapeMatches(Conv3dWgradParams cons
     return p.dout == doutExpect && p.ho == hoExpect && p.wo == woExpect;
 }
 
-/// Filter geometry of a weight-gradient problem in the 8-bit form the Load3D tile writes.  Both
-/// wgrad kernels build the same descriptor inputs from their problem, so the narrowing lives here
-/// once; the problem's own fields stay at full width until Wgrad*dFieldsFitHardware has accepted
-/// them.
-inline CATLASS_HOST_DEVICE Conv2dFilterParams MakeWgradFilterParams(
-    uint32_t kh, uint32_t kw, uint32_t padLeft, uint32_t padRight, uint32_t padTop, uint32_t padBottom,
-    uint32_t strideH, uint32_t strideW, uint32_t dilationH, uint32_t dilationW)
-{
-    return Conv2dFilterParams(
-        static_cast<uint8_t>(kh), static_cast<uint8_t>(kw), static_cast<uint8_t>(padLeft),
-        static_cast<uint8_t>(padRight), static_cast<uint8_t>(padTop), static_cast<uint8_t>(padBottom),
-        static_cast<uint8_t>(strideH), static_cast<uint8_t>(strideW), static_cast<uint8_t>(dilationH),
-        static_cast<uint8_t>(dilationW));
-}
-
 /// Receptive rectangle of one reduction chunk, clipped to the image.
 ///
 /// Both wgrad blocks cut the same rectangle: the wanted window is the chunk's output rectangle
@@ -1946,7 +1931,7 @@ struct WgradWindowClip {
     bool empty;
 };
 
-inline CATLASS_HOST_DEVICE WgradWindowClip ClipWgradWindow(
+CATLASS_HOST_DEVICE constexpr WgradWindowClip ClipWgradWindow(
     uint32_t rowBegin, uint32_t rows, uint32_t colBegin, uint32_t cols, uint32_t hi, uint32_t wi, uint32_t kh,
     uint32_t kw, uint32_t strideH, uint32_t strideW, uint32_t dilationH, uint32_t dilationW, uint32_t padTop,
     uint32_t padLeft)
@@ -1960,7 +1945,7 @@ inline CATLASS_HOST_DEVICE WgradWindowClip ClipWgradWindow(
     int64_t const wiStart = wiWantedStart < 0 ? 0 : wiWantedStart;
     int64_t const wiEnd = wiWantedEnd > int64_t(wi) ? int64_t(wi) : wiWantedEnd;
 
-    WgradWindowClip out;
+    WgradWindowClip out{};
     out.validHiStart = static_cast<uint32_t>(hiStart);
     out.validWiStart = static_cast<uint32_t>(wiStart);
     out.validRows = hiEnd > hiStart ? static_cast<uint32_t>(hiEnd - hiStart) : 0u;
@@ -2133,14 +2118,14 @@ struct TapAxis {
 };
 
 // Divisor is positive. C++ signed division truncates negative values toward zero.
-CATLASS_HOST_DEVICE inline int64_t CeilDivSigned(int64_t value, uint32_t divisor)
+CATLASS_HOST_DEVICE constexpr int64_t CeilDivSigned(int64_t value, uint32_t divisor)
 {
     return value >= 0 ? (value + divisor - 1) / divisor : value / divisor;
 }
 
 // The valid set is rectangular in dy coordinates, and a stride-spaced lattice
 // in dx coordinates. Intersecting an output tile keeps temporary storage bounded.
-CATLASS_HOST_DEVICE inline bool MakeTapAxis(
+CATLASS_HOST_DEVICE constexpr bool MakeTapAxis(
     const AxisProblem& a, uint32_t tap, uint32_t inputBegin, uint32_t inputCount, TapAxis* out)
 {
     if (out == nullptr || a.input == 0 || a.output == 0 || a.kernel == 0 || a.stride == 0 || a.dilation == 0 ||

@@ -175,8 +175,11 @@ public:
 
     static Conv2dFilterParams MakeFilterParams(Problem const& p)
     {
-        return MakeWgradFilterParams(
-            p.kh, p.kw, p.padLeft, p.padRight, p.padTop, p.padBottom, p.strideH, p.strideW, p.dilationH, p.dilationW);
+        return Conv2dFilterParams(
+            static_cast<uint8_t>(p.kh), static_cast<uint8_t>(p.kw), static_cast<uint8_t>(p.padLeft),
+            static_cast<uint8_t>(p.padRight), static_cast<uint8_t>(p.padTop), static_cast<uint8_t>(p.padBottom),
+            static_cast<uint8_t>(p.strideH), static_cast<uint8_t>(p.strideW), static_cast<uint8_t>(p.dilationH),
+            static_cast<uint8_t>(p.dilationW));
     }
 
     static Params ToUnderlyingArguments(const Arguments& args, uint8_t* workspace)

@@ -630,16 +630,6 @@ struct Wgrad3dTaskCoord {
     uint32_t cols{0};
 };
 
-inline CATLASS_HOST_DEVICE uint32_t WgradCeilDiv(uint32_t a, uint32_t b)
-{
-    return a / b + (a % b != 0 ? 1u : 0u);
-}
-
-inline CATLASS_HOST_DEVICE uint64_t WgradCeilDiv64(uint64_t a, uint64_t b)
-{
-    return a / b + (a % b != 0 ? 1u : 0u);
-}
-
 /// Split of the reduction chunk list into `splitk` partitions, as the task walk
 /// uses it.  The chunk count is `batch * perBatch`, which both schedulers form in
 /// 64 bits: a 32-bit product would wrap on a large problem and make the walk
@@ -651,9 +641,10 @@ struct WgradChunkSpace {
     bool fits{true};
 };
 
-inline CATLASS_HOST_DEVICE WgradChunkSpace MakeWgradChunkSpace(uint64_t chunksPerBatch, uint32_t batch, uint32_t splitk)
+CATLASS_HOST_DEVICE constexpr WgradChunkSpace MakeWgradChunkSpace(
+    uint64_t chunksPerBatch, uint32_t batch, uint32_t splitk)
 {
-    WgradChunkSpace space;
+    WgradChunkSpace space{};
     uint64_t const chunks = chunksPerBatch * batch;
     // Task coordinates, the block index and the chunk index are uint32, so a
     // chunk list above 2^32-1 cannot be walked; the schedulers report it as
@@ -665,7 +656,7 @@ inline CATLASS_HOST_DEVICE WgradChunkSpace MakeWgradChunkSpace(uint64_t chunksPe
     // defined for a default-constructed scheduler.
     uint32_t const wanted = splitk ? splitk : 1u;
     space.parts = wanted < space.chunks ? wanted : space.chunks;
-    space.perPart = WgradCeilDiv(space.chunks, space.parts);
+    space.perPart = CeilDiv<uint32_t>(space.chunks, space.parts);
     return space;
 }
 
@@ -715,27 +706,27 @@ public:
           splitk_(splitk ? splitk : 1u),
           channelBlocks_(channelBlocks ? channelBlocks : 1u)
     {
-        mTiles_ = WgradCeilDiv(problem.cout, baseM_);
+        mTiles_ = CeilDiv<uint32_t>(problem.cout, baseM_);
         uint64_t chunksPerBatch = 1;
         if (identity_) {
-            nTiles_ = WgradCeilDiv(problem.cin, baseN_);
+            nTiles_ = CeilDiv<uint32_t>(problem.cin, baseN_);
             // The 1x1 path reduces one contiguous pixel run at a time.  Its length
             // is the caller's staging budget when that is tighter than a row
             // band, so a very wide input still lands inside L1.
-            rowBands_ = WgradCeilDiv(problem.ho, rowChunk_);
+            rowBands_ = CeilDiv<uint32_t>(problem.ho, rowChunk_);
             colBands_ = 1;
             colChunk_ = problem.wo;
             uint64_t const hw = uint64_t(problem.ho) * problem.wo;
-            chunksPerBatch = identityPixels == 0 ? rowBands_ : WgradCeilDiv64(hw, identityPixels);
+            chunksPerBatch = identityPixels == 0 ? rowBands_ : CeilDiv<uint64_t>(hw, identityPixels);
         } else {
             uint32_t const taps = static_cast<uint32_t>(problem.kh) * problem.kw;
-            tapGroups_ = WgradCeilDiv(taps, tapTile_);
+            tapGroups_ = CeilDiv<uint32_t>(taps, tapTile_);
             // The whole-window tasks own `channelBlocks_` im2col channel blocks,
             // so one task pays for its dY staging once for all of them.
             channelSpan_ = Catlass::C0_NUM_PER_FRACTAL * channelBlocks_;
-            nTiles_ = WgradCeilDiv(problem.cin, channelSpan_) * tapGroups_;
-            rowBands_ = WgradCeilDiv(problem.ho, rowChunk_);
-            colBands_ = WgradCeilDiv(problem.wo, colChunk_);
+            nTiles_ = CeilDiv<uint32_t>(problem.cin, channelSpan_) * tapGroups_;
+            rowBands_ = CeilDiv<uint32_t>(problem.ho, rowChunk_);
+            colBands_ = CeilDiv<uint32_t>(problem.wo, colChunk_);
             chunksPerBatch = uint64_t(rowBands_) * colBands_;
         }
         WgradChunkSpace const space = MakeWgradChunkSpace(chunksPerBatch, problem.batch, splitk_);
@@ -887,13 +878,13 @@ public:
           splitk_(splitk ? splitk : 1u),
           channelsPerTask_(channelsPerTask ? channelsPerTask : Catlass::C0_NUM_PER_FRACTAL)
     {
-        mTiles_ = WgradCeilDiv(problem.cout, baseM_);
+        mTiles_ = CeilDiv<uint32_t>(problem.cout, baseM_);
         kdTaps_ = problem.kd ? problem.kd : 1u;
         uint32_t const hwTaps = static_cast<uint32_t>(problem.kh) * problem.kw;
-        tapGroups_ = WgradCeilDiv(hwTaps, tapTile_);
-        nTiles_ = WgradCeilDiv(problem.cin, channelsPerTask_) * kdTaps_ * tapGroups_;
-        rowBands_ = WgradCeilDiv(problem.ho, rowChunk_);
-        colBands_ = WgradCeilDiv(problem.wo, colChunk_);
+        tapGroups_ = CeilDiv<uint32_t>(hwTaps, tapTile_);
+        nTiles_ = CeilDiv<uint32_t>(problem.cin, channelsPerTask_) * kdTaps_ * tapGroups_;
+        rowBands_ = CeilDiv<uint32_t>(problem.ho, rowChunk_);
+        colBands_ = CeilDiv<uint32_t>(problem.wo, colChunk_);
         // (dout, rowBands, colBands) is formed in 64 bits: the three factors can
         // exceed the uint32 chunk index on a large volume even though each one
         // alone fits.

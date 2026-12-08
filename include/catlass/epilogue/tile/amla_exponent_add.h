@@ -21,7 +21,7 @@ namespace Catlass::Epilogue::Tile {
 // for the approximation itself: normal-to-normal results are bit-identical to
 // the original integer addition. The exceptional path uses integer operations
 // only and rounds an underflowing significand to nearest, ties to even.
-CATLASS_HOST_DEVICE inline uint32_t AmlaExponentAddBits(uint32_t bits, int32_t n)
+CATLASS_HOST_DEVICE constexpr uint32_t AmlaExponentAddBits(uint32_t bits, int32_t n)
 {
     // IEEE 754 binary32 has 23 stored fraction bits plus the implicit leading bit.
     constexpr uint32_t FRACTION_BITS = 23;

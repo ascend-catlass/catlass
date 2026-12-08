@@ -26,7 +26,7 @@ namespace Catlass::Conv::Block {
 
 /// Round an extent up to one fractal row, the granularity every landing and
 /// every descriptor pitch of the wgrad pipelines is aligned to.
-inline CATLASS_HOST_DEVICE uint32_t WgradAlign16(uint32_t v)
+CATLASS_HOST_DEVICE constexpr uint32_t WgradAlign16(uint32_t v)
 {
     return (v + Catlass::C0_NUM_PER_FRACTAL - 1) / Catlass::C0_NUM_PER_FRACTAL * Catlass::C0_NUM_PER_FRACTAL;
 }

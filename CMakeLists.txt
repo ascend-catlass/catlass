@@ -61,6 +61,9 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
     add_link_options(-s)
 endif()
 
+# Promote the duplicate declaration specifier diagnostic to an error on the ASC toolchain.
+add_compile_options($<$<COMPILE_LANGUAGE:ASC>:-Werror=duplicate-decl-specifier>)
+
 add_subdirectory(examples)
 add_subdirectory(tools)
 add_subdirectory(3rdparty)
