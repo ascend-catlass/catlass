@@ -130,15 +130,23 @@ compiled = my_kernel.compile(
 | 选项 | 形式 | 说明 |
 | --- | --- | --- |
 | `--npu-arch <芯片名>` | 键值 | 指定目标芯片，例如 `3510`。 |
+| `-g` | 开关 | 在设备二进制中保留源码位置信息，默认关闭。 |
 | `--cce-disable-asc-reserved-ubuf` | 开关 | 释放编译器为 Ascend C 预留的 2 KB Unified Buffer。 |
 | `--cce-disable-vf-stack-reserved-ubuf` | 开关 | 释放编译器为 VF 栈预留的 6 KB Unified Buffer。 |
+
+要在指令流水图中查看指令对应的 Python 源码行，编译时加入 `-g`，然后使用
+`msprof op --aic-metrics=InstrTimeline` 采集该 kernel 的指令流水。
+
+```python
+compiled = tla.compile(copy_kernel, tx, ty, options="--npu-arch 3510 -g")
+```
 
 约束说明：
 
 - 键值选项必须带取值，缺少取值时编译期报错。
 - 开关选项不带取值：写出即生效，不需要再写 `1` 或 `true`。
 - Unified Buffer 共 256 KB，编译器默认从中预留 8 KB（Ascend C 2 KB 与 VF 栈
-  6 KB），kernel 只能用剩下的 248 KB。上面两个开关分别释放这两段，释放后
+  6 KB），kernel 只能用剩下的 248 KB。两个 `--cce-disable-*` 开关分别释放这两段，释放后
   kernel 可用的 Unified Buffer 相应变大。
 - **`--cce-disable-vf-stack-reserved-ubuf` 有风险。** VF 栈是编译器溢出（spill）
   向量寄存器的去处；释放之后，若 kernel 触发溢出，编译器没有地方可写，而且

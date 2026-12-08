@@ -257,6 +257,7 @@ class TlaCompileOption:
     # into whatever sits above.
     cce_disable_asc_reserved_ubuf: bool = False
     cce_disable_vf_stack_reserved_ubuf: bool = False
+    debug_info: bool = False
 
 
 @dataclass(frozen=True)
@@ -318,6 +319,10 @@ def _parse_compile_options_from_str(options: Any) -> dict[str, str]:
     index = 0
     while index < len(tokens):
         token = tokens[index]
+        if token == "-g":
+            parsed[token] = ""
+            index += 1
+            continue
         if token.startswith("--") and "=" in token:
             key, value = token[2:].split("=", 1)
             parsed[key.replace("-", "_")] = value
@@ -355,7 +360,11 @@ def _compile_kernel(
         location=decorator_location,
     )
     extern_compile_specs = lowered.extern_compile_specs
-    tlair_mlir = lowered.asm(generic=True)
+    if compile_option.debug_info:
+        # A source-only edit must invalidate a binary carrying the old line table.
+        tlair_mlir = lowered.module.operation.get_asm(print_generic_op_form=True, enable_debug_info=True)
+    else:
+        tlair_mlir = lowered.asm(generic=True)
     entrypoint = lowered.entrypoint
     # Everything below needs CANN; the frontend IR does not, so flush it first.
     _write_early_tlair_dump(entrypoint, tlair_mlir)
@@ -1414,6 +1423,7 @@ def compile_option_from_kwargs(kwargs: Mapping[str, Any]) -> TlaCompileOption:
 
         tla.compile(fn, *args, options="--npu-arch 3510")
 
+    Add `-g` to include device source locations for instruction profiling.
     AIC/AIV is not a Host compile knob; it is inferred from lowered MLIR.
     Cache / cache dir / force-recompile / IR dump use env vars
     (``CATLASS_DSL_CACHE``, ``CATLASS_DSL_CACHE_DIR``, ``CATLASS_DSL_FORCE_RECOMPILE``,
@@ -1438,6 +1448,7 @@ def compile_option_from_kwargs(kwargs: Mapping[str, Any]) -> TlaCompileOption:
             _env_truthy("CATLASS_DSL_PRINT_IR", default="0")
             or "tla-passes" in _parse_keep_tokens(os.getenv("CATLASS_DSL_KEEP", ""))
         ),
+        debug_info="-g" in parsed_options,
         cce_disable_asc_reserved_ubuf="cce_disable_asc_reserved_ubuf" in parsed_options,
         cce_disable_vf_stack_reserved_ubuf="cce_disable_vf_stack_reserved_ubuf" in parsed_options,
     )
@@ -1509,6 +1520,8 @@ def _cache_key(
         "extern_compile_specs": extern_compile_identities,
         "extern_compile_environment": extern_compile_environment,
     }
+    if compile_option.debug_info:
+        key_payload["debug_info"] = True
     if "tla.arch.get_system_cycle" in tlair_mlir:
         key_payload["system_counter_build"] = _system_counter_build_id()
     elif re.search(
@@ -2084,6 +2097,8 @@ def _build_hivmc_a5_command(
         "--target=Ascend950PR_9589",
         "--mlir-print-op-on-diagnostic",
     ]
+    if compile_option.debug_info:
+        command.append("--enable-debug-info")
     reserve_flags = []
     if compile_option.cce_disable_asc_reserved_ubuf:
         reserve_flags.append("--cce-disable-asc-reserved-ubuf")

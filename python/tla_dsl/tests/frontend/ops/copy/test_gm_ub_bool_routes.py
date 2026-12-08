@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import pathlib
+import runpy
 import subprocess
 from typing import Any
 
@@ -179,6 +180,48 @@ def gm_to_ub_with_pad_int_fill_rejected(dst: tla.Tensor, src: tla.Tensor) -> Non
     with tla.vector():
         # Non-zero bare int is rejected on i1 (0 remains the dataclass default).
         tla.copy(dst, src, params=CopyPadParams(right_padding=1, padding_value=1))
+
+
+def test_debug_copy_wrapper_preserves_device_line_table() -> None:
+    src = _gm_rm()
+    plain = tla.compile(gm_to_ub_alloc, src)
+    debug = tla.compile(gm_to_ub_alloc, src, options="-g")
+    assert debug.cache_key != plain.cache_key
+    lines = subprocess.check_output(
+        ["readelf", "--wide", "--debug-dump=decodedline", debug.kernel_binary_path],
+        text=True,
+    )
+    assert pathlib.Path(__file__).name in lines
+
+
+def test_moving_copy_source_line_invalidates_debug_cache(
+    isolated_compile_cache: pathlib.Path,
+) -> None:
+    path = isolated_compile_cache / "copy_kernel.py"
+    source = """from catlass import tla
+
+@tla.kernel
+def copy_kernel(src: tla.Tensor):
+    with tla.vector():
+        ptr = tla.allocate(256, tla.Bool, tla.AddressSpace.ub, 256)
+        dst = tla.make_tensor_like(ptr, src, tla.arch.RowMajor)
+        tla.copy(dst, src)
+"""
+    src = _gm_rm()
+
+    def compile_keys(text: str) -> tuple[str, str]:
+        path.write_text(text)
+        kernel = runpy.run_path(str(path))["copy_kernel"]
+        plain = tla.compile(kernel, src)
+        debug = tla.compile(kernel, src, options="-g")
+        return plain.cache_key, debug.cache_key
+
+    plain, debug = compile_keys(source)
+    moved_plain, moved_debug = compile_keys(
+        source.replace("        tla.copy", "\n        tla.copy")
+    )
+    assert moved_plain == plain
+    assert moved_debug != debug
 
 
 def test_lowering_gm_to_ub_bool_callee(tmp_path: pathlib.Path) -> None:

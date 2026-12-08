@@ -1727,9 +1727,11 @@ class _MutexValue:
             raise TypeError(f"Expected _MutexValue or mlir.ir.Value, but got {type(v0).__name__}")
         return _MutexValue(inner, self.resource, self.id)
 
+    @dsl_user_op
     def lock(self, *, pipe: PipeLike, loc: mlir_ir.Location | None = None) -> None:
         return mutex_lock(self, pipe=pipe, loc=loc)
 
+    @dsl_user_op
     def unlock(self, *, pipe: PipeLike, loc: mlir_ir.Location | None = None) -> None:
         return mutex_unlock(self, pipe=pipe, loc=loc)
 

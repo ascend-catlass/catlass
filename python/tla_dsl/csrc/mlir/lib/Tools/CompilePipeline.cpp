@@ -70,9 +70,17 @@ bool runTlaCompilePipelinesWithManagers(
         // The Python bridge feeds this text to Hivmc and needs FileLineColLocs
         // to map Hivmc coordinates back to user source. Keep ordinary
         // tla-compile output stable for CLI users and FileCheck fixtures.
-        if (includeDebugInfo)
+        if (includeDebugInfo) {
+            // FuncToLLVM uses the declaration location for the call inside a
+            // generated C ABI wrapper. UnknownLoc drops its !dbg and LLVM then
+            // discards debug info for the whole module. Line zero describes
+            // compiler-generated code; each caller keeps its own source line.
+            for (auto func : module.getOps<func::FuncOp>()) {
+                if (func.isExternal() && func->hasAttr("llvm.emit_c_interface") && isa<UnknownLoc>(func.getLoc()))
+                    func->setLoc(FileLineColLoc::get(module.getContext(), "<compiler-generated>", 0, 0));
+            }
             module.print(os, OpPrintingFlags().enableDebugInfo());
-        else
+        } else
             module.print(os);
         os.flush();
         return true;

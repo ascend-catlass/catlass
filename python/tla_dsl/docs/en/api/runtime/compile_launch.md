@@ -26,10 +26,17 @@ Build a device binary. Primary entry: `tla.compile`. `TlaJitFunction.compile` is
 | Option | Form | Meaning |
 | --- | --- | --- |
 | `--npu-arch <chip>` | key | Target chip, e.g. `3510`. |
+| `-g` | switch | Include source locations in the device binary. Disabled by default. |
 | `--cce-disable-asc-reserved-ubuf` | switch | Release the 2 KB of Unified Buffer the compiler holds back for Ascend C. |
 | `--cce-disable-vf-stack-reserved-ubuf` | switch | Release the 6 KB of Unified Buffer the compiler holds back for the VF stack. |
 
-The Unified Buffer is 256 KB, of which the compiler reserves 8 KB (2 KB Ascend C, 6 KB VF stack), leaving a kernel 248 KB. The two switches release those reserves, and both are spelled as bisheng spells them.
+To see Python source lines in the instruction timeline, compile with `-g` and profile the kernel with `msprof op --aic-metrics=InstrTimeline`.
+
+```python
+compiled = tla.compile(copy_kernel, tx, ty, options="--npu-arch 3510 -g")
+```
+
+The Unified Buffer is 256 KB, of which the compiler reserves 8 KB (2 KB Ascend C, 6 KB VF stack), leaving a kernel 248 KB. The two `--cce-disable-*` switches release those reserves, and both are spelled as bisheng spells them.
 
 `tla.arch.get_capacity_in_bytes(tla.AddressSpace.ub)` reports the whole 256 KB, not what is left after the reserve. A kernel that divides that figure into buffers without also passing the two switches asks for more than it is given, and is refused at launch.
 
