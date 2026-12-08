@@ -2052,7 +2052,7 @@ mlir::LogicalResult GatherOp::verify()
         return mlir::success();
     }
 
-    // UB→Reg: x is a tensor; indices must be i32; optional mask.
+    // UB→Reg indexed load with optional mask.
     if (!mlir::isa<TlaTensorType>(getX().getType()))
         return emitOpError("gather source must be a UB tensor or !tla.vector");
 
@@ -2061,6 +2061,19 @@ mlir::LogicalResult GatherOp::verify()
         return emitOpError("Bool VectorSSA is move-only (load/store); gather is not supported");
 
     auto indexElementType = indexType.getElementType();
+    if (indexElementType.isUnsignedInteger(16)) {
+        auto lanes = getPhysicalVectorLanes(indexType);
+        if (mlir::failed(lanes))
+            return emitOpError("cannot determine the register width for u16 indices");
+        if (indexType.getValidLanes() != *lanes)
+            return emitOpError() << "u16-offset gather needs exactly " << *lanes << " valid index lanes, got "
+                                 << indexType.getValidLanes();
+        auto sourceElement = mlir::cast<TlaTensorType>(getX().getType()).getPtr().getPointee();
+        if ((!sourceElement.isUnsignedInteger(8) && !sourceElement.isUnsignedInteger(16)) ||
+            !resultTy.getElementType().isUnsignedInteger(16) || resultTy.getValidLanes() != *lanes)
+            return emitOpError() << "u16 gather requires a u8 or u16 source and a " << *lanes << "-lane u16 result";
+        return verifyMaskMatchesVector(getOperation(), getMask(), getResult().getType());
+    }
     auto integerType = mlir::dyn_cast<mlir::IntegerType>(indexElementType);
     if (!integerType || !integerType.isSignless() || integerType.getWidth() != 32)
         return emitOpError() << "gather indices must be i32, got " << indexElementType;

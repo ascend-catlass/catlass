@@ -113,3 +113,34 @@ def test_gather_rejects_non_ub_src() -> None:
         tla.TlaCoreAPIError, match="invalid argument 'x'.*expected addrspace ub"
     ):
         bad_src.dump_mlir(type_args=(l0c_mem, idx_mem, dst))
+
+
+@tla.kernel
+def gather_u16_offsets(src: tla.Tensor, dst: tla.Tensor) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            offsets = tla.arange(base=0, dtype=tla.Int16).bitcast(tla.UInt16)
+            mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.UInt16)
+            dst.store(tla.gather(src, offsets, mask=mask), mask=mask)
+
+
+@pytest.mark.parametrize("source_dtype", [tla.UInt8, tla.UInt16])
+def test_gather_u16_offsets(source_dtype: type[tla.Numeric]) -> None:
+    def tensor(dtype):
+        return make_fake_tensor(
+            dtype, (128,), (1,), addrspace=tla.AddressSpace.ub,
+            origin_shape=(128,), layout_tag=tla.arch.RowMajor,
+        )
+
+    ir = gather_u16_offsets.dump_mlir(type_args=(tensor(source_dtype), tensor(tla.UInt16)))
+    gather = next(line for line in ir.splitlines() if " = tla.gather " in line)
+    assert gather.endswith("-> !tla.vector<128xui16>")
+
+
+def test_gather_u16_rejects_short_indices() -> None:
+    src = _ub_tensor(tla.UInt8)
+    indices = _ub_tensor(tla.UInt16)
+    dst = _ub_tensor(tla.UInt16)
+
+    with pytest.raises(tla.TlaCoreAPIError, match="exactly 128 valid index lanes, got 64"):
+        gather_vector_kernel.dump_mlir(type_args=(src, indices, dst))

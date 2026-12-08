@@ -1,5 +1,6 @@
 // RUN: sed -n '/^\/\/ BEGIN_I16$/,/^\/\/ END_I16$/p' %s | sed '1d;$d;s|^// ||' > %t.i16.mlir && not %tla_compile %t.i16.mlir -o %t 2>&1 | %filecheck %s --check-prefix=I16
 // RUN: sed -n '/^\/\/ BEGIN_I64$/,/^\/\/ END_I64$/p' %s | sed '1d;$d;s|^// ||' > %t.i64.mlir && not %tla_compile %t.i64.mlir -o %t 2>&1 | %filecheck %s --check-prefix=I64
+// RUN: sed -n '/^\/\/ BEGIN_U16_SHORT$/,/^\/\/ END_U16_SHORT$/p' %s | sed '1d;$d;s|^// ||' > %t.u16-short.mlir && not %tla_compile %t.u16-short.mlir -o %t 2>&1 | %filecheck %s --check-prefix=U16_SHORT
 
 // I16: error:
 // I16-SAME: 'tla.gather' op gather indices must be i32, got 'i16'
@@ -51,3 +52,29 @@
 //   }
 // }
 // END_I64
+
+// U16_SHORT: error:
+// U16_SHORT-SAME: u16-offset gather needs exactly 128 valid index lanes, got 64
+
+// BEGIN_U16_SHORT
+// !src = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<ui8, ub, 4>>
+// !idx = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<ui16, ub, 4>>
+// module {
+//   func.func @gather_u16_short(%src_memref: memref<64xui8, #hivm.address_space<ub>>, %idx_memref: memref<64xui16, #hivm.address_space<ub>>) {
+//     %c0 = arith.constant 0 : index
+//     %c1 = arith.constant 1 : index
+//     %c64 = arith.constant 64 : index
+//     %src_desc = tla.tensor_desc %src_memref shape [%c1, %c64, %c1, %c1] stride [%c64, %c1, %c1, %c1] origin_shape [%c1, %c64] coord [%c0, %c0] : memref<64xui8, #hivm.address_space<ub>> -> !src
+//     %idx_desc = tla.tensor_desc %idx_memref shape [%c1, %c64, %c1, %c1] stride [%c64, %c1, %c1, %c1] origin_shape [%c1, %c64] coord [%c0, %c0] : memref<64xui16, #hivm.address_space<ub>> -> !idx
+//     "tla.vec.func"() ({
+//       %shape = "tla.make_shape"() : () -> !tla.shape<64>
+//       %coord = "tla.make_coord"() : () -> !tla.coord<0>
+//       %src_tile = "tla.tile_view"(%src_desc, %shape, %coord) : (!src, !tla.shape<64>, !tla.coord<0>) -> !src
+//       %idx_tile = "tla.tile_view"(%idx_desc, %shape, %coord) : (!idx, !tla.shape<64>, !tla.coord<0>) -> !idx
+//       %indices = tla.load %idx_tile : !idx -> !tla.vector<64xui16>
+//       %gathered = tla.gather %src_tile, %indices : !src, !tla.vector<64xui16> -> !tla.vector<128xui16>
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_U16_SHORT

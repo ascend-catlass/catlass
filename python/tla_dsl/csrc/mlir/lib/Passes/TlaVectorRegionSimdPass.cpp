@@ -4446,6 +4446,19 @@ static LogicalResult lowerGather(
                    "Bool VectorSSA is move-only (load/store); "
                    "gather is not supported"),
                failure();
+    if (cast<::tla::VectorSSAType>(gatherOp.getY().getType()).getElementType().isUnsignedInteger(16)) {
+        auto lanes = cast<::tla::VectorSSAType>(gatherOp.getResult().getType()).getValidLanes();
+        auto vectorType = VectorType::get({lanes}, b.getI16Type());
+        if (indexVec.getType() != vectorType)
+            indexVec = b.create<UnrealizedConversionCastOp>(loc, vectorType, indexVec).getResult(0);
+        Value mask = gatherOp.getMask() ? valueMap.lookup(gatherOp.getMask()) : fullMasks.get(loc, lanes);
+        if (!mask)
+            return failure();
+        Value zero = b.create<arith::ConstantIndexOp>(loc, 0);
+        valueMap[gatherOp.getResult()] =
+            b.create<hivmave::VFGatherOp>(loc, vectorType, src, ValueRange(zero), indexVec, mask);
+        return success();
+    }
     auto elemByteWidth = getElementByteWidth(baseType.getElementType());
     if (failed(elemByteWidth))
         return failure();

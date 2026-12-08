@@ -1437,6 +1437,11 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             [["end_to_end/fp8_pack4_op.py", "--case", fp8_case, *dev]],
         )
 
+    yield (
+        "vector-fp8-public-pack",
+        [["end_to_end/fp8_public_pack_op.py", *dev]],
+    )
+
     for round_mode in ("round", "hybrid"):
         for hif8_case in ("core", "slots", "masks"):
             yield (

@@ -105,13 +105,15 @@ Gather vector values by indices from a UB tile or a register.
 
 Two forms:
 
-- **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` is ``i32`` indices.
-  Optional ``mask``. The result's **logical valid lane count** is the
+- **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` contains Int32 or UInt16 indices.
+  Optional ``mask``. With Int32 indices, the result's **logical valid lane count** is the
   product of ``x``'s ``origin_shape`` (source tile view), **not** the
   index vector length. That count is not a Python-accessible
   ``VectorSSA`` attribute. A dynamic ``origin_shape`` keeps a dynamic
   valid width. Pass a logical ``tla.tile_view`` when only a prefix of
   a larger allocation should define that logical window.
+  A UInt8 or UInt16 source with UInt16 indices returns 128 UInt16 lanes.
+  UInt8 elements are zero-extended.
 - **Reg→Reg**: ``x`` is ``VectorSSA``; ``y`` is an integer index
   vector with the same element bit-width as ``x`` (``i8``/``u8``,
   ``i16``/``u16``, or ``i32``/``u32``); ``result[i] = x[y[i] % VL]``.

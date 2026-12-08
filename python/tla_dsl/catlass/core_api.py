@@ -13817,13 +13817,15 @@ def gather(
 
         Two forms:
 
-        - **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` is ``i32`` indices.
-          Optional ``mask``. The result's **logical valid lane count** is the
+        - **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` contains Int32 or UInt16 indices.
+          Optional ``mask``. With Int32 indices, the result's **logical valid lane count** is the
           product of ``x``'s ``origin_shape`` (source tile view), **not** the
           index vector length. That count is not a Python-accessible
           ``VectorSSA`` attribute. A dynamic ``origin_shape`` keeps a dynamic
           valid width. Pass a logical ``tla.tile_view`` when only a prefix of
           a larger allocation should define that logical window.
+          A UInt8 or UInt16 source with UInt16 indices returns 128 UInt16 lanes.
+          UInt8 elements are zero-extended.
         - **Reg→Reg**: ``x`` is ``VectorSSA``; ``y`` is an integer index
           vector with the same element bit-width as ``x`` (``i8``/``u8``,
           ``i16``/``u16``, or ``i32``/``u32``); ``result[i] = x[y[i] % VL]``.
@@ -13984,8 +13986,9 @@ def gather(
             f"{', '.join(sorted(_GATHER_SUPPORTED_X_ELEM_TYPES))}",
         )
 
-    # Gather hardware consumes one i32 index per lane.
-    if y_desc.element_type.lower() != "i32":
+    index_type = y_desc.element_type.lower()
+    gather_u16 = index_type == "u16" and x_desc.element_type.lower() in {"u8", "u16"}
+    if index_type != "i32" and not gather_u16:
         _op_error(
             "gather",
             f"invalid argument 'y' (position 1): gather indices must be i32, got {y_desc.element_type}",
@@ -13994,6 +13997,15 @@ def gather(
         _require_category("gather", "mask", mask, "mask_ssa", 2)
     mask_value = _as_value(mask) if mask is not None else None
     result_desc = _vector_ssa_type_from_tensor_descriptor(x_desc)
+    if gather_u16:
+        lanes = _vector_lane_count(2)
+        if y_desc.valid_lanes != lanes:
+            _op_error(
+                "gather",
+                f"invalid argument 'y' (position 1): u16-offset gather needs exactly "
+                f"{lanes} valid index lanes, got {y_desc.valid_lanes}",
+            )
+        result_desc = TlaVectorSSATypeDescriptor(lanes, "u16")
     if mask_value is not None:
         expected_mask = _mask_ssa_type_for_element_type(result_desc.element_type)
         actual_mask = _mask_ssa_type_for_mlir_value(mask_value)
