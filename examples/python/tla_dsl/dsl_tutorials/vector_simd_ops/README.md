@@ -127,7 +127,7 @@ def vector_op(mem_in: tla.Tensor, mem_out: tla.Tensor) -> None:
 | [**`mask_select_op.py`**](mask_select_op.py) | MaskSSA 选择示例，使用 `H` 在 `Q` 和 `M4` 两个 predicate 之间逐 bit 选择；数据侧覆盖整型、浮点、bf16、bool 以及 f8/hif8/fp4x2 字节载体。 |
 | [**`load_store_update.py`**](load_store_update.py) | 对齐 `PostMode.UPDATE`：`tile.load` / `tile.store`（`add`；b8/b16/b32 + f16/bf16/f32；b64 仅 frontend UT；可选 `--dynamic-extent`）。 |
 | [**`load_store_block_update.py`**](load_store_block_update.py) | Block `PostMode.UPDATE`：`BlockLoadParams` / `BlockStoreParams` 滑动窗口（`add`，`block_stride=1`）。 |
-| [**`load_store_unalign.py`**](load_store_unalign.py) | 非对齐 PostMode UPDATE：`tile_extent` / 有效步长 `(0, VL]` 的 `post_update_stride`；`tla-unalign-ureg` 在干净 `tla.range` 上消除环内 Pre/Post（`Unalign*Params(post_mode=update)`，`add`；支持 `--tile-extent 1`）。 |
+| [**`load_store_unalign.py`**](load_store_unalign.py) | 非对齐 `PostMode.UPDATE`。省略 `post_update_stride` 时使用 `tile_extent`。有效步长对加载为 `(0, VL]`，对写回为 `[0, VL]`。`tla-unalign-ureg` 将满足条件的 `tla.range` 循环中的 Pre/Post 移至环外。示例执行 `add`，支持 `--tile-extent 1`。 |
 | [**`store_pack.py`**](store_pack.py) | 压缩存储示例：先 cast 再同类型 PACK 紧凑落盘。 |
 | [**`reduction_ops.py`**](reduction_ops.py) | `tla.reduce` 归约示例，支持 `add`/`max`/`min` 三种模式，覆盖对齐与非对齐场景。 |
 | [**`full_op.py`**](full_op.py) | 广播示例，覆盖 `tla.full` 的标量与单 lane fragment 两种源；`--all-dtypes` 遍历 Bool、8/16/32/64 位整数、f16/bf16/f32、fp8、hif8、e8m0 与打包 fp4 pair。 |
@@ -618,7 +618,7 @@ python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/ub_to_ub_copy.py --
   - **`load_us_b8_op.py`**（i8）：op `us_b8`，每 loop 读 `VL/2` 个 b8 并上采样为 VL 寄存器。
   - **`load_store_update.py`**（i8/u8/i16/u16/f16/bf16/i32/u32/f32）：`add`，`tile.load` / `tile.store` 的 `post_mode=update` 滑动窗口；VL=`256B/sizeof(T)`；默认 `post_update_stride=0` 按 tile extent(=VL) 前进；`--dynamic-extent` / `--stride-geoms` 仍以 f32 覆盖动态 extent 与 stride≠VL。循环 `yield` 的是按指针造好的 tile。i64/u64 Align UPDATE 由 frontend UT 覆盖（本 e2e 路径的 `make_tensor_like`/GM↔UB 暂不收 b64）。
   - **`load_store_block_update.py`**（f32 / f16）：`add`，`Block*Params(post_mode=update, block_stride=1)` 滑动窗口；`repeat_stride` 以 32B DataBlock 计（一整 VL = 8）。
-  - **`load_store_unalign.py`**（f32 / f16 / bf16）：`add`，环内 `Unalign*Params(post_mode=update)`（默认 `post_update_stride=0`→`tile_extent`；有效步长须在 `(0, VL]`）；干净 for 上 Pre/Post 在环外；`--offset 1` 起点非 32 字节对齐；`--mode once` 只走一圈 UPDATE。
+  - **`load_store_unalign.py`**（f32 / f16 / bf16）在循环中使用 `UnalignLoadParams` 和 `UnalignStoreParams` 的 UPDATE 模式执行 `add`。省略 `post_update_stride` 时，两者均使用 `tile_extent`（`origin_shape`）。以元素计，加载的有效步长为 `(0, VL]`，写回的有效步长为 `[0, VL]`。写回显式传入 `0` 时写入零个元素且地址不变。满足条件的循环在环外执行 Pre/Post。`--offset 1` 从非 32 字节对齐的地址开始，`--mode once` 只执行一次 UPDATE。
   - **`store_pack.py`** 先截断再执行同类型 PACK 存储。`i32` 转 `i16` 时用 `DIST_PACK_B32`，`i16` 转 `u8` 时用 `DIST_PACK_B16`，将槽位中的窄类型元素紧凑写入。
 
 - 约束说明：

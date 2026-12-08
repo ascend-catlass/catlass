@@ -11,7 +11,7 @@ from .. import _tla_type_bridge
 from .. import runtime as _runtime
 from ..base_dsl.op import dsl_user_op
 from ..base_dsl.typing import Bool, Numeric
-from ..params import LoadDist, LoadParams, PostMode, StoreDist, StoreParams
+from ..params import LoadDist, LoadParams, PostMode, StoreDist, StoreParams, UnalignStoreParams
 from .typing import Tensor as TensorABC
 
 if TYPE_CHECKING:
@@ -206,33 +206,37 @@ def _tile_origin_extent(tile: _Tensor) -> Any:
 
 
 def _unalign_update_stride_value(params: Any, window: _Tensor, *, element_type: Any, dual: bool = False) -> Any:
-    """Default ``0`` uses the tile extent and each register covers one VL."""
     from ..base_dsl.typing import as_numeric
     from ..core_api import _as_value, _const_int_value, _vector_lane_count
     from ..execution_lowering import TlaLoweringError
     from ..types import dtype_size_bytes
 
     vl = _vector_lane_count(dtype_size_bytes(str(element_type).strip().lower()))
-    static_stride = _const_int_value(params.post_update_stride)
+    stride = params.post_update_stride
+    is_store = isinstance(params, UnalignStoreParams)
+    static_stride = _const_int_value(stride)
 
-    if static_stride == 0:
+    use_extent = stride is None if is_store else static_stride == 0
+    if use_extent:
         extent = _tile_origin_extent(window)
         effective = _const_int_value(extent)
         result = _as_value(as_numeric(extent))
     elif static_stride is not None:
         effective = static_stride
-        result = _as_value(params.post_update_stride)
+        result = _as_value(stride)
     else:
         # Dynamic explicit stride: no static bound check.
-        return _as_value(params.post_update_stride)
+        return _as_value(stride)
 
     limit = 2 * vl if dual else vl
-    if effective is not None and not 0 < effective <= limit:
+    minimum = 0 if is_store else 1
+    if effective is not None and not minimum <= effective <= limit:
+        lower = "[0" if is_store else "(0"
         bound = "2 * VL" if dual else "VL"
         raise TlaLoweringError(
             "UnAlign post_mode=update post_update_stride must be in "
-            f"(0, {bound}] for the dtype (VL={vl} elements), got "
-            f"{effective!r} (post_update_stride={params.post_update_stride!r})"
+            f"{lower}, {bound}] for the dtype (VL={vl} elements), got "
+            f"{effective!r} (post_update_stride={stride!r})"
         )
     return result
 
@@ -486,6 +490,8 @@ def _require_zero_post_update_stride(params: Any) -> None:
     from ..execution_lowering import TlaLoweringError
 
     stride = params.post_update_stride
+    if isinstance(params, UnalignStoreParams) and stride is None:
+        return
     if isinstance(stride, bool) or _const_int_value(stride) != 0:
         raise TlaLoweringError(
             "post_update_stride requires post_mode=update, "
@@ -503,7 +509,6 @@ def _validate_post_update_params(params: Any) -> bool:
         NormalLoadParams,
         NormalStoreParams,
         UnalignLoadParams,
-        UnalignStoreParams,
     )
 
     # Params without PostMode fields are never UPDATE.
@@ -517,9 +522,9 @@ def _validate_post_update_params(params: Any) -> bool:
     if params.post_mode == PostMode.POST_MODE_UPDATE_NBYTES:
         if not isinstance(params, UnalignStoreParams):
             raise TlaLoweringError("POST_MODE_UPDATE_NBYTES requires UnalignStoreParams")
-        if _const_int_value(params.post_update_stride) != 0:
+        if params.post_update_stride is not None and _const_int_value(params.post_update_stride) != 0:
             raise TlaLoweringError(
-                "POST_MODE_UPDATE_NBYTES uses the recorded byte count. Leave post_update_stride at 0"
+                "POST_MODE_UPDATE_NBYTES uses the recorded byte count. Omit post_update_stride or pass 0"
             )
         return True
     # BlockLoad NORMAL: nonzero repeat_stride is the vsldb pre-offset.
@@ -569,9 +574,7 @@ def _validate_post_update_params(params: Any) -> bool:
         ):
             raise NotImplementedError(f"post_mode=update with store_dist={store_dist!r} is not supported yet")
         if static_stride is not None and static_stride < 0:
-            raise TlaLoweringError(
-                "post_mode=update post_update_stride must be >= 0 (0 = default to tile_extent / origin_shape)"
-            )
+            raise TlaLoweringError("post_mode=update post_update_stride must be >= 0")
     else:
         _require_zero_post_update_stride(params)
     return is_update
@@ -1348,12 +1351,13 @@ class _Tensor(TensorABC):
                       `DIST_INTLV_B32` select a dual store and require `POST_MODE_UPDATE`.
                     - `post_mode` (`str`): `POST_MODE_NORMAL` (default),
                       `POST_MODE_UPDATE`, or `POST_MODE_UPDATE_NBYTES`.
-                    - `post_update_stride` (`Any`) defaults to `0`. With
-                      `POST_MODE_UPDATE`, `0` advances by `origin_shape`.
-                      The effective stride must be in `(0, VL]` elements for a
-                      single-register store or `(0, 2 * VL]` elements for a dual store.
+                    - `post_update_stride` (`Any`) defaults to `None`. With
+                      `POST_MODE_UPDATE`, omitting it uses `origin_shape`.
+                      Explicit `0` writes zero elements and leaves the pointer in place.
+                      The effective stride must be in `[0, VL]` elements for a
+                      single-register store or `[0, 2 * VL]` elements for a dual store.
                       `VL` is the element count of one 256-byte register.
-                      With `POST_MODE_UPDATE_NBYTES`, use `0`.
+                      With `POST_MODE_UPDATE_NBYTES`, omit the parameter or pass `0`.
                 - `BlockStoreParams`:
                     - `block_stride` (`int`): Heads apart in 32B DataBlocks.
                       Default `0`.
@@ -1434,8 +1438,9 @@ class _Tensor(TensorABC):
               `DIST_FIRST_ELEMENT_B32` require the stored value and the dest
               tile to use the suffix-matching element width (b8 → 1-byte,
               b16 → 2-byte, b32 → 4-byte); passing `mask` raises an error.
-            - `UnalignStoreParams` in NORMAL mode writes up to one vector of
-              elements using the destination's valid length. In UPDATE mode,
+            - `UnalignStoreParams` in NORMAL mode writes the destination's valid
+              length from `origin_shape`. The caller must ensure it is in
+              `[0, VL]` elements and fits in the destination. In UPDATE mode,
               the effective stride sets both the write length and pointer advance.
 
             ```python
@@ -1481,7 +1486,7 @@ class _Tensor(TensorABC):
               `load`. `NormalStoreParams`: default `post_update_stride=0`
               advances by `tile_extent` (`origin_shape`); an explicit stride is
               decoupled. `UnalignStoreParams` with `DIST_NORM` uses `tile_extent`
-              when the stride is `0`. The effective stride must be in `(0, VL]`.
+              when the stride is omitted. The effective stride must be in `[0, VL]`.
               The compiler can hoist Pre/Post out of the loop.
             - Aligned `DIST_INTLV_B8`, `DIST_INTLV_B16` and `DIST_INTLV_B32` UPDATE
               write 512 bytes and return the next tile. The compiler advances the
@@ -1491,7 +1496,7 @@ class _Tensor(TensorABC):
             - Use the same INTLV distributions with `UnalignStoreParams` and
               `POST_MODE_UPDATE` for unaligned UB addresses. The compiler emits
               two unaligned stores that share one `ureg`. The effective
-              stride is in `(0, 2 * VL]` elements and sets both the length
+              stride is in `[0, 2 * VL]` elements and sets both the length
               written and the pointer advance. Store writes the prefix of
               the interleaved pair. The compiler reuses the store alignment state
               in eligible loops under the existing UPDATE rules.
@@ -1531,8 +1536,8 @@ class _Tensor(TensorABC):
             - Use a contiguous one-dimensional UB window at `coord=0`. The
               source and destination element types must match. Supported types
               are `Float16`, `Float32`, `Int8`, `UInt8`, `Int16`, `UInt16`,
-              `Int32`, and `UInt32`. Keep `post_update_stride` at the
-              compile-time constant `0` and omit `mask` from `store`.
+              `Int32`, and `UInt32`. Omit `post_update_stride` or pass the
+              compile-time constant `0`. Omit `mask` from `store`.
             - Appends in the same SIMD region share the write offset and
               pending tail. Tail writeback uses the destination base address
               of the last `store` executed with `POST_MODE_UPDATE_NBYTES`.
@@ -1607,7 +1612,6 @@ class _Tensor(TensorABC):
             MaskStoreParams,
             NormalStoreParams,
             UnalignMaskStoreParams,
-            UnalignStoreParams,
         )
         from ..types import (
             dtype_size_bytes,

@@ -99,6 +99,26 @@ def test_store_unalign_using_params_emits_tlair(compiler_tlair: Any) -> None:
 
 
 @pytest.mark.parametrize(
+    ("stride_options", "expected"),
+    [({}, 7), ({"post_update_stride": 0}, 0), ({"post_update_stride": 3}, 3)],
+)
+def test_store_unalign_update_stride(compiler_tlair: Any, stride_options: dict[str, int], expected: int) -> None:
+    params = UnalignStoreParams(post_mode=PostMode.POST_MODE_UPDATE, **stride_options)
+
+    @tla.kernel
+    def store_update(dst: tla.Tensor) -> None:
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                dst.store(tla.full(1.0, tla.Float32), params)
+
+    ir = compiler_tlair(store_update, type_args=(_ub_tensor(extent=7),))
+    store = next(line for line in ir.splitlines() if '"tla.store_unalign_update"' in line)
+    operands = store.split('"tla.store_unalign_update"(', 1)[1].split(")", 1)[0]
+    stride = operands.split(", ")[2]
+    assert f'{stride} = "arith.constant"() <{{value = {expected} : i32}}>' in ir
+
+
+@pytest.mark.parametrize(
     "post_mode", [PostMode.POST_MODE_NORMAL, PostMode.POST_MODE_UPDATE]
 )
 def test_store_unalign_rejects_predicate(compiler_tlair: Any, post_mode: str) -> None:

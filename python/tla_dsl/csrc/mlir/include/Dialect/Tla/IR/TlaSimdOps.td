@@ -933,6 +933,8 @@ def Tla_StoreOp : Tla_Op<"store", [AttrSizedOperandSegments]> {
     * ``!tla.vector`` — data store. Optional predicate ``mask`` controls which
       lanes are written for supported aligned stores. ``unaligned_ub_access``
       uses the destination's valid length and lowers to ``vstus``/``vstas``.
+      The caller must ensure that the valid length fits in the destination
+      and is in ``[0, VL]`` elements.
       ``block_stride`` selects
       DATA_BLOCK_COPY BlockStore. PostMode UPDATE is ``tla.store_update``.
       Dual-source ``intlv_b8`` / ``intlv_b16`` / ``intlv_b32`` take a second
@@ -1169,7 +1171,8 @@ def Tla_StoreUnalignUpdateOp : Tla_Op<"store_unalign_update",
   let summary = "Store a vector or mask to an unaligned UB address with ureg state";
   let description = [{
     For a vector source, ``post_update_stride`` is an element count
-    (AscendC ``postUpdateStride``) in ``(0, VL]``. Lowers to ``vstus.post``.
+    (AscendC ``postUpdateStride``) in ``[0, VL]``. Lowers to ``vstus.post``.
+    A zero stride writes zero elements and leaves the pointer at its current address.
     For a mask source, ``pstu`` packs one bit per lane and advances the UB
     pointer by a fixed amount. A b16 destination (16-byte aligned) takes
     ``!tla.mask<128>`` and advances 8 elements. A b32 destination (8-byte aligned)
@@ -1184,7 +1187,7 @@ def Tla_StoreUnalignUpdateOp : Tla_Op<"store_unalign_update",
     store so the compiler can use it for the final tail writeback.
     With a second source, the two vectors are interleaved at the storage
     width (b32 for b64) and stored in two transfers that share one ureg.
-    Dual UPDATE accepts a stride in ``(0, 2 * VL]``.
+    Dual UPDATE accepts a stride in ``[0, 2 * VL]``.
   }];
   let arguments = (ins Tla_TensorType:$dest,
                        AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$source,

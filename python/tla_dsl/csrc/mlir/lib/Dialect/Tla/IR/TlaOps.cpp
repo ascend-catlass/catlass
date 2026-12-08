@@ -2645,9 +2645,9 @@ static mlir::LogicalResult verifyUpdateStride(mlir::Operation* op, mlir::Value s
 
 /// UnAlign UPDATE stride advances up to one VL per register in the operation.
 static mlir::LogicalResult verifyUnalignUpdateStride(
-    mlir::Operation* op, mlir::Value stride, mlir::Type elemType, bool dual)
+    mlir::Operation* op, mlir::Value stride, mlir::Type elemType, bool dual, bool allowZero = false)
 {
-    if (failed(verifyUpdateStride(op, stride)))
+    if (failed(verifyUpdateStride(op, stride, allowZero)))
         return mlir::failure();
     auto constantOp = stride.getDefiningOp<mlir::arith::ConstantOp>();
     if (!constantOp)
@@ -2662,8 +2662,9 @@ static mlir::LogicalResult verifyUnalignUpdateStride(
     constexpr int64_t kVectorRegisterBytes = 256;
     int64_t vl = kVectorRegisterBytes / elemBytes;
     if (intAttr.getInt() > (dual ? 2 * vl : vl))
-        return op->emitOpError("post_update_stride must be in (0, ")
-               << (dual ? "2 * VL" : "VL") << "] for the dtype (VL=" << vl << " elements), got " << intAttr.getInt();
+        return op->emitOpError("post_update_stride must be in ")
+               << (allowZero ? "[0, " : "(0, ") << (dual ? "2 * VL" : "VL") << "] for the dtype (VL=" << vl
+               << " elements), got " << intAttr.getInt();
     return mlir::success();
 }
 
@@ -3146,7 +3147,8 @@ mlir::LogicalResult StoreUnalignUpdateOp::verify()
     } else {
         if (getSource2() && failed(verifyUnalignDualVectors(getOperation(), sourceVec, getSource2())))
             return mlir::failure();
-        if (failed(verifyUnalignUpdateStride(getOperation(), getPostUpdateStride(), elemType, bool(getSource2()))))
+        if (failed(verifyUnalignUpdateStride(
+                getOperation(), getPostUpdateStride(), elemType, bool(getSource2()), /*allowZero=*/true)))
             return mlir::failure();
     }
     return verifyUpdatePtr(getOperation(), getNextPtr(), elemType);

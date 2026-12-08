@@ -627,10 +627,11 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
           要求使用 `POST_MODE_UPDATE`。
         - `post_mode`（`str`）：`POST_MODE_NORMAL`（默认）、`POST_MODE_UPDATE` 或
           `POST_MODE_UPDATE_NBYTES`。
-        - `post_update_stride`（`Any`）默认为 `0`。使用 `POST_MODE_UPDATE` 时，
-          `0` 表示按 `origin_shape` 推进。有效步长以元素为单位，单路范围为
-          `(0, VL]`，双路范围为 `(0, 2 * VL]`。`VL` 是一个 256 字节寄存器可容纳的元素数。
-          使用 `POST_MODE_UPDATE_NBYTES` 时，须为 `0`。
+        - `post_update_stride`（`Any`）默认为 `None`。使用 `POST_MODE_UPDATE` 时，
+          省略该参数则使用 `origin_shape`。显式传入 `0` 时写入零个元素，地址保持在当前位置。
+          有效步长以元素为单位，单路范围为 `[0, VL]`，双路范围为 `[0, 2 * VL]`。
+          `VL` 是一个 256 字节寄存器可容纳的元素数。
+          使用 `POST_MODE_UPDATE_NBYTES` 时，省略该参数或传入 `0`。
     - `BlockStoreParams`：
         - `block_stride`（`int`）：块头间隔，单位 32B DataBlock。默认 `0`。
         - `post_mode`（`str`）：`POST_MODE_NORMAL`（默认）或 `POST_MODE_UPDATE`。
@@ -661,7 +662,7 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
 - `DIST_INTLV_B8` / `DIST_INTLV_B16` / `DIST_INTLV_B32` 要求 `value` 为同类型满 VL 双向量二元组，且与目标元素类型匹配。在 NORMAL 模式下，`DIST_INTLV_B8` 也接受 `u16`，`DIST_INTLV_B16` 也接受 `u32`。这些模式拒绝 `mask`。
 - `DIST_FIRST_ELEMENT_B8` / `DIST_FIRST_ELEMENT_B16` / `DIST_FIRST_ELEMENT_B32`
   要求被写值与目标 tile 的元素宽度匹配后缀（b8 → 1 字节，b16 → 2 字节，b32 → 4 字节）；传入 `mask` 会报错。
-- `UnalignStoreParams` 在 NORMAL 模式下按目标有效长度写回，最多写入一个向量的元素。在 UPDATE 模式下，有效步长同时决定写回元素数和地址推进量。
+- `UnalignStoreParams` 在 NORMAL 模式下按目标的 `origin_shape` 写回有效元素。调用方须保证有效长度在 `[0, VL]` 个元素内，且目标空间可容纳本次写入。在 UPDATE 模式下，有效步长同时决定写回元素数和地址推进量。
 
 ```python
 with tla.vec.func(mode="simd"):
@@ -704,15 +705,15 @@ with tla.vector():
   `tla.vec.func` 内须用 `tla.range` 赋回。与 UPDATE `load` 相同：调用前须为
   原点窗（`coord=0`）。`NormalStoreParams`：默认 `post_update_stride=0` 按
   `tile_extent`（`origin_shape`）推进；显式 stride 与填充解耦。
-  `UnalignStoreParams` 使用 `DIST_NORM` 时，步长为 `0` 表示按 `tile_extent` 推进。
-  有效步长须在 `(0, VL]`。编译器可将 Pre/Post 提到循环外。
+  `UnalignStoreParams` 使用 `DIST_NORM` 时，省略步长则使用 `tile_extent`。
+  有效步长须在 `[0, VL]`。编译器可将 Pre/Post 提到循环外。
 - 对齐 `DIST_INTLV_B8`、`DIST_INTLV_B16`、`DIST_INTLV_B32` UPDATE
   写回 512 字节并返回下一个窗口。编译器发出对齐交织搬出指令后推进地址。
   UB 窗口和步长要求与双路 UPDATE load 一致。
   UPDATE 下，B32 也接受单寄存器 i64、u64 和 f64 向量，按 32 位字交织。
 - 非对齐 UB 地址使用相同的 INTLV 分布，参数为
   `UnalignStoreParams` 和 `POST_MODE_UPDATE`。编译器生成两条共用一个 `ureg`
-  的非对齐搬出指令。有效步长在 `(0, 2 * VL]` 个元素
+  的非对齐搬出指令。有效步长在 `[0, 2 * VL]` 个元素
   范围内，同时确定写入长度和地址推进量。Store 写回交织结果的前缀。
   编译器沿用非对齐 UPDATE 的循环对齐状态复用规则。
 
@@ -746,7 +747,7 @@ with tla.vec.func(mode="simd"):
 
 - 目标须为 `coord=0` 的一维连续 UB 窗口，元素类型须与源向量一致。支持
   `Float16`、`Float32`、`Int8`、`UInt8`、`Int16`、`UInt16`、`Int32` 和 `UInt32`。
-  `post_update_stride` 须为编译期常量 `0`，并省略 `store` 的 `mask`。
+  省略 `post_update_stride` 或传入编译期常量 `0`。省略 `store` 的 `mask`。
 - 同一 SIMD 区域内的追加共享写入偏移和待写尾部。尾部写回使用最后一次以
   `POST_MODE_UPDATE_NBYTES` 模式执行 `store` 时的目标窗口基址。
 - 为追加和尾部写回预留足够空间。从首次追加到退出 SIMD 区域并完成同步，其他读写须避开压缩输出范围。

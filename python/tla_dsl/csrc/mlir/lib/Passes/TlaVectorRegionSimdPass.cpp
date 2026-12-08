@@ -565,6 +565,22 @@ static FailureOr<Value> memrefByteAddrI64(OpBuilder& b, Location loc, Value ubMe
     return b.create<arith::IndexCastOp>(loc, b.getI64Type(), byteAddr).getResult();
 }
 
+// Keep the memref's element offset on the UB pointer so the backend can use UB-width address arithmetic.
+static FailureOr<Value> memrefUbPtr(OpBuilder& b, Location loc, Value ubMemref)
+{
+    auto memrefType = dyn_cast<MemRefType>(ubMemref.getType());
+    const int64_t storageBits = memrefType ? elementStorageBits(memrefType.getElementType()) : 0;
+    if (storageBits <= 0)
+        return failure();
+
+    auto metadata = b.create<mlir::memref::ExtractStridedMetadataOp>(loc, ubMemref);
+    Value baseIndex = b.create<mlir::memref::ExtractAlignedPointerAsIndexOp>(loc, metadata.getBaseBuffer());
+    Value offset = castValueToI64(b, loc, metadata.getOffset());
+    Value base = intToUbPtr(b, loc, baseIndex);
+    Type storageType = b.getIntegerType(storageBits);
+    return b.create<LLVM::GEPOp>(loc, base.getType(), storageType, base, ValueRange{offset}).getResult();
+}
+
 // Map a 1/2/4/8-byte MaskSSA UB tile memref onto an i1 view of ``lanes``
 // predicate bits at the same byte address (AscendC MaskDist::DIST_NORM /
 // plds/psts.b8). UB element width types the pointer; the hardware transfer
@@ -1442,22 +1458,23 @@ static Value emitVldsx2Post(
 }
 
 static LogicalResult emitVstsx2Intlv(
-    OpBuilder& b, Location loc, hivmave::StoreDist pattern, Value data0, Value data1, Value ubPtr, Value mask)
+    OpBuilder& b, Location loc, hivmave::StoreDist pattern, Value data0, Value data1, Value ubPtr, Value byteOffset,
+    Value mask)
 {
     Value constantZero = b.create<arith::ConstantIntOp>(loc, 0, 32);
     Value distribution = b.create<arith::ConstantIntOp>(loc, static_cast<uint32_t>(pattern), 32);
     switch (cast<VectorType>(data0.getType()).getElementTypeBitWidth()) {
         case 8:
             b.create<hivm_regbaseintrins::Vstsx2V256B8InstrOp>(
-                loc, data0, data1, ubPtr, constantZero, distribution, constantZero, mask);
+                loc, data0, data1, ubPtr, byteOffset, distribution, constantZero, mask);
             return success();
         case 16:
             b.create<hivm_regbaseintrins::Vstsx2V128B16InstrOp>(
-                loc, data0, data1, ubPtr, constantZero, distribution, constantZero, mask);
+                loc, data0, data1, ubPtr, byteOffset, distribution, constantZero, mask);
             return success();
         case 32:
             b.create<hivm_regbaseintrins::Vstsx2V64B32InstrOp>(
-                loc, data0, data1, ubPtr, constantZero, distribution, constantZero, mask);
+                loc, data0, data1, ubPtr, byteOffset, distribution, constantZero, mask);
             return success();
         default:
             return failure();
@@ -3239,13 +3256,12 @@ static LogicalResult lowerLoad(
         cast<::tla::VectorSSAType>(loadOp.getResult().getType()).getValidLanes() == 32) {
         Value loaded;
         if (unaligned) {
-            auto addr = memrefByteAddrI64(b, loc, source);
-            if (failed(addr))
+            auto ptr = memrefUbPtr(b, loc, source);
+            if (failed(ptr))
                 return loadOp.emitError("64-bit unaligned load requires an effective UB address"), failure();
-            Value ptr = intToUbPtr(b, loc, *addr);
-            auto ureg = emitVldas(b, loc, ptr);
+            auto ureg = emitVldas(b, loc, *ptr);
             Value bytes = b.create<arith::ConstantIntOp>(loc, 256, 32);
-            auto result = emitVldusPost(b, loc, ptr, *ureg, bytes, b.getI32Type());
+            auto result = emitVldusPost(b, loc, *ptr, *ureg, bytes, b.getI32Type());
             if (failed(result))
                 return failure();
             loaded = std::get<0>(*result);
@@ -4874,16 +4890,14 @@ static LogicalResult lowerStore(
         auto count = getTlaTensorValidLaneCount(b, loc, storeOp.getDest(), valueMap);
         if (failed(count))
             return failure();
+        if (auto length = getConstantIntValue(*count); length && (*length < 0 || *length > opCtx->lanes))
+            return storeOp.emitOpError("unaligned NORMAL store requires a length in [0, VL] from origin_shape (VL=")
+                   << opCtx->lanes << " elements), got " << *length;
         // The mapped view includes both the live UPDATE base and the tile offset.
-        auto addr = memrefByteAddrI64(b, loc, dest);
-        if (failed(addr))
+        auto ptr = memrefUbPtr(b, loc, dest);
+        if (failed(ptr))
             return storeOp.emitError("unaligned store requires an effective UB address"), failure();
-        Value ptr = intToUbPtr(b, loc, *addr);
-        Value zero = b.create<arith::ConstantIndexOp>(loc, 0);
-        Value full = b.create<arith::ConstantIndexOp>(loc, opCtx->lanes);
-        Value nonnegative = b.create<arith::MaxSIOp>(loc, *count, zero);
-        Value lanes = b.create<arith::MinSIOp>(loc, nonnegative, full);
-        Value bytes = strideElemsToByteOffI32(b, loc, lanes, tlaStoreElem);
+        Value bytes = strideElemsToByteOffI32(b, loc, *count, tlaStoreElem);
         Type carrier = tlaStoreElem;
         if (isB64) {
             carrier = b.getI32Type();
@@ -4891,7 +4905,7 @@ static LogicalResult lowerStore(
             source = b.create<mlir::vector::BitCastOp>(loc, words, source).getResult();
         }
         Value ureg = emitEmptyStoreUreg(b, loc);
-        auto result = emitVstusPost(b, loc, source, ptr, ureg, bytes, carrier);
+        auto result = emitVstusPost(b, loc, source, *ptr, ureg, bytes, carrier);
         if (failed(result))
             return storeOp.emitError("unsupported element type for unaligned store: ") << tlaStoreElem, failure();
         return emitVstas(b, loc, result->first, result->second);
@@ -4930,10 +4944,6 @@ static LogicalResult lowerStore(
     if (!sourceTy)
         return failure();
     Type tlaDestElem = cast<::tla::TlaTensorType>(storeOp.getDest().getType()).getPtr().getPointee();
-    Value storeDest = dest;
-    // Same-shape i8 view only when both sides are Bool (TypeGet<bool> → vector_s8).
-    if (isBoolVectorElement(tlaStoreElem) && isBoolVectorElement(tlaDestElem))
-        storeDest = materializeSameShapeI8Memref(b, loc, dest);
 
     // Dual-source INTLV: same shape as Load DINTLV — HIVM vstsx2 + StoreDist.
     // AscendC asc_storealign_intlv ignores the predicate; pass all-true preg.
@@ -4950,16 +4960,25 @@ static LogicalResult lowerStore(
             Value data1 = bitcastToIntlvCarrier(b, loc, source2Val, carrierBytes);
             if (!data0 || !data1)
                 return storeOp.emitError("intlv store sources are not vectors"), failure();
-            auto addr = memrefByteAddrI64(b, loc, storeDest);
-            if (failed(addr))
+            auto destType = dyn_cast<MemRefType>(dest.getType());
+            if (!destType || elementStorageBytes(destType.getElementType()) <= 0)
                 return storeOp.emitError("failed to compute INTLV store address"), failure();
-            Value pointer = intToUbPtr(b, loc, *addr);
+            // VSTSx2 accepts a UB base and a byte offset as separate operands.
+            auto metadata = b.create<mlir::memref::ExtractStridedMetadataOp>(loc, dest);
+            Value baseIndex = b.create<mlir::memref::ExtractAlignedPointerAsIndexOp>(loc, metadata.getBaseBuffer());
+            Value base = intToUbPtr(b, loc, baseIndex);
+            Value byteOffset = strideElemsToByteOffI32(b, loc, metadata.getOffset(), destType.getElementType());
             Value mask = fullMasks.get(loc, 256 / carrierBytes);
-            if (failed(emitVstsx2Intlv(b, loc, pattern, data0, data1, pointer, mask)))
+            if (failed(emitVstsx2Intlv(b, loc, pattern, data0, data1, base, byteOffset, mask)))
                 return storeOp.emitError("unexpected dual store_dist"), failure();
             return success();
         }
     }
+
+    Value storeDest = dest;
+    // Same-shape i8 view only when both sides are Bool (TypeGet<bool> → vector_s8).
+    if (isBoolVectorElement(tlaStoreElem) && isBoolVectorElement(tlaDestElem))
+        storeDest = materializeSameShapeI8Memref(b, loc, dest);
 
     Value zero = b.create<arith::ConstantIndexOp>(loc, 0);
     if (!mask) {
@@ -4994,15 +5013,12 @@ static LogicalResult lowerStore(
         auto storeDistAttr = storeOp.getStoreDist();
         if (storeDistAttr && storeDistAttr->getStoreDist() == ::StoreDist::pack_b64) {
             // No AIV ``masked_store_PK_B64_*``; emit HIVM vstsx1 with DistVST PK_B64.
-            auto metadata = b.create<mlir::memref::ExtractStridedMetadataOp>(loc, storeDest);
-            Value base = b.create<mlir::memref::ExtractAlignedPointerAsIndexOp>(loc, metadata.getBaseBuffer());
-            Value elementBytes = b.create<arith::ConstantIndexOp>(loc, elementStorageBytes(tlaDestElem));
-            Value offset = b.create<arith::MulIOp>(loc, metadata.getOffset(), elementBytes);
-            Value address = b.create<arith::AddIOp>(loc, base, offset);
-            Value pointer = intToUbPtr(b, loc, ::tla::castValueToI64(b, loc, address));
+            auto ptr = memrefUbPtr(b, loc, storeDest);
+            if (failed(ptr))
+                return storeOp.emitError("failed to compute PACK_B64 store address"), failure();
             Value pregMask = storeOp.getMask() ? castMaskToPregType(b, loc, mask, fullPregVecType(b.getContext())) :
                                                  unpackB64Mask(b, loc, mask);
-            emitVstsx1PackB64(b, loc, source, pointer, pregMask);
+            emitVstsx1PackB64(b, loc, source, *ptr, pregMask);
         } else if (normBytes && normBytes < elementStorageBytes(tlaStoreElem)) {
             auto addr = memrefByteAddrI64(b, loc, storeDest);
             if (failed(addr))
@@ -5071,7 +5087,8 @@ static LogicalResult lowerStoreUpdate(
         Value data0 = bitcastToIntlvCarrier(b, loc, source, distBytes);
         Value data1 = bitcastToIntlvCarrier(b, loc, source2, distBytes);
         Value mask = fullMasks.get(loc, 256 / distBytes);
-        if (!data0 || !data1 || failed(emitVstsx2Intlv(b, loc, dist, data0, data1, *ptrOr, mask)))
+        Value zeroOffset = b.create<arith::ConstantIntOp>(loc, 0, 32);
+        if (!data0 || !data1 || failed(emitVstsx2Intlv(b, loc, dist, data0, data1, *ptrOr, zeroOffset, mask)))
             return storeOp.emitError("failed to emit dual store_update"), failure();
         // VSTSx2 has no post-update instruction. Keep the same cursor SSA ABI
         // by advancing the effective address after the zero-offset store.

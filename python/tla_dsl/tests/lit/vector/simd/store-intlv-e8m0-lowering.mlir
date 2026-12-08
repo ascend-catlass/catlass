@@ -32,5 +32,7 @@ module {
 }
 
 // CHECK-LABEL: func.func private @vector_region_
-// CHECK: "hivm_regbaseintrins.intr.hivm.vstsx2.v256b8"
+// CHECK: %[[BASE:.*]] = llvm.inttoptr {{.*}} to !llvm.ptr<6>
+// CHECK-NOT: llvm.getelementptr
+// CHECK: "hivm_regbaseintrins.intr.hivm.vstsx2.v256b8"({{[^,]+}}, {{[^,]+}}, %[[BASE]],
 // CHECK-NOT: tla.store

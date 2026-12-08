@@ -269,30 +269,31 @@ class NormalStoreParams(StoreParams):
 class UnalignStoreParams(StoreParams):
     """Unaligned UB vector store (lowers with ``unaligned_ub_access``).
 
-    Predicate masks are unsupported. In NORMAL mode, the destination's valid
-    length selects the number of elements to write, up to one vector.
+    Predicate masks are unsupported. In NORMAL mode, the store writes the
+    destination's valid length from ``origin_shape``. The caller must ensure
+    that this length is in ``[0, VL]`` elements and fits in the destination.
 
-    With ``post_mode=update``, ``post_update_stride=0`` (default) advances by
-    ``tile_extent`` (``origin_shape``). The effective stride (default or
-    explicit) selects the write length and pointer advance and must be in
-    ``(0, VL]`` (element count for the dtype); overlapping / dirty writes are
-    the caller's responsibility.
+    With ``post_mode=update``, omitting ``post_update_stride`` uses the window's
+    ``origin_shape``. An explicit ``0`` writes zero elements and leaves the
+    pointer at its current address. The effective stride selects the write
+    length and pointer advance and must be in ``[0, VL]`` elements for the dtype.
+    The caller must ensure the destination can hold the write.
     Returns the next-window tile (from the HW post-update pointer).
 
     `DIST_INTLV_B8/B16/B32` in UPDATE mode accept two vectors and extend
-    the effective stride range to ``(0, 2 * VL]``.
+    the effective stride range to ``[0, 2 * VL]``.
 
     Before each append, call ``squeeze(..., record_nbytes=True)`` so hardware
     calculates and records the byte count. Call ``store`` with
-    ``POST_MODE_UPDATE_NBYTES`` before that count is overwritten. Leave
-    ``post_update_stride`` at ``0`` and allocate space for all appended data.
+    ``POST_MODE_UPDATE_NBYTES`` before that count is overwritten. Omit
+    ``post_update_stride`` or pass ``0``, and allocate space for all appended data.
     Compressed ``store`` calls return the supplied window and share the write
     offset and pending tail. The compiler writes the tail using the most
     recently used base address.
     """
 
     post_mode: str = PostMode.POST_MODE_NORMAL
-    post_update_stride: Any = 0
+    post_update_stride: Any = None
     store_dist: str = StoreDist.DIST_NORM
 
 

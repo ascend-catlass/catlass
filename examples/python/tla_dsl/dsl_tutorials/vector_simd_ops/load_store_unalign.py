@@ -19,8 +19,10 @@ Modes (positional ``op``):
   same-window load after store keeps per-trip dual-instr). Lowers to
   ``vldas``+``vldus.post`` / empty ureg+``vstus.post``+``vstas``.
   ``--offset``: element offset of the first window (``1`` is not 32-byte aligned).
-  Default HIVM count/advance = ``tile_extent`` (``origin_shape``); an explicit
-  ``post_update_stride`` must be in ``(0, VL]`` and is the caller's responsibility.
+  Omitting ``post_update_stride`` uses ``tile_extent`` (``origin_shape``) for
+  both load and store. The effective stride in elements is ``(0, VL]`` for
+  load and ``[0, VL]`` for store. An explicit store stride of ``0`` writes
+  zero elements and leaves the address unchanged.
   ``--tile-extent``: window length in elements (default: dtype full-register
   width; ``1`` = one element per UPDATE).
   ``--mode once``: e2e-only; set loop trips to 1 (not a DSL API).

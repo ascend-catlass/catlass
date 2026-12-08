@@ -48,9 +48,10 @@ module {
 
 // CHECK-LABEL: func.func @store_pack_b64
 // CHECK-LABEL: func.func private @vector_region_
+// CHECK: %[[DST:.*]] = llvm.getelementptr {{.*}} -> !llvm.ptr<6>, i64
 // CHECK: %[[PREG:.*]] = "hivm_regbaseintrins.intr.hivm.punpack"
 // CHECK: %[[DIST:.*]] = arith.constant 10 : i32
-// CHECK: "hivm_regbaseintrins.intr.hivm.vstsx1.v32s64"
+// CHECK: "hivm_regbaseintrins.intr.hivm.vstsx1.v32s64"({{[^,]*}}, %[[DST]],
 // CHECK-SAME: %[[DIST]]{{.*}}%[[PREG]]
 // CHECK-NOT: ave.hir.masked_store <PK_B64>
 // CHECK-NOT: tla.store

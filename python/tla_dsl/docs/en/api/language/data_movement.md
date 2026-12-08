@@ -731,12 +731,13 @@ Parameters:
           `DIST_INTLV_B32` select a dual store and require `POST_MODE_UPDATE`.
         - `post_mode` (`str`): `POST_MODE_NORMAL` (default),
           `POST_MODE_UPDATE`, or `POST_MODE_UPDATE_NBYTES`.
-        - `post_update_stride` (`Any`) defaults to `0`. With
-          `POST_MODE_UPDATE`, `0` advances by `origin_shape`.
-          The effective stride must be in `(0, VL]` elements for a
-          single-register store or `(0, 2 * VL]` elements for a dual store.
+        - `post_update_stride` (`Any`) defaults to `None`. With
+          `POST_MODE_UPDATE`, omitting it uses `origin_shape`.
+          Explicit `0` writes zero elements and leaves the pointer in place.
+          The effective stride must be in `[0, VL]` elements for a
+          single-register store or `[0, 2 * VL]` elements for a dual store.
           `VL` is the element count of one 256-byte register.
-          With `POST_MODE_UPDATE_NBYTES`, use `0`.
+          With `POST_MODE_UPDATE_NBYTES`, omit the parameter or pass `0`.
     - `BlockStoreParams`:
         - `block_stride` (`int`): Heads apart in 32B DataBlocks.
           Default `0`.
@@ -818,8 +819,9 @@ Constraints:
   `DIST_FIRST_ELEMENT_B32` require the stored value and the dest
   tile to use the suffix-matching element width (b8 → 1-byte,
   b16 → 2-byte, b32 → 4-byte); passing `mask` raises an error.
-- `UnalignStoreParams` in NORMAL mode writes up to one vector of
-  elements using the destination's valid length. In UPDATE mode,
+- `UnalignStoreParams` in NORMAL mode writes the destination's valid
+  length from `origin_shape`. The caller must ensure it is in
+  `[0, VL]` elements and fits in the destination. In UPDATE mode,
   the effective stride sets both the write length and pointer advance.
 
 ```python
@@ -865,7 +867,7 @@ with tla.vector():
   `load`. `NormalStoreParams`: default `post_update_stride=0`
   advances by `tile_extent` (`origin_shape`); an explicit stride is
   decoupled. `UnalignStoreParams` with `DIST_NORM` uses `tile_extent`
-  when the stride is `0`. The effective stride must be in `(0, VL]`.
+  when the stride is omitted. The effective stride must be in `[0, VL]`.
   The compiler can hoist Pre/Post out of the loop.
 - Aligned `DIST_INTLV_B8`, `DIST_INTLV_B16` and `DIST_INTLV_B32` UPDATE
   write 512 bytes and return the next tile. The compiler advances the
@@ -875,7 +877,7 @@ with tla.vector():
 - Use the same INTLV distributions with `UnalignStoreParams` and
   `POST_MODE_UPDATE` for unaligned UB addresses. The compiler emits
   two unaligned stores that share one `ureg`. The effective
-  stride is in `(0, 2 * VL]` elements and sets both the length
+  stride is in `[0, 2 * VL]` elements and sets both the length
   written and the pointer advance. Store writes the prefix of
   the interleaved pair. The compiler reuses the store alignment state
   in eligible loops under the existing UPDATE rules.
@@ -915,8 +917,8 @@ supplied window.
 - Use a contiguous one-dimensional UB window at `coord=0`. The
   source and destination element types must match. Supported types
   are `Float16`, `Float32`, `Int8`, `UInt8`, `Int16`, `UInt16`,
-  `Int32`, and `UInt32`. Keep `post_update_stride` at the
-  compile-time constant `0` and omit `mask` from `store`.
+  `Int32`, and `UInt32`. Omit `post_update_stride` or pass the
+  compile-time constant `0`. Omit `mask` from `store`.
 - Appends in the same SIMD region share the write offset and
   pending tail. Tail writeback uses the destination base address
   of the last `store` executed with `POST_MODE_UPDATE_NBYTES`.
