@@ -1,5 +1,15 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
+# -----------------------------------------------------------------------------------------------------------
+# Copyright (c) 2026 Huawei Technologies Co., Ltd.
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
+# -----------------------------------------------------------------------------------------------------------
+
 """
 Broadcast Matmul Perblock Quant 数据生成与比对脚本
 功能：
@@ -127,8 +137,8 @@ def gen_data(batch_count: int, m: int, n: int, k: int):
     a_np.tofile("./data/a.bin")
     b_np.tofile("./data/b.bin")
 
-    dst_fp8, scale, dst_fp8_upgrade, scale_upgrade = (
-        compute_broadcast_matmul_perblock_quant(batch_count, m, n, k, a_bf16, b_bf16)
+    dst_fp8, scale, dst_fp8_upgrade, scale_upgrade = compute_broadcast_matmul_perblock_quant(
+        batch_count, m, n, k, a_bf16, b_bf16
     )
 
     dst_np = dst_fp8.numpy()
@@ -195,9 +205,7 @@ def compare_rmse(rmse_npu, rmse_upgrade, dtype):
     return res
 
 
-def compare_small_data(
-    result_dst_flat, golden_dst_flat, golden_dst_upgrade_flat, dst_mask
-):
+def compare_small_data(result_dst_flat, golden_dst_flat, golden_dst_upgrade_flat, dst_mask):
     ERR_THRESHOLD = 2 ** (-6)
     small_dst_mask = ~dst_mask
 
@@ -243,9 +251,7 @@ if __name__ == "__main__":
     print("------ 生成测试数据 ------")
     print(f"batch_count={batch_count}, m={m}, n={n}, k={k}")
 
-    golden_dst, golden_scale, golden_dst_upgrade, golden_scale_upgrade = gen_data(
-        batch_count, m, n, k
-    )
+    golden_dst, golden_scale, golden_dst_upgrade, golden_scale_upgrade = gen_data(batch_count, m, n, k)
 
     print("------ 运行NPU算子 ------")
     current_dir = os.path.dirname(os.path.abspath(__file__))
@@ -267,47 +273,29 @@ if __name__ == "__main__":
         print(f"npu op run err = {result.stderr}")
 
     print("------ 比对结果 ------")
-    result_dst = np.fromfile("./data/result_dst.bin", dtype=np.uint8).reshape(
-        batch_count, m, n
-    )
+    result_dst = np.fromfile("./data/result_dst.bin", dtype=np.uint8).reshape(batch_count, m, n)
     result_scale = np.fromfile("./data/result_scale.bin", dtype=np.float32)
 
     dtype = "bfloat16"
 
     print("------ 计算相对误差 -----")
     result_dst_flat = result_dst.flatten().view(float8_e4m3fn).astype(np.float32)
-    golden_dst_flat = (
-        golden_dst.numpy().flatten().view(float8_e4m3fn).astype(np.float32)
-    )
-    golden_dst_upgrade_flat = (
-        golden_dst_upgrade.numpy().flatten().view(float8_e4m3fn).astype(np.float32)
-    )
+    golden_dst_flat = golden_dst.numpy().flatten().view(float8_e4m3fn).astype(np.float32)
+    golden_dst_upgrade_flat = golden_dst_upgrade.numpy().flatten().view(float8_e4m3fn).astype(np.float32)
     SMALL_THRESHOLD = 2 ** (-6)
-    dst_mask = (
-        np.minimum(np.abs(result_dst_flat), np.abs(golden_dst_upgrade_flat))
-        > SMALL_THRESHOLD
-    )
-    mare_dst, mere_dst, rmse_dst = compute_rela_errors(
-        result_dst_flat, golden_dst_upgrade_flat, dst_mask
-    )
-    dst_mask_golden = (
-        np.minimum(np.abs(golden_dst_flat), np.abs(golden_dst_upgrade_flat))
-        > SMALL_THRESHOLD
-    )
+    dst_mask = np.minimum(np.abs(result_dst_flat), np.abs(golden_dst_upgrade_flat)) > SMALL_THRESHOLD
+    mare_dst, mere_dst, rmse_dst = compute_rela_errors(result_dst_flat, golden_dst_upgrade_flat, dst_mask)
+    dst_mask_golden = np.minimum(np.abs(golden_dst_flat), np.abs(golden_dst_upgrade_flat)) > SMALL_THRESHOLD
     mare_golden, mere_golden, rmse_golden = compute_rela_errors(
         golden_dst_flat, golden_dst_upgrade_flat, dst_mask_golden
     )
 
-    small_data_pass = compare_small_data(
-        result_dst_flat, golden_dst_flat, golden_dst_upgrade_flat, dst_mask
-    )
+    small_data_pass = compare_small_data(result_dst_flat, golden_dst_flat, golden_dst_upgrade_flat, dst_mask)
 
     result_scale_flat = result_scale.flatten()
     golden_scale_flat = golden_scale.numpy().flatten()
     golden_scale_upgrade_flat = golden_scale_upgrade.numpy().flatten()
-    mare_scale, mere_scale, rmse_scale = compute_rela_errors(
-        result_scale_flat, golden_scale_upgrade_flat, None
-    )
+    mare_scale, mere_scale, rmse_scale = compute_rela_errors(result_scale_flat, golden_scale_upgrade_flat, None)
     mare_scale_golden, mere_scale_golden, rmse_scale_golden = compute_rela_errors(
         golden_scale_flat, golden_scale_upgrade_flat, None
     )

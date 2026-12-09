@@ -1,15 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-# ----------------------------------------------------------------------------
-# This program is free software, you can redistribute it and/or modify.
+# -----------------------------------------------------------------------------------------------------------
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
-# This file is a part of the CANN Open Software.
-# Licensed under CANN Open Software License Agreement Version 2.0 (the "License").
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
 # Please refer to the License for details. You may not use this file except in compliance with the License.
-# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED, INCLUDING
-# BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE. See LICENSE in the root of
-# the software repository for the full text of the License.
-# ----------------------------------------------------------------------------
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
+# -----------------------------------------------------------------------------------------------------------
 
 # FP4 MX Batch Matmul 数据生成脚本：
 # A/B 为 float4_e2m1（每 32 元素一组 e8m0 缩放因子），输出 float golden。
@@ -66,9 +65,7 @@ def _build_fp4_lut(format_name: str) -> torch.Tensor:
             else:
                 value = (mantissa / float(1 << mantissa_bits)) * (2.0 ** (1.0 - bias))
         else:
-            value = (1.0 + mantissa / float(1 << mantissa_bits)) * (
-                2.0 ** (float(exp) - bias)
-            )
+            value = (1.0 + mantissa / float(1 << mantissa_bits)) * (2.0 ** (float(exp) - bias))
 
         if sign == 1:
             value = -value
@@ -83,9 +80,7 @@ _FP4_LUT = {
 }
 
 
-def _quantize_to_fp4_lut(
-    values: torch.Tensor, format_name: str
-) -> Tuple[torch.Tensor, torch.Tensor]:
+def _quantize_to_fp4_lut(values: torch.Tensor, format_name: str) -> Tuple[torch.Tensor, torch.Tensor]:
     lut = _FP4_LUT[format_name].to(values.device)
     min_value = _FP4_FORMATS[format_name]["min_value"]
     max_value = _FP4_FORMATS[format_name]["max_value"]
@@ -132,10 +127,7 @@ def _quantize_axis_last(
     blocks = padded.view(m, num_blocks, block_size)
     max_abs = blocks.abs().amax(dim=-1)
 
-    exp = (
-        torch.floor(torch.log2(torch.clamp(max_abs, min=_EPSILON)))
-        - _FP4_FORMATS[format_name]["emax"]
-    )
+    exp = torch.floor(torch.log2(torch.clamp(max_abs, min=_EPSILON))) - _FP4_FORMATS[format_name]["emax"]
     exp = torch.where(max_abs < _EPSILON, torch.zeros_like(exp), exp)
     exp = exp.clamp(_MIN_SCALE_EXP, _MAX_SCALE_EXP)
     scale = torch.pow(torch.tensor(2.0, dtype=torch.float32, device=matrix.device), exp)
@@ -152,9 +144,7 @@ def _quantize_axis_last(
 
     padded_blocks = ((num_blocks + 1) // 2) * 2
     if padded_blocks != num_blocks:
-        scale_padded = torch.ones(
-            (m, padded_blocks), dtype=torch.float32, device=matrix.device
-        )
+        scale_padded = torch.ones((m, padded_blocks), dtype=torch.float32, device=matrix.device)
         scale_padded[:, :num_blocks] = scale
         scale = scale_padded
 
@@ -164,9 +154,7 @@ def _quantize_axis_last(
 def _quantize_axis_first(
     matrix: torch.Tensor, format_name: str, block_size: int
 ) -> Tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
-    quantized_t, scale_t, dequantized_t = _quantize_axis_last(
-        matrix.t().contiguous(), format_name, block_size
-    )
+    quantized_t, scale_t, dequantized_t = _quantize_axis_last(matrix.t().contiguous(), format_name, block_size)
     return (
         quantized_t.t().contiguous(),
         scale_t.t().contiguous(),
@@ -244,12 +232,8 @@ def gen_data(batch, m, n, k, trans_a, trans_b):
     b_scale_batch = torch.stack(b_scale_list, dim=0)
     c_fp32_batch = torch.stack(c_fp32_list, dim=0)
 
-    a_np = torch.tensor(
-        a_uint8_batch.flatten().untyped_storage(), dtype=torch.int8
-    ).numpy()
-    b_np = torch.tensor(
-        b_uint8_batch.flatten().untyped_storage(), dtype=torch.int8
-    ).numpy()
+    a_np = torch.tensor(a_uint8_batch.flatten().untyped_storage(), dtype=torch.int8).numpy()
+    b_np = torch.tensor(b_uint8_batch.flatten().untyped_storage(), dtype=torch.int8).numpy()
     a_np.tofile(os.path.join(input_dir, "a_4.bin"))
     b_np.tofile(os.path.join(input_dir, "b_4.bin"))
 
@@ -269,9 +253,7 @@ def gen_data(batch, m, n, k, trans_a, trans_b):
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(
-        description="Generate MX-FP4 batch matmul inputs and FP32 golden."
-    )
+    parser = argparse.ArgumentParser(description="Generate MX-FP4 batch matmul inputs and FP32 golden.")
     parser.add_argument("batch", type=int)
     parser.add_argument("m", type=int)
     parser.add_argument("n", type=int)
