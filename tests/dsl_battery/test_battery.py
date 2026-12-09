@@ -867,6 +867,18 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             "--cases", "--poison-padding", *dev,
         ]],
     )
+    # One runnable example covers SIMT, SIMD, mixed callbacks and sparse tails.
+    for name, flags in (
+        ("simt", ["--head-dim", "64", "--no-lse"]),
+        ("simd", ["--simd", "--sparse", "--dtype", "bf16"]),
+        ("simd-score", ["--simd-score", "--sparse", "--q-len", "257", "--kv-len", "129"]),
+        ("simd-mask", ["--simd-mask", "--head-dim", "96"]),
+    ):
+        yield (
+            f"flex-attention-{name}",
+            [["experimental/kernel/attention/flex_attention/example.py", *flags, *dev]],
+        )
+
     # flash_attention_infer routes --mask to two independently compiled
     # kernels: causal -> flash_attention_mask_kernel (TileMask + fine mask),
     # none -> flash_attention_nomask_kernel. Both binaries must run.
