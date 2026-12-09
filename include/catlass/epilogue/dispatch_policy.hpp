@@ -87,6 +87,23 @@ struct EpilogueAtlasA2FARescaleO {
     using ArchTag = Arch::AtlasA2;
 };
 
+// For Ascend950, MLA common path
+struct EpilogueAscend950MLASoftmax {
+    using ArchTag = Arch::Ascend950;
+};
+
+struct EpilogueAscend950MLARescaleO {
+    using ArchTag = Arch::Ascend950;
+};
+
+template <uint32_t COMPUTE_ELE_NUM_>
+struct EpilogueAscend950MLAFDRescaleO {
+    using ArchTag = Arch::Ascend950;
+    static constexpr uint32_t KV_SPLIT_MAX = 64;
+    static constexpr uint32_t HEADS_PROCESS_MAX = 16;
+    static constexpr uint32_t COMPUTE_ELE_NUM = COMPUTE_ELE_NUM_;
+};
+
 // For AtlasA2, MLA Softmax
 struct EpilogueAtlasA2MLASoftmax {
     using ArchTag = Arch::AtlasA2;

@@ -82,7 +82,7 @@ class BlockEpilogue {
 #include "catlass/epilogue/block/block_epilogue_hstu_backward_mask.hpp"
 #include "catlass/epilogue/block/block_epilogue_hstu_backward_score.hpp"
 #include "catlass/epilogue/block/block_epilogue_hstu_backward_dq_finalize.hpp"
-#endif
+#endif // CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202
 
 #if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)
 #include "catlass/epilogue/block/block_epilogue_mamba2_ssd_intra.hpp"
@@ -90,5 +90,11 @@ class BlockEpilogue {
 #include "catlass/epilogue/block/block_epilogue_mamba2_ssd_state_output.hpp"
 #include "catlass/epilogue/block/block_epilogue_mamba2_ssd_state_update.hpp"
 #endif
+
+#if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)
+#include "catlass/epilogue/block/block_epilogue_ascend950_mla_softmax.hpp"
+#include "catlass/epilogue/block/block_epilogue_ascend950_mla_rescale_o.hpp"
+#include "catlass/epilogue/block/block_epilogue_ascend950_mla_fd_rescale_o.hpp"
+#endif // CATLASS_ARCH == 3510
 
 #endif // CATLASS_EPILOGUE_BLOCK_BLOCK_EPILOGUE_HPP

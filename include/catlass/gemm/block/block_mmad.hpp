@@ -201,7 +201,13 @@ struct BlockMmadFAG {
 #include "catlass/gemm/block/block_mmad_fag_pv_ascend950.hpp"
 #include "catlass/gemm/block/block_mmad_fag_kv_ascend950.hpp"
 #include "catlass/gemm/block/block_mmad_fag_dq_ascend950.hpp"
-#endif
+#endif // CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202
+
+#if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)
+#include "catlass/gemm/block/block_mmad_ascend950_mla_qk.hpp"
+#include "catlass/gemm/block/block_mmad_ascend950_mla_pv.hpp"
+#endif // CATLASS_ARCH == 3510
+
 #include "catlass/gemm/block/block_mmad_xfai_qk.hpp"
 #include "catlass/gemm/block/block_mmad_xfai_pv.hpp"
 #if (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510)

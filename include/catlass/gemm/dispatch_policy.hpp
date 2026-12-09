@@ -86,6 +86,14 @@ struct MmadAtlasA2FAPV : public MmadAtlasA2 {
     static constexpr uint32_t STAGES = 2;
 };
 
+struct MmadAscend950MLAQK : public MmadBase<Arch::Ascend950, false> {
+    static constexpr uint32_t STAGES = 2;
+};
+
+struct MmadAscend950MLAPV : public MmadBase<Arch::Ascend950, false> {
+    static constexpr uint32_t STAGES = 2;
+};
+
 struct MmadAtlasA2MLAQK : public MmadAtlasA2 {
     static constexpr uint32_t STAGES = 2;
 };
