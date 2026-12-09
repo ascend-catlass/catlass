@@ -1428,6 +1428,79 @@ def test_33_conv2d_bias_silu(build_env):
 
 
 # ---------------------------------------------------------------------------
+# SSD: optional inputs, grouped heads, task reuse, and chunk-count boundaries
+# ---------------------------------------------------------------------------
+@only_on_3510
+@pytest.mark.parametrize("dtype", ["fp16", "bf16"])
+@pytest.mark.parametrize(
+    "case",
+    [
+        (1, 1, 1, 1, 0, 0, 0, 0),
+        (2, 4, 2, 3, 1, 1, 1, 1),
+        (1, 33, 3, 2, 2, 0, 1, 0),
+        (1, 1, 1, 511, 0, 1, 0, 1),
+        (1, 1, 1, 512, 1, 0, 0, 0),
+        (1, 1, 1, 513, 2, 1, 1, 1),
+    ],
+    ids=["single-chunk", "grouped-batch", "head-reuse", "nc511", "nc512", "nc513"],
+)
+def test_108_ascend950_mamba_ssd(build_env, tmp_path, dtype, case):
+    from numpy.testing import assert_equal
+
+    batch, heads, groups, chunks, dmode, has_z, initial, store = case
+    args = [
+        batch,
+        heads,
+        groups,
+        chunks,
+        "--device",
+        DEVICE_ID,
+        "--dtype",
+        dtype,
+        "--seed",
+        97,
+        "--repeat",
+        3,
+        "--has-d",
+        int(dmode != 0),
+        "--d-has-hdim",
+        int(dmode == 2),
+        "--has-z",
+        has_z,
+        "--has-initial-state",
+        initial,
+        "--store-intermediate-state",
+        store,
+        "--dump-dir",
+        tmp_path,
+    ]
+    result = run_case(build_env, "108_ascend950_mamba_ssd", args)
+    assert_equal("[verify] RESULT: PASS" in result.stdout.decode(), True)
+    assert_equal("launches=3." in result.stdout.decode(), True)
+
+
+@only_on_3510
+@pytest.mark.parametrize("dtype", ["fp16", "bf16"])
+def test_108_ascend950_mamba_ssd_reuse_dump_dir(build_env, tmp_path, dtype):
+    from numpy.testing import assert_equal
+
+    (tmp_path / "keep.txt").write_text("keep", encoding="utf-8")
+    for enabled in (1, 0):
+        args = [
+            1, 1, 1, 2, "--device", DEVICE_ID, "--dtype", dtype,
+            "--has-d", enabled, "--has-z", enabled,
+            "--has-initial-state", enabled, "--store-intermediate-state", enabled,
+            "--iterations", enabled, "--warmup", 0, "--dump-dir", tmp_path,
+        ]
+        result = run_case(build_env, "108_ascend950_mamba_ssd", args)
+        assert_equal("[verify] RESULT: PASS" in result.stdout.decode(), True)
+        assert_equal("SSD Event runtime_ms=" in result.stdout.decode(), bool(enabled))
+        for name in ("d", "z", "initial", "intermediate"):
+            assert_equal((tmp_path / (name + ".bin")).exists(), bool(enabled))
+        assert_equal((tmp_path / "keep.txt").read_text(encoding="utf-8"), "keep")
+
+
+# ---------------------------------------------------------------------------
 # normal cases: generated via parametrize
 # ---------------------------------------------------------------------------
 normal_cases_2201 = [

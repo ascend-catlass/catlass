@@ -8,7 +8,7 @@ Mamba2SSD 通过状态矩阵汇总历史输入。序列按固定长度的 chunk 
 
 ## 二、原型设计
 
-本文用 `Bsz` 表示 batch 数，`EH` 表示 head 数，`G` 表示系数张量 `B`、`C` 的分组数，`NC` 表示 chunk 数。chunk 长度 `L` 固定为 128，每个 head 的通道数 `P` 固定为 64，状态维度 `N` 固定为 128。
+本文用 `Bsz` 表示 batch 数，`EH` 表示 head 数，`G` 表示系数张量 `B`、`C` 的分组数，`NC` 表示 chunk 数。chunk 长度 `L`、每个 head 的通道数 `P` 和状态维度 `N` 为编译期参数，默认分别为 128、64、128。本文的 `P` 对应代码中的维度 `D`，用于区分残差系数张量 `D`。
 
 GM 张量按下表维序存储，最右侧维度连续。`EH` 必须能被 `G` 整除，每组连续的 `EH / G` 个 head 共享一组 `B`、`C`，各 head 的输入、步长和状态独立。
 
@@ -123,6 +123,8 @@ flowchart LR
 
 方案沿用 CATLASS 的 Kernel、Block、Tile 分层。Host 准备参数和输入，launch 层选择数据类型与功能开关；Kernel 负责片上空间、任务调度、状态初始化和 chunk 循环。矩阵乘和状态前处理位于 `Gemm::Block`，向量后处理位于 `Epilogue::Block`。所有 Block 共享同一个 `Arch::Resource`，矩阵乘与数据搬运复用 CATLASS 的 Tile 组件。
 
+主 Kernel 位于 `include/catlass/gemm/kernel/mamba_ssd.hpp`。矩阵乘及状态前处理放在 `include/catlass/gemm/block`，四个向量后处理放在 `include/catlass/epilogue/block`。示例目录保留 Host、launch 和使用说明。
+
 下图展示各 Block 的计算关系与 AIC/AIV 分工，`BTilde` 对应公式中的 $\widetilde B$。
 
 ```mermaid
@@ -141,7 +143,7 @@ flowchart TB
 
 图中的 `p` 表示输入前缀和 `cumsumDelta`，`p_last` 表示其末项，`@` 表示矩阵乘，`*` 表示按相应维度广播的逐元素乘法。
 
-AIC 按 BC、StateC、WX、XB 的顺序执行，AIV 按 Intra、PrologueState、StateOutput、StateUpdate、Output 的顺序执行。
+AIC 按 BC、StateC、XB、WX 的顺序执行，AIV 按 PrologueState、Intra、StateOutput、StateUpdate、Output 的顺序执行。
 
 ### 4.2 任务调度与 Tile 配置
 
@@ -151,16 +153,18 @@ AIC 按 BC、StateC、WX、XB 的顺序执行，AIV 按 Intra、PrologueState、
 
 | Block | M | N | K | 每个 AIV 接收的结果形状 |
 |---|---:|---:|---:|---|
-| BC | 128 | 128 | 128 | `[64,128]` |
-| StateC | 64 | 128 | 128 | `[32,128]` |
-| WX | 64 | 128 | 128 | `[32,128]` |
-| XB | 64 | 128 | 128 | `[32,128]` |
+| BC | L | L | N | `[L/2,L]` |
+| StateC | P | L | N | `[P/2,L]` |
+| WX | P | L | L | `[P/2,L]` |
+| XB | P | N | L | `[P/2,N]` |
 
-两个 AIV 按行分工，各自处理 `W` 的 64 个 token 行、`BTilde` 的 64 个状态维度，以及输出和状态的 32 个通道。
+两个 AIV 按行分工，各自处理 `W` 的 `L/2` 个 token 行、`BTilde` 的 `N/2` 个状态维度，以及输出和状态的 `P/2` 个通道。L/P/N 需满足 32 对齐及片上容量约束。
 
 ### 4.3 片上资源与同步
 
-`B`、`C`、`X` 使用 L1 双缓冲，计算当前 chunk 时预取下一 chunk 的输入。`C` 供 BC 和 StateC 共用，`X` 供 WX 和 XB 共用。
+`B`、`C`、`X` 使用 L1 双缓冲，计算当前 chunk 时预取下一 chunk 的输入。`C` 由 BC 加载，StateC 最后读取后释放；`X` 由 XB 加载，WX 最后读取后释放。BC/XB 使用 L0 槽 0，StateC/WX 使用槽 1。
+
+PrologueState 加载 delta/prefix 并生成 BTilde，Intra 最后读取小向量后归还输入槽。共享结果槽按 StateC、StateOutput、XB、StateUpdate 的顺序交接。
 
 `fp32` state 跨 chunk 常驻 UB，`YState` 和 `YIntra` 保留到当前 chunk 的输出合并完成。
 

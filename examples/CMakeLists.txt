@@ -225,6 +225,7 @@ set(EXAMPLE_ASCEND950
     89_ascend950_hif8_quant_batch_matmul
     106_ascend950_conv3d
     107_ascend950_mla
+    108_ascend950_mamba_ssd
     109_ascend950_conv3d_wgrad
     110_ascend950_conv2d_wgrad
     # Requires the Conv3D device components from PR #1878.
