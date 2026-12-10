@@ -15,6 +15,13 @@ def _raw(value: tla.Constexpr, lo: tla.Constexpr, hi: tla.Constexpr):
         tla.arch.set_ctrl(value, start_bit=lo, end_bit=hi)
 
 
+@pytest.mark.parametrize("encoding", [0, 1])
+def test_override_strategy_enum_remains_usable_for_raw_writes(encoding):
+    strategy = tla.params.OverrideStrategy(encoding)
+    assert strategy.value == int(strategy) == encoding
+    _raw.dump_mlir(type_args=(strategy, 60, 60))
+
+
 @tla.kernel
 def _patch(value: tla.Constexpr):
     with tla.vector():

@@ -11,10 +11,9 @@
 from __future__ import annotations
 
 import enum
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-if TYPE_CHECKING:
-    from .base_dsl.typing import Bool
+from .base_dsl.typing import Bool
 
 from .base_dsl.typing import Int64
 from .types import TlaTensor
@@ -26,6 +25,15 @@ class ICachePrefetchStatus:
 
     COMPLETE = Int64(0)
     INCOMPLETE = Int64(1)
+
+
+class SaturationMode(enum.Enum):
+    """Select the global saturation flag to read or write on Ascend 950."""
+
+    FLOAT = 48
+    FLOAT8 = 50
+    INT = 53
+    CAST = 59
 
 
 class QuantMode(enum.IntEnum):
@@ -895,6 +903,33 @@ class ConversionMode(enum.IntEnum):
 class OverrideStrategy(enum.IntEnum):
     USE_API = 0
     USE_GLOBAL = 1
+
+
+@dataclass(frozen=True, eq=False)
+class StagedOverrideStrategy:
+    """Saturation strategy read from CTRL inside a kernel."""
+
+    _use_global: Bool
+
+    def __post_init__(self) -> None:
+        if not isinstance(self._use_global, Bool):
+            raise TypeError("StagedOverrideStrategy requires a tla.Bool")
+
+    def __eq__(self, other: object) -> Bool:
+        if isinstance(other, OverrideStrategy):
+            return self._use_global == bool(other)
+        if isinstance(other, StagedOverrideStrategy):
+            return self._use_global == other._use_global
+        return NotImplemented
+
+    def __ne__(self, other: object) -> Bool:
+        if isinstance(other, OverrideStrategy):
+            return self._use_global != bool(other)
+        if isinstance(other, StagedOverrideStrategy):
+            return self._use_global != other._use_global
+        return NotImplemented
+
+    __hash__ = None
 
 
 @dataclass(frozen=True)

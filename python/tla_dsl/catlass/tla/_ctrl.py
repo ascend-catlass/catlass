@@ -115,8 +115,7 @@ def _encode(name, value, lo, hi, loc):
     return encoded, ir.IntegerAttr.get(ir.IntegerType.get_signless(64), selected)
 
 
-def get_ctrl(*, start_bit=0, end_bit=63, loc=None):
-    """Read the issuer's CTRL register or a right-justified documented field."""
+def _get_ctrl_bits(*, start_bit, end_bit, loc):
     _placement("arch.get_ctrl")
     _range("arch.get_ctrl", start_bit, end_bit, snapshot=True)
     i32 = ir.IntegerType.get_signless(32)
@@ -129,9 +128,15 @@ def get_ctrl(*, start_bit=0, end_bit=63, loc=None):
         },
         loc=loc,
     )
+    return op.result
+
+
+def get_ctrl(*, start_bit=0, end_bit=63, loc=None):
+    """Read the issuer's CTRL register or a right-justified documented field."""
+    bits = _get_ctrl_bits(start_bit=start_bit, end_bit=end_bit, loc=loc)
     unsigned = ir.Operation.create(
         "builtin.unrealized_conversion_cast",
-        operands=[op.result],
+        operands=[bits],
         results=[UInt64.mlir_type()],
         loc=loc,
     )

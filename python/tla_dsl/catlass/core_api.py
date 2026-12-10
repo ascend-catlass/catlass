@@ -34,7 +34,15 @@ from catlass._mlir._mlir_libs._mlir import (  # type: ignore[import-not-found]
 from catlass._mlir.dialects import arith as _mlir_arith  # type: ignore[import-not-found]
 
 from . import _tla_type_bridge
-from .params import CastParams, RoundMode, SatMode
+from .params import (
+    CastParams,
+    CTRLValue,
+    OverrideStrategy,
+    RoundMode,
+    SatMode,
+    SaturationMode,
+    StagedOverrideStrategy,
+)
 from catlass._mlir.dialects import tla as _tla_ops_gen  # type: ignore[import-not-found]
 from .base_dsl import ast_helpers as _ast_helpers
 from .base_dsl.op import _ExternUsage, dsl_user_op, _capture_user_loc
@@ -15121,6 +15129,146 @@ def arch_atomic_exch(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None =
     )
 
 
+def _saturation_bit(name: str, mode: SaturationMode) -> int:
+    if not isinstance(mode, SaturationMode):
+        _op_error(name, "mode must be a tla.params.SaturationMode")
+    return mode.value
+
+
+def _read_saturation_bit(name: str, bit: int, loc: mlir_ir.Location | None) -> Bool:
+    _require_frontend_state(name)
+    _require_core_region(name)
+    from .tla import _ctrl
+
+    bits = _ctrl._get_ctrl_bits(start_bit=bit, end_bit=bit, loc=loc)
+    return Bool(_mlir_arith.TruncIOp(mlir_ir.IntegerType.get_signless(1), bits, loc=loc).result)
+
+
+def _write_saturation_bit(bit: int, value: bool | Bool, loc: mlir_ir.Location | None) -> None:
+    operand = value.to(Int64, loc=loc) if isinstance(value, Bool) else int(value)
+    arch_set_ctrl(operand, start_bit=bit, end_bit=bit, loc=loc)
+
+
+@dsl_user_op
+def arch_get_saturation_mode(mode: SaturationMode, *, loc: mlir_ir.Location | None = None) -> Bool:
+    """Directory: System Variable Access / Architecture Helpers
+    Description:
+        Read the selected global saturation flag on the issuing Ascend 950 core.
+        Returns a `tla.Bool` for the stored flag.
+
+        Parameters:
+        - `mode`: Compile-time `tla.params.SaturationMode` member (`FLOAT`, `FLOAT8`, `INT`, or `CAST`).
+
+        Constraints:
+        - Scalar `tla.vector()` or `tla.cube()` code on Ascend 950.
+
+        Example:
+        ```python
+        with tla.vector():
+            flag = tla.arch.get_saturation_mode(tla.params.SaturationMode.CAST)
+        ```
+    """
+    name = "arch.get_saturation_mode"
+    value = _read_saturation_bit(name, _saturation_bit(name, mode), loc)
+    return value if mode is SaturationMode.INT else value == False  # noqa: E712
+
+
+@dsl_user_op
+def arch_set_saturation_mode(
+    mode: SaturationMode, enabled: bool | Bool, *, loc: mlir_ir.Location | None = None
+) -> None:
+    """Directory: System Variable Access / Architecture Helpers
+    Description:
+        Set the selected global saturation flag on the issuing Ascend 950 core.
+
+        Parameters:
+        - `mode`: Compile-time `tla.params.SaturationMode` member (`FLOAT`, `FLOAT8`, `INT`, or `CAST`).
+        - `enabled`: Python bool or staged `tla.Bool`.
+
+        Constraints:
+        - Scalar `tla.vector()` or `tla.cube()` code on Ascend 950.
+        - Complete affected instructions before changing the setting.
+        - `FLOAT` uses the shared CTRL update, which performs store-atomic cache maintenance.
+
+        Example:
+        ```python
+        with tla.vector():
+            tla.arch.set_saturation_mode(tla.params.SaturationMode.CAST, False)
+        ```
+    """
+    name = "arch.set_saturation_mode"
+    bit = _saturation_bit(name, mode)
+    _require_frontend_state(name)
+    _require_core_region(name)
+    if not isinstance(enabled, (bool, Bool)):
+        _op_error(name, "enabled must be a Python bool or tla.Bool")
+    encoded = enabled if mode is SaturationMode.INT else enabled == False  # noqa: E712
+    _write_saturation_bit(bit, encoded, loc)
+
+
+@dsl_user_op
+def arch_get_saturation_strategy(*, loc: mlir_ir.Location | None = None) -> StagedOverrideStrategy:
+    """Directory: System Variable Access / Architecture Helpers
+    Description:
+        Read the issuing Ascend 950 core's live saturation strategy.
+        The staged result can be compared with an `OverrideStrategy` enum member
+        or passed to `tla.arch.set_saturation_strategy()` to restore the setting.
+
+        Parameters:
+        - None.
+
+        Constraints:
+        - Scalar `tla.vector()` or `tla.cube()` code on Ascend 950.
+
+        Example:
+        ```python
+        with tla.vector():
+            strategy = tla.arch.get_saturation_strategy()
+        ```
+    """
+    return StagedOverrideStrategy(_read_saturation_bit("arch.get_saturation_strategy", 60, loc))
+
+
+@dsl_user_op
+def arch_set_saturation_strategy(
+    strategy: OverrideStrategy | StagedOverrideStrategy,
+    *,
+    loc: mlir_ir.Location | None = None,
+) -> None:
+    """Directory: System Variable Access / Architecture Helpers
+    Description:
+        Select `USE_API` or `USE_GLOBAL` on the issuing Ascend 950 core.
+        Accepts a constant strategy or a value read by `tla.arch.get_saturation_strategy()`.
+
+        Parameters:
+        - `strategy`: A `tla.params.OverrideStrategy` enum member or a
+          `tla.params.StagedOverrideStrategy` returned by the getter.
+
+        Constraints:
+        - Scalar `tla.vector()` or `tla.cube()` code on Ascend 950.
+        - Complete affected instructions before changing the setting.
+        - Casts preserve the current strategy. Select `USE_API` explicitly to use the instruction saturation setting.
+
+        Example:
+        ```python
+        with tla.vector():
+            tla.arch.set_saturation_strategy(tla.params.OverrideStrategy.USE_GLOBAL)
+        ```
+    """
+    name = "arch.set_saturation_strategy"
+    if not isinstance(strategy, (OverrideStrategy, StagedOverrideStrategy)):
+        _op_error(
+            name,
+            "strategy must be a tla.params.OverrideStrategy or StagedOverrideStrategy",
+        )
+    _require_frontend_state(name)
+    _require_core_region(name)
+    if isinstance(strategy, StagedOverrideStrategy):
+        _write_saturation_bit(60, strategy._use_global, loc)
+    else:
+        arch_set_ctrl(CTRLValue(saturation_strategy=strategy), loc=loc)
+
+
 @dsl_user_op
 def arch_get_ctrl(*, start_bit=0, end_bit=63, loc=None) -> UInt64:
     """Directory: System Variable Access / Architecture Helpers
@@ -17230,6 +17378,10 @@ arch._set("sub_abs", arch_sub_abs)
 arch._set("muls_cast", arch_muls_cast)
 arch._set("get_ctrl", arch_get_ctrl)
 arch._set("set_ctrl", arch_set_ctrl)
+arch._set("get_saturation_mode", arch_get_saturation_mode)
+arch._set("set_saturation_mode", arch_set_saturation_mode)
+arch._set("get_saturation_strategy", arch_get_saturation_strategy)
+arch._set("set_saturation_strategy", arch_set_saturation_strategy)
 arch._set("block_idx", arch_block_idx)
 arch._set("sub_block_idx", arch_sub_block_idx)
 arch._set("block_num", arch_block_num)

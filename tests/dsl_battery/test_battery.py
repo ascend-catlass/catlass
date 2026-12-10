@@ -1013,6 +1013,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
     ]]
     yield "gm-bypass-dcache", [["end_to_end/gm_bypass_dcache.py", *dev]]
     yield "icache-prefetch", [["end_to_end/icache_prefetch.py", *dev]]
+    yield "scalar-saturation", [["end_to_end/scalar_saturation.py", *dev]]
     yield (
         "simt-warp-activemask",
         [["end_to_end/warp_activemask.py", *dev]],

@@ -633,6 +633,140 @@ with tla.vector():
 
 ---
 
+### `tla.arch.get_saturation_mode`
+
+**Source:** [`catlass.core_api.arch_get_saturation_mode`](../../../../catlass/core_api.py)
+
+Description:
+
+Read the selected global saturation flag on the issuing Ascend 950 core.
+Returns a `tla.Bool` for the stored flag.
+
+Prototype:
+
+```python
+tla.arch.get_saturation_mode(mode: SaturationMode) -> Bool
+```
+
+Parameters:
+
+- `mode`: Compile-time `tla.params.SaturationMode` member (`FLOAT`, `FLOAT8`, `INT`, or `CAST`).
+
+Constraints:
+
+- Scalar `tla.vector()` or `tla.cube()` code on Ascend 950.
+
+Example:
+
+```python
+with tla.vector():
+    flag = tla.arch.get_saturation_mode(tla.params.SaturationMode.CAST)
+```
+
+---
+
+### `tla.arch.set_saturation_mode`
+
+**Source:** [`catlass.core_api.arch_set_saturation_mode`](../../../../catlass/core_api.py)
+
+Description:
+
+Set the selected global saturation flag on the issuing Ascend 950 core.
+
+Prototype:
+
+```python
+tla.arch.set_saturation_mode(mode: SaturationMode, enabled: bool | Bool) -> None
+```
+
+Parameters:
+
+- `mode`: Compile-time `tla.params.SaturationMode` member (`FLOAT`, `FLOAT8`, `INT`, or `CAST`).
+- `enabled`: Python bool or staged `tla.Bool`.
+
+Constraints:
+
+- Scalar `tla.vector()` or `tla.cube()` code on Ascend 950.
+- Complete affected instructions before changing the setting.
+- `FLOAT` uses the shared CTRL update, which performs store-atomic cache maintenance.
+
+Example:
+
+```python
+with tla.vector():
+    tla.arch.set_saturation_mode(tla.params.SaturationMode.CAST, False)
+```
+
+---
+
+### `tla.arch.get_saturation_strategy`
+
+**Source:** [`catlass.core_api.arch_get_saturation_strategy`](../../../../catlass/core_api.py)
+
+Description:
+
+Read the issuing Ascend 950 core's live saturation strategy.
+The staged result can be compared with an `OverrideStrategy` enum member
+or passed to `tla.arch.set_saturation_strategy()` to restore the setting.
+
+Prototype:
+
+```python
+tla.arch.get_saturation_strategy() -> StagedOverrideStrategy
+```
+
+Parameters:
+
+- None.
+
+Constraints:
+
+- Scalar `tla.vector()` or `tla.cube()` code on Ascend 950.
+
+Example:
+
+```python
+with tla.vector():
+    strategy = tla.arch.get_saturation_strategy()
+```
+
+---
+
+### `tla.arch.set_saturation_strategy`
+
+**Source:** [`catlass.core_api.arch_set_saturation_strategy`](../../../../catlass/core_api.py)
+
+Description:
+
+Select `USE_API` or `USE_GLOBAL` on the issuing Ascend 950 core.
+Accepts a constant strategy or a value read by `tla.arch.get_saturation_strategy()`.
+
+Prototype:
+
+```python
+tla.arch.set_saturation_strategy(strategy: OverrideStrategy | StagedOverrideStrategy) -> None
+```
+
+Parameters:
+
+- `strategy`: A `tla.params.OverrideStrategy` enum member or a
+  `tla.params.StagedOverrideStrategy` returned by the getter.
+
+Constraints:
+
+- Scalar `tla.vector()` or `tla.cube()` code on Ascend 950.
+- Complete affected instructions before changing the setting.
+- Casts preserve the current strategy. Select `USE_API` explicitly to use the instruction saturation setting.
+
+Example:
+
+```python
+with tla.vector():
+    tla.arch.set_saturation_strategy(tla.params.OverrideStrategy.USE_GLOBAL)
+```
+
+---
+
 ### `tla.arch.get_ctrl`
 
 **Source:** [`catlass.core_api.arch_get_ctrl`](../../../../catlass/core_api.py)

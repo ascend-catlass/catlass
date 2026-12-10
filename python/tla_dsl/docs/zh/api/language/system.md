@@ -360,6 +360,135 @@ with tla.vector():
 
 ---
 
+### `tla.arch.get_saturation_mode`
+
+**源码：** [`catlass.core_api.arch_get_saturation_mode`](../../../../catlass/core_api.py)
+
+功能说明：
+
+读取当前执行核上指定的全局饱和标志，返回 `tla.Bool`。
+
+函数原型：
+
+```python
+tla.arch.get_saturation_mode(mode: SaturationMode) -> Bool
+```
+
+参数说明：
+
+- `mode`：编译期 `tla.params.SaturationMode` 成员，可选 `FLOAT`、`FLOAT8`、`INT` 或 `CAST`。
+
+约束说明：
+
+- 仅用于 Ascend 950 的 `tla.vector()` 或 `tla.cube()` 标量代码。
+
+示例：
+
+```python
+with tla.vector():
+    flag = tla.arch.get_saturation_mode(tla.params.SaturationMode.CAST)
+```
+
+---
+
+### `tla.arch.set_saturation_mode`
+
+**源码：** [`catlass.core_api.arch_set_saturation_mode`](../../../../catlass/core_api.py)
+
+功能说明：
+
+设置当前执行核上指定的全局饱和标志。
+
+函数原型：
+
+```python
+tla.arch.set_saturation_mode(mode: SaturationMode, enabled: bool | Bool) -> None
+```
+
+参数说明：
+
+- `mode`：编译期 `tla.params.SaturationMode` 成员，可选 `FLOAT`、`FLOAT8`、`INT` 或 `CAST`。
+- `enabled`：Python `bool` 或运行期 `tla.Bool`。
+
+约束说明：
+
+- 仅用于 Ascend 950 的 `tla.vector()` 或 `tla.cube()` 标量代码。
+- 修改或恢复设置前，按指令的流水协议等待相关工作完成。
+- 写入 `FLOAT` 时，共用的 CTRL 更新逻辑会清理并失效原子存储缓存，并等待完成。
+
+示例：
+
+```python
+with tla.vector():
+    tla.arch.set_saturation_mode(tla.params.SaturationMode.CAST, False)
+```
+
+---
+
+### `tla.arch.get_saturation_strategy`
+
+**源码：** [`catlass.core_api.arch_get_saturation_strategy`](../../../../catlass/core_api.py)
+
+功能说明：
+
+读取当前执行核的饱和策略，返回 `StagedOverrideStrategy`。可与 `OverrideStrategy` 枚举成员比较，也可传给 `tla.arch.set_saturation_strategy()` 恢复原设置。
+
+函数原型：
+
+```python
+tla.arch.get_saturation_strategy() -> StagedOverrideStrategy
+```
+
+参数说明：
+
+- 无。
+
+约束说明：
+
+- 仅用于 Ascend 950 的 `tla.vector()` 或 `tla.cube()` 标量代码。
+
+示例：
+
+```python
+with tla.vector():
+    strategy = tla.arch.get_saturation_strategy()
+```
+
+---
+
+### `tla.arch.set_saturation_strategy`
+
+**源码：** [`catlass.core_api.arch_set_saturation_strategy`](../../../../catlass/core_api.py)
+
+功能说明：
+
+将当前执行核的饱和策略设为 `USE_API` 或 `USE_GLOBAL`。
+
+函数原型：
+
+```python
+tla.arch.set_saturation_strategy(strategy: OverrideStrategy | StagedOverrideStrategy) -> None
+```
+
+参数说明：
+
+- `strategy`：`tla.params.OverrideStrategy` 枚举成员或 getter 返回的 `tla.params.StagedOverrideStrategy`。
+
+约束说明：
+
+- 仅用于 Ascend 950 的 `tla.vector()` 或 `tla.cube()` 标量代码。
+- 修改或恢复设置前，按指令的流水协议等待相关工作完成。
+- Cast 保留当前策略。需要采用指令自身的饱和设置时，显式选择 `USE_API`。
+
+示例：
+
+```python
+with tla.vector():
+    tla.arch.set_saturation_strategy(tla.params.OverrideStrategy.USE_GLOBAL)
+```
+
+---
+
 ### `tla.arch.dci`
 
 **源码：** [`catlass.core_api.arch_dci`](../../../../catlass/core_api.py)
