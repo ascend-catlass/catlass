@@ -30,6 +30,7 @@ __catlass_commit__ = _vers["commit"]
 os.environ["CATLASS_JIT_VERSION"] = _vers["full"]
 
 __all__ = [
+    "ascend950_conv3d",
     "ops",
     "ascend950_conv2d_dgrad",
     "ascend950_conv3d_dgrad",

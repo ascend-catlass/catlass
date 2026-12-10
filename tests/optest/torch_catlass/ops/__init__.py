@@ -9,6 +9,7 @@
 # BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
+from .ascend950_conv3d import ascend950_conv3d  # example 106
 from .a2_fp8_e4m3_matmul import a2_fp8_e4m3_matmul  # example 29
 from .ascend950_conv3d_dgrad import ascend950_conv3d_dgrad  # example 111
 from .ascend950_conv2d_dgrad import ascend950_conv2d_dgrad  # example 112
@@ -151,6 +152,7 @@ __all__ = [
     "ascend950_conv3d_dgrad",
     "ascend950_bmm_broadcast",
     "basic_matmul",  # example 00
+    "ascend950_conv3d",
     "batched_matmul",  # example 01
     "grouped_matmul_slice_m",  # example 02
     "matmul_add",  # example 03

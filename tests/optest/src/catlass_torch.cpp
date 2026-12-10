@@ -51,6 +51,7 @@
 #include "template/ascend950_conv2d_dgrad.h"
 #include "template/w4a8_matmul.h"
 #include "template/ascend950_basic_conv2d_tla.h"
+#include "template/ascend950_conv3d.h"
 #include "template/ascend950_conv2d_bias_silu.h"
 #include "template/ascend950_mxfp8_flash_attention.h"
 #include "template/broadcast_matmul_perblock_quant.h"
@@ -470,6 +471,9 @@ REGISTER_TORCH_FUNC(ascend950_fp8_mx_grouped_matmul_finalize_routing_no_deter);
 
 static auto& ascend950_flash_attention_chunk_prefill = Ascend950FlashAttentionChunkPrefillOp::Run;
 REGISTER_TORCH_FUNC(ascend950_flash_attention_chunk_prefill);
+
+static auto& ascend950_conv3d = Ascend950Conv3dOp::Run;
+REGISTER_TORCH_FUNC(ascend950_conv3d);
 
 static auto& ascend950_rain_fusion_attention = Ascend950RainFusionAttentionOp::Run;
 REGISTER_TORCH_FUNC(ascend950_rain_fusion_attention);

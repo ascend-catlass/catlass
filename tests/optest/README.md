@@ -99,6 +99,7 @@ Python API (`torch_catlass.ops.*`)
 - [ ] 24_conv_bias
 - [ ] 33_basic_conv2d
 - [ ] 56_ascend950_basic_conv2d_tla
+- [x] 106_ascend950_conv3d
 - [ ] 70_ascend950_flash_attention_chunk_prefill (Ascend 950)
 - [ ] 81_ascend950_rain_fusion_attention (Ascend 950)
 - [ ] 102_dynamic_optimized_matmul

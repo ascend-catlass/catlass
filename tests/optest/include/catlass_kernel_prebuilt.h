@@ -197,6 +197,11 @@ __attribute__((weak)) void FlashAttentionInferTLA(
 __attribute__((weak)) void Ascend950FlashAttentionInfer(
     const uint32_t blockNum, aclrtStream stream, const FlashAttentionParams& params);
 
+/** @brief Prebuilt interface for example 106_ascend950_conv3d.
+ * ConvParams dimensions: fmap/weight are NCDHW/OIDHW; attributes are D/H/W.
+ */
+__attribute__((weak)) void Ascend950Conv3d(uint32_t blockNum, aclrtStream stream, const ConvParams& params);
+
 /**
  * @brief Reserved prebuilt interface for example 56_ascend950_basic_conv2d_tla.
  */
