@@ -223,6 +223,7 @@ set(EXAMPLE_ASCEND950
     84_ascend950_syrk
     88_ascend950_bmm_broadcast
     89_ascend950_hif8_quant_batch_matmul
+    104_ascend950_hstu_backward
     106_ascend950_conv3d
     107_ascend950_mla
     108_ascend950_mamba_ssd

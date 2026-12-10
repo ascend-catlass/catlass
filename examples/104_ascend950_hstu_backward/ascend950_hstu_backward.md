@@ -2,9 +2,9 @@
 
 ## 一、设计概述
 
-HSTU backward 面向 Ascend 950，采用 packed TND 布局，支持 `fp16`、`bf16`、可选 RAB，以及 no-mask 和 bottom-right causal 两种 MASK 模式。整体执行收敛为一次 `MIX_AIC_1_2` Kernel launch，由 AIC 完成矩阵计算，AIV 完成 Score、MASK、激活梯度及结果整理。
+HSTU backward 面向 Ascend 950，采用 packed TND 布局，支持 `fp16`、`bf16`、可选 RAB，以及 no-mask 和 bottom-right causal 两种 mask 模式。同一 batch 内，各样本的 Q/K 序列长度可独立变化。`Dqk` 和 `Dv` 在编译时分别固定，两者均为 16 的正整数倍，最大为 256。
 
-设计的核心思路是以 `(batch, head, K Tile)` 为任务单元，按 K Tile 外层、Q Tile 内层组织计算。K/V Tile 跨多个 Q Tile 常驻 L1，dK/dV 在 L0C 中持续累加；各 K Tile 产生的 dQ 局部贡献则直接以 fp32 AtomicAdd 累加到单份 `q_share`，最后在同一 Kernel 尾部转换并写回 `qGrad`，不再使用 `partial_dQ` 和独立的 `dQ_reduce kernel`。
+整体采用一次 `MIX_AIC_1_2` Kernel 启动，由 AIC 完成矩阵计算，AIV 完成激活、mask、梯度转换与写回。以 `(batch, head, K Tile)` 为工作单元，固定 K/V 块并遍历相关 Q 块，在片上复用数据、累加 dK/dV，通过 FP32 工作区汇总 dQ。
 
 ## 二、整体架构
 
@@ -12,20 +12,19 @@ HSTU backward 面向 Ascend 950，采用 packed TND 布局，支持 `fp16`、`bf
 
 | 层级 | 主要职责 |
 |---|---|
-| `Gemm::Device` | 参数校验、profile 选择、workspace 规划、tiling 和单次 Kernel 启动 |
-| `Gemm::Kernel` | Scheduler、K-outer/Q-inner 循环、AIC/AIV 协同和尾部 finalize |
-| `Gemm::Block` | QK、GV、dV、dK、dQ 五个 MMAD |
-| `Epilogue::Block` | RAB、MASK、SiLU、dP、dRAB 和 `qGrad` finalize |
+| 样例 Host | `hstu_backward_tiling.h` 按编译期头维度确定分块模板，在运行时校验输入、规划工作区并按 dtype 和 mask 分派；`hstu_backward.cpp` 管理资源并直接启动 Kernel |
+| `Gemm::Kernel` | 分配工作，组织 Q/K 分块循环、AIC/AIV 协作和梯度汇总 |
+| `Gemm::Block` | 完成 QK、GV、dQ、dK、dV 五类矩阵计算 |
+| `Epilogue::Block` | 完成 RAB、mask、SiLU 及其导数计算，以及梯度转换和写回 |
 
-所有 Block 共享同一个 `Arch::Resource` 及其 L1/L0A/L0B/L0C 物理资源，不重复分配片上存储。
+各 Block 共享一个 `Arch::Resource`，统一使用 L1、L0 和 UB 片上存储。Host 根据输入形状和序列偏移计算启动核数和工作区大小；每次启动前，在同一 stream 上异步清零 dQ 工作区。启用 RAB 时，若有因果掩码或任一样本未填满输出的 Q/K 维度，还会将 dRAB 清零，以覆盖内核跳过的位置。无掩码且所有样本均填满输出时，内核直接写入全部 dRAB 元素。
 
 ## 三、计算流程
 
-对每个 batch 和 head，主要计算关系如下：
+对每个 batch 和 head，设 `dO` 为上游输出梯度，主要计算关系如下：
 
 ```text
-P    = Q @ K^T
-X    = alpha * (P + RAB)              # 无 RAB 时省略 RAB
+X    = alpha * (Q @ K^T + RAB)
 A    = silu_scale * MASK * SiLU(X)
 GV   = dO @ V^T
 dP   = alpha * silu_scale * MASK * SiLU'(X) * GV
@@ -35,84 +34,62 @@ dV   = A^T @ dO
 dRAB = dP
 ```
 
+未启用 RAB 时省略该项及 dRAB 输出。Q/K/V、dO 和对应梯度采用 packed TND 布局，由 `seqOffsetsQ/K` 标识各 batch 的 token 范围。
+
 单个 K Tile 的执行过程为：
 
-```text
-1. K/V 从 GM 搬入 L1，并在当前 K Tile 的 Q 循环中保持常驻
-2. Q/dO 按双 stage 搬入 L1
-3. AIC 执行 QK、GV，并将结果分发给两个 AIV
-4. AIV 完成 RAB、MASK、SiLU、dP 和 dRAB 计算
-5. AIV 将 activation/dP 写入 L1，并通知 AIC
-6. AIC 执行 dV、dK、dQ
-7. dV/dK 在 L0C 中持续累加，dQ 直接 AtomicAdd 到 q_share
-8. 当前 K Tile 完成后，将 dK/dV 有效区域写回 GM
-```
+1. 将 K/V 块载入 L1，在当前工作单元内复用。
+2. 分块加载 Q/dO，由 AIC 计算 QK 和 GV。
+3. AIV 应用可选 RAB 和掩码，并计算 SiLU 及其导数，生成 A、dP 和可选的 dRAB。
+4. AIC 根据 A、dP 计算 dV、dK、dQ；dV/dK 在片上累加，dQ 累加到共享工作区。
+5. 完成所有有效 Q 块后，将该 K 块的 dK/dV 写回。
+
+矩阵乘累加和 Score 中间运算使用 FP32；供后续矩阵计算使用的 A、dP，以及最终梯度，使用输入数据类型。
 
 ## 四、任务调度与 Tile 配置
 
-Scheduler 的最小任务单元为：
+每个 `(batch, head, K Tile)` 由一个 AIC 及其配对的两个 AIV 处理。调度器根据有效 Q Tile 数量分配工作，平衡不同序列长度和 mask 带来的负载差异。
 
-```text
-(batch_id, head_id, k_tile_id)
-```
+对于多 batch、各 batch 的 Q/K 分块数量均达到最大值的 no-mask 输入，在任务数量充足且满足核心配对条件时，相邻两个 AIC 分担同一连续任务区间中的不同 K Tile，使其访问的 dQ 工作区更集中。其余输入采用通用任务分配。每个 K Tile 的 dK/dV 始终由唯一工作单元产生。
 
-当 `batch==1` 时，各 AIC 按连续区间静态分配任务；多 batch 场景按有效 Q Tile 数量估算工作量，并采用连续 `PersistentSplit`。Scheduler 仅在 batch 变化时更新并缓存 offsets、序列长度和 Tile 数量，保持原有 work 顺序、分段方式及 AIC/AIV 映射不变。
+编译器根据 `HSTU_BACKWARD_HEAD_DIM_QK` 和 `HSTU_BACKWARD_HEAD_DIM_V` 选择分块模板。
 
-当前 Tile profile 为：
+| 配置 | 适用条件 | Q Tile | K Tile |
+|---|---|---:|---:|
+| D128 | `max(Dqk,Dv) <= 128` | 128 | 128 |
+| D256 | `128 < max(Dqk,Dv) <= 256` | 128 | 64 |
 
-| profile | 条件 | Mq | Nk | Ma | BLOCK_K |
-|---|---|---:|---:|---:|---:|
-| D128 | `max(Dqk,Dv) <= 128` | 128 | 128 | 64 | 64 |
-| D256 | `max(Dqk,Dv) <= 256` | 128 | 64 | 64 | 256 |
+配置名称表示分块方案，矩阵计算使用本次构建的 `Dqk` 和 `Dv`。D256 的满 Q 块以 128 行完成 QK/GV 计算，尾 Q 块和 dQ 按最多 64 行分段处理。
 
-D256 内部按固定 M64 分两段完成前端 MMAD，并跨两段复用 K/V 的 L0B 数据。no-mask 路径按 K Tile 奇偶反转 Q 遍历方向，在边界一致时复用相邻 K Tile 的 Q/dO L1 数据；causal 路径保持正向遍历。
+no-mask 与 bottom-right causal 均在各自的有效 Q Tile 区间内按 K Tile 奇偶交替正向、反向遍历，并按双缓冲 stage 追踪同一 `(batch, head)` 下已驻留 L1 的 Q/dO 块，在跨 K Tile 命中时直接复用。
 
 ## 五、片上资源与流水
 
-- L1 固定划分 K/V、Q/dO、activation 和 dP 区域；Q/dO 与 activation/dP 均采用两级 stage。
-- L0A/L0B 使用 ping-pong，L0C 划分为 `DV_ACC`、`DK_ACC`、`TMP0` 和 `TMP1`。
-- dV/dK 在一个 K Tile 的有效 Q Tile 循环中保持 L0C resident，首 Tile 初始化、末 Tile 写回。
-- 每个 AIV 使用两份 Score union arena，并配置两份独立的 RAB input buffer。
+- **K/V 复用**：K/V 块常驻 L1，供当前工作单元中的多个 Q 块使用。
+- **dK/dV 累加**：梯度保留在 L0C，完成当前 K 块后统一写回。
+- **双缓冲与预取**：Q/dO、A/dP、AIV Score 工作区以及启用 RAB 时的 RAB 输入均使用双缓冲；已完成读取的 Q/dO 缓冲区提前装入后续数据，与当前 dQ 计算重叠。
+- **向量融合与布局直出**：RAB、缩放、mask、SiLU 及其导数在寄存器中连续完成，并复用中间结果。无 RAB、D128 配置（`Dqk`、`Dv` 均为 16 的正整数倍且 `<= 128`）的完整 `128x128` 全有效块（含 no-mask 与 causal 全有效块），由 AIC 直接输出 NZ 布局 QK/GV 至 UB，AIV 按同序连续向量读写并直接产出 zN 布局 A/dP；其余完整块（含启用 RAB 或 causal 边界满块）在寄存器内 Pack 生成后续矩阵计算所需的 zN 布局，其中启用 RAB 的完整块将 dRAB 写入独立行主序 UB 缓冲区后再异步写回 GM，尾块则通过行主序缓冲区仅搬运有效区域。
+- **缓存分工**：D256 长序列场景（`Lq >= 4096`）对只读 Q/dO 关闭 L2 缓存提示，dQ 工作区保留默认缓存策略。
 
-AIC 与 AIV 通过双 stage 流水协同：AIC 发布 `FRONT_READY` 后继续准备下一 Tile；AIV 完成 Score 计算并将 activation/dP 写入 L1 后发布 `L1_READY`；AIC 消费对应 stage 后再释放资源。
+启动阶段 AIC 与配对 AIV 使用独立事件完成 Score 双缓冲就绪握手，与循环内数据就绪事件隔离；运行期缓冲区按“写入完成 → 通知消费者 → 读取完成 → 下一次覆盖”的顺序复用，矩阵计算、向量计算与数据搬运交错执行。
 
-## 六、RAB 与 MASK
+## 六、RAB 与 mask
 
-RAB 为可选输入，布局为 `[B,H,maxLq,maxLk]`。AIV 按当前 Q/K 有效矩形直接从 GM 搬入 UB，在寄存器融合过程中完成 RAB add、alpha、sigmoid、activation、导数和输出计算。`dRAB=dP` 的每个元素只有一个生产者，因此可直接写回 GM，无需 AtomicAdd 或额外归约。
+RAB 采用 `[B,H,maxLq,maxLk]` 布局，按当前 Q/K 块的有效区域加载。每个 dRAB 元素由对应工作单元直接写回，无需跨核归约；实际序列范围外和 mask 无效区域保持为零。
 
-当前支持两种 MASK 策略：
+在 Ascend 950PR、CANN 9.1.0-beta.1 上，用 msprof 采集 FP16、`B=2`、`H=4`、`Dqk=Dv=64`、`maxLq=maxLk=2048`、启用 RAB 的设备任务时间。每种配置运行 25 次，去掉前 5 次，取后 20 次的中位数。两条序列均为 Q/K 长度 2048 且无掩码时，省去了一次 64 MiB 的 dRAB 清零，原清零任务耗时 3.68 ms。因果掩码、Q 长度为 `[1024, 2048]`、K 长度为 `[1536, 2048]` 时仍需初始化跳过的位置，当前全量清零任务耗时 3.42 ms。
 
-```text
-window_size_left=-1, window_size_right=-1
-    -> no-mask
+| 模式 | 参数 `(window_size_left, window_size_right)` | 有效范围 |
+|---|---|---|
+| no-mask | `(-1,-1)` | 实际 Q/K 序列范围内的全部元素 |
+| bottom-right causal | `(-1,0)` | `k_local <= q_local + (Lk - Lq)` |
 
-window_size_left=-1, window_size_right=0
-    -> bottom-right causal
-```
+其中 `Lq`、`Lk` 为当前 batch 的实际长度。Tile 按有效范围分为全无效、全有效和边界三类，分别执行跳过、直接计算和逐元素 mask 处理；尾块仅写回有效区域。
 
-bottom-right causal 条件为：
+## 七、dQ 汇总与 Kernel 尾部处理
 
-```text
-k_local <= q_local + (Lk - Lq)
-```
+各 K Tile 对同一 Q 区域产生的 dQ 局部贡献，通过 FP32 AtomicAdd 累加到单份 `dqAccum` 工作区，其内部布局为 `[H,totalQ,Dqk]`。
 
-Tile 分为 `AllInvalid`、`AllValid` 和 `Boundary`。`AllInvalid` 跳过无效计算，`AllValid` 不生成 MASK，`Boundary` 在寄存器融合计算后应用 causal mask。MASK 不从 GM 读取，也不跨 Tile 保存。
+所有 AIC 完成工作后，通过 `DQ_ACCUM_READY_FLAG` 通知配对 AIV。全部 AIV 执行 `SyncAll()`，随后按 Q token 范围分工，读取汇总结果、转换为 `fp16` 或 `bf16`，并以 packed TND 布局 `[totalQ,H,Dqk]` 写回 `qGrad`。
 
-## 七、dQ 归约与 Kernel 尾部处理
-
-`q_share` 是 Device 内部使用的 fp32 workspace：
-
-```text
-logical shape = [totalQ,H,Dqk]
-internal view = [H,totalQ,Dqk]
-dtype         = fp32
-```
-
-每个 `(Q_tile,K_tile)` 的 dQ 局部贡献在 AIC 的 fp32 L0C 中产生，并直接累加到 `q_share`：
-
-```text
-dQ_contribution = dP @ K
-L0C -> GM q_share, fp32 AtomicAdd
-```
-
-所有 AIC 完成任务后设置 `Q_TRANS_READY_FLAG`。AIV 等待配对 AIC 完成，再通过全体 `SyncAll()` 保证所有 AtomicAdd 对 `q_share` 可见，随后按 packed Q token 范围分工，将 head-major fp32 `q_share` 转换为 `fp16`/`bf16`，重排为 TND 布局并写回 `qGrad`。
+dQ 汇总与转换在同一次 Kernel 内完成，最终输出 dQ、dK、dV 及可选的 dRAB。

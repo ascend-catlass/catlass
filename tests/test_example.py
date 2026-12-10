@@ -1427,6 +1427,18 @@ def test_33_conv2d_bias_silu(build_env):
     run_case(build_env, "33_conv2d_bias_silu", case_cpp)
 
 
+@only_on_3510
+@pytest.mark.parametrize("dtype", ["fp16", "bf16"])
+@pytest.mark.parametrize("causal", [0, 1], ids=["no_mask", "causal"])
+@pytest.mark.parametrize("has_rab", [0, 1], ids=["no_rab", "rab"])
+def test_104_ascend950_hstu_backward(build_env, dtype, causal, has_rab):
+    run_case(
+        build_env,
+        "104_ascend950_hstu_backward",
+        ["--dtype", dtype, "--causal", causal, "--rab", has_rab, "--device", DEVICE_ID],
+    )
+
+
 # ---------------------------------------------------------------------------
 # SSD: optional inputs, grouped heads, task reuse, and chunk-count boundaries
 # ---------------------------------------------------------------------------
