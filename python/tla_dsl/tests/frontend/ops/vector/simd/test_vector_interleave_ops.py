@@ -193,3 +193,57 @@ def test_vector_interleave_ops_accept_reg_extension_types(op_name, dtype, lanes)
         location=kernel.decorator_location,
     )
     assert lowered.module.operation.verify()
+
+
+def _bool_rearrange_kernel(op_name: str):
+    @tla.kernel
+    def kernel(src0: tla.Tensor, src1: tla.Tensor, dst0: tla.Tensor, dst1: tla.Tensor) -> None:
+        src0_tile = tla.tile_view(src0, tla.make_shape(256), tla.make_coord(0))
+        src1_tile = tla.tile_view(src1, tla.make_shape(256), tla.make_coord(0))
+        dst0_tile = tla.tile_view(dst0, tla.make_shape(256), tla.make_coord(0))
+        dst1_tile = tla.tile_view(dst1, tla.make_shape(256), tla.make_coord(0))
+
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                if tla.const_expr(op_name == "interleave"):
+                    out0, out1 = tla.interleave(src0_tile.load(), src1_tile.load())
+                else:
+                    out0, out1 = tla.deinterleave(src0_tile.load(), src1_tile.load())
+                dst0_tile.store(out0)
+                dst1_tile.store(out1)
+
+    return kernel
+
+
+@pytest.mark.parametrize("op_name", ["interleave", "deinterleave"])
+def test_vector_interleave_ops_accept_bool(op_name) -> None:
+    """Bool rides the b8 carrier (256 lanes) and keeps its logical i1 VectorSSA type."""
+    kernel = _bool_rearrange_kernel(op_name)
+    lowered = BaseDSL()._lower(
+        kernel.fn,
+        kind=kernel.kind,
+        options=dict(kernel.options),
+        type_args=(_vector_tensor(tla.Bool, size=256),) * 4,
+        location=kernel.decorator_location,
+    )
+
+    assert lowered.module.operation.verify()
+    (op_line,) = [line for line in lowered.asm().splitlines() if f"tla.{op_name}" in line]
+    assert op_line.count("!tla.vector<256xi1>") == 4
+
+
+def test_vector_interleave_ops_reject_bool_mixed_with_i8() -> None:
+    """Bool and Int8 share the b8 carrier but stay distinct VectorSSA element types."""
+    bool_tensor = _vector_tensor(tla.Bool, size=256)
+    for op_name in ("interleave", "deinterleave"):
+        kernel = _bool_rearrange_kernel(op_name)
+        lowered = BaseDSL()._lower(
+            kernel.fn,
+            kind=kernel.kind,
+            options=dict(kernel.options),
+            type_args=(bool_tensor, _vector_tensor(tla.Int8, size=256), bool_tensor, bool_tensor),
+            location=kernel.decorator_location,
+        )
+
+        with pytest.raises(mlir_ir.MLIRError, match="same element type"):
+            lowered.module.operation.verify()

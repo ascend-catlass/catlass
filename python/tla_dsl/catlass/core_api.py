@@ -11498,6 +11498,7 @@ Description:
 
 _INTERLEAVE_ELEMENT_TYPES = frozenset(
     {
+        "i1",
         "i8",
         "i16",
         "i32",
@@ -11863,7 +11864,7 @@ def interleave(
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`; inputs must match type. MaskSSA supports only mask<64>, mask<128>, and mask<256>. mask<32>/b64 is unsupported.
-        - VectorSSA supports i8/i16/i32, u8/u16/u32, and f16/bf16/f32.
+        - VectorSSA supports bool, i8/i16/i32, u8/u16/u32, and f16/bf16/f32. Bool is carried one byte per lane (b8, 256 lanes), the same register rearrange as i8.
         - Use MaskSSA for predicate rearrangement. The b64 RegTraitNumTwo form is unsupported.
 
         Example:
@@ -11943,7 +11944,7 @@ def deinterleave(
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`; both vectors must match element type and lane count.
-        - VectorSSA supports i8/i16/i32, u8/u16/u32, and f16/bf16/f32.
+        - VectorSSA supports bool, i8/i16/i32, u8/u16/u32, and f16/bf16/f32. Bool is carried one byte per lane (b8, 256 lanes), the same register rearrange as i8.
         - Use MaskSSA for predicate rearrangement. The b64 RegTraitNumTwo form is unsupported.
         - MaskSSA operands and results have the same type; only mask<64>, mask<128>, and mask<256> are supported. mask<32>/b64 is unsupported.
 

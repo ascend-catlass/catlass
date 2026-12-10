@@ -564,7 +564,7 @@ python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/ub_to_ub_copy.py --
   - `interleave_op.py`：交织/解交织。
   - `pack_op.py`：谓词压缩放置到目标寄存器低/高半区。
 
-- 功能说明：**`interleave_op.py`**（i8, i16, i32, f16, f32, bf16）：
+- 功能说明：**`interleave_op.py`**（bool, i8, i16, i32, u8, u16, u32, f16, f32, bf16）：
 
   | op | 语义 |
   |------|------|
@@ -585,7 +585,7 @@ python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/ub_to_ub_copy.py --
 
     | 文件 | 支持的数据类型 |
     |------|---------------|
-    | `interleave_op.py` | i8, i16, i32, f16, f32, bf16 |
+    | `interleave_op.py` | bool, i8, i16, i32, u8, u16, u32, f16, f32, bf16 |
     | `pack_op.py` | mask: mask<64>, mask<128> |
 
 - 执行示例：

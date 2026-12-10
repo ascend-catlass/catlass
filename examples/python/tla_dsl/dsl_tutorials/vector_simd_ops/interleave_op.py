@@ -25,6 +25,7 @@ VECTOR_ELE = 512
 VL_ELE = 64
 LOOPS = 8
 ALL_DTYPES = (
+    "bool",
     "i8",
     "i16",
     "i32",
@@ -234,6 +235,12 @@ def _make_inputs(args: Any, dtype_name: str, torch: Any) -> tuple[Any, Any]:
         idx = torch.arange(VECTOR_ELE, dtype=torch.int64)
         a = values[idx % len(values)].to(dtype)
         b = values[(idx * 3 + 1) % len(values)].to(dtype)
+        return a.to(device), b.to(device)
+
+    if dtype_name == "bool":
+        idx = torch.arange(VECTOR_ELE, dtype=torch.int64)
+        a = ((idx % 3) == 0).to(dtype)
+        b = ((idx % 5) == 1).to(dtype)
         return a.to(device), b.to(device)
 
     if dtype_name in {"i8", "i16", "i32"}:
