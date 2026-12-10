@@ -3,6 +3,11 @@ in dsl_user_op, removal of _CapturedLocation intermediate class."""
 
 from __future__ import annotations
 
+import inspect
+import sys
+from types import ModuleType
+from unittest.mock import patch
+
 import pytest
 from catlass._mlir import ir as mlir_ir
 
@@ -53,6 +58,27 @@ def test_dsl_op_rejects_int_as_loc() -> None:
 # Auto-capture location
 # ---------------------------------------------------------------------------
 
+
+@pytest.mark.parametrize("filename", [__file__, __file__ + "c"])
+@pytest.mark.parametrize("bridge_has_positions", [True, False])
+def test_frame_source_info_preserves_call_site(filename, bridge_has_positions, monkeypatch) -> None:
+    from catlass import _tla_type_bridge
+    from catlass.base_dsl.op import _frame_source_info
+
+    if not bridge_has_positions:
+        monkeypatch.setattr(_tla_type_bridge, "_EXTENSION", ModuleType("older_bridge"))
+
+    def check():
+        frame = sys._getframe(1)
+        info = inspect.getframeinfo(frame, context=0)
+        column = getattr(getattr(info, "positions", None), "col_offset", None)
+        with patch.object(inspect, "getframeinfo", wraps=inspect.getframeinfo) as fallback:
+            assert _frame_source_info(frame) == (info.filename, info.function, info.lineno, column or 0)
+        assert fallback.called == (sys.version_info < (3, 11) or not bridge_has_positions)
+
+    # Two calls on one line exercise bytecode-specific columns. The .pyc case
+    # must still resolve to the .py source file.
+    exec(compile("check(); check()", filename, "exec"), {"check": check})
 
 
 

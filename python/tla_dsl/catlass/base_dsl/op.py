@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import contextvars
 import inspect
+import sys
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from functools import wraps
@@ -26,6 +27,8 @@ from types import FrameType
 from typing import TYPE_CHECKING, Any, Callable, Iterator, get_type_hints
 
 from catlass._mlir import ir as mlir_ir  # type: ignore[assignment]
+
+from .. import _tla_type_bridge
 
 if TYPE_CHECKING:
     from ..tla.ffi import ExternFunction
@@ -249,6 +252,15 @@ def dsl_user_op(op_func: Callable[..., Any]) -> Callable[..., Any]:
 
 def _frame_source_info(frame: FrameType) -> tuple[str, str, int, int]:
     """Read source positions without fetching unused source lines."""
+    if sys.version_info >= (3, 11):
+        position = _tla_type_bridge.frame_source_position(frame)
+        if position is not None:
+            code = frame.f_code
+            filename = code.co_filename
+            # Preserve inspect's source path resolution for bytecode and frozen modules.
+            if not filename.endswith(".py"):
+                filename = inspect.getsourcefile(frame) or filename
+            return filename, code.co_name, *position
     info = inspect.getframeinfo(frame, context=0)
     positions = getattr(info, "positions", None)
     return (

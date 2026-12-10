@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import importlib.util
 from pathlib import Path
-from types import ModuleType
+from types import FrameType, ModuleType
 from typing import Any
 
 from catlass._mlir import ir as mlir_ir  # type: ignore[assignment]
@@ -28,6 +28,15 @@ _EXTENSION: ModuleType | None | bool = None
 _TREE_OPEN = -2
 _TREE_CLOSE = -3
 _DYNAMIC = -(2**63)
+
+
+def frame_source_position(frame: FrameType) -> tuple[int, int] | None:
+    try:
+        ext = _load_bridge_extension()
+    except TlaTypeBridgeUnavailableError:
+        return None
+    get_position = getattr(ext, "frame_source_position", None)
+    return get_position(frame) if get_position is not None else None
 
 
 def shape_type_get(context: mlir_ir.Context, tree: Any) -> mlir_ir.Type:

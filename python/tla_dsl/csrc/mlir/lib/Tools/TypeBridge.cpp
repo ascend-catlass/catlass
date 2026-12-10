@@ -1146,6 +1146,22 @@ PYBIND11_MODULE(_tla_type_bridge_native, m)
 
     m.def("load_tla_dialect", &loadTlaDialect, py::arg("context"));
 
+#if PY_VERSION_HEX >= 0x030B0000
+    m.def("frame_source_position", [](py::handle obj) {
+        if (!PyFrame_Check(obj.ptr()))
+            throw py::type_error("expected a Python frame");
+        auto* frame = reinterpret_cast<PyFrameObject*>(obj.ptr());
+        int line = 0, column = 0, endLine = 0, endColumn = 0;
+        int offset = PyFrame_GetLasti(frame);
+        if (offset >= 0) {
+            PyCodeObject* code = PyFrame_GetCode(frame);
+            PyCode_Addr2Location(code, offset, &line, &column, &endLine, &endColumn);
+            Py_DECREF(code);
+        }
+        return py::make_tuple(line > 0 ? line : PyFrame_GetLineNumber(frame), std::max(column, 0));
+    });
+#endif
+
     m.def("shape_type_get", &shapeTypeGet, py::arg("context"), py::arg("tree"));
     m.def("coord_type_get", &coordTypeGet, py::arg("context"), py::arg("tree"));
     m.def("stride_type_get", &strideTypeGet, py::arg("context"), py::arg("tree"));
