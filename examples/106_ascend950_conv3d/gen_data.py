@@ -1,5 +1,12 @@
+# -----------------------------------------------------------------------------------------------------------
 # Copyright (c) 2026 Huawei Technologies Co., Ltd.
-# Licensed under the CANN Open Software License Agreement Version 2.0.
+# This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+# CANN Open Software License Agreement Version 2.0 (the "License").
+# Please refer to the License for details. You may not use this file except in compliance with the License.
+# THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+# INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+# See LICENSE in the root of the software repository for the full text of the License.
+# -----------------------------------------------------------------------------------------------------------
 
 """生成连续 NCDHW 输入和 CPU FP32 卷积参考结果。"""
 
@@ -22,8 +29,10 @@ def main():
     if any(getattr(args, name) < 0 for name in names[15:]):
         parser.error("padding 必须为非负数")
     for length, kernel, dilation, pad in zip(
-        (args.di, args.hi, args.wi), (args.kd, args.kh, args.kw),
-        (args.dd, args.dh, args.dw), (args.pd, args.ph, args.pw)
+        (args.di, args.hi, args.wi),
+        (args.kd, args.kh, args.kw),
+        (args.dd, args.dh, args.dw),
+        (args.pd, args.ph, args.pw),
     ):
         if length + 2 * pad < dilation * (kernel - 1) + 1:
             parser.error("有效卷积窗口超过填充后的输入尺寸")
@@ -35,9 +44,12 @@ def main():
     bias_dtype = torch.float16 if dtype == torch.float16 else torch.float32
     bias = torch.empty(args.cout, device="cpu").uniform_(-1, 1).to(bias_dtype)
     golden = F.conv3d(
-        fmap.float(), weight.float(), bias.float(),
-        stride=(args.sd, args.sh, args.sw), padding=(args.pd, args.ph, args.pw),
-        dilation=(args.dd, args.dh, args.dw)
+        fmap.float(),
+        weight.float(),
+        bias.float(),
+        stride=(args.sd, args.sh, args.sw),
+        padding=(args.pd, args.ph, args.pw),
+        dilation=(args.dd, args.dh, args.dw),
     )
     directory = Path("data")
     directory.mkdir(exist_ok=True)
