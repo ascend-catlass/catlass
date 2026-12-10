@@ -494,7 +494,7 @@ class DirectVectorOpHarness:
             failed += self._run_single_case(args, dtype_name, torch)
         return 0 if failed == 0 else 1
 
-    def _build_parser(self) -> argparse.ArgumentParser:
+    def _build_parser(self, vlx2_cases: tuple[str, ...] = ()) -> argparse.ArgumentParser:
         parser = argparse.ArgumentParser(description=self.config.description)
         parser.add_argument(
             "op",
@@ -508,6 +508,8 @@ class DirectVectorOpHarness:
             choices=tuple(sorted(self.config.operator_specs())),
             nargs="+",
         )
+        if vlx2_cases:
+            mode.add_argument("--vlx2", choices=vlx2_cases, help="Run the selected double-VL case.")
         parser.add_argument("--device", type=int, default=2)
         parser.add_argument("--block-num", type=int, default=None)
         default_dtype = "f32" if "f32" in self.config.all_dtypes else self.config.all_dtypes[0]
@@ -543,8 +545,11 @@ class DirectVectorOpHarness:
         parser.add_argument("--fail-fast", action="store_true")
         return parser
 
-    def main(self) -> int:
-        args = self._build_parser().parse_args()
+    def main(self, *, vlx2_cases: dict[str, Callable[[int], None]] | None = None) -> int:
+        args = self._build_parser(tuple(vlx2_cases or ())).parse_args()
+        if vlx2_cases and args.vlx2 is not None:
+            vlx2_cases[args.vlx2](args.device)
+            return 0
         if args.block_num is None:
             args.block_num = self.config.launch_blocks
         if args.batch_run is not None:

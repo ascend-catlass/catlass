@@ -212,8 +212,8 @@ def Tla_CmpOp : Tla_Op<"cmp", [Pure]> {
     ``lt``, ``le``, ``gt``, ``ge``, ``eq``, ``ne``. An optional mask controls
     which lanes participate in the compare.
   }];
-  let arguments = (ins Tla_VectorSSAType:$lhs,
-                       AnyTypeOf<[Tla_VectorSSAType, Tla_ScalarValueType]>:$rhs,
+  let arguments = (ins AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$lhs,
+                       AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_ScalarValueType]>:$rhs,
                        StrAttr:$mode,
                        Optional<Tla_MaskSSAType>:$mask);
   let results = (outs Tla_MaskSSAType:$result);

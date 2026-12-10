@@ -12109,8 +12109,8 @@ def bitwise_not(
     )
 
 
-def _vector_x2_mask_value(op_name: str, mask_operand: Any) -> mlir_ir.Value:
-    _require_category(op_name, "mask", mask_operand, "mask_ssa", 2)
+def _vector_x2_mask_value(op_name: str, mask_operand: Any, *, position: int = 2) -> mlir_ir.Value:
+    _require_category(op_name, "mask", mask_operand, "mask_ssa", position)
     value = _as_value(mask_operand)
     if _mask_ssa_type_for_mlir_value(value).physical_lanes != 64:
         _op_error(op_name, "VectorSSA[dtype, 2] requires a 64-lane MaskSSA")
@@ -13547,7 +13547,7 @@ def cmp(
 ) -> MaskSSA:
     """Directory: SIMD Vector Compute / Compare and Select
     Description:
-        Element-wise compare; returns a MaskSSA.
+        Compare operands element by element and return a `MaskSSA`.
 
         Parameters:
         - `lhs` (`VectorSSA`): Left-hand compare operand. Required.
@@ -13563,18 +13563,22 @@ def cmp(
           | `eq` | Equal |
           | `ne` | Not equal |
 
-        - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Optional, default `None`.
+        - `mask` (`MaskSSA | None`): Execution mask. Enabled lanes are compared and disabled lanes return false.
+          Optional, default `None`, which enables all lanes.
 
         Constraints:
-        - Must be called inside a `@tla.kernel`-decorated kernel function.
-        - Must be called inside `tla.vec.func()`; `mode` must be a supported compare mnemonic.
-        - Element type must be one of f16/bf16/f32, i8/i16/i32/i64, or u8/u16/u32/u64.
-          Vector-vector and vector-scalar compares use the same element-type set.
+        - Call inside a SIMD vector region of a `@tla.kernel`-decorated function.
+        - Single-VL vector-vector and vector-scalar comparisons support f16/bf16/f32,
+          i8/i16/i32/i64, and u8/u16/u32/u64.
+        - Double-VL comparison takes two `VectorSSA[dtype, 2]` operands of the same element type,
+          either `tla.Int64` or `tla.UInt64`. The result and any explicit execution mask
+          have 64 lanes.
 
         Example:
         ```python
-        with tla.vec.func(mode="simd"):
+        with tla.vec.func():
             m = tla.cmp(x_reg, y_reg, mode="lt")
+            matches = tla.cmp(lhs_vlx2, rhs_vlx2, mode="lt", mask=active)
         ```
     """
     mode = str(mode).lower()
@@ -13583,6 +13587,18 @@ def cmp(
             "cmp",
             f"mode must be one of {_MASK_CMP_MODES}; got {mode!r}",
         )
+    if _category(lhs) == "vector_ssa_x2" or _category(rhs) == "vector_ssa_x2":
+        _require_frontend_state("cmp")
+        _runtime._require_kernel_simd_region("cmp")
+        _require_category("cmp", "lhs", lhs, "vector_ssa_x2", 0)
+        _require_category("cmp", "rhs", rhs, "vector_ssa_x2", 1)
+        lhs_value, rhs_value = _as_value(lhs), _as_value(rhs)
+        if rhs_value.type != lhs_value.type:
+            _op_error("cmp", "VectorSSA[dtype, 2] operands must have identical types")
+        result = TlaMaskSSATypeDescriptor(64).to_mlir_type(lhs_value.type.context)
+        mask_value = _vector_x2_mask_value("cmp", mask, position=3) if mask is not None else None
+        return MaskSSA(_tla_ops_gen.cmp(result, lhs_value, rhs_value, mode, mask=mask_value, loc=loc))
+
     _require_category("cmp", "lhs", lhs, "vector_ssa", 0)
     rhs_category = _category(rhs)
     rhs_num = _as_vector_scalar_numeric(rhs)
@@ -13592,7 +13608,7 @@ def cmp(
             f"invalid argument 'rhs' (position 1): expected vector or scalar, got {_type_name(rhs)}",
         )
     if mask is not None:
-        _require_category("cmp", "mask", mask, "mask_ssa", 2)
+        _require_category("cmp", "mask", mask, "mask_ssa", 3)
     _require_frontend_state("cmp")
     _runtime._require_enclosing_region("cmp", "vec.func")
     lhs_value = _as_value(lhs)

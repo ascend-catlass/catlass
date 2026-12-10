@@ -948,15 +948,18 @@ static hivmave::MaskWidth maskWidthForElement(Type elementType)
     return hivmave::MaskWidth::B32;
 }
 
-static std::optional<hivmave::CmpType> mapCmpMode(StringRef mode)
+static std::optional<hivmave::CmpType> mapCmpMode(StringRef mode, bool isUnsigned)
 {
+    // AVE vectors carry signless integer elements. Relational modes encode
+    // signedness, including when selecting an AVE library-call symbol.
+    using hivmave::CmpType;
     return llvm::StringSwitch<std::optional<hivmave::CmpType>>(mode)
-        .Case("lt", hivmave::CmpType::LT)
-        .Case("le", hivmave::CmpType::LE)
-        .Case("gt", hivmave::CmpType::GT)
-        .Case("ge", hivmave::CmpType::GE)
-        .Case("eq", hivmave::CmpType::EQ)
-        .Case("ne", hivmave::CmpType::NE)
+        .Case("lt", isUnsigned ? CmpType::ULT : CmpType::LT)
+        .Case("le", isUnsigned ? CmpType::ULE : CmpType::LE)
+        .Case("gt", isUnsigned ? CmpType::UGT : CmpType::GT)
+        .Case("ge", isUnsigned ? CmpType::UGE : CmpType::GE)
+        .Case("eq", CmpType::EQ)
+        .Case("ne", CmpType::NE)
         .Default(std::nullopt);
 }
 
@@ -4733,6 +4736,18 @@ static LogicalResult lowerCmp(
     AutoFullPredicateCache& fullMasks)
 {
     Location loc = cmpOp.getLoc();
+    if (auto wide = dyn_cast<::tla::VectorSSAx2Type>(cmpOp.getLhs().getType())) {
+        Value lhs = valueMap.lookup(cmpOp.getLhs());
+        Value rhs = valueMap.lookup(cmpOp.getRhs());
+        Value mask = cmpOp.getMask() ? valueMap.lookup(cmpOp.getMask()) : fullMasks.get(loc, 64);
+        auto mode = mapCmpMode(cmpOp.getMode(), wide.getElementType().isUnsignedInteger(64));
+        if (!lhs || !rhs || !mask || !mode)
+            return cmpOp.emitOpError("could not materialize comparison inputs");
+        auto modeAttr = hivmave::CmpTypeAttr::get(b.getContext(), *mode);
+        valueMap[cmpOp.getResult()] =
+            b.create<hivmave::VFCmpOp>(loc, fullPregVecType(b.getContext()), modeAttr, lhs, rhs, mask)->getResult(0);
+        return success();
+    }
     Value lhs = valueMap.lookup(cmpOp.getLhs());
     if (!lhs)
         return failure();
@@ -4748,30 +4763,11 @@ static LogicalResult lowerCmp(
     auto opCtx = deriveVecCtxForElement(tlaElem);
     if (failed(opCtx))
         return failure();
-    auto cmpType = mapCmpMode(cmpOp.getMode());
+    auto intTy = dyn_cast<IntegerType>(tlaElem);
+    const bool isUnsigned = intTy && intTy.isUnsigned();
+    auto cmpType = mapCmpMode(cmpOp.getMode(), isUnsigned);
     if (!cmpType)
         return cmpOp.emitError("unknown tla.cmp mode: ") << cmpOp.getMode(), failure();
-    // With signless AVE vectors, HIVMCmpOpLowering's isUnsignedInteger path
-    // never fires. Remap relational modes to the explicit unsigned CmpType
-    // variants so VCmpU* is selected.
-    if (auto intTy = dyn_cast<IntegerType>(tlaElem); intTy && intTy.isUnsigned()) {
-        switch (*cmpType) {
-            case hivmave::CmpType::LT:
-                cmpType = hivmave::CmpType::ULT;
-                break;
-            case hivmave::CmpType::GT:
-                cmpType = hivmave::CmpType::UGT;
-                break;
-            case hivmave::CmpType::LE:
-                cmpType = hivmave::CmpType::ULE;
-                break;
-            case hivmave::CmpType::GE:
-                cmpType = hivmave::CmpType::UGE;
-                break;
-            default:
-                break;
-        }
-    }
     Value mask;
     if (cmpOp.getMask()) {
         mask = valueMap.lookup(cmpOp.getMask());
@@ -4791,7 +4787,6 @@ static LogicalResult lowerCmp(
         // The 64-bit AVE cmp/select ABI does not legalize in the device
         // backend; call the linked bitcode helpers directly.
         const bool scalar = !isa<::tla::VectorSSAType>(cmpOp.getRhs().getType());
-        const bool isUnsigned = tlaElem.isUnsignedInteger();
         std::string typeName = isUnsigned ? "uint64_t" : "int64_t";
         // Must match the extern "C" names exported by
         // csrc/mlir/bc/Vector/cmp_sel_reg.cpp.
@@ -7069,7 +7064,7 @@ public:
                 if (!producedValues.contains(cmpOp.getLhs()))
                     return rewriter.notifyMatchFailure(
                         vecFuncOp, "expected tla.cmp lhs from tla.load or prior compute op");
-                if (isa<::tla::VectorSSAType>(cmpOp.getRhs().getType()) && !producedValues.contains(cmpOp.getRhs()))
+                if (isRegisterCarrier(cmpOp.getRhs()) && !producedValues.contains(cmpOp.getRhs()))
                     return rewriter.notifyMatchFailure(
                         vecFuncOp, "expected tla.cmp rhs from tla.load or prior compute op");
                 if (cmpOp.getMask() && !producedValues.contains(cmpOp.getMask()))

@@ -38,7 +38,7 @@ def fake_build(tmp_path: Path, monkeypatch):
     (stubs / "Scalar" / "store_bypass_dcache.cpp").write_text("store_bypass_dcache")
     (stubs / "Vector" / "basic_arithmetic.cpp").write_text("arithmetic")
     (stubs / "Vector" / "log.cpp").write_text("log")
-    for op in ("arange_reg", "sub_abs", "axpy", "mul_inplace_add", "muls_cast"):
+    for op in ("arange_reg", "sub_abs", "axpy", "mul_inplace_add", "muls_cast", "vec_b64_2xvl"):
         (stubs / "Vector" / f"{op}.cpp").write_text(op)
     (stubs / "Vector" / "lowp_cast.cpp").write_text("cast")
     ccec = tmp_path / "ccec"
@@ -382,4 +382,5 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "mul_inplace_add",
         "muls_cast",
         "store_bypass_dcache",
+        "vec_b64_2xvl",
     }

@@ -1226,6 +1226,10 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         ]],
     )
     yield (
+        "vector-compare-mask-x2",
+        [["dsl_tutorials/vector_simd_ops/compare_mask.py", "--vlx2", "cmp", *dev]],
+    )
+    yield (
         "vector-unary-ops",
         [[
             "dsl_tutorials/vector_simd_ops/unary_ops.py", "--batch-run",

@@ -3788,7 +3788,16 @@ mlir::LogicalResult CmpOp::verify()
         return emitOpError("must be nested inside a tla.vec.func region");
     if (!isSupportedCmpMode(getMode()))
         return emitOpError() << "mode must be one of lt, le, gt, ge, eq, ne, got \"" << getMode() << "\"";
-    auto lhsType = getLhs().getType();
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getLhs().getType())) {
+        if (getRhs().getType() != wide)
+            return emitOpError("requires matching vector_x2 input types");
+        if (failed(verifyVectorX2Mask(getOperation(), getResult())))
+            return mlir::failure();
+        return verifyVectorX2Mask(getOperation(), getMask());
+    }
+    if (mlir::isa<VectorSSAx2Type>(getRhs().getType()))
+        return emitOpError("double-VL operands require a double-VL lhs");
+    auto lhsType = mlir::cast<VectorSSAType>(getLhs().getType());
     mlir::Type lhsElementType = lhsType.getElementType();
     if (!isSupportedCmpElementType(lhsElementType))
         return emitOpError() << "unsupported compare element type " << lhsElementType;

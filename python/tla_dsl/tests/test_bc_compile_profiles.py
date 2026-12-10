@@ -36,6 +36,7 @@ def helper_build(tmp_path: Path, monkeypatch):
             "system_counter",
             "log",
             "basic_arithmetic",
+            "vec_b64_2xvl",
         ),
         # Shared core-agnostic stubs, compiled once per core type and linked
         # into both meta-op bitcodes (see bc_compile._SHARED_SUBDIRS).
@@ -87,7 +88,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
     assert (cache / "meta_op.aiv.c310.bc").read_text() == (
         "data_sync_barrier\nstore_bypass_dcache\narange_reg\naxpy\nbasic_arithmetic\n"
         "data_sync_barrier_ub\ndma\nlog\nlowp_cast\n"
-        "mul_inplace_add\nmuls_cast\nsub_abs\nsystem_counter\nvdiv\n"
+        "mul_inplace_add\nmuls_cast\nsub_abs\nsystem_counter\nvdiv\nvec_b64_2xvl\n"
     )
     assert (cache / "meta_op.aic.print.c310.bc").read_text() == (
         "debug_tunnel\ndma\nmmad\nprint_tensor\nprintf\nsystem_counter\n"
@@ -96,9 +97,9 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
     assert (cache / "meta_op.aiv.print.c310.bc").read_text() == (
         "data_sync_barrier\nstore_bypass_dcache\narange_reg\naxpy\nbasic_arithmetic\n"
         "data_sync_barrier_ub\ndma\nlog\nlowp_cast\n"
-        "mul_inplace_add\nmuls_cast\nprint_tensor\nprintf\nsub_abs\nsystem_counter\nvdiv\nvf_print\n"
+        "mul_inplace_add\nmuls_cast\nprint_tensor\nprintf\nsub_abs\nsystem_counter\nvdiv\nvec_b64_2xvl\nvf_print\n"
     )
-    assert len(compiled) == len(set(compiled)) == 25
+    assert len(compiled) == len(set(compiled)) == 26
     # The shared scalar stub is compiled once per core type, not per variant;
     # the ub helper is AIV-only (same-name-different-body hazard, see
     # bc/Vector/data_sync_barrier_ub.cpp).
@@ -116,7 +117,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
 
     # Both aggregates reuse their existing outputs during an ordinary rebuild.
     bc_compile.init()
-    assert len(compiled) == 25
+    assert len(compiled) == 26
 
 
 @pytest.mark.parametrize(
@@ -129,6 +130,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
         "Vector/mul_inplace_add.cpp",
         "Vector/muls_cast.cpp",
         "Vector/basic_arithmetic.cpp",
+        "Vector/vec_b64_2xvl.cpp",
     ],
 )
 def test_helper_edit_invalidates_helper_cache(helper_build, relative_path):
@@ -138,7 +140,7 @@ def test_helper_edit_invalidates_helper_cache(helper_build, relative_path):
     source.write_text("changed helper implementation")
     second = bc_compile.init()
     assert first != second
-    assert len(compiled) == 50
+    assert len(compiled) == 52
     assert (second / "meta_op.aic.c310.bc").is_file()
     assert (second / "meta_op.aiv.c310.bc").is_file()
 
@@ -208,5 +210,5 @@ def test_force_rebuild_replaces_legacy_aggregate_without_removing_kernel_cache(
     )
     assert not (cache / "stale_component.aic.c310.bc").exists()
     assert kernel_binary.read_bytes() == b"existing compiled kernel"
-    assert len(compiled) == len(set(compiled)) == 25
+    assert len(compiled) == len(set(compiled)) == 26
     bc_compile.check_bc(bc_dir=cache)

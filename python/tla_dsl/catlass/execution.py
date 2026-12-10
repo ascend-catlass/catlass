@@ -1537,7 +1537,8 @@ def _cache_key(
     elif re.search(
         r'"tla\.(?:abs|neg|adds?|subs?|muls?|divs?|mins?|bitwise_(?:and|or|xor|not))"'
         r"\([^\n]*!tla\.vector<(?:[0-9]+|\?)xu?i64>"
-        r'|"tla\.maxs?"\([^\n]*!tla\.vector<(?:[0-9]+|\?)xui64>',
+        r'|"tla\.maxs?"\([^\n]*!tla\.vector<(?:[0-9]+|\?)xui64>'
+        r'|"tla\.cmp"\([^\n]*!tla\.vector_x2<',
         tlair_mlir,
     ):
         key_payload["b64_vector_helper_build"] = _system_counter_build_id()

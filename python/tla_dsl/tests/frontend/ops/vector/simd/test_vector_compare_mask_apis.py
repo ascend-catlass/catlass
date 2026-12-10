@@ -192,6 +192,22 @@ def test_cmp_accepts_input_mask() -> None:
     assert "mask" in mlir
 
 
+@pytest.mark.parametrize("double_vl", [False, True], ids=["single-vl", "double-vl"])
+def test_cmp_rejects_vector_as_mask(double_vl: bool) -> None:
+    load_params = tla.params.NormalLoadParams(length=tla.arch.VLx2 if double_vl else None)
+    tensor = _vector_tensor(shape=64 if double_vl else 32, dtype=tla.Int64)
+
+    @tla.kernel
+    def invalid_mask_kernel(src: tla.Tensor) -> None:
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                reg = src.load(load_params)
+                _ = tla.cmp(reg, reg, "eq", mask=reg)
+
+    with pytest.raises(tla.TlaCoreAPIError, match=r"tla\.cmp: invalid argument 'mask' \(position 3\): expected mask_ssa"):
+        invalid_mask_kernel.dump_mlir(type_args=(tensor,))
+
+
 def test_cmp_result_can_mask_vector_op_and_store() -> None:
     tensor = _vector_tensor()
     mlir = masked_add_kernel.dump_mlir(type_args=(tensor, tensor, tensor))

@@ -3263,7 +3263,7 @@ def test_tool_metadata_fingerprint_unavailable_binary(tmp_path, symlink_loop) ->
     assert execution._tool_metadata_fingerprint(binary) == "missing"
 
 
-def test_bc_build_identity_invalidates_counter_and_b64_arithmetic_kernels(
+def test_bc_build_identity_invalidates_counter_and_b64_vector_kernels(
     monkeypatch, tmp_path
 ):
     from catlass import bc_compile
@@ -3282,16 +3282,10 @@ def test_bc_build_identity_invalidates_counter_and_b64_arithmetic_kernels(
         target=execution.TlaKernelTarget("aiv.c310", "c310", "aiv", "dav-c310-vec"),
     )
     stubs = tmp_path / "stubs"
-    for core in ("Cube", "Vector"):
-        (stubs / core).mkdir(parents=True)
-        (stubs / core / "system_counter.cpp").write_text("original source")
-    (stubs / "Scalar").mkdir()
-    (stubs / "Scalar" / "store_bypass_dcache.cpp").write_text("original source")
-    (stubs / "Vector" / "basic_arithmetic.cpp").write_text("original source")
-    (stubs / "Vector" / "log.cpp").write_text("original source")
-    for op in ("arange_reg", "sub_abs", "axpy", "mul_inplace_add", "muls_cast"):
-        (stubs / "Vector" / f"{op}.cpp").write_text("original source")
-    (stubs / "Vector" / "lowp_cast.cpp").write_text("cast")
+    for relative_path in bc_compile._CACHE_SOURCE_FILES:
+        source = stubs / relative_path
+        source.parent.mkdir(parents=True, exist_ok=True)
+        source.write_text("original source")
     monkeypatch.setattr(
         bc_compile, "_resolve_paths", lambda: bc_compile.BCPaths(stubs, tmp_path, stubs)
     )
@@ -3326,6 +3320,14 @@ def test_bc_build_identity_invalidates_counter_and_b64_arithmetic_kernels(
         execution._cache_key(tlair_mlir="tla.arch.get_system_cycle", **kwargs)
         != after_source_change
     )
+    compare = '"tla.cmp"(%x, %y) : (!tla.vector_x2<ui64>, !tla.vector_x2<ui64>) -> !tla.mask<64>'
+    compare_key = execution._cache_key(tlair_mlir=compare, **kwargs)
+    compare_single = '"tla.cmp"(%x, %y) : (!tla.vector<32xui64>, !tla.vector<32xui64>) -> !tla.mask<32>'
+    compare_single_key = execution._cache_key(tlair_mlir=compare_single, **kwargs)
+    (stubs / "Vector" / "vec_b64_2xvl.cpp").write_text("changed double-VL comparison")
+    assert execution._cache_key(tlair_mlir=compare, **kwargs) != compare_key
+    assert execution._cache_key(tlair_mlir=compare_single, **kwargs) == compare_single_key
+    assert execution._cache_key(tlair_mlir=load, **kwargs) == before[load]
 
 
 def test_cache_key_uses_ir_and_debug_print_workspace_abi_revision(
