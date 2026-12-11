@@ -322,8 +322,26 @@ void MxGroupedMatmulFinalizeRouting(Options const& options)
 
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
     aicCoreNum = aicCoreNum > n ? n : aicCoreNum;
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+    uint32_t minColumns = 64;
+#else
+    uint32_t minColumns = 0;
+#endif
+    if (minColumns > 0) {
+        uint32_t coreCap = n / minColumns;
+        if (coreCap == 0) {
+            coreCap = 1;
+        }
+        aicCoreNum = aicCoreNum > coreCap ? coreCap : aicCoreNum;
+    }
 
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
+    using ArchTag = Arch::Ascend960DT;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
+    using ArchTag = Arch::Ascend960PR;
+#else
     using ArchTag = Arch::Ascend950;
+#endif
     constexpr bool enableUnitFlag = true;
     using DispatchPolicy = Gemm::MmadMx<ArchTag, enableUnitFlag>;
 

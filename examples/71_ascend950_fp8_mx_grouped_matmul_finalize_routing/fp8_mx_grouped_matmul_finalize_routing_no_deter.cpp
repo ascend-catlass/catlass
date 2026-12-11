@@ -329,7 +329,13 @@ void MxGroupedMatmulFinalizeRouting(Options const& options)
     // GemmGroupedAswtTailSplitSwizzle: 滚动核分配 + 窗口调度，支持尾块拆分。
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
 
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
+    using ArchTag = Arch::Ascend960DT;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
+    using ArchTag = Arch::Ascend960PR;
+#else
     using ArchTag = Arch::Ascend950;
+#endif
     constexpr bool enableUnitFlag = true;
     using DispatchPolicy = Gemm::MmadMx<ArchTag, enableUnitFlag>;
 
@@ -342,7 +348,12 @@ void MxGroupedMatmulFinalizeRouting(Options const& options)
 
     using TileCopy = Gemm::Tile::PackedMxTileCopyTlaToUB<
         ArchTag, ElementA, LayoutTagA, ElementB, LayoutTagB, ElementMxScale, decltype(layoutMxScaleA), ElementMxScale,
-        decltype(layoutMxScaleB), ElementC, LayoutTagC, ElementBias, Gemm::Tile::CopyL0CToUBMode::SPLIT_M>;
+        decltype(layoutMxScaleB), ElementC, LayoutTagC, ElementBias,
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+        Gemm::Tile::CopyL0CToUBMode::NO_SPLIT>;
+#else
+        Gemm::Tile::CopyL0CToUBMode::SPLIT_M>;
+#endif
     using BlockMmad = Gemm::Block::BlockMmadMxFinalizeRoutingTla<
         DispatchPolicy, L1TileShape, L0TileShape, ElementA, ElementB, ElementC, ElementBias, TileCopy>;
     constexpr uint32_t UB_STAGES = 1;

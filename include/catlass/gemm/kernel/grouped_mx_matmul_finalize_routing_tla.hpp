@@ -346,6 +346,7 @@ public:
 
         uint32_t coreIdx = AscendC::GetBlockIdx();
         uint32_t coreNum = AscendC::GetBlockNum();
+        uint32_t subBlockNum = static_cast<uint32_t>(AscendC::GetTaskRation());
         int64_t gmGroupOffset = 0;
 
         AscendC::GlobalTensor<ElementGroupList> groupList;
@@ -412,13 +413,13 @@ public:
                 if (blockScheduler.GetIsTail(loopIdx)) {
                     realNStart += tailOffset;
                 }
-                uint32_t coreZeroN = CeilDiv(actualBlockShape.n(), 2);
+                uint32_t coreZeroN = CeilDiv(actualBlockShape.n(), subBlockNum);
                 uint32_t coreOneN = actualBlockShape.n() - coreZeroN;
                 uint32_t curN = AscendC::GetSubBlockIdx() == 0 ? coreZeroN : coreOneN;
                 uint32_t curNOffset = AscendC::GetSubBlockIdx() == 0 ? 0 : coreZeroN;
 
                 realNStart += curNOffset;
-                int64_t gmOffsetC = coreIdx / 2 * L1_TILE_M * L1_TILE_N + curNOffset;
+                int64_t gmOffsetC = static_cast<int64_t>(coreIdx) / subBlockNum * L1_TILE_M * L1_TILE_N + curNOffset;
                 int64_t gmOffsetLogit = gmGroupOffset + blockCoord.m() * L1_TILE_M;
                 GemmCoord workBlockShape = GemmCoord{actualBlockShape.m(), curN, 0};
                 GemmCoord gmmBlockShape = GemmCoord{actualBlockShape.m(), actualBlockShape.n(), 0};
@@ -451,7 +452,7 @@ private:
         CATLASS_DEVICE
         MatrixCoord GetTask(uint32_t batch, uint32_t coreIdx, uint32_t aicoreNum)
         {
-            uint32_t coreNum = aicoreNum * 2;
+            uint32_t coreNum = aicoreNum * static_cast<uint32_t>(AscendC::GetTaskRation());
             uint32_t perCoreRow = batch / coreNum;
             uint32_t remainRow = batch % coreNum;
             uint32_t rowStart = coreIdx * perCoreRow;

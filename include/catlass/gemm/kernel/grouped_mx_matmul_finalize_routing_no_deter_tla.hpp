@@ -373,7 +373,7 @@ public:
         // 需折叠到 block 级别以与 AIC 侧的 taskIdx 遍历对齐，确保 AIV 读取的 UB
         // 数据与 AIC 写入的块完全一致（同一 blockCoord / actualBlockShape）。
         // 注意：GetBlockNum() 始终返回 AIC 核总数（aicCoreNum），无需除以 subBlockNum。
-        uint32_t subBlockNum = AscendC::GetSubBlockNum();
+        uint32_t subBlockNum = static_cast<uint32_t>(AscendC::GetTaskRation());
         uint32_t coreIdx = AscendC::GetBlockIdx();
         uint32_t coreNum = AscendC::GetBlockNum();
         if (subBlockNum != 1) {
@@ -453,7 +453,7 @@ public:
                 uint32_t mInGroup = blockCoord.m() * L1_TILE_M + shape.mOffset;
                 uint32_t nOffset = blockCoord.n() * L1_TILE_N + shape.nOffset;
                 // 按 M 维切分：AIV0 处理 (m+1)/2 行，AIV1 处理剩余行
-                uint32_t coreZeroM = CeilDiv(shape.m, 2);
+                uint32_t coreZeroM = CeilDiv(shape.m, subBlockNum);
                 uint32_t coreOneM = shape.m - coreZeroM;
                 uint32_t curM = AscendC::GetSubBlockIdx() == 0 ? coreZeroM : coreOneM;
                 uint32_t curMOffset = AscendC::GetSubBlockIdx() == 0 ? 0 : coreZeroM;
@@ -493,7 +493,7 @@ private:
         CATLASS_DEVICE
         MatrixCoord GetTask(uint32_t batch, uint32_t coreIdx, uint32_t aicoreNum)
         {
-            uint32_t coreNum = aicoreNum * 2;
+            uint32_t coreNum = aicoreNum * static_cast<uint32_t>(AscendC::GetTaskRation());
             uint32_t perCoreRow = batch / coreNum;
             uint32_t remainRow = batch % coreNum;
             uint32_t rowStart = coreIdx * perCoreRow;

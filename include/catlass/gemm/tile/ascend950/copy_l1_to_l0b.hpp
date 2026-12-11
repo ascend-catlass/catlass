@@ -317,9 +317,14 @@ struct TileCopyTla<
                 }
             }
 
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+            constexpr uint32_t MX_BUFFER_SCALE = 8;
+#else
+            constexpr uint32_t MX_BUFFER_SCALE = 16;
+#endif
             uint64_t mxDstAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(
                                      (__cb__ typename TensorDst::Element*)dstTensor.data()[dstOffset].GetPhyAddr())) /
-                                 16;
+                                 MX_BUFFER_SCALE;
             load_cbuf_to_cb_mx(
                 mxDstAddr,
                 static_cast<__cbuf__ void*>((__cbuf__ typename TensorMxScale::Element*)scaleTensor.data().GetPhyAddr()),
