@@ -873,11 +873,11 @@ tla.Tensor.__getitem__(crd: Any) -> Any
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- tensor 须位于 `gm` 或 `ub`；`ub` tensor 须在 `tla.vector()` 内访问。
+- tensor 须位于 `gm`、`ub` 或 `rmem`；`ub` tensor 须在 `tla.vector()` 内访问。
 - 布局须为 `RowMajor`、`ColumnMajor` 或 `VectorLayout`。
 - 逻辑秩须为 1 或 2，且下标个数与秩一致。
 - 除 `Bool` 外不支持亚字节元素类型。
-- 拒绝 `None` / `_` 坐标；取子 tensor 请用 `tile_view`。
+- 拒绝 `None` / `_` 坐标；取 `gm` 或 `ub` 子 tensor 请用 `tile_view`。当前 `rmem` 张量不支持 `tile_view`。
 
 调用示例：
 
@@ -912,7 +912,7 @@ tla.Tensor.__setitem__(crd: Any, data: Any) -> None
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- tensor 须位于 `gm` 或 `ub`；`ub` tensor 须在 `tla.vector()` 内访问。
+- tensor 须位于 `gm`、`ub` 或 `rmem`；`ub` tensor 须在 `tla.vector()` 内访问。
 - 布局须为 `RowMajor`、`ColumnMajor` 或 `VectorLayout`。
 - 逻辑秩须为 1 或 2，且下标个数与秩一致。
 - 除 `Bool` 外不支持亚字节元素类型。

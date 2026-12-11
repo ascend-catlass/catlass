@@ -392,6 +392,7 @@ _CORE_API_EXPORTS = (
     "tile_view",
     "get_tile",
     "make_tensor",
+    "make_rmem_tensor",
     "make_tensor_like",
     "copy",
     "print",

@@ -100,6 +100,7 @@ from .types import (
     dtype_size_bits,
     is_bool_element_type,
     _replace_flat_leaves_in_tree,
+    _tree_structure_mask,
 )
 from .params import (
     AtomicMode,
@@ -5705,7 +5706,10 @@ def _emit_tile_view(
     _require_frontend_state("tile_view")
     _reject_simt_tensor_construction("tile_view")
     source_value = _as_value(source)
-    view_ty = _format_tensor_type_descriptor(source_value, shape._components, coord._components)
+    source_type = _tla_tensor_type_for_mlir_value(source_value)
+    if source_type.addrspace == "rmem":
+        _op_error("tile_view", "rmem tensors support only scalar element access")
+    view_ty = _format_tensor_type_descriptor(source_type, shape._components, coord._components)
     result = _tla_ops_gen.tile_view(
         _coerce_type(view_ty),
         source_value,
@@ -5850,6 +5854,8 @@ def get_tile(
         )
 
     source_value = _as_value(tensor)
+    if _tla_tensor_type_for_mlir_value(source_value).addrspace == "rmem":
+        _op_error(op_name, "rmem tensors support only scalar element access")
     parent_shape = _tensor_metadata_field(source_value, "shape")
     parent_stride = _tensor_metadata_field(source_value, "stride")
     parent_coord = _tensor_metadata_field(source_value, "coord")
@@ -6159,6 +6165,132 @@ def make_tensor(
     return _Tensor(out)
 
 
+_RMEM_SCALAR_DTYPE_TOKENS = frozenset(
+    {"i1", "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f16", "bf16", "f32", "f64"}
+)
+
+
+@dsl_user_op
+def make_rmem_tensor(
+    layout_or_shape: _Layout | _Shape | int | tuple,
+    dtype: type[Numeric],
+    *,
+    loc: mlir_ir.Location | None = None,
+) -> Tensor:
+    """Directory: Basic Data Types and Operations
+
+    Description:
+        Allocate a tensor in `rmem` with the specified element type and either a layout or a shape. The elements are uninitialized. Use constant or runtime integer indices to access individual elements.
+
+        The compiler usually allocates the tensor on the stack.
+
+        Parameters:
+        - `layout_or_shape` (`_Layout | _Shape | int | tuple`): Static layout
+          from `tla.make_layout`, static shape from `tla.make_shape`, positive
+          integer, or nonempty tuple of positive integers.
+        - `dtype` (`type[Numeric]`): Element type. Supports `Bool`, 8-, 16-,
+          32-, and 64-bit signed and unsigned integers, `Float16`, `BFloat16`,
+          `Float32`, and `Float64`.
+
+        Returns:
+
+        - `Tensor`: A tensor in `AddressSpace.rmem` for scalar element access.
+
+        Constraints:
+        - Call inside `@tla.kernel`.
+        - Use `RowMajor`, `ColumnMajor`, or `VectorLayout` for a custom layout. Dimension sizes must be positive and strides must be zero or positive. If you set `origin_shape`, give it the same value as `shape`.
+        - Write each element before reading it.
+
+        Additional notes:
+
+        When you access an RMEM tensor with compile-time constant indices, the compiler can keep its elements in registers. If it puts an array on the stack, the core or thread that runs the `tla.make_rmem_tensor` call determines which stack holds it.
+
+        - A call on a Cube Core, including a call in `tla.cube()`, uses the AI Core stack of that core.
+        - A call on a Vector Core outside a SIMT vector function uses the AI Core stack of that core. This includes the outer scalar code in `tla.vector()`.
+        - A call inside `tla.vec.func` with `mode="simt"` uses the stack of the executing SIMT thread.
+
+        Each core and each SIMT thread has its own stack space. An array uses only space on the stack that holds it.
+
+        > Stack overflow warning
+        >
+        > Avoid allocating large RMEM arrays. An array on the stack shares space with other local data on that stack. The stack can overflow if the total stack use exceeds its limit.
+        >
+        > - If the kernel needs more AI Core stack space than `aicore_stack_size`, loading can fail with `acl.rt.binary_load_from_data failed with ret=107000`. To identify a stack size issue, look for `min stack size is ... bytes, larger than current process configured stack size ... bytes` in the CANN log.
+        > - If the device detects a SIMT stack overflow, CANN can report `VEC_ERR_DC_STACK_ADDR_OVFL_T0` (`The VEC SIMT stack overflows.`).
+
+        Example:
+        ```python
+        @tla.kernel
+        def local_table(out: tla.Tensor, i: tla.Int32, value: tla.Int32) -> None:
+            table = tla.make_rmem_tensor((4, 8), tla.Int32)
+            table[i, 2] = value
+            out[0] = table[i, 2]
+        ```
+    """
+    op_name = "make_rmem_tensor"
+    _require_frontend_state(op_name)
+    if not isinstance(dtype, type) or not issubclass(dtype, Numeric) or dtype.dtype not in _RMEM_SCALAR_DTYPE_TOKENS:
+        _op_error(op_name, f"expected a supported scalar Numeric element type, got {dtype!r}")
+
+    layout = layout_or_shape if isinstance(layout_or_shape, _Layout) else None
+    if layout is not None:
+        shape = _components_to_type_tree(layout._shape._components)
+    elif isinstance(layout_or_shape, _Shape):
+        shape = _components_to_type_tree(layout_or_shape._components)
+    else:
+        shape = (layout_or_shape,) if isinstance(layout_or_shape, int) else layout_or_shape
+    if not isinstance(shape, tuple):
+        _op_error(op_name, "expected a static shape or layout")
+    _check_index_tree_group_depth(op_name, shape)
+    extents = _flatten_tla_tuple(shape)
+    max_size = (1 << 63) - 1
+    if any(isinstance(n, bool) or not isinstance(n, int) or not 0 < n <= max_size for n in extents):
+        _op_error(op_name, "shape extents must be static positive integers within signed 64-bit range")
+
+    if layout is None:
+        leaf_strides = []
+        size = 1
+        for extent in reversed(extents):
+            leaf_strides.append(size)
+            size *= extent
+        leaf_strides.reverse()
+        stride = _replace_flat_leaves_in_tree(shape, leaf_strides)
+        layout_tag = "RowMajor"
+    else:
+        layout_tag = _name_token(layout._layout_tag)
+        if layout_tag not in _LINEAR_LAYOUT_TOKENS:
+            _op_error(op_name, f"expected a linear layout, got {layout_tag!r}")
+        stride = _components_to_type_tree(layout._stride._components)
+        if _tree_structure_mask(stride) != _tree_structure_mask(shape):
+            _op_error(op_name, "layout shape and stride must have the same grouping")
+        leaf_strides = _flatten_tla_tuple(stride)
+        if any(not isinstance(s, int) or not 0 <= s <= max_size for s in leaf_strides):
+            _op_error(op_name, "layout strides must be static nonnegative integers within signed 64-bit range")
+        if layout._origin_shape is not None and _components_to_type_tree(layout._origin_shape._components) != shape:
+            _op_error(op_name, "layout origin shape must equal its shape")
+        size = 1 + sum((n - 1) * s for n, s in zip(extents, leaf_strides, strict=True))
+
+    element_bytes = dtype_size_bytes(dtype.dtype)
+    if size * element_bytes > max_size:
+        _op_error(op_name, "allocation size in bytes exceeds signed 64-bit range")
+    shape_type = TlaIndexTreeType("shape", shape)
+    desc = TlaTensorTypeDescriptor(
+        layout=TlaLayoutDescriptor(
+            shape=shape_type,
+            stride=TlaIndexTreeType("stride", stride),
+            origin_shape=shape_type,
+            layout_tag=layout_tag,
+        ),
+        coord=_replace_flat_leaves_in_tree(shape, (0 for _ in extents)),
+        element_type=dtype.dtype,
+        addrspace=AddressSpace.rmem.name,
+        ptr_alignment=element_bytes,
+    )
+    result = _tla_ops_gen.make_rmem_tensor(_coerce_type(desc), loc=loc)
+    _register_tla_tensor_type(result, desc)
+    return _Tensor(result)
+
+
 @dsl_user_op
 def make_tensor_like(
     ptr: Pointer,
@@ -6199,6 +6331,8 @@ def make_tensor_like(
             "tla.make_tensor_like expects ``like`` to carry structured Tla tensor metadata; "
             f"got {str(like_value.type)!r}"
         ) from exc
+    if like_type.addrspace == "rmem":
+        _op_error("make_tensor_like", "rmem tensors support only scalar element access")
     if len(like_type.origin_shape) == 3:
         _op_error(
             "make_tensor_like",
@@ -16308,6 +16442,16 @@ def arch_get_datablock_size_in_bytes() -> int:
     return 32
 
 
+_ON_CHIP_SCOPES = (
+    AddressSpace.l1,
+    AddressSpace.l0a,
+    AddressSpace.l0b,
+    AddressSpace.l0c,
+    AddressSpace.ub,
+    AddressSpace.biasbuf,
+)
+
+
 def arch_get_capacity_in_bytes(mem_scope: AddressSpace) -> int:
     """Directory: System Variable Access / Architecture Helpers
     Description:
@@ -16330,15 +16474,6 @@ def arch_get_capacity_in_bytes(mem_scope: AddressSpace) -> int:
         ```
     """
     from .base_dsl.arch import get_localmem_capacity_bytes
-
-    _ON_CHIP_SCOPES: tuple[AddressSpace, ...] = (
-        AddressSpace.l1,
-        AddressSpace.l0a,
-        AddressSpace.l0b,
-        AddressSpace.l0c,
-        AddressSpace.ub,
-        AddressSpace.biasbuf,
-    )
 
     if not isinstance(mem_scope, AddressSpace) or mem_scope not in _ON_CHIP_SCOPES:
         supported = ", ".join(f"tla.AddressSpace.{scope.name.upper()}" for scope in _ON_CHIP_SCOPES)
@@ -16419,7 +16554,7 @@ def allocate(
     dtype, element_bits = _require_allocation_dtype("allocate", dtype)
     align = _require_byte_alignment("allocate", byte_alignment, 3)
     addr_token = _require_pointer_addrspace("allocate", mem_scope, 2)
-    if mem_scope in (AddressSpace.generic, AddressSpace.gm):
+    if mem_scope not in _ON_CHIP_SCOPES:
         _op_error(
             "allocate",
             "invalid argument 'mem_scope' (position 2): expected on-chip AddressSpace (l1, l0a, l0b, l0c, ub, biasbuf)",
@@ -17125,6 +17260,8 @@ def make_ptr(
     """
     if dtype is not None and (not isinstance(dtype, type) or not issubclass(dtype, Numeric) or not dtype.dtype):
         _op_error("make_ptr", f"expects dtype to be a type of Numeric, but got {dtype}")
+    if mem_space is AddressSpace.rmem:
+        _op_error("make_ptr", "rmem storage is created with tla.make_rmem_tensor")
     dt = Int8 if dtype is None else dtype
 
     if _runtime._current_frontend_state() is None:
@@ -17208,6 +17345,8 @@ def _emit_tensor_ptr(source: mlir_ir.Value, loc: mlir_ir.Location | None = None)
     """
     _require_frontend_state("tensor_ptr")
     ptr_ty = _tla_type_bridge.tensor_ptr_type_get(source.type)
+    if _tla_type_bridge.ptr_addrspace(ptr_ty) == "rmem":
+        _op_error("tensor_ptr", "rmem tensors support only scalar element access")
     op = mlir_ir.Operation.create(
         "tla.tensor_ptr",
         operands=[source],
@@ -17233,6 +17372,8 @@ def _emit_tensor_ptr_with_coord(source: mlir_ir.Value, loc: mlir_ir.Location | N
     """
     _require_frontend_state("tensor_ptr_with_coord")
     ptr_ty = _tla_type_bridge.tensor_ptr_type_get(source.type)
+    if _tla_type_bridge.ptr_addrspace(ptr_ty) == "rmem":
+        _op_error("tensor_ptr_with_coord", "rmem tensors support only scalar element access")
     op = mlir_ir.Operation.create(
         "tla.tensor_ptr_with_coord",
         operands=[source],
@@ -17888,6 +18029,7 @@ __all__ = [
     "tile_view",
     "get_tile",
     "make_tensor",
+    "make_rmem_tensor",
     "make_tensor_like",
     "copy",
     "print",

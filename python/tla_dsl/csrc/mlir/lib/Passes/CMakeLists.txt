@@ -4,6 +4,7 @@ add_library(TlaPasses
   TlaLowerScalarOpsPass.cpp
   TlaLowerFuncPass.cpp
   TlaInsertAutoMutexPass.cpp
+  TlaLowerRmemPass.cpp
   TlaLowerScalarAccessPass.cpp
   TlaSplitMixedFuncPass.cpp
   TlaLowerTensorDescPass.cpp
@@ -61,6 +62,7 @@ target_link_libraries(TlaPasses
     MLIRMathDialect
     MLIRMemRefDialect
     MLIRMemRefTransforms
+    MLIRBufferizationTransforms
     MLIRMeshDialect
     MLIRSideEffectInterfaces
     MLIRTensorDialect

@@ -763,12 +763,25 @@ class _Tensor(TensorABC):
         addrspace: str,
         action: str,
     ) -> list[mlir_ir.Value]:
-        """Validate and materialize indices used by GM or UB scalar access."""
+        """Validate and materialize indices for scalar tensor access."""
         from ..core_api import _as_index_value, _flatten_tla_tuple
         from ..execution_lowering import TlaLoweringError
 
         indices = crd if isinstance(crd, tuple) else (crd,)
         shape = _flatten_tla_tuple(desc.shape)
+        if addrspace == "rmem":
+            from ..core_api import _const_index, _const_int_value, _require_index
+            from ..types import _tree_structure_mask
+
+            flat_indices = _flatten_tla_tuple(indices)
+            if _tree_structure_mask(indices) != _tree_structure_mask(desc.shape) or len(flat_indices) != len(shape):
+                raise TlaLoweringError(f"tla.scalar_{action} rmem index grouping must match the tensor shape")
+            for index, dim in zip(flat_indices, shape, strict=True):
+                _require_index(f"scalar_{action}", "index", index, 1)
+                constant = _const_int_value(index)
+                if constant is not None and not 0 <= constant < dim:
+                    raise TlaLoweringError(f"scalar tensor index {constant} is out of bounds for length {dim}")
+            return [_const_index(index) if isinstance(index, int) else _as_index_value(index) for index in flat_indices]
         if addrspace == "ub":
             _runtime._require_enclosing_region(f"scalar_{action}", "vector")
         if len(shape) not in (1, 2) or len(indices) != len(shape):
@@ -1993,8 +2006,8 @@ class _Tensor(TensorABC):
         _tensor_fill_impl(self, value, loc=loc)
 
     def _check_can_scalar_load_store(self) -> None:
-        """Phase-1 GM/UB scalar access preconditions."""
-        if self.addrspace not in ("gm", "ub"):
+        """Check the address space and layout for scalar access."""
+        if self.addrspace not in ("gm", "ub", "rmem"):
             raise ValueError(f"{self!r} doesn't support scalar_load/store")
         if self.layout_tag not in ("RowMajor", "ColumnMajor", "VectorLayout"):
             raise ValueError(f"{self!r} doesn't support scalar_load/store (layout={self.layout_tag!r})")
@@ -2057,14 +2070,15 @@ class _Tensor(TensorABC):
 
             Constraints:
             - Must be called inside a `@tla.kernel`-decorated kernel function.
-            - The tensor must live in `gm` or `ub`; a `ub` tensor must be
+            - The tensor must live in `gm`, `ub`, or `rmem`; a `ub` tensor must be
               accessed inside `tla.vector()`.
             - Layout must be `RowMajor`, `ColumnMajor` or `VectorLayout`.
             - Logical rank must be 1 or 2, and the number of indices must match
               it exactly.
             - Sub-byte element types other than `Bool` are not supported.
             - `None` / `_` coordinates are rejected; use `tile_view` to take a
-              sub-tensor instead.
+              sub-tensor of a `gm` or `ub` tensor.
+              `tile_view` rejects `rmem` tensors.
 
             Example:
             ```python
@@ -2118,7 +2132,7 @@ class _Tensor(TensorABC):
         # lowered against the outlined vector function's memref parameter rather
         # than through the general descriptor view.
         in_simt = _runtime._in_simt_vec_func()
-        emit_load = _tla_ops_gen.simt_load if in_simt else _tla_ops_gen.scalar_load
+        emit_load = _tla_ops_gen.simt_load if in_simt and addrspace != "rmem" else _tla_ops_gen.scalar_load
         result = emit_load(elem_type, source_value, index_values, loc=loc)
         if str(result.type) != str(elem_type):
             raise TlaLoweringError(
@@ -2154,7 +2168,7 @@ class _Tensor(TensorABC):
 
             Constraints:
             - Must be called inside a `@tla.kernel`-decorated kernel function.
-            - The tensor must live in `gm` or `ub`; a `ub` tensor must be
+            - The tensor must live in `gm`, `ub`, or `rmem`; a `ub` tensor must be
               accessed inside `tla.vector()`.
             - Layout must be `RowMajor`, `ColumnMajor` or `VectorLayout`.
             - Logical rank must be 1 or 2, and the number of indices must match
@@ -2217,7 +2231,10 @@ class _Tensor(TensorABC):
         # Canonicalize to Numeric, then _cvt_to_dest → ir_value.
         # Bare Python numbers stay dest-typed constants (range / fraction checks).
         resolved = _resolve_bound_value(data)
-        if isinstance(resolved, (int, float)) and not isinstance(resolved, bool):
+        if addrspace == "rmem" and parent.element_type == "i1" and isinstance(resolved, (bool, Bool)):
+            boolean = resolved if isinstance(resolved, Bool) else Bool(resolved)
+            store_value = boolean.ir_value(loc=loc)
+        elif isinstance(resolved, (int, float)) and not isinstance(resolved, bool):
             store_value = _scalar_constant_for_element_type("scalar_store", resolved, elem_type, loc=loc)
         else:
             try:
@@ -2238,8 +2255,9 @@ class _Tensor(TensorABC):
                     f"scalar literal, got {_type_name(data)}",
                 )
             store_value = _Tensor._cvt_to_dest(self, num, elem_type, loc=loc)
+        in_simt = _runtime._in_simt_vec_func()
         if (
-            _runtime._in_simt_vec_func()
+            in_simt
             and mlir_ir.IntegerType.isinstance(elem_type)
             and mlir_ir.IntegerType(elem_type).is_unsigned
             and store_value.type == mlir_ir.IntegerType.get_signless(mlir_ir.IntegerType(elem_type).width)
@@ -2254,7 +2272,7 @@ class _Tensor(TensorABC):
             raise TlaLoweringError(
                 f"tla.scalar_store value type mismatch: expected {elem_type}, got {store_value.type}"
             )
-        emit_store = _tla_ops_gen.simt_store if _runtime._in_simt_vec_func() else _tla_ops_gen.scalar_store
+        emit_store = _tla_ops_gen.simt_store if in_simt and addrspace != "rmem" else _tla_ops_gen.scalar_store
         emit_store(dest_value, index_values, store_value, loc=loc)
 
 

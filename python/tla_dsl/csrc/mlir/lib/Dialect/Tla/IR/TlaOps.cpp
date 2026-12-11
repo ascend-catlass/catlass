@@ -269,6 +269,8 @@ mlir::LogicalResult AllocPtrOp::verify()
     if (resTy.getAlignment() == 0)
         return emitOpError("result pointer alignment must be positive");
     auto ms = resTy.getAddrspace();
+    if (ms == AddressSpace::rmem)
+        return emitOpError("rmem allocation requires tla.make_rmem_tensor");
     if (ms == AddressSpace::generic || ms == AddressSpace::gm)
         return emitOpError("alloc_ptr requires on-chip !tla.ptr (l1, l0a, l0b, l0c, ub)");
     int64_t sizeBytes = getSizeBytesAttr().getInt();
@@ -285,11 +287,20 @@ mlir::LogicalResult AllocPtrOp::verify()
     return mlir::success();
 }
 
+mlir::LogicalResult IntToPtrOp::verify()
+{
+    if (getPtr().getType().getAddrspace() == AddressSpace::rmem)
+        return emitOpError("cannot construct an rmem pointer");
+    return mlir::success();
+}
+
 mlir::LogicalResult TensorPtrOp::verify()
 {
     auto resTy = mlir::dyn_cast<PtrType>(getPtr().getType());
     if (!resTy)
         return emitOpError("result must be !tla.ptr");
+    if (isRmemTensorType(getSrc().getType()))
+        return emitOpError("cannot extract a pointer from an rmem tensor");
     if (auto tensorTy = mlir::dyn_cast<TlaTensorType>(getSrc().getType())) {
         if (tensorTy.getPtr() != resTy)
             return emitOpError("result ptr type must match the tensor's embedded pointer type");
@@ -302,6 +313,8 @@ mlir::LogicalResult TensorPtrWithCoordOp::verify()
     auto tensorTy = mlir::dyn_cast<TlaTensorType>(getSrc().getType());
     if (!tensorTy)
         return emitOpError("src must be a !tla.tensor");
+    if (isRmemTensorType(tensorTy))
+        return emitOpError("cannot extract a pointer from an rmem tensor");
     auto resTy = mlir::dyn_cast<PtrType>(getPtr().getType());
     if (!resTy)
         return emitOpError("result must be !tla.ptr");
@@ -334,9 +347,20 @@ mlir::LogicalResult PtrAddOp::verify()
     return mlir::success();
 }
 
+mlir::LogicalResult MakeRmemTensorOp::verify()
+{
+    if (!isRmemTensorType(getResult().getType()))
+        return emitOpError("result must be an rmem tensor");
+    if (!getOperation()->getParentOfType<FuncOp>() && !getOperation()->getParentOfType<mlir::func::FuncOp>())
+        return emitOpError("must be nested inside a function");
+    return mlir::success();
+}
+
 mlir::LogicalResult TensorDescOp::verify()
 {
     auto tensorType = getResult().getType();
+    if (isRmemTensorType(tensorType))
+        return emitOpError("rmem tensors cannot use tla.tensor_desc");
     auto layout = tensorType.getLayout();
     auto layoutTag = layout.getLayoutTag();
     bool isLinear = isLinearLayout(layoutTag);
@@ -4484,8 +4508,8 @@ static mlir::LogicalResult verifyScalarTensorAccess(
 {
     PtrType ptrType = tensorType.getPtr();
     AddressSpace addrspace = ptrType.getAddrspace();
-    if (addrspace != AddressSpace::gm && addrspace != AddressSpace::ub)
-        return op->emitOpError() << tensorRole << " must be in gm or ub address space";
+    if (addrspace != AddressSpace::gm && addrspace != AddressSpace::ub && addrspace != AddressSpace::rmem)
+        return op->emitOpError() << tensorRole << " must be in gm, ub, or rmem address space";
 
     if (addrspace == AddressSpace::ub) {
         if (!hasEnclosing<VectorOp>(op))
@@ -4505,7 +4529,7 @@ static mlir::LogicalResult verifyScalarTensorAccess(
     if (failed(getIndexTreeLeavesForVerify(op, tensorType.getLayout().getShape(), shapeLeaves, "shape")))
         return mlir::failure();
     size_t rank = shapeLeaves.size();
-    if (rank != 1 && rank != 2)
+    if (addrspace != AddressSpace::rmem && rank != 1 && rank != 2)
         return op->emitOpError("scalar access requires a rank-1 or rank-2 tensor view");
     if (indices.size() != rank)
         return op->emitOpError() << "scalar access index count must match tensor logical rank " << rank;
@@ -4514,6 +4538,13 @@ static mlir::LogicalResult verifyScalarTensorAccess(
             return op->emitOpError("scalar access indices must be index-typed");
     }
 
+    if (addrspace == AddressSpace::rmem) {
+        for (auto [index, length] : llvm::zip_equal(indices, shapeLeaves)) {
+            if (failed(verifyConstantScalarIndexInBounds(op, index, length)))
+                return mlir::failure();
+        }
+        return mlir::success();
+    }
     if (addrspace != AddressSpace::ub)
         return mlir::success();
     ShapeType origin = tensorType.getLayout().getOrigin();

@@ -37,6 +37,7 @@ class AddressSpace(enum.IntEnum):
     l0c = 5
     ub = 6
     biasbuf = 12
+    rmem = 13
 
     def __str__(self) -> str:
         return self.name

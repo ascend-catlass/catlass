@@ -3,6 +3,8 @@
 #ifndef TLA_DIALECT_TLA_IR_TLATYPESIMPL_INC
 #define TLA_DIALECT_TLA_IR_TLATYPESIMPL_INC
 
+#include <limits>
+
 #include "Dialect/Tla/IR/TlaTypes.h"
 
 #include "mlir/AsmParser/AsmParser.h"
@@ -256,6 +258,18 @@ LogicalResult LayoutType::verify(function_ref<InFlightDiagnostic()> emitError, S
   return success();
 }
 
+FailureOr<int64_t> getRmemStorageSize(ArrayRef<int64_t> shape, ArrayRef<int64_t> strides,
+                                      int64_t elementBytes) {
+  int64_t size = 1;
+  const int64_t maxElements = std::numeric_limits<int64_t>::max() / elementBytes;
+  for (auto [extent, stride] : llvm::zip_equal(shape, strides)) {
+    if (extent <= 0 || stride < 0 || (stride != 0 && extent - 1 > (maxElements - size) / stride))
+      return failure();
+    size += (extent - 1) * stride;
+  }
+  return size;
+}
+
 LogicalResult TlaTensorType::verify(function_ref<InFlightDiagnostic()> emitError, LayoutType layout,
                                     CoordType coord, PtrType ptr) {
   if (!layout || !coord || !ptr)
@@ -275,6 +289,28 @@ LogicalResult TlaTensorType::verify(function_ref<InFlightDiagnostic()> emitError
     return emitError() << "tla.tensor layout shape and stride must have the same leaf count";
   if (coordLeaves.size() != originLeaves.size())
     return emitError() << "tla.tensor coord and origin must have the same leaf count";
+  if (ptr.getAddrspace() == AddressSpace::rmem) {
+    Type element = ptr.getPointee();
+    auto integer = mlir::dyn_cast<IntegerType>(element);
+    bool supportedInteger = element.isSignlessInteger(1);
+    if (integer && !integer.isSigned()) {
+      unsigned width = integer.getWidth();
+      supportedInteger |= width == 8 || width == 16 || width == 32 || width == 64;
+    }
+    if (!(supportedInteger || element.isF16() || element.isBF16() || element.isF32() || element.isF64()))
+      return emitError() << "rmem tensor requires a supported scalar element type";
+    if (!isLinearLayout(layout.getLayoutTag()) || layout.getShape() != layout.getOrigin())
+      return emitError() << "rmem tensor requires a linear layout with origin equal to shape";
+    if (!llvm::all_of(coordLeaves, [](int64_t coord) { return coord == 0; }))
+      return emitError() << "rmem tensor requires zero coordinates";
+    int64_t elementBytes = elementStorageBytes(element);
+    unsigned alignment = ptr.getAlignment();
+    if (alignment < elementBytes || (alignment & (alignment - 1)) != 0)
+      return emitError() << "rmem tensor requires power-of-two alignment at least as large as its element";
+    if (failed(getRmemStorageSize(shapeLeaves, strideLeaves, elementBytes)))
+      return emitError() << "rmem tensor requires positive static extents, nonnegative static strides, "
+                         << "and a storage span that fits in int64";
+  }
   return success();
 }
 

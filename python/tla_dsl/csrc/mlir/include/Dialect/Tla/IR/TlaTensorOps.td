@@ -29,6 +29,7 @@ def Tla_IntToPtrOp : Tla_Op<"inttoptr", [Pure]> {
   }];
   let arguments = (ins AnyType:$addr);
   let results = (outs Tla_PtrType:$ptr);
+  let hasVerifier = 1;
   let assemblyFormat = [{
     $addr attr-dict `:` type($addr) `->` qualified(type($ptr))
   }];
@@ -178,6 +179,17 @@ def Tla_MakeTensorOp : Tla_Op<"make_tensor", [Pure]> {
     $ptr `,` $layout `,` $coord attr-dict `:`
     qualified(type($ptr)) `,` qualified(type($layout)) `,` qualified(type($coord)) `->` qualified(type($result))
   }];
+}
+
+def Tla_MakeRmemTensorOp : Tla_Op<"make_rmem_tensor", []> {
+  let summary = "Allocate an uninitialized core-private scalar tensor";
+  let description = [{
+    Allocates a private tensor in the rmem address space. The static shape,
+    strides, element type, and alignment are encoded in the result type.
+  }];
+  let results = (outs Res<Tla_TensorType, "", [MemAlloc<AutomaticAllocationScopeResource, 0, FullEffect>]>:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = "attr-dict `:` type($result)";
 }
 
 def Tla_TensorDescOp : Tla_Op<"tensor_desc", [Pure]> {

@@ -6,8 +6,8 @@
 // valid in a tla.cube region, in a tla.vec.func in either mode, and in the
 // plain kernel body.
 //
-// Lowered by TlaLowerScalarAccessPass (load/store and storage bytes) and TlaLowerScalarOpsPass
-// (round cast, uint64 bit queries).
+// Lowered by the RMEM and descriptor-based scalar access passes and by
+// TlaLowerScalarOpsPass (round cast, uint64 bit queries).
 //
 // Included by Dialect/Tla/IR/Tla.td, the file mlir-tblgen is run on.
 //===----------------------------------------------------------------------===//
@@ -15,10 +15,11 @@
 def Tla_ScalarLoadOp : Tla_Op<"scalar_load", [MemoryEffects<[MemRead]>]> {
   let summary = "Scalar tensor element read";
   let description = [{
-    Read one scalar from a GM or UB ``!tla.tensor``. Indices are relative to the
+    Read one scalar from a GM, UB, or RMEM ``!tla.tensor``. Indices are relative to the
     tensor view; its coordinate is applied while the descriptor is materialized
     as a memref. GM and UB support logical rank 1 or 2. UB accesses must be
     nested inside ``tla.vector`` and may also be nested inside ``tla.vec.func``.
+    RMEM uses one index per layout leaf, in layout tree order.
   }];
   let arguments = (ins Tla_TensorType:$source, Variadic<Index>:$indices);
   let results = (outs AnyType:$result);
@@ -31,10 +32,11 @@ def Tla_ScalarLoadOp : Tla_Op<"scalar_load", [MemoryEffects<[MemRead]>]> {
 def Tla_ScalarStoreOp : Tla_Op<"scalar_store", [MemoryEffects<[MemWrite]>]> {
   let summary = "Scalar tensor element write";
   let description = [{
-    Write one scalar to a GM or UB ``!tla.tensor``. Indices are relative to the
+    Write one scalar to a GM, UB, or RMEM ``!tla.tensor``. Indices are relative to the
     tensor view; its coordinate is applied while the descriptor is materialized
     as a memref. GM and UB support logical rank 1 or 2. UB accesses must be
     nested inside ``tla.vector`` and may also be nested inside ``tla.vec.func``.
+    RMEM uses one index per layout leaf, in layout tree order.
   }];
   let arguments = (ins Tla_TensorType:$dest, Variadic<Index>:$indices, AnyType:$value);
   let hasVerifier = 1;

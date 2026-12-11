@@ -432,6 +432,70 @@ host = tla.make_tensor(
 
 ---
 
+## `tla.make_rmem_tensor`
+
+**Source:** [`catlass.core_api.make_rmem_tensor`](../../../../catlass/core_api.py)
+
+Description:
+
+Allocate a tensor in `rmem` with the specified element type and either a layout or a shape. The elements are uninitialized. Use constant or runtime integer indices to access individual elements.
+
+The compiler usually allocates the tensor on the stack.
+
+Prototype:
+
+```python
+tla.make_rmem_tensor(layout_or_shape: _Layout | _Shape | int | tuple, dtype: type[Numeric]) -> Tensor
+```
+
+Parameters:
+
+- `layout_or_shape` (`_Layout | _Shape | int | tuple`): Static layout
+  from `tla.make_layout`, static shape from `tla.make_shape`, positive
+  integer, or nonempty tuple of positive integers.
+- `dtype` (`type[Numeric]`): Element type. Supports `Bool`, 8-, 16-,
+  32-, and 64-bit signed and unsigned integers, `Float16`, `BFloat16`,
+  `Float32`, and `Float64`.
+
+Returns:
+
+- `Tensor`: A tensor in `AddressSpace.rmem` for scalar element access.
+
+Constraints:
+
+- Call inside `@tla.kernel`.
+- Use `RowMajor`, `ColumnMajor`, or `VectorLayout` for a custom layout. Dimension sizes must be positive and strides must be zero or positive. If you set `origin_shape`, give it the same value as `shape`.
+- Write each element before reading it.
+
+Additional notes:
+
+When you access an RMEM tensor with compile-time constant indices, the compiler can keep its elements in registers. If it puts an array on the stack, the core or thread that runs the `tla.make_rmem_tensor` call determines which stack holds it.
+
+- A call on a Cube Core, including a call in `tla.cube()`, uses the AI Core stack of that core.
+- A call on a Vector Core outside a SIMT vector function uses the AI Core stack of that core. This includes the outer scalar code in `tla.vector()`.
+- A call inside `tla.vec.func` with `mode="simt"` uses the stack of the executing SIMT thread.
+
+Each core and each SIMT thread has its own stack space. An array uses only space on the stack that holds it.
+
+> Stack overflow warning
+>
+> Avoid allocating large RMEM arrays. An array on the stack shares space with other local data on that stack. The stack can overflow if the total stack use exceeds its limit.
+>
+> - If the kernel needs more AI Core stack space than `aicore_stack_size`, loading can fail with `acl.rt.binary_load_from_data failed with ret=107000`. To identify a stack size issue, look for `min stack size is ... bytes, larger than current process configured stack size ... bytes` in the CANN log.
+> - If the device detects a SIMT stack overflow, CANN can report `VEC_ERR_DC_STACK_ADDR_OVFL_T0` (`The VEC SIMT stack overflows.`).
+
+Example:
+
+```python
+@tla.kernel
+def local_table(out: tla.Tensor, i: tla.Int32, value: tla.Int32) -> None:
+    table = tla.make_rmem_tensor((4, 8), tla.Int32)
+    table[i, 2] = value
+    out[0] = table[i, 2]
+```
+
+---
+
 ## `tla.make_tensor_like`
 
 **Source:** [`catlass.core_api.make_tensor_like`](../../../../catlass/core_api.py)

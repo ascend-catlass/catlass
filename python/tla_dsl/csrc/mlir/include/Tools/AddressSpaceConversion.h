@@ -39,6 +39,8 @@ inline mlir::FailureOr<int64_t> mapTlaAddressSpaceToMlirMemRefSpaceValue(Address
             return 6;
         case AddressSpace::biasbuf:
             return 12;
+        case AddressSpace::rmem:
+            return mlir::failure();
     }
     return mlir::failure();
 }

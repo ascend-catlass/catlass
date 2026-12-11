@@ -1093,14 +1093,15 @@ Returns:
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
-- The tensor must live in `gm` or `ub`; a `ub` tensor must be
+- The tensor must live in `gm`, `ub`, or `rmem`; a `ub` tensor must be
   accessed inside `tla.vector()`.
 - Layout must be `RowMajor`, `ColumnMajor` or `VectorLayout`.
 - Logical rank must be 1 or 2, and the number of indices must match
   it exactly.
 - Sub-byte element types other than `Bool` are not supported.
 - `None` / `_` coordinates are rejected; use `tile_view` to take a
-  sub-tensor instead.
+  sub-tensor of a `gm` or `ub` tensor.
+  `tile_view` rejects `rmem` tensors.
 
 Example:
 
@@ -1137,7 +1138,7 @@ Parameters:
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
-- The tensor must live in `gm` or `ub`; a `ub` tensor must be
+- The tensor must live in `gm`, `ub`, or `rmem`; a `ub` tensor must be
   accessed inside `tla.vector()`.
 - Layout must be `RowMajor`, `ColumnMajor` or `VectorLayout`.
 - Logical rank must be 1 or 2, and the number of indices must match

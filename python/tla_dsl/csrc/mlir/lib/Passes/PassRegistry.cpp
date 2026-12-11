@@ -38,6 +38,7 @@ void registerTlaPasses()
     registerTlaLowerDebugPrintPass();
     registerTlaLowerFuncPass();
     registerTlaInsertAutoMutexPass();
+    registerTlaLowerRmemPass();
     registerTlaLowerScalarAccessPass();
     registerTlaSplitMixedFuncPass();
     registerTlaLowerTensorDescPass();
@@ -83,6 +84,7 @@ void buildTlaPipeline(OpPassManager& pm, const PipelineExtension& extension)
     // Fill UnAlign UPDATE ureg while scf.for still carries !tla.tensor
     // (before tla-lower-tensor-desc flattens carriers to scalars).
     pm.addPass(createTlaUnalignUregPass());
+    pm.addPass(createTlaLowerRmemPass());
     // Materialize tensor-view producer chains as tla.tensor_desc before region
     // passes consume them. Runs after tla-lower-ptr so descriptor bases use the
     // bridged memref or !tla.ptr produced by the standard pipeline.

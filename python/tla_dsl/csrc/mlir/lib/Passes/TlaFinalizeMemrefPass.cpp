@@ -156,6 +156,7 @@ public:
             ::tla::ClearSqueezeStateOp, ::tla::MmadMxOp, ::tla::FillOp, ::tla::AllocPtrOp, ::tla::RecastPtrOp,
             ::tla::TensorPtrOp, ::tla::TensorPtrWithCoordOp, ::tla::PtrAddOp>();
         target.addIllegalOp<::tla::LoadX2Op, ::tla::AddX2Op, ::tla::StoreX2Op>();
+        target.addIllegalOp<::tla::MakeRmemTensorOp>();
         target.addDynamicallyLegalOp<
             ::tla::MakeShapeOp, ::tla::MakeCoordOp, ::tla::MakeStrideOp, ::tla::MakeLayoutOp, ::tla::IntToPtrOp,
             ::tla::PtrToIntOp, ::tla::TensorDescOp>([](Operation* op) { return !hasNoResultUses(op); });
@@ -180,7 +181,11 @@ public:
             }
         }
         eraseDeadMaterializations(module);
-        module.walk([](Operation* op) { op->removeAttr(kAllocSizeBytesMetadataAttrName); });
+        module.walk([](Operation* op) {
+            op->removeAttr(kAllocSizeBytesMetadataAttrName);
+            if (isa<mlir::memref::AllocaOp>(op))
+                op->removeAttr(kRmemAllocAttrName);
+        });
     }
 };
 

@@ -457,7 +457,7 @@ static bool sameStorageRoot(const StorageRootInfo& root, Value window)
 
 static bool sharesRootWithWindows(Value accessWindow, Value windowA, Value windowB)
 {
-    if (!accessWindow)
+    if (!accessWindow || isRmemTensorType(accessWindow.getType()))
         return false;
     std::optional<StorageRootInfo> root = storageRootInfo(accessWindow);
     // An address of unknown origin may alias either window.

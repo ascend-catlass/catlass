@@ -202,7 +202,7 @@ private:
         if (!visiting.insert(value).second)
             return StorageExpr::unknown();
 
-        if (isa<MemRefType>(value.getType()))
+        if (isa<MemRefType>(value.getType()) || isRmemTensorType(value.getType()))
             return StorageExpr::global();
         if (auto blockArg = dyn_cast<BlockArgument>(value))
             return resolveForBlockArgument(blockArg, assumptions, visiting);
@@ -316,6 +316,7 @@ static unsigned addressSpaceRank(::AddressSpace space)
             return 6;
         case AddressSpace::generic:
         case AddressSpace::gm:
+        case AddressSpace::rmem:
             return 7;
     }
     llvm_unreachable("unknown TLA address space");
@@ -341,6 +342,7 @@ static FailureOr<::Pipe> inferCopyPipe(Value src)
         case AddressSpace::l0a:
         case AddressSpace::l0b:
         case AddressSpace::biasbuf:
+        case AddressSpace::rmem:
             return failure();
     }
     return failure();

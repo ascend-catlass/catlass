@@ -52,6 +52,7 @@ _EXPLICIT_EXPORTS = (
     "export_dlpack_capsule",
     "from_dlpack",
     "make_fake_tensor",
+    "make_rmem_tensor",
     "lower_copy",
     "normalize_tile_view_coord",
     "scale_tile_coord_by_shape",

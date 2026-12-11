@@ -21,6 +21,7 @@
 #include "llvm/ADT/TypeSwitch.h"
 #include "mlir/Dialect/Arith/IR/Arith.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
+#include "mlir/Dialect/Bufferization/Transforms/BufferViewFlowAnalysis.h"
 #include "mlir/Dialect/Math/IR/Math.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/Vector/IR/VectorOps.h"
@@ -6322,7 +6323,8 @@ static LogicalResult lowerNestedVectorOp(
     // arithmetic (addi/subi/minsi) that tla-lower-tensor-desc emits for
     // dynamic-coord tile_views. Static coords fold to constants (createOrFold)
     // and are handled by the arith::ConstantOp arm above.
-    if (op.getDialect()->getNamespace() == arith::ArithDialect::getDialectNamespace()) {
+    if (op.getDialect()->getNamespace() == arith::ArithDialect::getDialectNamespace() ||
+        isa<UnrealizedConversionCastOp>(op) || (isa<mlir::memref::AllocaOp>(op) && op.hasAttr(kRmemAllocAttrName))) {
         IRMapping mapper;
         for (Value operand : op.getOperands()) {
             Value mapped = lookupOrCloneScalarValue(b, operand, valueMap);
@@ -6336,7 +6338,7 @@ static LogicalResult lowerNestedVectorOp(
         return success();
     }
 
-    // GM/UB scalar accesses lowered by tla-lower-scalar-access before outlining.
+    // Scalar accesses have already been lowered to memref.
     if (auto memLoad = dyn_cast<mlir::memref::LoadOp>(op)) {
         Value mem = valueMap.lookup(memLoad.getMemRef());
         if (!mem)
@@ -6597,7 +6599,8 @@ static FailureOr<Value> getScalarAccessHelperMemref(
 // helper's arguments.
 static LogicalResult collectVectorHelperOperands(
     Block* block, Region& outlinedRegion, Operation* callSite, DominanceInfo& dominanceInfo,
-    SmallVectorImpl<Value>& operands, DenseMap<Value, Value>& aliases)
+    const DenseSet<Value>& rmemBuffers, SmallVectorImpl<Value>& operands, DenseMap<Value, Value>& aliases,
+    bool& invalidScalarAccessBase)
 {
     auto collectWindow = [&](Value window) {
         if (auto desc = window.getDefiningOp<::tla::TensorDescOp>()) {
@@ -6676,17 +6679,27 @@ static LogicalResult collectVectorHelperOperands(
             addVectorHelperOperand(*source, outlinedRegion, operands, aliases);
             continue;
         }
-        if (auto memLoad = dyn_cast<mlir::memref::LoadOp>(op)) {
+        Value scalarBuffer;
+        if (auto load = dyn_cast<mlir::memref::LoadOp>(op))
+            scalarBuffer = load.getMemRef();
+        else if (auto store = dyn_cast<mlir::memref::StoreOp>(op))
+            scalarBuffer = store.getMemRef();
+        if (scalarBuffer) {
+            if (rmemBuffers.contains(scalarBuffer)) {
+                for (Operation* parent = op.getParentOp(); parent != callSite; parent = parent->getParentOp()) {
+                    // The SIMD backend cannot hoist private stack accesses
+                    // out of a runtime loop in an outlined vector function.
+                    if (isa<scf::ForOp, scf::WhileOp>(parent)) {
+                        if (!invalidScalarAccessBase)
+                            op.emitOpError("rmem access in an outlined SIMD function must be outside runtime loops");
+                        invalidScalarAccessBase = true;
+                        return failure();
+                    }
+                }
+                continue;
+            }
             FailureOr<Value> source =
-                getScalarAccessHelperMemref(memLoad.getMemRef(), outlinedRegion, callSite, dominanceInfo);
-            if (failed(source))
-                return failure();
-            addVectorHelperOperand(*source, outlinedRegion, operands, aliases);
-            continue;
-        }
-        if (auto memStore = dyn_cast<mlir::memref::StoreOp>(op)) {
-            FailureOr<Value> source =
-                getScalarAccessHelperMemref(memStore.getMemRef(), outlinedRegion, callSite, dominanceInfo);
+                getScalarAccessHelperMemref(scalarBuffer, outlinedRegion, callSite, dominanceInfo);
             if (failed(source))
                 return failure();
             addVectorHelperOperand(*source, outlinedRegion, operands, aliases);
@@ -6695,7 +6708,8 @@ static LogicalResult collectVectorHelperOperands(
         for (Region& region : op.getRegions())
             for (Block& nested : region)
                 if (failed(collectVectorHelperOperands(
-                        &nested, outlinedRegion, callSite, dominanceInfo, operands, aliases)))
+                        &nested, outlinedRegion, callSite, dominanceInfo, rmemBuffers, operands, aliases,
+                        invalidScalarAccessBase)))
                     return failure();
     }
     return success();
@@ -6990,6 +7004,13 @@ public:
                 !createMasks.empty() || !updateMasks.empty() || !aranges.empty() || !computeOps.empty())
                 return rewriter.notifyMatchFailure(
                     vecFuncOp, "expected tla.vec.func body with a tla.store or tla.store_update");
+            // RMEM was hoisted to the vector function entry. Keep it out of
+            // surrounding loops when the vector function itself is inlined.
+            Block& entry = vecFuncOp->getParentOfType<func::FuncOp>().getBody().front();
+            for (auto alloca : llvm::make_early_inc_range(body->getOps<mlir::memref::AllocaOp>())) {
+                if (alloca->hasAttr(kRmemAllocAttrName))
+                    rewriter.moveOpBefore(alloca, &entry, entry.begin());
+            }
             rewriter.inlineBlockBefore(body, vecFuncOp->getBlock(), vecFuncOp->getIterator());
             rewriter.eraseOp(vecFuncOp);
             return success();
@@ -7305,9 +7326,20 @@ public:
         // and the call.
         SmallVector<Value> helperOperands;
         DenseMap<Value, Value> helperOperandAliases;
+        DenseSet<Value> rmemBuffers;
+        std::optional<BufferViewFlowAnalysis> viewFlow;
+        for (auto alloca : body->getOps<mlir::memref::AllocaOp>()) {
+            if (!alloca->hasAttr(kRmemAllocAttrName))
+                continue;
+            if (!viewFlow)
+                viewFlow.emplace(vecFuncOp);
+            auto localAliases = viewFlow->resolve(alloca.getResult());
+            rmemBuffers.insert(localAliases.begin(), localAliases.end());
+        }
         DominanceInfo dominanceInfo(funcOp);
         if (failed(collectVectorHelperOperands(
-                body, vecFuncOp.getBody(), vecFuncOp, dominanceInfo, helperOperands, helperOperandAliases))) {
+                body, vecFuncOp.getBody(), vecFuncOp, dominanceInfo, rmemBuffers, helperOperands, helperOperandAliases,
+                invalidScalarAccessBase))) {
             if (!invalidScalarAccessBase)
                 vecFuncOp.emitOpError(
                     "cannot outline scalar access because its base memref does not "

@@ -416,6 +416,66 @@ host = tla.make_tensor(
 
 ---
 
+## `tla.make_rmem_tensor`
+
+**源码：** [`catlass.core_api.make_rmem_tensor`](../../../../catlass/core_api.py)
+
+功能说明：
+
+按指定的元素类型和布局（或形状）在 `rmem` 中分配张量。元素未初始化。用常量或运行时整数下标访问单个元素。
+
+张量通常分配在栈上。
+
+函数原型：
+
+```python
+tla.make_rmem_tensor(layout_or_shape: _Layout | _Shape | int | tuple, dtype: type[Numeric]) -> Tensor
+```
+
+参数说明：
+
+- `layout_or_shape`（`_Layout | _Shape | int | tuple`）：`tla.make_layout` 创建的静态布局、`tla.make_shape` 创建的静态形状、正整数或由正整数组成的非空元组。
+- `dtype`（`type[Numeric]`）：元素类型。支持 `Bool`、8 位、16 位、32 位和 64 位的有符号与无符号整数，以及 `Float16`、`BFloat16`、`Float32` 和 `Float64`。
+
+返回值：
+
+- `Tensor`：位于 `AddressSpace.rmem` 中的张量，支持标量元素访问。
+
+约束说明：
+
+- 在 `@tla.kernel` 内调用。
+- 自定义布局支持 `RowMajor`、`ColumnMajor` 和 `VectorLayout`。各维长度须为正，步长不能为负。若指定 `origin_shape`，须与 `shape` 相同。
+- 写入元素后再读取。
+
+补充说明：
+
+使用静态下标访问 RMEM 张量时，编译器可能把 RMEM 元素保存在寄存器里。需要把数组放到栈上时，使用哪份栈空间取决于执行 `tla.make_rmem_tensor` 调用的核或线程。
+
+- 在 Cube Core 上执行的调用使用该核的 AI Core 栈，包括 `tla.cube()` 里的调用。
+- 在 Vector Core 上执行且位于 SIMT 向量函数之外的调用，使用该核的 AI Core 栈。这包括 `tla.vector()` 里的外层标量代码。
+- 在 `tla.vec.func` 的 `mode="simt"` 区域内调用时，使用当前 SIMT 线程的栈。
+
+每个执行核和每个 SIMT 线程都有各自的栈空间。数组只占用它所在的那份栈空间。
+
+> 栈溢出警告
+>
+> 避免分配过大的 RMEM 数组。数组和同一个栈上的其他局部数据共用栈空间。总用量超过这个栈的上限时，可能发生栈溢出。
+>
+> - 如果 kernel 所需的 AI Core 栈空间超出 `aicore_stack_size`，加载可能失败并报 `acl.rt.binary_load_from_data failed with ret=107000`。可在 CANN 日志中查找 `min stack size is ... bytes, larger than current process configured stack size ... bytes`，确认是否为栈空间不足。
+> - 设备检测到 SIMT 栈溢出时，CANN 可能报告 `VEC_ERR_DC_STACK_ADDR_OVFL_T0`（`The VEC SIMT stack overflows.`）。
+
+调用示例：
+
+```python
+@tla.kernel
+def local_table(out: tla.Tensor, i: tla.Int32, value: tla.Int32) -> None:
+    table = tla.make_rmem_tensor((4, 8), tla.Int32)
+    table[i, 2] = value
+    out[0] = table[i, 2]
+```
+
+---
+
 ## `tla.make_tensor_like`
 
 **源码：** [`catlass.core_api.make_tensor_like`](../../../../catlass/core_api.py)

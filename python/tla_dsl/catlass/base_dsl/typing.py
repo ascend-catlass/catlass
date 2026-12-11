@@ -130,6 +130,17 @@ def _binary_op(
         if flip:
             lhs_ir, rhs_ir = rhs_ir, lhs_ir
 
+        # arith uses signless integers. Keep the original bit width for UInt values.
+        has_unsigned_operands = (
+            mlir_ir.IntegerType.isinstance(lhs_ir.type) and mlir_ir.IntegerType(lhs_ir.type).is_unsigned
+        )
+        if has_unsigned_operands:
+            from ..core_api import _as_signless_int_ssa
+
+            width = type(lhs).width
+            lhs_ir = _as_signless_int_ssa(lhs_ir, width, what="left operand", loc=loc)
+            rhs_ir = _as_signless_int_ssa(rhs_ir, width, what="right operand", loc=loc)
+
         if op in _COMPARE_OPS:
             # Inside a SIMT region a comparison is a TLA op like the arithmetic
             # ones; tla-vector-region-simt lowers it back to the arith op below.
@@ -251,9 +262,13 @@ def _binary_op(
         result = mlir_ir.Operation.create(
             name,
             operands=[lhs_ir, rhs_ir],
-            results=[_scalar_mlir_type(res_type)],
+            results=[lhs_ir.type if has_unsigned_operands else _scalar_mlir_type(res_type)],
             loc=loc,
         ).results[0]
+        if has_unsigned_operands:
+            from ..core_api import _as_unsigned_view
+
+            result = _as_unsigned_view(result, res_type.width, loc=loc)
         return res_type(result)
 
     return wrapper

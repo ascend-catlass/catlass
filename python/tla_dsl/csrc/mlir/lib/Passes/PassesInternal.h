@@ -27,6 +27,7 @@ void registerTlaLowerDebugPrintPass();
 void registerTlaLowerScalarOpsPass();
 void registerTlaLowerFuncPass();
 void registerTlaInsertAutoMutexPass();
+void registerTlaLowerRmemPass();
 void registerTlaLowerScalarAccessPass();
 void registerTlaSplitMixedFuncPass();
 void registerTlaLowerTensorDescPass();

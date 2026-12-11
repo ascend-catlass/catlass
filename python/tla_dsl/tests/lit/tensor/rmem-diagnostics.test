@@ -1,0 +1,86 @@
+// RUN: split-file %s %t
+// RUN: not %tla_compile %t/dynamic.mlir -o - 2>&1 | %filecheck %s --check-prefix=DYNAMIC
+// RUN: not %tla_compile %t/bounds.mlir -o - 2>&1 | %filecheck %s --check-prefix=BOUNDS
+// RUN: not %tla_compile %t/escape.mlir -o - 2>&1 | %filecheck %s --check-prefix=ESCAPE
+// RUN: not %tla_compile %t/capture.mlir -o - 2>&1 | %filecheck %s --check-prefix=CAPTURE
+// RUN: not %tla_compile %t/simd-loop.mlir -o - 2>&1 | %filecheck %s --check-prefix=SIMD-LOOP
+
+// DYNAMIC: rmem tensor requires positive static extents, nonnegative static strides, and a storage span that fits in int64
+// BOUNDS: index 4 is out of bounds for length 4
+// ESCAPE: rmem allocation inside a loop cannot escape that iteration
+// CAPTURE: rmem tensor cannot be captured by tla.vec.func
+// SIMD-LOOP: rmem access in an outlined SIMD function must be outside runtime loops
+
+//--- dynamic.mlir
+tla.func @dynamic() {
+  %t = tla.make_rmem_tensor : !tla.tensor<!tla.layout<!tla.shape<?>, !tla.stride<1>, !tla.shape<?>, ColumnMajor>, !tla.coord<0>, !tla.ptr<i32, rmem, 4>>
+  tla.return
+}
+
+//--- bounds.mlir
+!local = !tla.tensor<!tla.layout<!tla.shape<4>, !tla.stride<1>, !tla.shape<4>, ColumnMajor>, !tla.coord<0>, !tla.ptr<i32, rmem, 4>>
+tla.func @bounds() {
+  %t = tla.make_rmem_tensor : !local
+  %c4 = arith.constant 4 : index
+  %val = arith.constant 7 : i32
+  tla.scalar_store %t[%c4], %val : !local, i32
+  tla.return
+}
+
+//--- escape.mlir
+!local = !tla.tensor<!tla.layout<!tla.shape<4>, !tla.stride<1>, !tla.shape<4>, ColumnMajor>, !tla.coord<0>, !tla.ptr<i32, rmem, 4>>
+tla.func @escape(%n: index, %cond: i1) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %t = tla.make_rmem_tensor : !local
+  %res = scf.for %i = %c0 to %n step %c1 iter_args(%prev = %t) -> (!local) {
+    %tmp = tla.make_rmem_tensor : !local
+    %next = scf.if %cond -> (!local) {
+      scf.yield %tmp : !local
+    } else {
+      scf.yield %prev : !local
+    }
+    %val = tla.scalar_load %prev[%c0] : !local -> i32
+    tla.scalar_store %tmp[%c1], %val : !local, i32
+    scf.yield %next : !local
+  }
+  tla.return
+}
+
+//--- capture.mlir
+!local = !tla.tensor<!tla.layout<!tla.shape<4>, !tla.stride<1>, !tla.shape<4>, ColumnMajor>, !tla.coord<0>, !tla.ptr<i32, rmem, 4>>
+tla.func @capture() {
+  %t = tla.make_rmem_tensor : !local
+  %c0 = arith.constant 0 : index
+  %val = arith.constant 7 : i32
+  "tla.vector"() ({
+    "tla.vec.func"() ({
+      tla.scalar_store %t[%c0], %val : !local, i32
+    }) {mode = "simd"} : () -> ()
+  }) : () -> ()
+  tla.return
+}
+
+//--- simd-loop.mlir
+!local = !tla.tensor<!tla.layout<!tla.shape<4>, !tla.stride<1>, !tla.shape<4>, ColumnMajor>, !tla.coord<0>, !tla.ptr<i32, rmem, 4>>
+!tile = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<i32, ub, 4>>
+func.func @simd_loop(%ub: memref<64xi32, #hivm.address_space<ub>>, %n: index) {
+  %c0 = arith.constant 0 : index
+  %c1 = arith.constant 1 : index
+  %c64 = arith.constant 64 : index
+  %data = arith.constant 2 : i32
+  %dst = tla.tensor_desc %ub shape [%c1, %c64, %c1, %c1] stride [%c64, %c1, %c1, %c1]
+      origin_shape [%c1, %c64] coord [%c0, %c0] : memref<64xi32, #hivm.address_space<ub>> -> !tile
+  "tla.vector"() ({
+    "tla.vec.func"() ({
+      %t = tla.make_rmem_tensor : !local
+      scf.for %i = %c0 to %n step %c1 {
+        tla.scalar_store %t[%i], %data : !local, i32
+      }
+      %v = tla.scalar_load %t[%c0] : !local -> i32
+      %bcast = tla.full %v : i32 -> !tla.vector<64xi32>
+      tla.store %dst, %bcast : !tile, !tla.vector<64xi32>
+    }) {mode = "simd"} : () -> ()
+  }) : () -> ()
+  return
+}

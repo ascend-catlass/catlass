@@ -33,6 +33,16 @@ inline bool isFp4PairType(::mlir::Type type)
 
 ::mlir::LogicalResult getTlaIndexTreeLeaves(::llvm::ArrayRef<int64_t> tree, ::llvm::SmallVectorImpl<int64_t>& leaves);
 
+inline bool isRmemTensorType(::mlir::Type type)
+{
+    auto tensor = ::llvm::dyn_cast<TlaTensorType>(type);
+    return tensor && tensor.getPtr().getAddrspace() == ::AddressSpace::rmem;
+}
+
+/// Number of elements in the storage span, including stride holes.
+::mlir::FailureOr<int64_t> getRmemStorageSize(
+    ::llvm::ArrayRef<int64_t> shape, ::llvm::ArrayRef<int64_t> strides, int64_t elementBytes);
+
 /// GM-side MX scale blocks. NZFamily descriptors -- the 2x2 nested tree of
 /// tla::MakeMxScaleLayout with the plain matrix dimension spelled as a
 /// (1, dim) pair whose leading leaf carries stride 0. The tag records which

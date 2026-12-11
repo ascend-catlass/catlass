@@ -60,6 +60,7 @@ inline constexpr StringLiteral kMixModeAttrName = "mix_mode";
 inline constexpr StringLiteral kParallelModeAttrName = "parallel_mode";
 inline constexpr StringLiteral kHivmVectorFunctionAttrName = "hivm.vector_function";
 inline constexpr StringLiteral kCoreRatioAttrName = "tla.core_ratio";
+inline constexpr StringLiteral kRmemAllocAttrName = "tla.rmem_alloc";
 
 void emitCopyRuntimeCall(
     PatternRewriter& rewriter, CopyOp op, func::FuncOp callee, ValueRange operands, Value dstMemref);
@@ -210,6 +211,8 @@ inline FailureOr<hivm::AddressSpace> mapTlaAddressSpaceToHivm(AddressSpace addre
             return hivm::AddressSpace::UB;
         case AddressSpace::biasbuf:
             return hivm::AddressSpace::BiasBUF;
+        case AddressSpace::rmem:
+            return failure();
     }
     return failure();
 }
