@@ -342,6 +342,7 @@ add_subdirectory(88_ascend950_bmm_broadcast)
 add_subdirectory(88_ascend950_matmul_permute)
 add_subdirectory(89_ascend950_hif8_quant_batch_matmul)
 
+add_subdirectory(104_ascend950_hstu_backward)
 # Dgrad reuses the Conv3D components introduced by PR #1649.
 # Requires the Conv3D device components from PR #1878.
 add_subdirectory(111_ascend950_conv3d_dgrad)

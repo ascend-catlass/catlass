@@ -27,6 +27,7 @@ from .ascend950_rain_fusion_attention import (
 )
 from .ascend950_flash_attention_infer import ascend950_flash_attention_infer  # example 49
 from .ascend950_hstu_infer import ascend950_hstu_infer  # example 83
+from .ascend950_hstu_backward import ascend950_hstu_backward  # example 104
 from .ascend950_fp8_mx_flash_attention_infer import (
     ascend950_fp8_mx_flash_attention_infer,  # example 65
 )
@@ -181,6 +182,7 @@ __all__ = [
     "fag_tla",  # example 87
     "ascend950_flash_attention_infer",  # example 49
     "ascend950_hstu_infer",  # example 83
+    "ascend950_hstu_backward",  # example 104
     "ascend950_fp8_mx_flash_attention_infer",  # example 65
     "matmul_full_loadA",  # example 25
     "matmul_relu",  # example 26

@@ -104,6 +104,7 @@ __all__ = [
     "ascend950_basic_syrk",
     "ascend950_syrk",
     "ascend950_syrk_polynomial",
+    "ascend950_hstu_backward",
     "__version__",
     "__catlass_version__",
 ]

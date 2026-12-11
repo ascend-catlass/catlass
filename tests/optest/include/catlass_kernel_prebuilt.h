@@ -346,6 +346,45 @@ struct FlashAttentionGradParams : public PrebuiltParams {
 __attribute__((weak)) void FlashAttentionGradTLA(
     const uint32_t blockNum, aclrtStream stream, const FlashAttentionGradParams& params);
 
+/**
+ * @brief Runtime parameters for example 104_ascend950_hstu_backward.
+ *
+ * inputAddr layout (TND):
+ *   [0] grad          (fp16/bf16, [totalQTokens, numHeads, headDimV])
+ *   [1] q             (fp16/bf16, [totalQTokens, numHeads, headDimQk])
+ *   [2] k             (fp16/bf16, [totalKTokens, numHeads, headDimQk])
+ *   [3] v             (fp16/bf16, [totalKTokens, numHeads, headDimV])
+ *   [4] seqOffsetsQ   (int32, [batch + 1])
+ *   [5] seqOffsetsK   (int32, [batch + 1])
+ *   [6] rab           (optional fp16/bf16, [batch, numHeads, maxSeqLenQ, maxSeqLenK], nullptr when !hasRab)
+ * outputAddr layout:
+ *   [0] qGrad         (fp16/bf16, [totalQTokens, numHeads, headDimQk])
+ *   [1] kGrad         (fp16/bf16, [totalKTokens, numHeads, headDimQk])
+ *   [2] vGrad         (fp16/bf16, [totalKTokens, numHeads, headDimV])
+ *   [3] dRab          (optional fp16/bf16, [batch, numHeads, maxSeqLenQ, maxSeqLenK], nullptr when !hasRab)
+ */
+struct HstuBackwardParams : public PrebuiltParams {
+    uint32_t batch = 0;                   ///< Batch size.
+    uint32_t numHeads = 0;                ///< Number of attention heads.
+    uint32_t headDimQk = 0;               ///< Per-head Q/K dimension (must match compile-time HEAD_DIM_QK).
+    uint32_t headDimV = 0;                ///< Per-head V/grad dimension (must match compile-time HEAD_DIM_V).
+    uint32_t maxSeqLenQ = 0;              ///< Explicit max Q sequence length across batch.
+    uint32_t maxSeqLenK = 0;              ///< Explicit max K sequence length across batch.
+    uint32_t maskType = 0;                ///< 0: no-mask (-1, -1); 1: bottom-right causal (-1, 0).
+    bool hasRab = false;                  ///< Whether optional RAB / dRab is enabled.
+    float alpha = 0.5f;                   ///< Score scaling factor alpha.
+    float siluScale = 0.25f;              ///< SiLU scaling factor silu_scale.
+    aclDataType dataType = ACL_FLOAT16;   ///< Element type (ACL_FLOAT16 or ACL_BF16).
+    std::vector<int32_t> seqOffsetsQHost; ///< Host-side cumulative Q sequence offsets (int32, batch + 1).
+    std::vector<int32_t> seqOffsetsKHost; ///< Host-side cumulative K sequence offsets (int32, batch + 1).
+};
+
+/**
+ * @brief Reserved prebuilt interface for example 104_ascend950_hstu_backward.
+ */
+__attribute__((weak)) void Ascend950HstuBackward(
+    const uint32_t blockNum, aclrtStream stream, const HstuBackwardParams& params);
+
 } // namespace CatlassKernel
 
 #endif // OPTEST_CATLASS_KERNEL_PREBUILT_H
