@@ -26,6 +26,7 @@
 #include "template/dual_matmul.h"
 #include "template/flash_attention.h"
 #include "template/fag_tla.h"
+#include "template/fmha_backward.h"
 #include "template/flash_attention_chunk_prefill.h"
 #include "template/hstu_infer.h"
 #include "template/hstu_backward.h"
@@ -323,6 +324,9 @@ REGISTER_TORCH_FUNC(flash_attention_infer_tla);
 
 static auto& fag_tla = FagTlaOp::Run;
 REGISTER_TORCH_FUNC(fag_tla);
+
+static auto& ascend950_fmha_backward = Ascend950FmhaBackwardOp::Run;
+REGISTER_TORCH_FUNC(ascend950_fmha_backward);
 
 static auto& ascend950_flash_attention_infer = Ascend950FlashAttentionInferOp::Run;
 REGISTER_TORCH_FUNC(ascend950_flash_attention_infer);

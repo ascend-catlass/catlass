@@ -450,6 +450,43 @@ struct Mamba2SsdParams : public PrebuiltParams {
 __attribute__((weak)) void Ascend950MambaSsd(
     uint32_t blockNum, aclrtStream stream, const Mamba2SsdParams& params);
 
+/**
+ * @brief Runtime parameters for example 105_ascend950_fmha_backward.
+ *
+ * Ascend950 FMHA backward (FlashAttentionScoreGrad). Reuses the FAG tensor
+ * contract of FlashAttentionGradParams (same TND inputAddr/outputAddr layout)
+ * and adds the mask mode and softmax scale that example 105 exposes.
+ *
+ * inputAddr layout (TND, identical to FlashAttentionGradParams):
+ *   [0] cu_seqlens_q  (int64, batch + 1, prefix sums)
+ *   [1] cu_seqlens_kv (int64, batch + 1, prefix sums; self-attention: equal to [0])
+ *   [2] dout          (half/bf16, (totalQ, numHeads, headDim))
+ *   [3] q             (half/bf16, (totalQ, numHeads, headDim))
+ *   [4] k             (half/bf16, (totalKv, kvHeads, headDim))
+ *   [5] v             (half/bf16, (totalKv, kvHeads, headDim))
+ *   [6] out           (forward output, same shape as q)
+ *   [7] softmax_lse   (float32, (totalQ, numHeads))
+ * outputAddr layout:
+ *   [0] dq (same shape as q), [1] dk (same shape as k), [2] dv (same shape as v)
+ *
+ * Constraints of the integrated entry (example 105 host tiling): every per-batch
+ * Q and KV sequence length must be positive. The entry pads each segment to a
+ * multiple of FAB_BLOCK_SIZE = 128 on the host (same policy/values as the example
+ * host: Q/K/V/O/dO tail rows zero, softmax_lse tail rows 1e30) and keeps the
+ * caller's unpadded prefix sums as cuSeqlens*Orig for the merged Post output
+ * mapping; qkHeadDim == vHeadDim (single headSize).
+ */
+struct FmhaBackwardParams : public FlashAttentionGradParams {
+    uint32_t maskType = 0;   ///< 0: no mask; 8: left-up causal mask (FAB_BAND_LEFT_UP_CAUSAL).
+    float scaleValue = 0.0f; ///< Softmax scale; 0 selects 1/sqrt(qkHeadDim).
+};
+
+/**
+ * @brief Prebuilt kernel entry for example 105_ascend950_fmha_backward.
+ */
+__attribute__((weak)) void Ascend950FmhaBackward(
+    const uint32_t blockNum, aclrtStream stream, const FmhaBackwardParams& params);
+
 } // namespace CatlassKernel
 
 #endif // OPTEST_CATLASS_KERNEL_PREBUILT_H

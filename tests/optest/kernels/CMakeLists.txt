@@ -341,12 +341,12 @@ add_subdirectory(106_ascend950_conv3d)
 add_subdirectory(88_ascend950_bmm_broadcast)
 add_subdirectory(88_ascend950_matmul_permute)
 add_subdirectory(89_ascend950_hif8_quant_batch_matmul)
-add_subdirectory(108_ascend950_mamba_ssd)
 add_subdirectory(109_ascend950_conv3d_wgrad)
 add_subdirectory(110_ascend950_conv2d_wgrad)
-
 add_subdirectory(104_ascend950_hstu_backward)
+add_subdirectory(105_ascend950_fmha_backward)
 add_subdirectory(107_ascend950_mla)
+add_subdirectory(108_ascend950_mamba_ssd)
 # Dgrad reuses the Conv3D components introduced by PR #1649.
 # Requires the Conv3D device components from PR #1878.
 add_subdirectory(111_ascend950_conv3d_dgrad)

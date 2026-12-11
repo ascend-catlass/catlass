@@ -89,6 +89,7 @@ __all__ = [
     "flash_attention_infer_tla",
     "fag_tla",
     "ascend950_flash_attention_infer",
+    "ascend950_fmha_backward",
     "ascend950_fp8_mx_flash_attention_infer",
     "w4a4_matmul_per_token_per_channel_dequant",
     "broadcast_matmul_perblock_quant",
