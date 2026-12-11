@@ -109,6 +109,8 @@ __all__ = [
     "ascend950_hstu_backward",
     "__version__",
     "__catlass_version__",
+    "ascend950_conv2d_wgrad",
+    "ascend950_conv3d_wgrad",
 ]
 
 _catlass_loaded: bool = False

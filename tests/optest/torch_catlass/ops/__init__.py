@@ -150,6 +150,8 @@ from .ascend950_quant_matmul import (  # example 79, 81
 )
 from .ascend950_bmm_broadcast import ascend950_bmm_broadcast
 
+from .ascend950_conv2d_wgrad import ascend950_conv2d_wgrad  # example 110
+from .ascend950_conv3d_wgrad import ascend950_conv3d_wgrad  # example 109
 __all__ = [
     "ascend950_conv2d_dgrad",
     "ascend950_conv3d_dgrad",
@@ -261,4 +263,6 @@ __all__ = [
     "ascend950_syrk_polynomial",  # example 82
     "ascend950_syrk",  # example 84
     "ascend950_iterbatch_broadcast_matmul",  # example 85
+    "ascend950_conv2d_wgrad",
+    "ascend950_conv3d_wgrad",
 ]

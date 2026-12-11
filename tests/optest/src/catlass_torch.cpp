@@ -76,6 +76,7 @@
 #include "template/planar_complex_matmul.h"
 #include "template/matrix_inverse.h"
 #include "template/x_attention.h"
+#include "template/ascend950_conv_wgrad.h"
 // ── Workspace allocator bridge ──
 // 通过 dlsym 注入到 g_catlassWorkspaceAlloc，使 JIT 模板分配 NPU tensor
 // 而非裸 aclrtMalloc。tensor 保存在静态池中，kernel 执行期间有效。
@@ -550,5 +551,11 @@ REGISTER_TORCH_FUNC(ascend950_89_ascend950_hif8_quant_batch_matmul);
 using Ascend950SyrkPolynomialOp = SyrkPolynomialLike<CatlassKernel::Ascend950SyrkPolynomial>;
 static auto& ascend950_syrk_polynomial = Ascend950SyrkPolynomialOp::Run;
 REGISTER_TORCH_FUNC(ascend950_syrk_polynomial);
+
+// wgrad 109/110
+static auto& ascend950_conv2d_wgrad = Ascend950ConvWgradOp<2>::Run;
+REGISTER_TORCH_FUNC(ascend950_conv2d_wgrad);
+static auto& ascend950_conv3d_wgrad = Ascend950ConvWgradOp<3>::Run;
+REGISTER_TORCH_FUNC(ascend950_conv3d_wgrad);
 
 } // namespace CatlassKernelWrapper

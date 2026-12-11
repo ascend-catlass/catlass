@@ -57,6 +57,30 @@ struct ConvParams : public PrebuiltParams {
     std::vector<uint32_t> dilationList;                    ///< Dilation values.
 };
 
+struct ConvWgradTParams {
+    aclDataType inputDataType = ACL_FLOAT16;
+    bool identity = false;
+};
+
+/** Runtime inputs for native NCHW/NCDHW weight gradients, groups=1. */
+struct ConvWgradParams : public PrebuiltParams {
+    ConvWgradTParams tparams;
+    std::vector<uint32_t> inputShape;
+    std::vector<uint32_t> gradOutputShape;
+    std::vector<uint32_t> kernelSize;
+    std::vector<uint32_t> stride;
+    std::vector<uint32_t> padding;
+    std::vector<uint32_t> dilation;
+    uint32_t splitk = 1;
+    uint8_t* accumulator = nullptr;
+    size_t accumulatorBytes = 0;
+};
+
+__attribute__((weak)) void Ascend950Conv2dWgrad(uint32_t blockNum, aclrtStream stream, const ConvWgradParams& params);
+__attribute__((weak)) void Ascend950Conv3dWgrad(uint32_t blockNum, aclrtStream stream, const ConvWgradParams& params);
+__attribute__((weak)) bool CanImplementAscend950Conv2dWgrad(const ConvWgradParams& params);
+__attribute__((weak)) bool CanImplementAscend950Conv3dWgrad(const ConvWgradParams& params);
+
 /**
  * @brief Runtime parameters for flash-attention style examples.
  */
