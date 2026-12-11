@@ -40,12 +40,15 @@ class BasicSyrkSymmetricTla : public BasicSyrkTla<BlockMmad_, void, BlockSchedul
     static constexpr uint16_t RELEASE = 6;
     static constexpr uint16_t READY = 7;
     static constexpr uint16_t SECOND_AIV = 16;
+    static constexpr bool HAS_DUAL_AIV = std::is_same_v<ArchTag, Arch::Ascend950>;
     static_assert(2 * BAND_BYTES <= ArchTag::UB_SIZE, "diagonal SYRK buffers exceed UB");
 
     CATLASS_DEVICE static void waitForVector()
     {
         AscendC::CrossCoreWaitFlag<SYNC_MODE, PIPE_FIX>(RELEASE);
-        AscendC::CrossCoreWaitFlag<SYNC_MODE, PIPE_FIX>(RELEASE + SECOND_AIV);
+        if constexpr (HAS_DUAL_AIV) {
+            AscendC::CrossCoreWaitFlag<SYNC_MODE, PIPE_FIX>(RELEASE + SECOND_AIV);
+        }
     }
 
     struct DiagonalStore {
@@ -57,29 +60,40 @@ class BasicSyrkSymmetricTla : public BasicSyrkTla<BlockMmad_, void, BlockSchedul
         CATLASS_DEVICE void operator()(TensorL0C const& source)
         {
             uint32_t half = RoundUp(extent, 32u) / 2;
+            uint32_t rowsPerAiv = HAS_DUAL_AIV ? half : extent;
             uint32_t stride = RoundUp(extent, 32u / sizeof(ElementY));
-            for (uint32_t band = 0; band < CeilDiv(half, BAND_ROWS); ++band) {
+            for (uint32_t band = 0; band < CeilDiv(rowsPerAiv, BAND_ROWS); ++band) {
                 waitForVector();
-                for (uint32_t sub = 0; sub < 2; ++sub) {
+                for (uint32_t sub = 0; sub < (HAS_DUAL_AIV ? 2u : 1u); ++sub) {
                     uint32_t first = sub * half + band * BAND_ROWS;
                     if (first >= extent)
                         continue;
-                    uint32_t rows = min(BAND_ROWS, min(half - band * BAND_ROWS, extent - first));
+                    uint32_t rows = min(BAND_ROWS, min(rowsPerAiv - band * BAND_ROWS, extent - first));
                     auto normalLayout = tla::MakeLayout<ElementY, layout::RowMajor>(rows, stride);
                     auto normalDst = tla::MakeTensor(normal, normalLayout, Arch::PositionUB{});
                     auto normalSrc = tla::GetTile(source, tla::MakeCoord(first, 0), tla::MakeShape(rows, extent));
                     using NormalCopy = Gemm::Tile::CopyL0CToUBTla<ArchTag, decltype(normalSrc), decltype(normalDst)>;
-                    NormalCopy{}(normalDst, normalSrc, static_cast<bool>(sub), 0);
+                    if constexpr (HAS_DUAL_AIV) {
+                        NormalCopy{}(normalDst, normalSrc, static_cast<bool>(sub), 0);
+                    } else {
+                        NormalCopy{}(normalDst, normalSrc, 0);
+                    }
 
                     auto transposeLayout = tla::MakeLayout<ElementY, layout::ColumnMajor>(stride, rows);
                     auto transposeDst = tla::MakeTensor(transposed, transposeLayout, Arch::PositionUB{});
                     auto transposeSrc = tla::GetTile(source, tla::MakeCoord(0, first), tla::MakeShape(extent, rows));
                     using TransposeCopy =
                         Gemm::Tile::CopyL0CToUBTla<ArchTag, decltype(transposeSrc), decltype(transposeDst)>;
-                    TransposeCopy{}(transposeDst, transposeSrc, static_cast<bool>(sub), 0);
+                    if constexpr (HAS_DUAL_AIV) {
+                        TransposeCopy{}(transposeDst, transposeSrc, static_cast<bool>(sub), 0);
+                    } else {
+                        TransposeCopy{}(transposeDst, transposeSrc, 0);
+                    }
                 }
                 AscendC::CrossCoreSetFlag<SYNC_MODE, PIPE_FIX>(READY);
-                AscendC::CrossCoreSetFlag<SYNC_MODE, PIPE_FIX>(READY + SECOND_AIV);
+                if constexpr (HAS_DUAL_AIV) {
+                    AscendC::CrossCoreSetFlag<SYNC_MODE, PIPE_FIX>(READY + SECOND_AIV);
+                }
             }
         }
     };
@@ -123,6 +137,16 @@ class BasicSyrkSymmetricTla : public BasicSyrkTla<BlockMmad_, void, BlockSchedul
 public:
     using Params = typename Base::Params;
     using Arguments = typename Base::Arguments;
+
+    CATLASS_DEVICE
+    ~BasicSyrkSymmetricTla()
+    {
+        if ASCEND_IS_AIC {
+            if constexpr (!HAS_DUAL_AIV) {
+                waitForVector();
+            }
+        }
+    }
 
     CATLASS_DEVICE void operator()(Params const& params)
     {
@@ -180,12 +204,13 @@ public:
                 if (!mirror)
                     continue;
                 uint32_t half = RoundUp(actual.m(), 32u) / 2;
+                uint32_t rowsPerAiv = HAS_DUAL_AIV ? half : actual.m();
                 uint32_t stride = RoundUp(actual.n(), 32u / sizeof(ElementY));
-                for (uint32_t band = 0; band < CeilDiv(half, BAND_ROWS); ++band) {
+                for (uint32_t band = 0; band < CeilDiv(rowsPerAiv, BAND_ROWS); ++band) {
                     AscendC::CrossCoreWaitFlag<SYNC_MODE, PIPE_V>(READY);
-                    uint32_t first = AscendC::GetSubBlockIdx() * half + band * BAND_ROWS;
+                    uint32_t first = (HAS_DUAL_AIV ? AscendC::GetSubBlockIdx() * half : 0) + band * BAND_ROWS;
                     if (first < actual.m()) {
-                        uint32_t rows = min(BAND_ROWS, min(half - band * BAND_ROWS, actual.m() - first));
+                        uint32_t rows = min(BAND_ROWS, min(rowsPerAiv - band * BAND_ROWS, actual.m() - first));
                         selectUpper(normal, transposed, first, rows, actual.n(), stride);
                         AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
                         AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
@@ -204,7 +229,9 @@ public:
             }
         }
         if ASCEND_IS_AIC {
-            waitForVector();
+            if constexpr (HAS_DUAL_AIV) {
+                waitForVector();
+            }
         }
         AscendC::PipeBarrier<PIPE_ALL>();
     }

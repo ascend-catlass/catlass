@@ -358,12 +358,14 @@ struct EpilogueAscend950PerTokenPerChannelQuant {
     static constexpr uint32_t UB_STAGES = UB_STAGES_;
 };
 
-struct EpilogueElemWiseNoSourceFromUB {
-    using ArchTag = Arch::Ascend950;
+template <class ArchTag_>
+struct EpilogueElemWiseNoSourceFromUBArch {
+    using ArchTag = ArchTag_;
     // Number of operands. Including Src, Dst 2 operands
     static constexpr uint32_t OPERANDS_NUM = 2;
-    static constexpr uint32_t UB_STAGES = 2;
+    static constexpr uint32_t UB_STAGES = std::is_same_v<ArchTag, Arch::Ascend950> ? 2 : 1;
 };
+using EpilogueElemWiseNoSourceFromUB = EpilogueElemWiseNoSourceFromUBArch<Arch::Ascend950>;
 
 template <LseMode LSE_MODE_>
 struct EpilogueAtlasA2XFAIOnlineSoftmax {
@@ -409,9 +411,19 @@ struct EpilogueAscend950Conv2dElemWise {
 };
 
 struct EpilogueSilu {
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
+    using ArchTag = Arch::Ascend960DT;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
+    using ArchTag = Arch::Ascend960PR;
+#else
     using ArchTag = Arch::Ascend950;
+#endif
     static constexpr uint32_t UB_STAGES = 2;
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+    static constexpr uint32_t AIV_CORE_NUM = 1;
+#else
     static constexpr uint32_t AIV_CORE_NUM = 2;
+#endif
 };
 
 // For AtlasA2, FAG Pre

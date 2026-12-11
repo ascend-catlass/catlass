@@ -21,14 +21,28 @@ using namespace tla;
 
 using L1Tile = Shape<Int<128>, Int<128>, Int<256>>;
 using L0Tile = Shape<Int<128>, Int<128>, Int<64>>;
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
+using ArchTag = Arch::Ascend960DT;
+static constexpr auto L0C_TO_UB_MODE = Gemm::Tile::CopyL0CToUBMode::NO_SPLIT;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
+using ArchTag = Arch::Ascend960PR;
+static constexpr auto L0C_TO_UB_MODE = Gemm::Tile::CopyL0CToUBMode::NO_SPLIT;
+#else
+using ArchTag = Arch::Ascend950;
+static constexpr auto L0C_TO_UB_MODE = Gemm::Tile::CopyL0CToUBMode::SPLIT_M;
+#endif
 using TileCopy = Gemm::Tile::PackedTileCopyTlaToUB<
-    Arch::Ascend950, bfloat16_t, layout::RowMajor, bfloat16_t, layout::ColumnMajor, float, layout::RowMajor, void,
-    Gemm::Tile::CopyL0CToUBMode::SPLIT_M>;
-using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1Tile, L0Tile, bfloat16_t, bfloat16_t, TileCopy>;
+    ArchTag, bfloat16_t, layout::RowMajor, bfloat16_t, layout::ColumnMajor, float, layout::RowMajor, void,
+    L0C_TO_UB_MODE>;
+using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1Tile, L0Tile, bfloat16_t, bfloat16_t, ArchTag, TileCopy>;
 using Scheduler = Gemm::Block::SyrkBlockScheduler;
 using Kernel = Gemm::Kernel::BasicSyrkPolynomialTla<BlockMmad, Scheduler>;
 
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+CATLASS_GLOBAL __mix__(1, 1) void PolynomialSyrk(Kernel::Params params)
+#else
 CATLASS_GLOBAL __mix__(1, 2) void PolynomialSyrk(Kernel::Params params)
+#endif
 {
     Kernel{}(params);
 }
@@ -83,7 +97,15 @@ int main(int argc, const char** argv)
                 if (!Kernel::CanImplement(arguments)) {
                     throw std::invalid_argument("unsupported polynomial SYRK arguments");
                 }
-                PolynomialSyrk<<<cores, nullptr, stream>>>(Kernel::ToUnderlyingArguments(arguments, nullptr));
+                Scheduler scheduler(
+                    GemmCoord{options.m, options.m, options.k}, MakeCoord(Kernel::L1_TILE_M, Kernel::L1_TILE_N));
+                uint32_t taskNum = options.batch * scheduler.GetCoreLoops();
+                uint32_t aicCoreUsed = min(cores, taskNum);
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+                PolynomialSyrk<<<aicCoreUsed, 0, stream>>>(Kernel::ToUnderlyingArguments(arguments, nullptr));
+#else
+                PolynomialSyrk<<<aicCoreUsed, nullptr, stream>>>(Kernel::ToUnderlyingArguments(arguments, nullptr));
+#endif
             });
     } catch (const std::exception& error) {
         std::cerr << error.what() << std::endl;

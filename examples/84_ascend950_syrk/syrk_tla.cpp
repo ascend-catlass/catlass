@@ -99,10 +99,17 @@ static void Run(const Options& options)
 
     using L1TileShape = Shape<Int<256>, Int<256>, Int<128>>;
     using L0TileShape = Shape<Int<256>, Int<256>, Int<64>>;
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
+    using ArchTag = Arch::Ascend960DT;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
+    using ArchTag = Arch::Ascend960PR;
+#else
+    using ArchTag = Arch::Ascend950;
+#endif
 
     // BlockMmad dual-writes float P / P^T into GM workspace; AIV applies AXPBY.
-    using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1TileShape, L0TileShape, ElementX, ElementP>;
-    using BlockEpilogue = Epilogue::Block::BlockEpilogueSyrkAxpby<Arch::Ascend950, ElementY, ElementD>;
+    using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1TileShape, L0TileShape, ElementX, ElementP, ArchTag>;
+    using BlockEpilogue = Epilogue::Block::BlockEpilogueSyrkAxpby<ArchTag, ElementY, ElementD>;
 
     using BlockScheduler = Gemm::Block::SyrkBlockScheduler;
     using MatmulKernel = Gemm::Kernel::BasicSyrkWorkspaceTla<BlockMmad, BlockEpilogue, BlockScheduler>;
@@ -124,7 +131,11 @@ static void Run(const Options& options)
         ACL_CHECK(aclrtMalloc(reinterpret_cast<void**>(&deviceWorkspace), sizeWorkspace, ACL_MEM_MALLOC_HUGE_FIRST));
     }
     auto params = MatmulKernel::ToUnderlyingArguments(arguments, deviceWorkspace);
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+    SyrkKernel<MatmulKernel><<<aicCoreUsed, 0, stream>>>(params);
+#else
     SyrkKernel<MatmulKernel><<<aicCoreUsed, nullptr, stream>>>(params);
+#endif
     ACL_CHECK(aclrtSynchronizeStream(stream));
 
     std::vector<bfloat16> hostD(lenY);

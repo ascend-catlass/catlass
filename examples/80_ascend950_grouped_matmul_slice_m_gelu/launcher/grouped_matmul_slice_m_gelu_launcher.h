@@ -38,7 +38,13 @@ void grouped_matmul_slice_m_gelu_launcher(
     aclrtStream stream, GemmCoord problemShape, uint32_t problemCount, uint8_t* deviceGroupList, uint8_t* deviceA,
     LayoutA layoutA, uint8_t* deviceB, LayoutB layoutB, uint8_t* deviceO, uint8_t** deviceWorkspaceOut)
 {
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
+    using ArchTag = Arch::Ascend960DT;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
+    using ArchTag = Arch::Ascend960PR;
+#else
     using ArchTag = Arch::Ascend950;
+#endif
 
     using ElementA = half;
     using LayoutTagA = layout::RowMajor;
@@ -74,16 +80,21 @@ void grouped_matmul_slice_m_gelu_launcher(
     using L1TileShape = Shape<L1_TILE_M, L1_TILE_N, Int<128>>;
     using L0TileShape = Shape<L1_TILE_M, L1_TILE_N, Int<64>>;
 
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+    static constexpr auto L0C_TO_UB_MODE = Gemm::Tile::CopyL0CToUBMode::NO_SPLIT;
+#else
+    static constexpr auto L0C_TO_UB_MODE = Gemm::Tile::CopyL0CToUBMode::SPLIT_M;
+#endif
     using TileCopy = Gemm::Tile::PackedTileCopyTlaToUB<
-        ArchTag, ElementA, LayoutTagA, ElementB, LayoutTagB, ElementMmOut, LayoutTagMmOut, void,
-        Gemm::Tile::CopyL0CToUBMode::SPLIT_M, false, Gemm::Tile::ScaleGranularity::NO_QUANT>;
+        ArchTag, ElementA, LayoutTagA, ElementB, LayoutTagB, ElementMmOut, LayoutTagMmOut, void, L0C_TO_UB_MODE, false,
+        Gemm::Tile::ScaleGranularity::NO_QUANT>;
     using BlockMmadTla = Gemm::Block::BlockMmadTla<
         DispatchPolicy, L1TileShape, L0TileShape, ElementA, ElementB, ElementMmOut, void, TileCopy>;
 
     using UBTIleCopy = Shape<L1_TILE_M, L1_TILE_N>;
     using MmOutType = Gemm::GemmType<ElementMmOut, LayoutTagMmOut, AscendC::TPosition::VECCALC>;
     using OType = Gemm::GemmType<ElementO, LayoutTagO>;
-    using EpilogueDispatchPolicy = Epilogue::EpilogueElemWiseNoSourceFromUB;
+    using EpilogueDispatchPolicy = Epilogue::EpilogueElemWiseNoSourceFromUBArch<ArchTag>;
     using TileElemWiseEpilogue = Epilogue::Tile::TileElemWiseGeluRegBase<ArchTag, ElementO, ElementMmOut>;
     using EpilogueTileCopy = Epilogue::Tile::TileCopy<ArchTag, MmOutType, OType>;
 

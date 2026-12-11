@@ -264,7 +264,7 @@ public:
         BlockEpilogue blockEpilogue(resource, epiParams);
 
         uint32_t subBlockIdx = AscendC::GetSubBlockIdx();
-        uint32_t aicBlockIdx = AscendC::GetBlockIdx() / AscendC::GetSubBlockNum();
+        uint32_t aicBlockIdx = AscendC::GetBlockIdx() / AscendC::GetTaskRation();
         uint32_t aicBlockNum = AscendC::GetBlockNum();
         uint32_t wsStage = 0;
 
@@ -291,7 +291,8 @@ public:
                     tla::MakeShape(mActual, nActual), tla::MakeStride(static_cast<int64_t>(L1_TILE_N), tla::Int<1>{}));
                 auto tensorP = tla::MakeTensor(gmP, layoutP, Arch::PositionGM{});
                 blockEpilogue(tensorP, mStart, nStart, mActual, nActual, batchOffsetY);
-            } else if (dualWrite) {
+            }
+            if (dualWrite && (subBlockIdx != 0 || !std::is_same_v<ArchTag, Arch::Ascend950>)) {
                 // ColumnMajor(L1_M, L1_N) store ≡ RowMajor(nActual, mActual) with row stride L1_M.
                 AscendC::GlobalTensor<ElementP> gmPT;
                 gmPT.SetGlobalBuffer((__gm__ ElementP*)(stageBase + SLOT_BYTES));

@@ -59,7 +59,8 @@ public:
     static constexpr uint32_t L1_TILE_M = tla::get<0>(L1TileShape{});
     static constexpr uint32_t L1_TILE_N = tla::get<1>(L1TileShape{});
     static constexpr uint32_t L1_TILE_K = tla::get<2>(L1TileShape{});
-    static constexpr uint32_t AIV_ROW_TILE = L1_TILE_M / 2;
+    static constexpr bool HAS_DUAL_AIV = std::is_same_v<ArchTag, Arch::Ascend950>;
+    static constexpr uint32_t AIV_ROW_TILE = HAS_DUAL_AIV ? L1_TILE_M / 2 : L1_TILE_M;
     static constexpr uint32_t MAX_AIV_ELEMENTS = AIV_ROW_TILE * L1_TILE_N;
     // SPLIT_M gives each AIV one half of the tile's rows. The buffers below are
     // single-stage, so each is reused only after an explicit wait.
@@ -137,6 +138,16 @@ public:
     {}
 
     CATLASS_DEVICE
+    ~BasicSyrkPolynomialTla()
+    {
+        if ASCEND_IS_AIC {
+            if constexpr (!HAS_DUAL_AIV) {
+                waitForVector();
+            }
+        }
+    }
+
+    CATLASS_DEVICE
     void operator()(Params const& params)
     {
         BlockScheduler scheduler(params.problemShape, MakeCoord(L1_TILE_M, L1_TILE_N));
@@ -204,7 +215,9 @@ public:
         }
 
         if ASCEND_IS_AIC {
-            waitForVector();
+            if constexpr (HAS_DUAL_AIV) {
+                waitForVector();
+            }
         }
         AscendC::PipeBarrier<PIPE_ALL>();
     }
@@ -219,14 +232,18 @@ private:
     static void waitForVector()
     {
         AscendC::CrossCoreWaitFlag<SYNC_MODE, PIPE_FIX>(FLAG_AIV_RELEASE);
-        AscendC::CrossCoreWaitFlag<SYNC_MODE, PIPE_FIX>(FLAG_AIV_RELEASE + SECOND_AIV_FLAG_OFFSET);
+        if constexpr (HAS_DUAL_AIV) {
+            AscendC::CrossCoreWaitFlag<SYNC_MODE, PIPE_FIX>(FLAG_AIV_RELEASE + SECOND_AIV_FLAG_OFFSET);
+        }
     }
 
     CATLASS_DEVICE
     static void notifyVector()
     {
         AscendC::CrossCoreSetFlag<SYNC_MODE, PIPE_FIX>(FLAG_AIC_READY);
-        AscendC::CrossCoreSetFlag<SYNC_MODE, PIPE_FIX>(FLAG_AIC_READY + SECOND_AIV_FLAG_OFFSET);
+        if constexpr (HAS_DUAL_AIV) {
+            AscendC::CrossCoreSetFlag<SYNC_MODE, PIPE_FIX>(FLAG_AIC_READY + SECOND_AIV_FLAG_OFFSET);
+        }
     }
 
     CATLASS_DEVICE
@@ -409,10 +426,9 @@ private:
         AscendC::LocalTensor<ElementY>& residual, AscendC::LocalTensor<float>& residualWide, Params const& params,
         uint32_t batchIdx, GemmCoord const& blockCoord, GemmCoord const& actualShape)
     {
-        uint32_t subBlock = AscendC::GetSubBlockIdx();
         // Match FixPipe's SPLIT_M partition: each AIV receives ceil(M / 2) rows.
-        uint32_t splitRows = RoundUp(actualShape.m(), 2u) / 2;
-        uint32_t firstRow = subBlock * splitRows;
+        uint32_t splitRows = HAS_DUAL_AIV ? RoundUp(actualShape.m(), 2u) / 2 : actualShape.m();
+        uint32_t firstRow = HAS_DUAL_AIV ? AscendC::GetSubBlockIdx() * splitRows : 0;
         if (firstRow >= actualShape.m()) {
             return;
         }

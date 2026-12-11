@@ -75,7 +75,7 @@ using TileCopy = Gemm::Tile::PackedTileCopyTlaToUB<
     Arch::Ascend950, ElementX, LayoutTagX, ElementX, LayoutTagXt, float, layout::RowMajor, void,
     Gemm::Tile::CopyL0CToUBMode::SPLIT_M>;
 #endif
-using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1TileShape, L0TileShape, ElementX, ElementY, TileCopy>;
+using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1TileShape, L0TileShape, ElementX, ElementY, Arch::Ascend950, TileCopy>;
 
 using BlockScheduler = Gemm::Block::SyrkBlockScheduler;
 #if defined(CATLASS_JIT_SYRK_SPLITK) && CATLASS_JIT_SYRK_SPLITK

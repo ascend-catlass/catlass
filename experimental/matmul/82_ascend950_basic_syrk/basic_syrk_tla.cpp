@@ -38,8 +38,15 @@ static int Run(const Options& options)
     using ElementY = bfloat16_t;
     using L1TileShape = Shape<Int<256>, Int<256>, Int<128>>;
     using L0TileShape = Shape<Int<256>, Int<256>, Int<64>>;
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
+    using ArchTag = Arch::Ascend960DT;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
+    using ArchTag = Arch::Ascend960PR;
+#else
+    using ArchTag = Arch::Ascend950;
+#endif
     // Layout tags are fixed by BlockMmadSyrkTla; use the default TileCopy.
-    using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1TileShape, L0TileShape, ElementX, ElementY>;
+    using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1TileShape, L0TileShape, ElementX, ElementY, ArchTag>;
     using BlockEpilogue = void;
     using BlockScheduler = Gemm::Block::SyrkBlockScheduler;
     using MatmulKernel = Gemm::Kernel::BasicSyrkTla<BlockMmad, BlockEpilogue, BlockScheduler>;

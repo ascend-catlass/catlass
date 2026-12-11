@@ -859,7 +859,9 @@ private:
     CATLASS_DEVICE void QkSetSdataReady(uint32_t cvStageId)
     {
         AscendC::CrossCoreSetFlag<CROSS_CORE_SYNC_MODE_4, PIPE_FIX>(QK_TO_SILU_FLAG_ID + cvStageId);
+#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 9201 && __NPU_ARCH__ != 9202)
         AscendC::CrossCoreSetFlag<CROSS_CORE_SYNC_MODE_4, PIPE_FIX>(QK_TO_SILU_FLAG_ID + FLAG_ID_MAX + cvStageId);
+#endif
     }
 
     CATLASS_DEVICE void SiluWaitSdataReady(uint32_t cvStageId)
@@ -875,7 +877,9 @@ private:
     CATLASS_DEVICE void PvWaitPdataReady(uint32_t cvStageId)
     {
         AscendC::CrossCoreWaitFlag<CROSS_CORE_SYNC_MODE_4, PIPE_MTE1>(SILU_TO_PV_FLAG_ID + cvStageId);
+#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 9201 && __NPU_ARCH__ != 9202)
         AscendC::CrossCoreWaitFlag<CROSS_CORE_SYNC_MODE_4, PIPE_MTE1>(SILU_TO_PV_FLAG_ID + FLAG_ID_MAX + cvStageId);
+#endif
     }
 
     struct PvWaitPdataReadyFunc {

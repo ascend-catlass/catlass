@@ -69,7 +69,7 @@ using L0TileShape = tuple<C<SYRK_TILE_MN>, C<SYRK_TILE_MN>, C<64>>;
 
 using TileCopy = Gemm::Tile::PackedTileCopyTla<
     Arch::Ascend950, ElementX, LayoutTagX, ElementX, LayoutTagXt, ElementY, layout::RowMajor>;
-using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1TileShape, L0TileShape, ElementX, ElementY, TileCopy>;
+using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1TileShape, L0TileShape, ElementX, ElementY, Arch::Ascend950, TileCopy>;
 
 using BlockScheduler = Gemm::Block::SyrkBlockScheduler;
 

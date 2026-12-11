@@ -63,7 +63,7 @@ using TileCopy = Gemm::Tile::PackedTileCopyTla<
     Arch::Ascend950, ElementX, LayoutTagX, ElementX, LayoutTagXt, ElementP, layout::RowMajor>;
 
 // BlockMmad dual-writes float P / P^T into GM workspace.
-using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1TileShape, L0TileShape, ElementX, ElementP, TileCopy>;
+using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1TileShape, L0TileShape, ElementX, ElementP, Arch::Ascend950, TileCopy>;
 using BlockEpilogue = Epilogue::Block::BlockEpilogueSyrkAxpby<Arch::Ascend950, ElementY, ElementD>;
 
 using BlockScheduler = Gemm::Block::SyrkBlockScheduler;

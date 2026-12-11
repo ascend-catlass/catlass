@@ -20,11 +20,12 @@
 #include "catlass/epilogue/tile/tile_cast.hpp"
 
 namespace Catlass::Epilogue::Block {
-template <class CType_, class DType_, class TileElemWiseEpilogue_, class TileCopy_, class SrcUbShape_>
-class BlockEpilogue<EpilogueElemWiseNoSourceFromUB, CType_, DType_, TileElemWiseEpilogue_, TileCopy_, SrcUbShape_> {
+template <class ArchTag_, class CType_, class DType_, class TileElemWiseEpilogue_, class TileCopy_, class SrcUbShape_>
+class BlockEpilogue<
+    EpilogueElemWiseNoSourceFromUBArch<ArchTag_>, CType_, DType_, TileElemWiseEpilogue_, TileCopy_, SrcUbShape_> {
 public:
     // Type aliases
-    using DispatchPolicy = EpilogueElemWiseNoSourceFromUB;
+    using DispatchPolicy = EpilogueElemWiseNoSourceFromUBArch<ArchTag_>;
     using ArchTag = typename DispatchPolicy::ArchTag;
     using ElementSrc = typename CType_::Element;
     using LayoutTagSrc = typename CType_::Layout;
@@ -55,11 +56,11 @@ public:
     // Fixpipe SPLIT_M writes one half of the MM output to each vector core. The
     // epilogue converts that float input to ElementDst in place, so every
     // epilogue stage must start at the corresponding MM-output stage boundary.
-    static constexpr uint32_t SRC_UB_SIZE_PING =
-        RoundUp<256>(CeilDiv<2>(UB_TILE_ROW) * UB_TILE_COL * sizeof(ElementSrc));
+    static constexpr uint32_t UB_ROWS_PER_AIV =
+        std::is_same_v<ArchTag, Arch::Ascend950> ? CeilDiv<2>(UB_TILE_ROW) : UB_TILE_ROW;
+    static constexpr uint32_t SRC_UB_SIZE_PING = RoundUp<256>(UB_ROWS_PER_AIV * UB_TILE_COL * sizeof(ElementSrc));
     static constexpr uint32_t SRC_UB_SIZE = SRC_UB_SIZE_PING * UB_STAGES;
-    static constexpr uint32_t GELU_OUT_SIZE_PING =
-        RoundUp<256>(CeilDiv<2>(UB_TILE_ROW) * UB_TILE_COL * sizeof(ElementDst));
+    static constexpr uint32_t GELU_OUT_SIZE_PING = RoundUp<256>(UB_ROWS_PER_AIV * UB_TILE_COL * sizeof(ElementDst));
     static constexpr uint32_t GELU_OUT_SIZE = GELU_OUT_SIZE_PING * UB_STAGES;
 
     static_assert(GELU_OUT_SIZE_PING <= SRC_UB_SIZE_PING, "In-place epilogue output must fit in its source stage");

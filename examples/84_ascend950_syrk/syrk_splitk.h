@@ -23,16 +23,27 @@ template <class Output>
 struct SplitTypes {
     using L1Tile = tla::Shape<tla::Int<128>, tla::Int<128>, tla::Int<256>>;
     using L0Tile = tla::Shape<tla::Int<128>, tla::Int<128>, tla::Int<64>>;
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
+    using ArchTag = Catlass::Arch::Ascend960DT;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
+    using ArchTag = Catlass::Arch::Ascend960PR;
+#else
+    using ArchTag = Catlass::Arch::Ascend950;
+#endif
     using TileCopy = Catlass::Gemm::Tile::PackedTileCopyTla<
-        Catlass::Arch::Ascend950, bfloat16_t, Catlass::layout::RowMajor, bfloat16_t, Catlass::layout::ColumnMajor,
-        float, Catlass::layout::RowMajor>;
-    using BlockMmad = Catlass::Gemm::Block::BlockMmadSyrkTla<L1Tile, L0Tile, bfloat16_t, Output, TileCopy>;
+        ArchTag, bfloat16_t, Catlass::layout::RowMajor, bfloat16_t, Catlass::layout::ColumnMajor, float,
+        Catlass::layout::RowMajor>;
+    using BlockMmad = Catlass::Gemm::Block::BlockMmadSyrkTla<L1Tile, L0Tile, bfloat16_t, Output, ArchTag, TileCopy>;
     using Scheduler = Catlass::Gemm::Block::SyrkBlockScheduler;
     using Kernel = Catlass::Gemm::Kernel::BasicSyrkPolynomialSplitkTla<BlockMmad, Scheduler>;
 };
 
 template <class Output>
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+CATLASS_GLOBAL __mix__(1, 1) void SplitSyrk(typename SplitTypes<Output>::Kernel::Params params)
+#else
 CATLASS_GLOBAL __mix__(1, 2) void SplitSyrk(typename SplitTypes<Output>::Kernel::Params params)
+#endif
 {
     typename SplitTypes<Output>::Kernel kernel;
     kernel(params);
@@ -66,7 +77,13 @@ void LaunchSplit(
     }
     std::cout << "Split-K requested=" << options.splitk << ", effective=" << slices << ", workspace bytes=" << bytes
               << std::endl;
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+    uint32_t slotCount = static_cast<uint32_t>(options.batch) * scheduler.GetCoreLoops() * slices;
+    uint32_t usedCores = cores < slotCount ? cores : slotCount;
+    SplitSyrk<Output><<<usedCores, 0, stream>>>(Kernel::ToUnderlyingArguments(arguments, nullptr));
+#else
     SplitSyrk<Output><<<cores, nullptr, stream>>>(Kernel::ToUnderlyingArguments(arguments, nullptr));
+#endif
     // Keep caller-owned partial tiles alive until reduction and epilogue finish.
     CheckAcl(aclrtSynchronizeStream(stream));
 }
