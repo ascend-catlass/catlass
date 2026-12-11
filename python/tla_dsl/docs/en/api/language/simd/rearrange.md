@@ -60,31 +60,31 @@ with tla.vec.func(mode="simd"):
 
 Description:
 
-Unpack predicates or extend integer elements from the selected source
-register half. For masks, expand the selected half into a predicate
-with half as many logical lanes.
-Signed types sign-extend; unsigned types zero-extend. The
-destination element type is derived from the source: the result
-keeps the source signedness, with twice the source bit width.
+For a `MaskSSA` input, return the selected half as a mask with half as many lanes. For integer vectors, a single-VL result uses the selected half of the source register and a double-VL result uses the entire source register. Signed elements are sign-extended and unsigned elements are zero-extended. The result element bit width is twice that of the source.
 
 Prototype:
 
 ```python
-tla.unpack(src: VectorSSA | MaskSSA, *, part: RegPart) -> VectorSSA | MaskSSA
+tla.unpack(src: VectorSSA | MaskSSA, *, part: RegPart, length: _Sentinel | None = None) -> VectorSSA | MaskSSA
 ```
 
 Parameters:
 
 - `src` (`VectorSSA | MaskSSA`): Source register value. Required.
-- `part` (`tla.RegPart`): Source half to read: `LOW` or `HIGH`. Required.
+- `part` (`tla.RegPart`): `LOW` or `HIGH` selects the source half for a mask or a single-VL vector result. Required.
+  Use `LOW` with `length=tla.arch.VLx2` to extend every source lane.
+- `length` (`_Sentinel | None`): `None` produces a single-VL result. Use `tla.arch.VLx2` for a double-VL result.
+  Optional, default `None`.
 
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function and `tla.vec.func(mode="simd")`.
 - Mask inputs support `mask<256> -> mask<128>` and `mask<128> -> mask<64>`.
 - Vector pairs (destination <- source): `Int16 <- Int8`, `UInt16 <- UInt8`, `Int32 <- Int16`, `UInt32 <- UInt16`, `Int64 <- Int32`, `UInt64 <- UInt32`.
-- Vector inputs must fill one 256-byte register (RegTraitNumOne). The result has half as many lanes and keeps the source signedness. For 64-bit results, AscendC UnPack composes sign or zero fill and interleave.
-- Supports Ascend 950 (`--npu-arch 3510`) only. `LOW/HIGH` map to CANN `HighLowPart::LOWEST/HIGHEST`.
+- Vector inputs must fill one 256-byte register. A single-VL result has half as many lanes as the source.
+- With `length=tla.arch.VLx2`, pass a full 64-lane `tla.Int32` or `tla.UInt32` vector and `part=tla.RegPart.LOW`.
+  The result preserves lane order and signedness and has 64 `tla.Int64` or `tla.UInt64` elements, respectively.
+- In the double-VL example, `valid` is the number of elements to write to `dst64_ub`, a contiguous 64-element `tla.Int64` UB tile.
 
 Example:
 
@@ -93,6 +93,9 @@ with tla.vec.func(mode="simd"):
     mask_wide = tla.unpack(src_mask, part=tla.RegPart.LOW)
     wide = tla.unpack(src_reg, part=tla.RegPart.HIGH)
     wide64 = tla.unpack(src32_reg, part=tla.RegPart.LOW)  # Int32 -> Int64, sign extension
+    wide64_x2 = tla.unpack(src32_reg, part=tla.RegPart.LOW, length=tla.arch.VLx2)
+    active, _ = tla.update_mask(valid, dtype=tla.Int64, length=tla.arch.VLx2)
+    dst64_ub.store(wide64_x2, mask=active)
 ```
 
 ---

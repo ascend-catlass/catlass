@@ -1001,7 +1001,7 @@ def Tla_UnpackOp : Tla_Op<"unpack", [Pure]> {
       AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$src,
       Tla_RegPartAttr:$part);
   let results = (outs
-      AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$result);
+      AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$result);
   let assemblyFormat = [{
     $src `,` $part attr-dict `:`
     qualified(type($src)) `->` qualified(type($result))

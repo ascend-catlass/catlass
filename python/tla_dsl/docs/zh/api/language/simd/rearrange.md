@@ -62,26 +62,28 @@ with tla.vec.func(mode="simd"):
 
 功能说明：
 
-读取源寄存器所选半区。对谓词输入，将所选半区扩展为逻辑 lane 数减半的谓词。对整数向量，有符号类型执行符号扩展，无符号类型执行零扩展。结果保留源元素的符号性，位宽为源元素的两倍。
+输入为 `MaskSSA` 时，返回所选半区的掩码，lane 数为输入的一半。输入为整数向量时，单 VL 结果取源寄存器的所选半区，双 VL 结果取整个源寄存器。有符号元素做符号扩展，无符号元素做零扩展。结果元素的位宽为源元素的两倍。
 
 函数原型：
 
 ```python
-tla.unpack(src: VectorSSA | MaskSSA, *, part: RegPart) -> VectorSSA | MaskSSA
+tla.unpack(src: VectorSSA | MaskSSA, *, part: RegPart, length: _Sentinel | None = None) -> VectorSSA | MaskSSA
 ```
 
 参数说明：
 
 - `src`（`VectorSSA | MaskSSA`）：源寄存器值。必填。
-- `part`（`tla.RegPart`）：读取的源半区，支持 `LOW` 和 `HIGH`。必填。
+- `part`（`tla.RegPart`）：返回掩码或单 VL 向量时，用 `LOW` 或 `HIGH` 选择源半区。必填。设置 `length=tla.arch.VLx2` 时，使用 `LOW` 扩展源寄存器的所有 lane。
+- `length`（`_Sentinel | None`）：`None` 生成单 VL 结果，`tla.arch.VLx2` 生成双 VL 结果。可选，默认 `None`。
 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体及 `tla.vec.func(mode="simd")` 内调用。
-- 谓词输入支持 `mask<256> -> mask<128>` 和 `mask<128> -> mask<64>`。
+- 掩码输入支持 `mask<256> -> mask<128>` 和 `mask<128> -> mask<64>`。
 - 向量类型对（目标 <- 源）包括 `Int16 <- Int8`、`UInt16 <- UInt8`、`Int32 <- Int16`、`UInt32 <- UInt16`、`Int64 <- Int32` 和 `UInt64 <- UInt32`。
-- 向量输入须填满一个 256 字节寄存器（`RegTraitNumOne`）。结果的 lane 数为源的一半，且保留源元素的符号性。对于 64 位结果，AscendC `UnPack` 组合使用符号位或零填充及 `Interleave`。
-- 仅支持 Ascend 950（`--npu-arch 3510`）。`LOW/HIGH` 对应 CANN 的 `HighLowPart::LOWEST/HIGHEST`。
+- 向量输入须填满一个 256 字节寄存器。单 VL 结果的 lane 数为源的一半。
+- 设置 `length=tla.arch.VLx2` 时，输入须为完整的 64-lane `tla.Int32` 或 `tla.UInt32` 向量，且 `part=tla.RegPart.LOW`。结果保留 lane 顺序和符号性，分别包含 64 个 `tla.Int64` 或 `tla.UInt64` 元素。
+- 双 VL 示例中的 `valid` 为写入 `dst64_ub` 的元素数，`dst64_ub` 是包含 64 个连续 `tla.Int64` 元素的 UB tile。
 
 调用示例：
 
@@ -90,6 +92,9 @@ with tla.vec.func(mode="simd"):
     mask_wide = tla.unpack(src_mask, part=tla.RegPart.LOW)
     wide = tla.unpack(src_reg, part=tla.RegPart.HIGH)
     wide64 = tla.unpack(src32_reg, part=tla.RegPart.LOW)  # Int32 -> Int64，符号扩展
+    wide64_x2 = tla.unpack(src32_reg, part=tla.RegPart.LOW, length=tla.arch.VLx2)
+    active, _ = tla.update_mask(valid, dtype=tla.Int64, length=tla.arch.VLx2)
+    dst64_ub.store(wide64_x2, mask=active)
 ```
 
 ---

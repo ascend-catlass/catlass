@@ -10,8 +10,8 @@
 
 """End-to-end ``tla.unpack`` sign/zero extension on Ascend 950PR.
 
-Each case loads one full 256-byte register of narrow integers, unpacks the
-selected half with ``tla.unpack`` and stores the widened result. The reference
+Each case loads one full 256-byte register of narrow integers and stores a
+widened result for the selected half or the entire register. The reference
 widens the same host values element-wise (signed cast for the signed paths,
 masked zero extension for u32->u64), so boundary and signedness-critical
 patterns compare bit-exactly.
@@ -20,7 +20,8 @@ The two register halves hold mirrored boundary patterns (forward order in the
 low half, reverse order in the high half) so that swapping the LOW/HIGH
 argument cannot go unnoticed.
 
-Covered paths: i8->i16, i16->i32, i32->i64, u32->u64, each with LOW and HIGH.
+Single-VL paths cover i8->i16, i16->i32, i32->i64, and u32->u64 with LOW and HIGH.
+Double-VL paths cover all 64 lanes of i32->i64 and u32->u64, including masked stores.
 
 Battery case: ``unpack``.
 """
@@ -83,6 +84,29 @@ def make_unpack_kernel(src_storage, src_dtype, dst_storage, dst_dtype, src_lanes
             tla.pipe_barrier(tla.pipes.ALL)
 
     return unpack_kernel
+
+
+@tla.kernel
+def unpack_x2_kernel(gm_in: tla.Tensor, gm_out: tla.Tensor, valid: tla.Int32) -> None:
+    src_dtype = gm_in.element_type
+    dst_dtype = gm_out.element_type
+    ub_in = _flat(tla.allocate(64, src_dtype, tla.AddressSpace.ub, 256), 64)
+    ub_out = _flat(tla.allocate(64, dst_dtype, tla.AddressSpace.ub, 256), 64)
+    loaded = tla.flag("unpack_x2_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    computed = tla.flag("unpack_x2_computed", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(ub_in, gm_in)
+        tla.copy(ub_out, gm_out)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            wide = tla.unpack(ub_in.load(), part=tla.RegPart.LOW, length=tla.arch.VLx2)
+            active, _ = tla.update_mask(valid, dtype=dst_dtype, length=tla.arch.VLx2)
+            ub_out.store(wide, mask=active)
+        tla.set_flag(computed)
+        tla.wait_flag(computed)
+        tla.copy(gm_out, ub_out)
+        tla.pipe_barrier(tla.pipes.ALL)
 
 
 def run(args: argparse.Namespace) -> int:
@@ -149,6 +173,35 @@ def run(args: argparse.Namespace) -> int:
                 f"PASS case={name}/{part.value} lanes={dst_lanes} "
                 f"head={got[:8].tolist()}"
             )
+
+    # Distinct values in each half catch register-order errors. Explicit
+    # boundaries include bit patterns interpreted differently by i32 and u32.
+    src = ((torch.arange(64, dtype=torch.int64) - 32) * 536870919).to(torch.int32)
+    src[0], src[30], src[34], src[63] = 0, -1, -(1 << 31), (1 << 31) - 1
+    in_buf = src.npu()
+    sentinel = -9123456789
+    for src_dtype, dst_dtype in ((tla.Int32, tla.Int64), (tla.UInt32, tla.UInt64)):
+        out = torch.empty_like(src, dtype=torch.int64).npu()
+        to_in = from_dlpack(in_buf, layout_tag=tla.arch.RowMajor, element_type=src_dtype)
+        to_out = from_dlpack(out, layout_tag=tla.arch.RowMajor, element_type=dst_dtype)
+        artifact = tla.compile(
+            unpack_x2_kernel, to_in, to_out, tla.Int32(64), options="--npu-arch 3510"
+        )
+        widened = src.to(torch.int64)
+        if src_dtype is tla.UInt32:
+            widened = widened & 0xFFFFFFFF
+        for valid in (0, 1, 43, 64):
+            out.fill_(sentinel)
+            artifact(to_in, to_out, tla.Int32(valid), block_num=args.block_num)
+            torch.npu.synchronize()
+            expected = torch.full_like(widened, sentinel)
+            expected[:valid] = widened[:valid]
+            case = f"unpack-x2-{src_dtype.__name__} valid={valid}"
+            torch.testing.assert_close(
+                out.cpu(), expected, rtol=0, atol=0, msg=lambda msg: f"{case}\n{msg}"
+            )
+            passed += 1
+            print(f"PASS case={case}")
 
     print(f"tla.unpack sign/zero extension: {passed} passed, 0 failed, 0 skipped")
     return 0

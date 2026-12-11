@@ -1238,6 +1238,16 @@ mlir::LogicalResult UnpackOp::verify()
     }
 
     auto src = mlir::cast<VectorSSAType>(getSrc().getType());
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
+        auto elem = mlir::cast<mlir::IntegerType>(wide.getElementType());
+        auto from = src.getElementType();
+        const bool matches = elem.isUnsigned() ? from.isUnsignedInteger(32) : from.isSignlessInteger(32);
+        if (!matches || src.getValidLanes() != 64 || getPart() != RegPart::low)
+            return emitOpError(
+                "double-VL unpack requires LOW and a full 64-lane i32 or ui32 source with matching signedness");
+        return mlir::success();
+    }
+
     auto dst = mlir::dyn_cast<VectorSSAType>(getResult().getType());
     if (!dst)
         return emitOpError("requires source and result to both be VectorSSA or both be MaskSSA");
@@ -1254,8 +1264,7 @@ mlir::LogicalResult UnpackOp::verify()
                              << dst.getElementType()
                              << "; expected 8->16, 16->32 or 32->64 integers with matching signedness";
 
-    // VectorSSAType caps values at one 256-byte register (RegTraitNumOne).
-    // CANN RegTraitNumTwo supports LOW only, but is not represented here.
+    // VectorSSAType caps values at one 256-byte register.
     if (src.getValidLanes() != 2048 / srcInt.getWidth() || dst.getValidLanes() != 2048 / dstInt.getWidth())
         return emitOpError("requires full 256-byte vector registers (RegTraitNumOne)");
     return mlir::success();

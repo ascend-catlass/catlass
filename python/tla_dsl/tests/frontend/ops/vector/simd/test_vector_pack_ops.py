@@ -442,6 +442,27 @@ def test_unpack_rejects_fragments() -> None:
 
 
 @tla.kernel
+def _unpack_x2_emit(dtype: tla.Constexpr[type], part: tla.Constexpr[tla.RegPart]) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            src = tla.full(1, dtype)
+            tla.unpack(src, part=part, length=tla.arch.VLx2)
+
+
+@pytest.mark.parametrize(("dtype", "element"), [(tla.Int32, "i64"), (tla.UInt32, "ui64")])
+def test_unpack_x2_emits_matching_signedness(dtype, element) -> None:
+    mlir = _unpack_x2_emit.dump_mlir(type_args=(dtype, tla.RegPart.LOW))
+    (line,) = [line for line in mlir.splitlines() if "tla.unpack" in line]
+    assert f"!tla.vector_x2<{element}>" in line
+
+
+@pytest.mark.parametrize(("dtype", "part"), [(tla.Int32, tla.RegPart.HIGH), (tla.Int16, tla.RegPart.LOW)])
+def test_unpack_x2_rejects_unsupported_part_or_type(dtype, part) -> None:
+    with pytest.raises(tla.TlaCoreAPIError, match="double-VL unpack requires a full Int32 or UInt32 register"):
+        _unpack_x2_emit.dump_mlir(type_args=(dtype, part))
+
+
+@tla.kernel
 def _unpack_mask(dtype: tla.Constexpr[type], part: tla.Constexpr[object]) -> None:
     with tla.vector():
         with tla.vec.func(mode="simd"):

@@ -4229,7 +4229,8 @@ static LogicalResult lowerPack(
 }
 
 static LogicalResult lowerUnpack(
-    ::tla::UnpackOp unpackOp, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap)
+    ::tla::UnpackOp unpackOp, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap,
+    AutoFullPredicateCache& fullMasks)
 {
     Location loc = unpackOp.getLoc();
     Value src = valueMap.lookup(unpackOp.getSrc());
@@ -4242,6 +4243,21 @@ static LogicalResult lowerUnpack(
         Value pregSrc = castMaskToPregType(b, loc, src, pregType);
         valueMap[unpackOp.getResult()] =
             b.create<hivm_regbaseintrins::PunpackInstrOp>(loc, pregType, pregSrc, part).getResult();
+        return success();
+    }
+    if (auto wide = dyn_cast<::tla::VectorSSAx2Type>(unpackOp.getResult().getType())) {
+        auto dstType = vectorX2AveType(b.getContext());
+        Value mask = fullMasks.get(loc, 64);
+        auto part = mapCastPart(b, ::RegSlot::zero);
+        auto pp = hivmave::VCVT_PPTypeAttr();
+        // The 2×VL destination holds all source lanes. AVE legalization
+        // selects the widening helper and supplies the register-pair ABI.
+        if (wide.getElementType().isUnsignedInteger(64))
+            valueMap[unpackOp.getResult()] =
+                b.create<hivmave::VFExtUIOp>(loc, dstType, src, mask, part, pp).getResult();
+        else
+            valueMap[unpackOp.getResult()] =
+                b.create<hivmave::VFExtSIOp>(loc, dstType, src, mask, part, pp).getResult();
         return success();
     }
     // Preserve TLA signedness in the symbol; CANN selects sign/zero extension.
@@ -6227,7 +6243,7 @@ static LogicalResult lowerNestedVectorOp(
     if (auto packOp = dyn_cast<::tla::PackOp>(op))
         return lowerPack(packOp, b, module, valueMap, fullMasks);
     if (auto unpackOp = dyn_cast<::tla::UnpackOp>(op))
-        return lowerUnpack(unpackOp, b, module, valueMap);
+        return lowerUnpack(unpackOp, b, module, valueMap, fullMasks);
 
     if (auto addc = dyn_cast<::tla::AddCOp>(op))
         return lowerB32CarryOp(addc, b, module, valueMap, fullMasks, "tla_addc_i32", "tla_addc_u32");
