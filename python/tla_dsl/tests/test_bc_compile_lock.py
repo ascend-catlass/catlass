@@ -41,6 +41,7 @@ def fake_build(tmp_path: Path, monkeypatch):
     for op in ("arange_reg", "sub_abs", "axpy", "mul_inplace_add", "muls_cast", "vec_b64_2xvl"):
         (stubs / "Vector" / f"{op}.cpp").write_text(op)
     (stubs / "Vector" / "lowp_cast.cpp").write_text("cast")
+    (stubs / "Vector" / "pack_reg.cpp").write_text("pack_reg")
     ccec = tmp_path / "ccec"
     ccec.write_bytes(b"test compiler")
     cfg = bc_compile.BCConfig(
@@ -381,6 +382,7 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "log",
         "mul_inplace_add",
         "muls_cast",
+        "pack_reg",
         "store_bypass_dcache",
         "vec_b64_2xvl",
     }

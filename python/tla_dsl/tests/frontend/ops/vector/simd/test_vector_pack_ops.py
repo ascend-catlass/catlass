@@ -77,6 +77,30 @@ def test_pack_emits_mlir(src_kind, src_dtype, dst_dtype, part) -> None:
 
 
 @tla.kernel
+def _pack_x2_emit(src: tla.Tensor, part: tla.Constexpr[tla.RegPart]) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            params = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            tla.pack(src.load(params), part=part)
+
+
+@pytest.mark.parametrize(("dtype", "element"), [(tla.Int64, "i64"), (tla.UInt64, "ui64")])
+def test_pack_x2_emits_uint32(dtype, element) -> None:
+    src = make_fake_tensor(dtype, (64,), (1,), addrspace=tla.AddressSpace.ub, assumed_align=256)
+    mlir = _pack_x2_emit.dump_mlir(type_args=(src, tla.RegPart.LOW))
+    (line,) = [line for line in mlir.splitlines() if "tla.pack" in line]
+    assert f"!tla.vector_x2<{element}>" in line
+    assert "!tla.vector<64xui32>" in line
+
+
+@pytest.mark.parametrize("dtype", [tla.Int64, tla.UInt64])
+def test_pack_x2_rejects_high(dtype) -> None:
+    src = make_fake_tensor(dtype, (64,), (1,), addrspace=tla.AddressSpace.ub, assumed_align=256)
+    with pytest.raises(tla.TlaCoreAPIError, match="double-VL pack requires part=RegPart.LOW"):
+        _pack_x2_emit.dump_mlir(type_args=(src, tla.RegPart.HIGH))
+
+
+@tla.kernel
 def _unpack_emit(
     src_dtype: tla.Constexpr[type],
     dst_dtype: tla.Constexpr[type],

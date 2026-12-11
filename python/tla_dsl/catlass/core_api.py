@@ -11510,32 +11510,30 @@ def pack(
     """Directory: SIMD Vector Compute / Data Rearrange
 
     Description:
-        Pack a predicate value, or truncate integer vector elements to their
-        low 8, 16, or 32 bits and place them in the selected destination half.
-        The other destination half of a vector is unspecified. The
-        destination element type is derived from the source: the result is
-        always unsigned, with half the source bit width.
+        For a `MaskSSA` input, place the source mask in the selected half of a mask with twice as many lanes. For integer vectors, keep the low 8, 16, or 32 bits of each element. The result has unsigned elements with half the source bit width. A single-VL vector writes to the selected half of the destination register. A double-VL vector fills the destination register and preserves lane order.
 
         Parameters:
         - `src` (`VectorSSA | MaskSSA`): Source register value. Required.
-        - `part` (`tla.RegPart`): Destination register half: `LOW` (low) or `HIGH` (high). Required.
+        - `part` (`tla.RegPart`): `LOW` or `HIGH` selects the destination half for a mask or a single-VL vector. Use `LOW` for a double-VL vector. Required.
 
         Constraints:
-        - Must be called inside a `@tla.kernel`-decorated kernel function.
-        - Must be called inside `tla.vec.func(mode="simd")`.
+        - Must be called inside a `@tla.kernel`-decorated kernel function and `tla.vec.func(mode="simd")`.
         - Mask inputs support `mask<64> -> mask<128>` and `mask<128> -> mask<256>`.
-        - Vector pairs (destination <- source): `UInt8 <- Int16/UInt16`, `UInt16 <- Int32/UInt32`, `UInt32 <- Int64/UInt64`.
-        - Vector inputs must fill one 256-byte register (RegTraitNumOne). The result has twice as many lanes. For 64-bit sources, AscendC Pack composes zero fill and deinterleave.
-        - Vector form supports Ascend 950 (`--npu-arch 3510`) only. `LOW/HIGH` map to CANN `HighLowPart::LOWEST/HIGHEST`.
+        - Single-VL vector pairs (destination <- source): `UInt8 <- Int16/UInt16`, `UInt16 <- Int32/UInt32`, `UInt32 <- Int64/UInt64`. The input must fill a 256-byte register. The unused half of the result is zero for 64-bit inputs and unspecified for 16-bit and 32-bit inputs.
+        - A double-VL `VectorSSA[tla.Int64, 2]` or `VectorSSA[tla.UInt64, 2]` contains 64 elements. With `part=tla.RegPart.LOW`, the result contains the low 32 bits of each input as a single-VL `UInt32` vector with 64 lanes.
+        - In the double-VL example, `src64_ub` and `dst32_ub` are contiguous UB tiles with 64 elements each. The source tile holds `Int64` or `UInt64` elements and the destination tile holds `UInt32` elements.
 
         Example:
         ```python
         with tla.vec.func(mode="simd"):
             packed = tla.pack(src, part=tla.RegPart.LOW)
             narrow = tla.pack(src_reg, part=tla.RegPart.HIGH)
+            load_x2 = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            low_words = tla.pack(src64_ub.load(load_x2), part=tla.RegPart.LOW)
+            dst32_ub.store(low_words)
         ```
     """
-    _require_categories("pack", "src", src, ("vector_ssa", "mask_ssa"), 0)
+    _require_categories("pack", "src", src, ("vector_ssa", "vector_ssa_x2", "mask_ssa"), 0)
     if not isinstance(part, RegPart):
         _op_error(
             "pack",
@@ -11549,6 +11547,12 @@ def pack(
     src_value = _as_value(src)
     context = src_value.type.context
     part_attr = mlir_ir.Attribute.parse(f"#tla.reg_part<{part.value}>", context=context)
+    if _category(src) == "vector_ssa_x2":
+        if part is not RegPart.LOW:
+            _op_error("pack", "double-VL pack requires part=RegPart.LOW")
+        result = _full_vector_ssa_descriptor("u32").to_mlir_type(context)
+        return VectorSSA(_tla_ops_gen.pack(result, src_value, part_attr, loc=loc))
+
     if _category(src) == "vector_ssa":
         src_desc = _vector_ssa_type_for_mlir_value(src_value)
         dst_token = _VECTOR_PACK_DST_FOR_SRC.get(src_desc.element_type)

@@ -51,6 +51,30 @@ def _rearrange(
         tla.pipe_barrier(tla.pipes.ALL)
 
 
+@tla.kernel
+def _pack_x2(src: tla.Tensor, dst: tla.Tensor, valid: tla.Int32) -> None:
+    src_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 256)
+    dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 256)
+    ub_src = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    ub_dst = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    loaded = tla.flag("pack_x2_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    computed = tla.flag("pack_x2_computed", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(ub_src, src)
+        tla.copy(ub_dst, dst)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            params = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            packed = tla.pack(ub_src.load(params), part=tla.RegPart.LOW)
+            active, _ = tla.update_mask(valid, dtype=tla.UInt32)
+            ub_dst.store(packed, mask=active)
+        tla.set_flag(computed)
+        tla.wait_flag(computed)
+        tla.copy(dst, ub_dst)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", type=int, default=0)
@@ -96,6 +120,31 @@ def main() -> int:
             else:
                 torch.testing.assert_close(dst.cpu(), (host_src[selected] > 0).to(dst_dtype))
             print(f"PASS {name}/{part.value}")
+
+    # Distinct low and high words across all 64 lanes catch plane and lane-order errors.
+    host_src = (torch.arange(64, dtype=torch.int64) - 32) * ((1 << 34) + 536870919)
+    host_src[0], host_src[30], host_src[34], host_src[63] = 0, -1, -(1 << 63), (1 << 63) - 1
+    src = host_src.npu()
+    packed = host_src.to(torch.int32)
+    sentinel = 0x13579BDF
+    for dtype in (tla.Int64, tla.UInt64):
+        dst = torch.empty(64, dtype=torch.int32, device="npu")
+        bound_src = tla.from_dlpack(src, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        bound_dst = tla.from_dlpack(dst, layout_tag=tla.arch.RowMajor, element_type=tla.UInt32)
+        artifact = tla.compile(
+            _pack_x2, bound_src, bound_dst, tla.Int32(64), options="--npu-arch 3510"
+        )
+        for valid in (0, 1, 43, 64):
+            dst.fill_(sentinel)
+            artifact(bound_src, bound_dst, tla.Int32(valid), block_num=1)
+            torch.npu.synchronize()
+            expected = torch.full_like(packed, sentinel)
+            expected[:valid] = packed[:valid]
+            case = f"pack-x2-{dtype.__name__} valid={valid}"
+            torch.testing.assert_close(
+                dst.cpu(), expected, rtol=0, atol=0, msg=lambda msg: f"{case}\n{msg}"
+            )
+            print(f"PASS {case}")
     return 0
 
 

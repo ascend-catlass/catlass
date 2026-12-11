@@ -1166,6 +1166,14 @@ mlir::LogicalResult PackOp::verify()
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))
         return emitOpError("must be nested inside a tla.vec.func region");
 
+    if (mlir::isa<VectorSSAx2Type>(getSrc().getType())) {
+        auto dst = mlir::dyn_cast<VectorSSAType>(getResult().getType());
+        if (!dst || dst.getValidLanes() != 64 || !dst.getElementType().isUnsignedInteger(32) ||
+            getPart() != RegPart::low)
+            return emitOpError("double-VL pack requires LOW and a full UInt32 result");
+        return mlir::success();
+    }
+
     if (auto src = mlir::dyn_cast<VectorSSAType>(getSrc().getType())) {
         auto dst = mlir::dyn_cast<VectorSSAType>(getResult().getType());
         if (!dst)

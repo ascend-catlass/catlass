@@ -1,0 +1,35 @@
+// RUN: %tla_compile %s -o %t.out
+// RUN: %filecheck %s --input-file=%t.out
+
+// RUN: sed -e 's/xi64/xui64/g' -e 's/ptr<i64/ptr<ui64/g' -e 's/vector_x2<i64/vector_x2<ui64/g' %s > %t.unsigned.mlir
+// RUN: %tla_compile %t.unsigned.mlir -o %t.unsigned.out
+// RUN: %filecheck %s --input-file=%t.unsigned.out
+
+// CHECK: call @_mlir_ciface_cast_int64_t_to_int32_t
+
+!tui32 = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<ui32, ub, 4>>
+!ivec = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<i64, ub, 8>>
+
+module {
+  func.func @pack_x2(
+      %src_a: memref<64xi64, #hivm.address_space<ub>>,
+      %dst: memref<64xui32, #hivm.address_space<ub>>) {
+    %c0 = arith.constant 0 : index
+    %c1 = arith.constant 1 : index
+    %c64 = arith.constant 64 : index
+    %a = tla.tensor_desc %src_a shape [%c1, %c64, %c1, %c1] stride [%c64, %c1, %c1, %c1] origin_shape [%c1, %c64] coord [%c0, %c0] : memref<64xi64, #hivm.address_space<ub>> -> !ivec
+    %c = tla.tensor_desc %dst shape [%c1, %c64, %c1, %c1] stride [%c64, %c1, %c1, %c1] origin_shape [%c1, %c64] coord [%c0, %c0] : memref<64xui32, #hivm.address_space<ub>> -> !tui32
+    "tla.vector"() ({
+      "tla.vec.func"() ({
+        %shape = "tla.make_shape"() : () -> !tla.shape<64>
+        %coord = "tla.make_coord"() : () -> !tla.coord<0>
+        %tile_a = "tla.tile_view"(%a, %shape, %coord) : (!ivec, !tla.shape<64>, !tla.coord<0>) -> !ivec
+        %tile_c = "tla.tile_view"(%c, %shape, %coord) : (!tui32, !tla.shape<64>, !tla.coord<0>) -> !tui32
+        %ra = tla.load_x2 %tile_a : !ivec -> !tla.vector_x2<i64>
+        %p = tla.pack %ra, <low> : !tla.vector_x2<i64> -> !tla.vector<64xui32>
+        tla.store %tile_c, %p : !tui32, !tla.vector<64xui32>
+      }) {mode = "simd"} : () -> ()
+    }) : () -> ()
+    return
+  }
+}

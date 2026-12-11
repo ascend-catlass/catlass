@@ -22,7 +22,7 @@ Do not regenerate this file from a glossary.
 
 功能说明：
 
-将谓词值打包到所选目标寄存器半区。对整数向量，截取每个源元素的低 8、16 或 32 位并写入所选半区，另一半区的值未定义。结果元素为无符号整数，位宽为源元素的一半。
+输入为 `MaskSSA` 时，将源掩码写入结果掩码的所选半区，结果的 lane 数为输入的两倍。输入为整数向量时，截取每个元素的低 8、16 或 32 位，返回位宽减半的无符号整数。单 VL 向量的结果写入目标寄存器的所选半区，双 VL 向量的结果写满目标寄存器并保留元素顺序。
 
 函数原型：
 
@@ -33,16 +33,15 @@ tla.pack(src: VectorSSA | MaskSSA, *, part: RegPart) -> VectorSSA | MaskSSA
 参数说明：
 
 - `src`（`VectorSSA | MaskSSA`）：源寄存器值。必填。
-- `part`（`tla.RegPart`）：目标寄存器半区，支持 `LOW`（低半区）和 `HIGH`（高半区）。必填。
+- `part`（`tla.RegPart`）：输入为掩码或单 VL 向量时，用 `LOW` 或 `HIGH` 选择目标半区。双 VL 向量使用 `LOW`。必填。
 
 约束说明：
 
-- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- 须在 `tla.vec.func(mode="simd")` 内调用。
-- Mask 输入支持 `mask<64> -> mask<128>` 和 `mask<128> -> mask<256>`。
-- 向量类型对（目标 <- 源）包括 `UInt8 <- Int16/UInt16`、`UInt16 <- Int32/UInt32` 和 `UInt32 <- Int64/UInt64`。
-- 向量输入须填满一个 256 字节寄存器（`RegTraitNumOne`），结果的 lane 数为源的两倍。对于 64 位源，AscendC `Pack` 组合使用零填充和 `DeInterleave`。
-- Vector 形式仅支持 Ascend 950（`--npu-arch 3510`）。`LOW/HIGH` 对应 CANN 的 `HighLowPart::LOWEST/HIGHEST`。
+- 须在 `@tla.kernel` 装饰的 kernel 函数体及 `tla.vec.func(mode="simd")` 内调用。
+- 掩码输入支持 `mask<64> -> mask<128>` 和 `mask<128> -> mask<256>`。
+- 单 VL 向量类型对（目标 <- 源）包括 `UInt8 <- Int16/UInt16`、`UInt16 <- Int32/UInt32` 和 `UInt32 <- Int64/UInt64`。输入须填满一个 256 字节寄存器。输入为 64 位元素时，结果的另一半区填零。输入为 16 位或 32 位元素时，结果的另一半区未定义。
+- 双 VL 的 `VectorSSA[tla.Int64, 2]` 或 `VectorSSA[tla.UInt64, 2]` 包含 64 个元素。使用 `part=tla.RegPart.LOW` 时，结果保留每个输入元素的低 32 位，为包含 64 个元素的单 VL `UInt32` 向量。
+- 双 VL 示例中的 `src64_ub` 和 `dst32_ub` 均为包含 64 个元素的连续 UB tile。源 tile 的元素类型为 `Int64` 或 `UInt64`，目标 tile 的元素类型为 `UInt32`。
 
 调用示例：
 
@@ -50,6 +49,9 @@ tla.pack(src: VectorSSA | MaskSSA, *, part: RegPart) -> VectorSSA | MaskSSA
 with tla.vec.func(mode="simd"):
     packed = tla.pack(src, part=tla.RegPart.LOW)
     narrow = tla.pack(src_reg, part=tla.RegPart.HIGH)
+    load_x2 = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+    low_words = tla.pack(src64_ub.load(load_x2), part=tla.RegPart.LOW)
+    dst32_ub.store(low_words)
 ```
 
 ---

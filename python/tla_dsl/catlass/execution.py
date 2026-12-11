@@ -1535,7 +1535,8 @@ def _cache_key(
     if "tla.arch.get_system_cycle" in tlair_mlir:
         key_payload["system_counter_build"] = _system_counter_build_id()
     elif re.search(
-        r'"tla\.(?:abs|neg|adds?|subs?|muls?|divs?|mins?|bitwise_(?:and|or|xor|not))"'
+        r'"tla\.pack"\([^\n]*!tla\.vector_x2<'
+        r'|"tla\.(?:abs|neg|adds?|subs?|muls?|divs?|mins?|bitwise_(?:and|or|xor|not))"'
         r"\([^\n]*!tla\.vector<(?:[0-9]+|\?)xu?i64>"
         r'|"tla\.maxs?"\([^\n]*!tla\.vector<(?:[0-9]+|\?)xui64>'
         r'|"tla\.cmp"\([^\n]*!tla\.vector_x2<',

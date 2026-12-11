@@ -977,7 +977,7 @@ def Tla_PackOp : Tla_Op<"pack", [Pure]> {
     The destination element type is determined by the result type.
   }];
   let arguments = (ins
-      AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$src,
+      AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$src,
       Tla_RegPartAttr:$part);
   let results = (outs
       AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$result);

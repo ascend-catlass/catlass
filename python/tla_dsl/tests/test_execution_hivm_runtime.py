@@ -3329,6 +3329,12 @@ def test_bc_build_identity_invalidates_counter_and_b64_vector_kernels(
     assert execution._cache_key(tlair_mlir=compare_single, **kwargs) == compare_single_key
     assert execution._cache_key(tlair_mlir=load, **kwargs) == before[load]
 
+    pack_x2 = '"tla.pack"(%x) : (!tla.vector_x2<ui64>) -> !tla.vector<64xui32>'
+    pack_key = execution._cache_key(tlair_mlir=pack_x2, **kwargs)
+    (stubs / "Vector" / "pack_reg.cpp").write_text("changed double-VL pack")
+    assert execution._cache_key(tlair_mlir=pack_x2, **kwargs) != pack_key
+    assert execution._cache_key(tlair_mlir=load, **kwargs) == before[load]
+
 
 def test_cache_key_uses_ir_and_debug_print_workspace_abi_revision(
     monkeypatch, tmp_path

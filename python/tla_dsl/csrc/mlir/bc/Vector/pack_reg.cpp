@@ -91,6 +91,19 @@ REGISTER_PACK_REG_PARTS(uint16_t, int32_t)
 REGISTER_PACK_REG_PARTS(uint16_t, uint32_t)
 REGISTER_PACK_REG_PARTS(uint32_t, int64_t)
 REGISTER_PACK_REG_PARTS(uint32_t, uint64_t)
+
+// The AVE cast is unpredicated for this unsaturated truncation.
+__aiv__ __attribute__((always_inline)) vector_s32 _mlir_ciface_cast_int64_t_to_int32_t(vector_2xvl_s64* src, ave_preg)
+{
+    using namespace AscendC::Reg;
+    RegTensor<int64_t, RegTraitNumTwo> source;
+    source.reg[0] = reinterpret_cast<const VectorReg<int64_t>&>(src->val[0]);
+    source.reg[1] = reinterpret_cast<const VectorReg<int64_t>&>(src->val[1]);
+    RegTensor<uint32_t> packed;
+    Pack<uint32_t, int64_t, HighLowPart::LOWEST>(packed, source);
+    return reinterpret_cast<const vector_s32&>(packed.reg[0]);
+}
+
 REGISTER_UNPACK_REG_PARTS(int16_t, int8_t)
 REGISTER_UNPACK_REG_PARTS(uint16_t, uint8_t)
 REGISTER_UNPACK_REG_PARTS(int32_t, int16_t)

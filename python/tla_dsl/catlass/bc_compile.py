@@ -240,6 +240,7 @@ _CACHE_SOURCE_FILES = (
     "Vector/lowp_cast.cpp",
     "Vector/mul_inplace_add.cpp",
     "Vector/muls_cast.cpp",
+    "Vector/pack_reg.cpp",
     "Vector/sub_abs.cpp",
     "Vector/system_counter.cpp",
     "Vector/vec_b64_2xvl.cpp",

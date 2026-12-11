@@ -4184,13 +4184,26 @@ static LogicalResult lowerPairWise(
     return success();
 }
 
-static LogicalResult lowerPack(::tla::PackOp packOp, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap)
+static LogicalResult lowerPack(
+    ::tla::PackOp packOp, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap,
+    AutoFullPredicateCache& fullMasks)
 {
     Location loc = packOp.getLoc();
     Value src = valueMap.lookup(packOp.getSrc());
     if (!src)
         return failure();
 
+    if (isa<::tla::VectorSSAx2Type>(packOp.getSrc().getType())) {
+        auto resultType = VectorType::get({64}, b.getI32Type());
+        Value mask = fullMasks.get(loc, 64);
+        auto part = mapCastPart(b, ::RegSlot::zero);
+        // With saturation disabled, signed and unsigned inputs have identical low words.
+        valueMap[packOp.getResult()] = b.create<hivmave::VFTruncIOp>(
+                                            loc, resultType, src, mask, b.getBoolAttr(false), part,
+                                            hivmave::VCVT_PPTypeAttr(), hivm::UnsignedModeAttr())
+                                           .getResult();
+        return success();
+    }
     if (isa<::tla::VectorSSAType>(packOp.getSrc().getType())) {
         auto srcType = cast<::tla::VectorSSAType>(packOp.getSrc().getType());
         auto dstType = cast<::tla::VectorSSAType>(packOp.getResult().getType());
@@ -6212,7 +6225,7 @@ static LogicalResult lowerNestedVectorOp(
         return lowerPairWise(pairOp, b, module, valueMap, fullMasks);
 
     if (auto packOp = dyn_cast<::tla::PackOp>(op))
-        return lowerPack(packOp, b, module, valueMap);
+        return lowerPack(packOp, b, module, valueMap, fullMasks);
     if (auto unpackOp = dyn_cast<::tla::UnpackOp>(op))
         return lowerUnpack(unpackOp, b, module, valueMap);
 
