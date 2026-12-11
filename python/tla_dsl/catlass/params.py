@@ -55,6 +55,14 @@ class L0C2UBMode(enum.IntEnum):
         return self.name  # "NO_SPLIT_VEC_0"/..
 
 
+class L12UBMode(enum.IntEnum):
+    NO_SPLIT_VEC_0 = 0
+    NO_SPLIT_VEC_1 = 1
+
+    def __str__(self) -> str:
+        return self.name
+
+
 class ComputeOrder(enum.IntEnum):
     M_FIRST = 0
     N_FIRST = 1
@@ -452,31 +460,10 @@ class MaskLoadParams(LoadParams):
 
 
 @dataclass
-class CopyBlockParams(CopyParams):
-    """Hardware block geometry for L1 to UB or BiasTable copies.
+class CopyL12UBParams(CopyParams):
+    """Select the destination vector core for an L1-to-UB copy."""
 
-    `block_len`, `src_gap` and `dst_gap` are in 32-byte blocks, with
-    `block_len` measured on the source. `aiv_id` selects UB 0 or 1 in a
-    C1V2 kernel and is zero for BiasTable.
-    """
-
-    block_count: int
-    block_len: int
-    src_gap: int = 0
-    dst_gap: int = 0
-    aiv_id: int = 0
-
-    def _validate(self) -> None:
-        for name, limit in (
-            ("block_count", 4095),
-            ("block_len", 65535),
-            ("src_gap", 65535),
-            ("dst_gap", 65535),
-            ("aiv_id", 1),
-        ):
-            value = getattr(self, name)
-            if type(value) is not int or not 0 <= value <= limit:
-                raise ValueError(f"CopyBlockParams.{name} must be an integer in [0, {limit}]")
+    l12ub_mode: L12UBMode = L12UBMode.NO_SPLIT_VEC_0
 
 
 @dataclass

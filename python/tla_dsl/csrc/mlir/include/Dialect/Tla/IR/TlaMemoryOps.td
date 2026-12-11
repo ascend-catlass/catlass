@@ -24,6 +24,12 @@ def Tla_CopyL0C2DstParamsOp : Tla_Op<"CopyL0C2DstParams", [Pure, AttrSizedOperan
   let results = (outs Tla_CopyL0C2DstParamsType:$params);
 }
 
+def Tla_CopyL12UBParamsOp : Tla_Op<"CopyL12UBParams", [Pure]> {
+  let summary = "Select the destination vector core for an L1-to-UB copy.";
+  let arguments = (ins Tla_L12UBModeAttr:$l12ub_mode);
+  let results = (outs Tla_CopyL12UBParamsType:$params);
+}
+
 // Same pattern as CopyL0C2DstParams: a typed params SSA produced by a dedicated
 // op, then attached as tla.copy's single optional $params. left/right/value_bits
 // are required i64 so residual pad can be runtime SSA without putting Optional
@@ -48,7 +54,7 @@ def Tla_CopyOp : Tla_Op<"copy", []> {
   let summary = "Copy";
   let description = [{
     Copy between tensors/views in different address spaces. Cube data-path
-    copies (GM->L1, L1->L0A, L1->L0B, L0C->GM, L0C->UB, L0C->L1, L1->UB) must be nested
+    copies (GM->L1, L1->L0A, L1->L0B, L0C->GM, L0C->UB, L0C->L1, L1->UB, L1->BiasTable) must be nested
     inside a ``tla.cube`` region; vector staging copies (GM->UB, UB->GM, UB->L1)
     must be nested inside a ``tla.vector`` region.
 
@@ -61,13 +67,14 @@ def Tla_CopyOp : Tla_Op<"copy", []> {
     on the GM-side BC stub.
 
     Optional ``params`` is either ``!tla.copy_l0c2dst_params`` (L0C→dst fixpipe
-    knobs) or ``!tla.copy_pad_params`` (GM→UB DataCopyPad). The two are mutually
-    exclusive by route. Pad lowering appends
+    knobs), ``!tla.copy_l12ub_params`` (L1→UB core selection), or
+    ``!tla.copy_pad_params`` (DataCopyPad). Pad lowering appends
     ``pad_enable,left,right,value_bits`` after ``gmCachePolicy`` on normal GM→UB stubs.
 
     ``compact`` selects packed UB rows on the Ascend 950 RowMajor GM↔UB routes.
-    ``block_params`` carries block count, length, source gap, destination gap
-    and AIV ID for L1 to UB or BiasTable copies. Length and gaps use 32-byte units.
+    L1-to-UB block geometry comes from the tensor layouts. Paired VectorLayout
+    views copy a contiguous run, and paired RowMajor views copy one block per
+    row. L1-to-BiasTable also supports both of these layout pairs.
 
     A microscaling (MX) L1->L0A/L0B load is ``tla.copy_mx``, which carries the
     operand's e8m0 scale block. The frontend spells that as ``tla.copy`` with a
@@ -76,12 +83,11 @@ def Tla_CopyOp : Tla_Op<"copy", []> {
   }];
   let arguments = (ins
     Tla_TensorType:$dst, Tla_TensorType:$src,
-    Optional<AnyTypeOf<[Tla_CopyL0C2DstParamsType, Tla_CopyPadParamsType]>>:$params,
+    Optional<AnyTypeOf<[Tla_CopyL0C2DstParamsType, Tla_CopyL12UBParamsType, Tla_CopyPadParamsType]>>:$params,
     OptionalAttr<Tla_AtomicModeAttr>:$atomic_mode,
     OptionalAttr<Tla_CachePolicyAttr>:$src_cache_policy,
     OptionalAttr<Tla_CachePolicyAttr>:$dst_cache_policy,
-    UnitAttr:$compact,
-    OptionalAttr<DenseI32ArrayAttr>:$block_params);
+    UnitAttr:$compact);
   let assemblyFormat = [{
     $dst `,` $src (`,` $params^)? attr-dict `:`
     qualified(type($dst)) `,` qualified(type($src)) (`,` qualified(type($params))^)?

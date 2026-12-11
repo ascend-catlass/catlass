@@ -35,8 +35,7 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 - `dst`（`Tensor`）：目的 tile。必填。
 - `src`（`Tensor`）：源 tile。必填。
 - `params`（`CopyParams | None`）：通路参数，包括 `CopyL0C2DstParams`、
-  `CopyGmToUbParams`、`CopyUbToGmParams`、`CopyPadParams`，以及用于 L1 -> UB
-  或 L1 -> BiasTable 的 `CopyBlockParams`。默认 `None`
+  `CopyGmToUbParams`、`CopyUbToGmParams`、`CopyPadParams` 或 `CopyL12UBParams`。默认 `None`
   （精确字节拷贝 / 无 pad / fixpipe 默认行为）。各类字段见下。
     - `CopyL0C2DstParams`：L0C → GM/L1/UB 的 fixpipe 选项。支持的
       dtype/quant/relu/split 组合见下方 Cube fixpipe 通路表。字段：
@@ -76,10 +75,9 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
         - `right_padding`：最内维**右侧**填充的元素个数（类型规则同
           `left_padding`）。
         - `padding_value`：填充区写入值。默认 `0` 表示零填充。
-    - `CopyBlockParams` 指定 L1 -> UB 或 L1 -> BiasTable 线性拷贝的块数、
-      源块长度及源端和目的端的块间隔。块长和间隔均以 32 字节为单位。
-      对于 L1 -> UB，`aiv_id` 在 C1V2 混合内核中选择向量核 0 或 1。
-      省略参数时，连续拷贝到向量核 0 的 UB。
+    - `CopyL12UBParams` 用于 C1V2 混合内核中的 L1→UB。编译期参数
+      `l12ub_mode`（`L12UBMode`）取 `NO_SPLIT_VEC_0`（默认）或
+      `NO_SPLIT_VEC_1`，分别搬入向量核 0 或 1 的 UB。
 - `scale`（`Tensor | None`）：L1 上的 OCP `f8e8m0` 共享指数 tile，用于
   L1→L0A/L0B 的 MX load。以 `i8`/`u8` 存储；目的为 L0A 时 tag
   `tla.arch.zZMxScale`，为 L0B 时 tag `tla.arch.nNMxScale`。默认 `None`。
@@ -167,17 +165,24 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
   通路保持 fp4 计数，不受此约束；`tla.experimental.mx_to` 仍接受奇数尺寸
   的 tile，该 tile 只是无法经由字节描述符搬运。
 - `scale` 仅对 L1→L0A/L0B 有效；由此加载的 tile 随后须由 `tla.mmad_mx` 消费。
-- MX scale 目的（`zZMxScale` / `nNMxScale`）要求源 tile 覆盖 L1 整行，
+- 当 MX scale 目的位于 L1（`zZMxScale` / `nNMxScale`）时，源 tile 须覆盖 L1 整行，
   并按行堆叠 scale block。仅在行 pitch 为编译期常量时可检查。
 - UB→UB 按整 32 字节块计数，行向上取整。起始未 32B 对齐、或多行 pitch
   容不下取整行时拒绝。目的 tag 为 `ColumnMajor` 时为转置：tile 形状须为
   整块 16×C0，1 字节类型为 32×32。
-- GM -> L1、L1 -> UB 和 L1 -> BiasTable 的线性拷贝使用一维 `VectorLayout`。
-  L1 -> UB 和 L1 -> BiasTable 可通过 `CopyBlockParams` 搬运多个块。
-  L1 和 UB 地址须按 32 字节对齐，BiasTable 地址须按 64 字节对齐。
-- BiasTable 拷贝支持 `f32` -> `f32`、`i32` -> `i32`、`f16` -> `f32` 和
-  `bf16` -> `f32`。显式传入块参数时，`block_len` 须为偶数，`aiv_id` 须为 0。
-  连续转换时，源长度须为 64 字节的整数倍，目的 tile 至少须容纳源 tile 的全部元素。
+- L1→UB 在 Ascend 950 C1V2 内核的 `tla.cube()` 中执行。形状、步长和坐标可在运行期确定。有效地址须按 32 字节对齐。调用方须保证访问范围有效，搬运参数符合 MTE1 的取值范围。源视图为空时跳过搬运。
+    - 两端均为 `VectorLayout` 时，搬运长度取源视图的长度。源总字节数须为 32 的倍数，目的视图须容纳源的全部元素。
+    - 两端均为 `RowMajor` 时，有效形状 `origin_shape` 须相同，列步长为 1。一条 DMA 指令搬运全部行。若任一端存在行间隔，每行对应一块。源行宽和两端行步长以字节计均须为 32 的倍数，两端行步长均须覆盖行宽。
+    - 分形和 MX scale 通路的两端须有相同的二维有效形状，块步长按 32 字节对齐。分形视图的列坐标按 C0 对齐，MX scale 坐标按 16×2（`zZMxScale`）或 2×16（`nNMxScale`）对齐。分配空间和步长须覆盖完整的 C0 或 scale 分组，含尾部填充。
+- GM→L1 的线性搬运使用一维 `VectorLayout`。
+- L1→BiasTable 用 `VectorLayout` 连续搬运，用 `RowMajor` 按行搬运。
+  `RowMajor` 的源和目的视图须有相同的 `origin_shape`，列步长为 1，行步长
+  至少等于列数。形状、行步长和坐标可在运行期确定。L1 和 BiasTable 的有效地址
+  分别按 32 和 64 字节对齐，目的须容纳源的全部元素。支持 `f32`→`f32`、
+  `i32`→`i32`、`f16`→`f32` 和 `bf16`→`f32`。调用方须保证访问范围和搬运参数有效。
+    - 连续的 `RowMajor` 搬运和 `VectorLayout` 类型转换要求源总字节数为 64 的倍数。
+    - 搬运多行 `RowMajor` 且任一行步长大于列数时，源每行字节数须为 64 的倍数。
+      `stride[0] - origin_shape[1]` 按各自 dtype 换算为字节后，L1 块间隔须为 32 字节的倍数，BiasTable 块间隔须为 64 字节的倍数，使每个目的行的起始地址按 64 字节对齐。
 - PER_CHANNEL 反量化参数（`CopyL0C2DstParams.quant_tensor`）为位于 `L1`
   地址空间的 rank-1 `VectorLayout` tile，元素类型 `u64`、单位 stride。
   每个元素携带一个输出通道内全部元素共享的反量化参数，因此长度须与目的
@@ -197,7 +202,7 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
   校验（调用方约定）。**GM** 上的 1-byte 目的不受此限。
 - **预打包 `GM` tile：** 已按分形顺序存放的缓冲区可用 `zN` 或转置排布的
   `nZ` tag 描述，并拷贝到相同布局的 L1 tile，不再重排数据。GM 源 tag 仅使用
-  对齐的 `zN` / `nZ`；M 轴紧凑存储的 `zNUnAlign` 用于 UB→L1，GM 端的
+  对齐的 `zN` / `nZ`；UB↔L1 中 UB 端的 `zNUnAlign` 沿 M 轴紧凑存储，GM 端的
   `zNUnAlign` 则表示供 `tla.experimental.img2col` 使用的 NC1HWC0 特征图。
   两端容量均须覆盖 Padding：`zN` 为 `ceil(M/16) * 16` 行，`nZ` 为
   `ceil(M/C0) * C0` 行、`ceil(N/16) * 16` 列；搬运以完整分形为单位，
@@ -223,8 +228,15 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 |`gm`|`RowMajorMxScaleB`|`l1`|`nNMxScale`|`f8e8m0`|
 |`gm`|`ColMajorMxScaleB`|`l1`|`nNMxScale`|`f8e8m0`|
 |`gm`|`VectorLayout`|`l1`|`VectorLayout`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`i64`,`u8`,`u16`,`u32`,`u64`,`f64`,`f8e4m3fn`,`f8e5m2`,`hif8`|
-|`l1`|`VectorLayout`|`ub`|`VectorLayout`|`i1`,`i8`,`u8`,`hif8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`i16`,`u16`,`f16`,`f32`,`bf16`|
+|`l1`|`zN`|`ub`|`RowMajor`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
+|`l1`|`zN`|`ub`|`zN`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
+|`l1`|`zN`|`ub`|`zNUnAlign`|`f32`,`f16`,`bf16`,`i8`,`f8e4m3fn`,`f8e5m2`,`hif8`|
+|`l1`|`zZMxScale`|`ub`|`zZMxScale`|`f8e8m0`|
+|`l1`|`nNMxScale`|`ub`|`nNMxScale`|`f8e8m0`|
+|`l1`|`RowMajor`|`ub`|`RowMajor`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`,`f8e8m0`|
+|`l1`|`VectorLayout`|`ub`|`VectorLayout`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`,`f8e8m0`|
 |`l1`|`VectorLayout`|`biasbuf`|`VectorLayout`|`f32`,`i32`,`f16`,`bf16`|
+|`l1`|`RowMajor`|`biasbuf`|`RowMajor`|`f32`,`i32`,`f16`,`bf16`|
 |`l1`|`zN`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
 |`l1`|`nZ`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
 |`l1`|`VectorLayout`|`l0a`|`VectorLayout`|`f32`,`f16`,`bf16`,`i8`,`f8e4m3fn`,`f8e5m2`,`hif8`|
@@ -310,9 +322,9 @@ Vector 拷贝通路
 |`ub`|`RowMajor`|`ub`|`ColumnMajor`|`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`i1`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`hif8`,`i4x2`|
 |`ub`|`RowMajor`|`l1`|`zN`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
 |`ub`|`zN`|`l1`|`zN`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
+|`ub`|`zNUnAlign`|`l1`|`zN`|`f32`,`f16`,`bf16`,`i8`,`f8e4m3fn`,`f8e5m2`,`hif8`|
 |`ub`|`zZMxScale`|`l1`|`zZMxScale`|`f8e8m0`|
 |`ub`|`nNMxScale`|`l1`|`nNMxScale`|`f8e8m0`|
-|`ub`|`zNUnAlign`|`l1`|`zN`|`f32`,`f16`,`bf16`,`i8`,`f8e4m3fn`,`f8e5m2`,`hif8`|
 
 CopyPad 通路：`tla.copy(dst, src, params=CopyPadParams(...))`。
 开启 AscendC DataCopyPad（`isPad=true`），覆盖 Vector 的 GM→UB 与 Cube 的

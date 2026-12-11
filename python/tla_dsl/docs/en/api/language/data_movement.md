@@ -35,7 +35,7 @@ Parameters:
 - `src` (`Tensor`): Source tile. Required.
 - `params` (`CopyParams | None`): Path-specific params:
   `CopyL0C2DstParams`, `CopyGmToUbParams`, `CopyUbToGmParams`,
-  `CopyPadParams`, or `CopyBlockParams` for L1 -> UB or L1 -> BiasTable.
+  `CopyPadParams` or `CopyL12UBParams`.
   Default `None` (exact-byte copy / no pad /
   default fixpipe). Field details for each class follow.
     - `CopyL0C2DstParams`: L0C → GM/L1/UB fixpipe options. Supported
@@ -88,11 +88,9 @@ Parameters:
           axis (same type rules as `left_padding`).
         - `padding_value`: fill for padded elements. Default `0` means
           zero-fill.
-    - `CopyBlockParams` sets the block count, source block length, and source
-      and destination gaps for flat L1 -> UB or L1 -> BiasTable copies.
-      Length and gaps use 32-byte units. For L1 -> UB, `aiv_id` selects
-      vector core 0 or 1 in a C1V2 mixed kernel. Omitting the params
-      copies a contiguous run to vector core 0's UB.
+    - `CopyL12UBParams`: L1→UB in a C1V2 mixed kernel. The compile-time
+      `l12ub_mode` (`L12UBMode`) selects vector core 0 with
+      `NO_SPLIT_VEC_0` (default) or core 1 with `NO_SPLIT_VEC_1`.
 - `scale` (`Tensor | None`): L1 OCP `f8e8m0` shared-exponent tile for
   L1→L0A/L0B MX load. Stored as `i8`/`u8`; destination tag is
   `tla.arch.zZMxScale` (L0A) or `tla.arch.nNMxScale` (L0B).
@@ -202,22 +200,50 @@ Constraints:
   simply cannot be staged through a byte descriptor.
 - `scale` is only valid on L1→L0A/L0B; the loaded tile must then be
   consumed by `tla.mmad_mx`.
-- For MX scale destinations (`zZMxScale` / `nNMxScale`), the source
+- For MX scale destinations in L1 (`zZMxScale` / `nNMxScale`), the source
   tile must span full L1 rows; stack scale blocks along rows.
   Checked only when row pitch is statically known.
 - UB→UB counts in whole 32-byte blocks; rows round up. Rejected if the
   origin is not 32B-aligned, or multi-row pitch cannot hold the rounded
   row. Destination tagged `ColumnMajor` is a transpose: tile shape must
   be whole 16×C0 blocks, or 32×32 for 1-byte types.
-- Flat GM -> L1, L1 -> UB, and L1 -> BiasTable copies use rank-1
-  `VectorLayout`. L1 -> UB and L1 -> BiasTable accept `CopyBlockParams`
-  for multi-block transfers. L1 and UB addresses must be aligned
-  to 32 bytes, and BiasTable addresses to 64 bytes.
-- BiasTable copies support `f32` -> `f32`, `i32` -> `i32`,
-  `f16` -> `f32`, and `bf16` -> `f32`. With explicit block parameters,
-  `block_len` must be even and `aiv_id` must be 0. For a contiguous
-  conversion, the source extent must be a multiple of 64 bytes, and
-  the destination must hold at least as many elements as the source.
+- L1→UB runs in `tla.cube()` in an Ascend 950 C1V2 kernel. Shape,
+  strides, and coordinates can be runtime values. Effective
+  addresses must be 32-byte aligned. The caller keeps accesses in
+  bounds and block parameters within MTE1 limits. An empty source
+  skips the copy.
+    - Paired `VectorLayout` views copy the source length. The
+      source byte count must be a multiple of 32 and the destination
+      must hold all source elements.
+    - Paired `RowMajor` views must have identical `origin_shape`
+      and unit column stride. One DMA instruction copies all rows,
+      with one block per row if either layout has gaps. The row
+      width and both row strides, in bytes, must be multiples of 32.
+      Both row strides must cover the width.
+    - Fractal and MX scale routes require identical 2-D
+      `origin_shape` and 32-byte-aligned block strides. Align the
+      fractal view's column coordinate to C0 and MX scale coordinates to
+      16×2 (`zZMxScale`) or 2×16 (`nNMxScale`). Allocate enough
+      space and stride for complete C0 or scale groups, including
+      padding.
+- Flat GM→L1 copies use rank-1 `VectorLayout`.
+- L1→BiasTable uses paired `VectorLayout` views for a contiguous copy
+  or paired `RowMajor` views for a row-wise copy. `RowMajor` views must
+  have the same `origin_shape`, unit column stride, and a row stride at
+  least as large as the column count. Shape, row strides, and
+  coordinates can be runtime values. Align L1 and BiasTable addresses
+  to 32 and 64 bytes, respectively. The destination must hold all
+  source elements. Supported pairs are `f32`→`f32`, `i32`→`i32`,
+  `f16`→`f32`, and `bf16`→`f32`. The caller ensures valid access
+  ranges and encodable block parameters.
+    - For contiguous `RowMajor` copies and `VectorLayout` type
+      conversions, the source byte count must be a multiple of 64.
+    - For multiple `RowMajor` rows with either row stride greater
+      than the column count, the source row width in bytes must be
+      a multiple of 64. Convert `stride[0] - origin_shape[1]` to
+      bytes using each view's dtype. The L1 gap must be a multiple
+      of 32 bytes and the BiasTable gap must be a multiple of 64 bytes
+      so each destination row starts at a 64-byte-aligned address.
 - PER_CHANNEL dequant parameters (`CopyL0C2DstParams.quant_tensor`)
   are a rank-1 `VectorLayout` tile in the `L1` address space, element
   type `u64`, unit stride. One element carries the dequant parameter
@@ -243,8 +269,8 @@ Constraints:
 - **Prepacked `GM` tiles:** a buffer already packed in fractal order is
   tagged `zN` (or `nZ` for the transposed packing) and copied to the
   matching `L1` tile with no re-layout. Only the aligned `zN` / `nZ` are
-  `GM` source tags — the tight M-axis is `zNUnAlign` on the `UB`→`L1`
-  route, and the `GM` `zNUnAlign` route is the NC1HWC0 feature map that
+  `GM` source tags — the tight M-axis uses `zNUnAlign` on the `UB` side of
+  `UB`↔`L1` copies, and the `GM` `zNUnAlign` route is the NC1HWC0 feature map that
   feeds `tla.experimental.img2col`. Size both ends for the padded tile:
   `ceil(M/16) * 16` rows for `zN`, and `ceil(M/C0) * C0` rows by
   `ceil(N/16) * 16` columns for `nZ`, since the block move walks whole
@@ -271,8 +297,15 @@ Supported cube copy routes without scale, `tla.copy(dst, src, scale=None)`
 |`gm`|`RowMajorMxScaleB`|`l1`|`nNMxScale`|`f8e8m0`|
 |`gm`|`ColMajorMxScaleB`|`l1`|`nNMxScale`|`f8e8m0`|
 |`gm`|`VectorLayout`|`l1`|`VectorLayout`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`i64`,`u8`,`u16`,`u32`,`u64`,`f64`,`f8e4m3fn`,`f8e5m2`,`hif8`|
-|`l1`|`VectorLayout`|`ub`|`VectorLayout`|`i1`,`i8`,`u8`,`hif8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`i16`,`u16`,`f16`,`f32`,`bf16`|
+|`l1`|`zN`|`ub`|`RowMajor`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
+|`l1`|`zN`|`ub`|`zN`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
+|`l1`|`zN`|`ub`|`zNUnAlign`|`f32`,`f16`,`bf16`,`i8`,`f8e4m3fn`,`f8e5m2`,`hif8`|
+|`l1`|`zZMxScale`|`ub`|`zZMxScale`|`f8e8m0`|
+|`l1`|`nNMxScale`|`ub`|`nNMxScale`|`f8e8m0`|
+|`l1`|`RowMajor`|`ub`|`RowMajor`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`,`f8e8m0`|
+|`l1`|`VectorLayout`|`ub`|`VectorLayout`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`,`f8e8m0`|
 |`l1`|`VectorLayout`|`biasbuf`|`VectorLayout`|`f32`,`i32`,`f16`,`bf16`|
+|`l1`|`RowMajor`|`biasbuf`|`RowMajor`|`f32`,`i32`,`f16`,`bf16`|
 |`l1`|`zN`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
 |`l1`|`nZ`|`l0a`|`zN`|`f32`,`f16`,`bf16`,`i8`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
 |`l1`|`VectorLayout`|`l0a`|`VectorLayout`|`f32`,`f16`,`bf16`,`i8`,`f8e4m3fn`,`f8e5m2`,`hif8`|
@@ -350,9 +383,9 @@ Supported vector copy routes
 |`ub`|`RowMajor`|`ub`|`ColumnMajor`|`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`i1`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`hif8`,`i4x2`|
 |`ub`|`RowMajor`|`l1`|`zN`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
 |`ub`|`zN`|`l1`|`zN`|`f32`,`f16`,`bf16`,`i8`,`i1`,`i16`,`i32`,`u8`,`u16`,`u32`,`f8e4m3fn`,`f8e5m2`,`hif8`,`f4e2m1`,`f4e1m2`|
+|`ub`|`zNUnAlign`|`l1`|`zN`|`f32`,`f16`,`bf16`,`i8`,`f8e4m3fn`,`f8e5m2`,`hif8`|
 |`ub`|`zZMxScale`|`l1`|`zZMxScale`|`f8e8m0`|
 |`ub`|`nNMxScale`|`l1`|`nNMxScale`|`f8e8m0`|
-|`ub`|`zNUnAlign`|`l1`|`zN`|`f32`,`f16`,`bf16`,`i8`,`f8e4m3fn`,`f8e5m2`,`hif8`|
 
 
 Supported CopyPad routes, `tla.copy(dst, src, params=CopyPadParams(...))`.

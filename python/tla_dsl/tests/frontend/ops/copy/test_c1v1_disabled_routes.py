@@ -79,11 +79,6 @@ def test_c1v2_still_accepts_l0c_to_ub() -> None:
     assert "tla.copy" in mlir
 
 
-def test_c1v2_rejects_non_vector_layout_l1_to_ub() -> None:
-    with pytest.raises(
-        TlaCoreAPIError, match="copy: unsupported copy route"
-    ) as excinfo:
-        c1v2_copy_kernel.dump_mlir(type_args=(_ub(), _l1()))
-    message = str(excinfo.value)
-    assert "unsupported copy route l1,zN -> ub,RowMajor" in message
-    assert "core_ratio=tla.arch.C1V1" not in message
+def test_c1v2_accepts_zn_to_row_major_l1_to_ub() -> None:
+    mlir = c1v2_copy_kernel.dump_mlir(type_args=(_ub(), _l1()))
+    assert "tla.copy" in mlir

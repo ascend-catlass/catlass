@@ -344,7 +344,7 @@ CATLASS_DEVICE auto makeGMTensor(
     }
 }
 
-template <LayoutTag Tag, typename T>
+template <LayoutTag Tag, typename T, bool AlignedZN = false>
 CATLASS_DEVICE auto makeUBTensor(memref_t<__ubuf__ T, 1>* memref, const TensorDesc& desc)
 {
     AscendC::LocalTensor<T> tensor(AscendC::TPosition::VECCALC, localAddr(memref), elementCount(memref));
@@ -357,6 +357,8 @@ CATLASS_DEVICE auto makeUBTensor(memref_t<__ubuf__ T, 1>* memref, const TensorDe
     } else if constexpr (Tag == LayoutTag::ColumnMajor) {
         return tla::MakeTensor(
             tensor, makeColumnMajorTlaLayout(desc), makeTlaTileCoord(desc), Catlass::Arch::PositionUB{});
+    } else if constexpr (Tag == LayoutTag::zN && AlignedZN) {
+        return tla::MakeTensor(tensor, makezNTlaLayout<T>(desc), makeTlaTileCoord(desc), Catlass::Arch::PositionUB{});
     } else if constexpr (Tag == LayoutTag::zN || Tag == LayoutTag::zNUnAlign) {
         return tla::MakeTensor(
             tensor, makezNUnAlignTlaLayout<T>(desc), makeTlaTileCoord(desc), Catlass::Arch::PositionUB{});
@@ -384,6 +386,9 @@ CATLASS_DEVICE auto makeL1Tensor(memref_t<__cbuf__ T, 1>* memref, const TensorDe
         return tla::MakeTensor(tensor, makezNTlaLayout<T>(desc), makeTlaTileCoord(desc), Catlass::Arch::PositionL1{});
     } else if constexpr (Tag == LayoutTag::nZ) {
         return tla::MakeTensor(tensor, makenZTlaLayout<T>(desc), makeTlaTileCoord(desc), Catlass::Arch::PositionL1{});
+    } else if constexpr (Tag == LayoutTag::RowMajor) {
+        return tla::MakeTensor(
+            tensor, makeRowMajorTlaLayout<T>(desc), makeTlaTileCoord(desc), Catlass::Arch::PositionL1{});
     } else if constexpr (Tag == LayoutTag::VectorLayout) {
         // A row-major L1 tile is one contiguous run of elements, so it is built
         // rank-1: the VectorLayout TileCopyTla specializations match on that
@@ -409,8 +414,8 @@ CATLASS_DEVICE auto makeL1Tensor(memref_t<__cbuf__ T, 1>* memref, const TensorDe
     } else {
         static_assert(
             Tag == LayoutTag::zN || Tag == LayoutTag::nZ || Tag == LayoutTag::VectorLayout ||
-                Tag == LayoutTag::zNUnAlign,
-            "L1 tensor supports zN/nZ/VectorLayout/zNUnAlign and zZMxScale/nNMxScale for float8_e8m0_t only");
+                Tag == LayoutTag::zNUnAlign || Tag == LayoutTag::RowMajor,
+            "L1 tensor supports zN/nZ/VectorLayout/RowMajor/zNUnAlign and zZMxScale/nNMxScale for float8_e8m0_t only");
     }
 }
 
@@ -441,10 +446,15 @@ CATLASS_DEVICE auto makeL0BTensor(memref_t<__cb__ T, 1>* memref, const TensorDes
 template <LayoutTag Tag, typename T>
 CATLASS_DEVICE auto makeBiasTensor(memref_t<__biasbuf__ T, 1>* memref, const TensorDesc& desc)
 {
-    static_assert(Tag == LayoutTag::VectorLayout, "Bias tensor supports VectorLayout only");
     AscendC::LocalTensor<T> tensor(AscendC::TPosition::C2, localAddr(memref), elementCount(memref));
-    return tla::MakeTensor(
-        tensor, makeVectorTlaLayout(desc), tla::MakeCoord(makeVectorTlaCoord(desc)), Catlass::Arch::PositionBias{});
+    if constexpr (Tag == LayoutTag::RowMajor) {
+        return tla::MakeTensor(
+            tensor, makeRowMajorTlaLayout<T>(desc), makeTlaTileCoord(desc), Catlass::Arch::PositionBias{});
+    } else {
+        static_assert(Tag == LayoutTag::VectorLayout, "Bias tensor supports VectorLayout or RowMajor");
+        return tla::MakeTensor(
+            tensor, makeVectorTlaLayout(desc), tla::MakeCoord(makeVectorTlaCoord(desc)), Catlass::Arch::PositionBias{});
+    }
 }
 
 template <LayoutTag Tag, typename T>

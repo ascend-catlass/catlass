@@ -677,8 +677,8 @@ struct LowerTlaCopyPattern : public OpRewritePattern<::tla::CopyOp> {
         ::tla::CopyOp op, StringRef dstAddrspace, const TensorDescriptor& srcDesc, const TensorDescriptor& dstDesc,
         L0C2DstInfo& info, std::string& extraDesc) const
     {
-        auto params = op->getOperand(2);
-        auto l0c2DstParamsOp = dyn_cast<::tla::CopyL0C2DstParamsOp>(params.getDefiningOp());
+        Value params = op.getParams();
+        auto l0c2DstParamsOp = dyn_cast_or_null<::tla::CopyL0C2DstParamsOp>(params ? params.getDefiningOp() : nullptr);
         if (!l0c2DstParamsOp) {
             op.emitError() << "expected tla.CopyL0C2DstParams as third operand";
             return failure();
@@ -739,15 +739,8 @@ struct LowerTlaCopyPattern : public OpRewritePattern<::tla::CopyOp> {
 
     LogicalResult matchAndRewrite(::tla::CopyOp op, PatternRewriter& rewriter) const override
     {
-        if ((op->getNumOperands() != 2 && op->getNumOperands() != 3) || op->getNumResults() != 0) {
-            op.emitError() << "expected tla.copy to have 2 or 3 operands and 0 results";
-            return failure();
-        }
-
-        Value dstTile = op->getOperand(0);
-        Value srcTile = op->getOperand(1);
-        auto dstIt = tensorDescriptorByValue.find(dstTile);
-        auto srcIt = tensorDescriptorByValue.find(srcTile);
+        auto dstIt = tensorDescriptorByValue.find(op.getDst());
+        auto srcIt = tensorDescriptorByValue.find(op.getSrc());
         if (dstIt == tensorDescriptorByValue.end()) {
             op.emitError() << "missing descriptor for tla.copy dst tile; expected a tla.tensor_desc "
                               "operand materialized by tla-lower-tensor-desc";
@@ -769,48 +762,23 @@ struct LowerTlaCopyPattern : public OpRewritePattern<::tla::CopyOp> {
         }
         StringRef srcAddrspace = srcDesc.addrspace;
         StringRef dstAddrspace = dstDesc.addrspace;
-        if (srcAddrspace == "l1" && dstAddrspace == "ub") {
+        const bool l1ToUB = srcAddrspace == "l1" && dstAddrspace == "ub";
+        if (l1ToUB) {
             auto funcOp = op->getParentOfType<func::FuncOp>();
             auto ratio = funcOp->getAttrOfType<DenseI64ArrayAttr>("tla.core_ratio");
             if (!ratio || ratio.size() != 2 || ratio[0] != 1 || ratio[1] != 2)
                 return op.emitError("L1 to UB copy requires a C1V2 mixed kernel");
         }
-        std::string src2Dst = std::string(srcDesc.addrspace) + "2" + std::string(dstAddrspace);
-        if (srcAddrspace == "l0c") {
-            if (op->getNumOperands() != 3) {
-                op.emitError() << "expected tla.copy " << src2Dst << " has 3 operands";
-                return failure();
+        const bool rowBiasCopy =
+            srcAddrspace == "l1" && dstAddrspace == "biasbuf" && srcDesc.layoutTag == LayoutTag::RowMajor;
+        if (l1ToUB || rowBiasCopy) {
+            auto srcTy = cast<TlaTensorType>(op.getSrc().getType());
+            if (llvm::is_contained(srcTy.getLayout().getOrigin().getTree(), 0)) {
+                toErase.push_back(op.getOperation());
+                return success();
             }
-        } else if (op->getNumOperands() == 3) {
-            // GM→L1 VectorLayout may carry CopyPadParams; other cube routes stay 2-op.
-            Value params = op.getParams();
-            const bool gmToL1Pad = srcAddrspace == "gm" && dstAddrspace == "l1" && params &&
-                                   mlir::isa<::tla::CopyPadParamsType>(params.getType());
-            if (!gmToL1Pad) {
-                op.emitError() << "expected tla.copy " << src2Dst << " has 2 operands";
-                return failure();
-            }
-            if (srcDesc.layoutTag != LayoutTag::VectorLayout || dstDesc.layoutTag != LayoutTag::VectorLayout) {
-                op.emitError() << "GM→L1 CopyPadParams require VectorLayout→VectorLayout";
-                return failure();
-            }
-        } else if (op->getNumOperands() != 2) {
-            op.emitError() << "expected tla.copy " << src2Dst << " has 2 operands";
-            return failure();
         }
-        auto buildRuntimeMemref = [&](const TensorDescriptor& desc) -> FailureOr<Value> {
-            FailureOr<Value> baseMemref = ::tla::getOrMaterializeDescriptorBaseMemref(
-                rewriter, op.getLoc(), desc, op.getOperation(), loweredMemrefByValue);
-            if (failed(baseMemref))
-                return failure();
-            auto baseType = dyn_cast<MemRefType>((*baseMemref).getType());
-            if (!baseType)
-                return failure();
-            MemRefType runtimeType = ::tla::getDynamicStridedMemrefType(baseType);
-            return ::tla::castMemrefToType(rewriter, op.getLoc(), *baseMemref, runtimeType);
-        };
-
-        std::string extraDesc = "";
+        std::string extraDesc;
         L0C2DstInfo l0c2DstInfo;
         if (srcAddrspace == "l0c") {
             if (failed(parseL0C2DstParams(op, dstAddrspace, srcDesc, dstDesc, l0c2DstInfo, extraDesc)))
@@ -831,6 +799,17 @@ struct LowerTlaCopyPattern : public OpRewritePattern<::tla::CopyOp> {
             calleeName += "_batch";
         }
         if (!calleeName.empty()) {
+            auto buildRuntimeMemref = [&](const TensorDescriptor& desc) -> FailureOr<Value> {
+                auto baseMemref = ::tla::getOrMaterializeDescriptorBaseMemref(
+                    rewriter, op.getLoc(), desc, op.getOperation(), loweredMemrefByValue);
+                if (failed(baseMemref))
+                    return failure();
+                auto baseType = dyn_cast<MemRefType>((*baseMemref).getType());
+                if (!baseType)
+                    return failure();
+                return ::tla::castMemrefToType(
+                    rewriter, op.getLoc(), *baseMemref, ::tla::getDynamicStridedMemrefType(baseType));
+            };
             FailureOr<Value> dstRuntimeMemref = buildRuntimeMemref(dstDesc);
             FailureOr<Value> srcRuntimeMemref = buildRuntimeMemref(srcDesc);
             if (failed(dstRuntimeMemref) || failed(srcRuntimeMemref))
@@ -885,14 +864,12 @@ struct LowerTlaCopyPattern : public OpRewritePattern<::tla::CopyOp> {
                     }
                 }
             }
-            if (srcAddrspace == "l1" && (dstAddrspace == "ub" || dstAddrspace == "biasbuf")) {
-                const int32_t defaultParams[] = {1, -1, 0, 0, 0};
-                auto attr = op.getBlockParamsAttr();
-                auto params = attr ? attr.asArrayRef() : ArrayRef<int32_t>(defaultParams);
-                for (int32_t value : params) {
-                    operandTypes.push_back(rewriter.getI32Type());
-                    operands.push_back(rewriter.create<arith::ConstantIntOp>(op.getLoc(), value, 32));
-                }
+            if (l1ToUB) {
+                auto mode = L12UBMode::NO_SPLIT_VEC_0;
+                if (Value params = op.getParams())
+                    mode = params.getDefiningOp<CopyL12UBParamsOp>().getL12ubMode().getL12ubMode();
+                operandTypes.push_back(rewriter.getI8Type());
+                operands.push_back(rewriter.create<arith::ConstantIntOp>(op.getLoc(), static_cast<int64_t>(mode), 8));
             }
             // Trailing gmCachePolicy for GM-endpoint stubs (after unitFlag/quant).
             ::tla::appendGmCachePolicyOperand(

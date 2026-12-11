@@ -29,6 +29,7 @@
 #include "mlir/IR/IRMapping.h"
 #include "mlir/IR/Matchers.h"
 #include "mlir/IR/OpImplementation.h"
+#include "mlir/IR/TypeUtilities.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/STLExtras.h"
@@ -2730,7 +2731,7 @@ static mlir::LogicalResult verifyDataBlockUpdateStride(mlir::Operation* op, mlir
     return mlir::success();
 }
 
-static constexpr int64_t kDualUpdateAlignment = 32;
+static constexpr int64_t kDataBlockBytes = 32;
 
 static mlir::Value foldIntegerExpression(mlir::Value value, mlir::OpBuilder& scratch, mlir::IRMapping& constants)
 {
@@ -2779,25 +2780,29 @@ static std::optional<int64_t> getStaticInteger(mlir::Value value)
 
 static std::optional<int64_t> getDualUpdateTensorResidue(mlir::Value tensor, mlir::Value relativeTo = {});
 
-static std::optional<int64_t> getDualUpdatePointerResidue(mlir::Value pointer, mlir::Value relativeTo)
+static std::optional<int64_t> getPointerBlockResidue(mlir::Value pointer, mlir::Value relativeTo = {})
 {
     auto pointerType = mlir::dyn_cast<PtrType>(pointer.getType());
     if (!pointerType)
         return std::nullopt;
     if (auto add = pointer.getDefiningOp<PtrAddOp>()) {
-        auto base = getDualUpdatePointerResidue(add.getPtr(), relativeTo);
+        auto base = getPointerBlockResidue(add.getPtr(), relativeTo);
         auto offset = getStaticInteger(add.getOffset());
-        auto elemBytes = elementStorageBytes(pointerType.getPointee());
-        if (base && offset && elemBytes > 0)
-            return (*base + (*offset % kDualUpdateAlignment) * elemBytes) % kDualUpdateAlignment;
-        return std::nullopt;
+        auto elem = pointerType.getPointee();
+        int64_t elemBits = isPackedFp4Type(elem) ? 4 : elementStorageBits(elem);
+        if (!base || !offset || elemBits <= 0)
+            return std::nullopt;
+        int64_t offsetBits = (*offset % (8 * kDataBlockBytes)) * elemBits;
+        if (offsetBits % 8 != 0)
+            return std::nullopt;
+        return (*base + offsetBits / 8) % kDataBlockBytes;
     }
     if (auto recast = pointer.getDefiningOp<RecastPtrOp>())
-        return getDualUpdatePointerResidue(recast.getSrc(), relativeTo);
+        return getPointerBlockResidue(recast.getSrc(), relativeTo);
     if (auto tensorPtr = pointer.getDefiningOp<TensorPtrOp>()) {
         auto backing = resolveTensorBacking(tensorPtr.getSrc());
         if (succeeded(backing))
-            return getDualUpdatePointerResidue(*backing, relativeTo);
+            return getPointerBlockResidue(*backing, relativeTo);
         return std::nullopt;
     }
     if (relativeTo) {
@@ -2815,18 +2820,18 @@ static std::optional<int64_t> getDualUpdatePointerResidue(mlir::Value pointer, m
         auto advance = getStaticInteger(stride);
         auto elemBytes = elementStorageBytes(pointerType.getPointee());
         if (base && advance && elemBytes > 0)
-            return (*base + (*advance % kDualUpdateAlignment) * elemBytes) % kDualUpdateAlignment;
+            return (*base + (*advance % kDataBlockBytes) * elemBytes) % kDataBlockBytes;
         return std::nullopt;
     }
     if (auto fromInt = pointer.getDefiningOp<IntToPtrOp>()) {
         auto address = getStaticInteger(fromInt.getOperand());
         if (address)
-            return *address % kDualUpdateAlignment;
+            return *address % kDataBlockBytes;
         return std::nullopt;
     }
     // UPDATE results carry the same pointer type even if the advance changes
     // alignment. An arbitrary block argument can carry such a result too.
-    if (pointer.getDefiningOp<AllocPtrOp>() && pointerType.getAlignment() % kDualUpdateAlignment == 0)
+    if (pointer.getDefiningOp<AllocPtrOp>() && pointerType.getAlignment() % kDataBlockBytes == 0)
         return 0;
     return std::nullopt;
 }
@@ -2872,7 +2877,7 @@ static std::optional<int64_t> getDualUpdateTensorResidue(mlir::Value tensor, mli
             failed(getTlaIndexTreeLeaves(type.getLayout().getStride().getTree(), stride)))
             return std::nullopt;
     }
-    auto base = getDualUpdatePointerResidue(pointer, relativeTo);
+    auto base = getPointerBlockResidue(pointer, relativeTo);
     if (!base || coord.size() != stride.size())
         return std::nullopt;
     int64_t elemOffset = 0;
@@ -2881,10 +2886,10 @@ static std::optional<int64_t> getDualUpdateTensorResidue(mlir::Value tensor, mli
             continue;
         if (mlir::ShapedType::isDynamic(c) || mlir::ShapedType::isDynamic(s))
             return std::nullopt;
-        elemOffset += (c % kDualUpdateAlignment) * (s % kDualUpdateAlignment);
+        elemOffset += (c % kDataBlockBytes) * (s % kDataBlockBytes);
     }
     auto elemBytes = elementStorageBytes(type.getPtr().getPointee());
-    return (*base + elemOffset * elemBytes) % kDualUpdateAlignment;
+    return (*base + elemOffset * elemBytes) % kDataBlockBytes;
 }
 
 static mlir::LogicalResult verifyDualUpdate(
@@ -2899,7 +2904,7 @@ static mlir::LogicalResult verifyDualUpdate(
         return op->emitOpError("dual UPDATE requires two identical full VL vectors");
     if (auto address = getDualUpdateTensorResidue(window); address && *address != 0)
         return op->emitOpError("dual UPDATE effective UB address must be 32-byte aligned");
-    if (auto advance = getStaticInteger(stride); advance && *advance % (kDualUpdateAlignment / elemBytes) != 0)
+    if (auto advance = getStaticInteger(stride); advance && *advance % (kDataBlockBytes / elemBytes) != 0)
         return op->emitOpError("dual UPDATE post_update_stride in bytes must be 32-byte aligned");
     return mlir::success();
 }
@@ -3466,6 +3471,206 @@ mlir::LogicalResult DataSyncBarrierOp::verify()
     return mlir::success();
 }
 
+static mlir::LogicalResult verifyL12UBCopy(CopyOp op, TlaTensorType src, TlaTensorType dst)
+{
+    auto srcLayout = src.getLayout(), dstLayout = dst.getLayout();
+    const auto srcTag = srcLayout.getLayoutTag(), dstTag = dstLayout.getLayoutTag();
+    const bool vector = srcTag == LayoutTag::VectorLayout;
+    const bool row = srcTag == LayoutTag::RowMajor;
+    const bool linear = vector || row;
+    const bool mxA = srcTag == LayoutTag::zZMxScale, mxB = srcTag == LayoutTag::nNMxScale;
+    const bool compact = dstTag == LayoutTag::zNUnAlign;
+    const bool supportedPair = srcTag == LayoutTag::zN ?
+                                   dstTag == LayoutTag::RowMajor || dstTag == LayoutTag::zN || compact :
+                                   (linear || mxA || mxB) && srcTag == dstTag;
+    if (!supportedPair)
+        return op.emitOpError("unsupported L1 to UB layout pair");
+
+    auto elem = src.getPtr().getPointee();
+    const bool packed = isPackedFp4Type(elem);
+    const bool compactType = elem.isF32() || elem.isF16() || elem.isBF16() || elem.isSignlessInteger(8) ||
+                             elem.isFloat8E4M3FN() || elem.isFloat8E5M2() || mlir::isa<HiFloat8Type>(elem);
+    const bool matrixType = compactType || packed || isBoolElementType(elem) || elem.isUnsignedInteger(8) ||
+                            elem.isSignlessInteger(16) || elem.isUnsignedInteger(16) || elem.isSignlessInteger(32) ||
+                            elem.isUnsignedInteger(32);
+    const bool scaleType = mlir::isa<Float8E8M0Type>(elem);
+    if (elem != dst.getPtr().getPointee() ||
+        !(mxA || mxB ? scaleType : (compact ? compactType : matrixType || (linear && scaleType))))
+        return op.emitOpError("L1 to UB requires matching element types supported by the layout pair");
+
+    constexpr int64_t dynamic = mlir::ShapedType::kDynamic;
+    auto origin = srcLayout.getOrigin().getTree(), dstOrigin = dstLayout.getOrigin().getTree();
+    const unsigned rank = vector ? 1 : 2;
+    if (origin.size() != rank || dstOrigin.size() != rank ||
+        (!vector && failed(mlir::verifyCompatibleShape(origin, dstOrigin))))
+        return op.emitOpError(
+            vector ? "L1 to UB vectors require rank-one extents" : "L1 to UB requires matching matrix extents");
+    if (vector && origin.back() != dynamic && dstOrigin.back() != dynamic && dstOrigin.back() < origin.back())
+        return op.emitOpError("L1 to UB destination vector must cover the source length");
+    if (llvm::is_contained(origin, 0))
+        return mlir::success();
+
+    constexpr int64_t fractalRows = 16;
+    const int64_t elemBits = packed ? 4 : elementStorageBits(elem);
+    const int64_t blockElements = 8 * kDataBlockBytes / elemBits;
+    const int64_t rowAlignment = mxA ? fractalRows : mxB ? 2 : 1;
+    const int64_t colAlignment = mxA ? 2 : mxB ? fractalRows : blockElements;
+    const auto aligned = [&](int64_t value, int64_t alignment) { return value == dynamic || value % alignment == 0; };
+    for (auto [value, tensor] : {std::pair{op.getSrc(), src}, std::pair{op.getDst(), dst}}) {
+        auto coord = tensor.getCoord().getTree();
+        if (coord.size() != rank)
+            return op.emitOpError("L1 to UB view coordinates must match the layout rank");
+        auto tag = tensor.getLayout().getLayoutTag();
+        if (tag == LayoutTag::VectorLayout || tag == LayoutTag::RowMajor) {
+            if (coord.back() == dynamic)
+                continue;
+            // A valid RowMajor pitch contributes whole blocks to the address.
+            const int64_t offsetBits = (coord.back() % blockElements) * elemBits;
+            auto backing = resolveTensorBacking(value);
+            auto base = succeeded(backing) ? getPointerBlockResidue(*backing) : std::nullopt;
+            if (offsetBits % 8 != 0 || (base && (*base + offsetBits / 8) % kDataBlockBytes != 0))
+                return op.emitOpError("L1 to UB effective view address must be 32-byte aligned");
+        } else if (!aligned(coord.back(), colAlignment) || !aligned(coord.front(), rowAlignment)) {
+            return op.emitOpError("L1 to UB view must start on a block boundary");
+        }
+    }
+
+    const auto validStrides = [&](LayoutType layout, llvm::SmallVectorImpl<int64_t>& strides) {
+        auto tree = layout.getStride().getTree();
+        const auto tag = layout.getLayoutTag();
+        if (tag == LayoutTag::VectorLayout || tag == LayoutTag::RowMajor) {
+            strides.append(tree.begin(), tree.end());
+            return tree.size() == (tag == LayoutTag::VectorLayout ? 1u : 2u) && tree.back() == 1;
+        }
+        if (failed(getTlaIndexTreeLeaves(tree, strides)) || strides.size() != 4)
+            return false;
+        if (mxA)
+            return strides[0] == 2 && strides[2] == 1 && strides[3] == blockElements;
+        if (mxB)
+            return strides[0] == 1 && strides[1] == blockElements && strides[2] == 2;
+        return strides[0] == blockElements && strides[2] == 1 &&
+               (tag == LayoutTag::zNUnAlign || strides[1] == fractalRows * blockElements);
+    };
+    llvm::SmallVector<int64_t, 4> srcStrides, dstStrides;
+    if (!validStrides(srcLayout, srcStrides) || !validStrides(dstLayout, dstStrides))
+        return op.emitOpError("L1 to UB requires standard inner strides for the layout pair");
+
+    constexpr int64_t maxBlockCount = 4095;
+    constexpr int64_t maxBlockField = 65535;
+    const auto fitsBlockField = [&](int64_t elements) {
+        return elements == dynamic || (elements % blockElements == 0 && elements / blockElements <= maxBlockField);
+    };
+    const int64_t width = row && origin.back() == dynamic ? dstOrigin.back() : origin.back();
+    if (linear && !fitsBlockField(width))
+        return op.emitOpError("L1 to UB source length or row width must fit the 32-byte block encoding");
+    if (vector)
+        return mlir::success();
+
+    const unsigned fractalPitchIndex = mxA ? 1 : 3;
+    const int64_t srcPitch = srcStrides[row ? 0 : fractalPitchIndex];
+    const int64_t dstPitch = dstStrides[dstTag == LayoutTag::RowMajor ? 0 : fractalPitchIndex];
+    const int64_t minPitch = row ? width : 1;
+    const auto validPitch = [&](int64_t pitch) {
+        return pitch == dynamic || (pitch >= minPitch && aligned(pitch, blockElements));
+    };
+    if (!validPitch(srcPitch) || !validPitch(dstPitch))
+        return op.emitOpError(
+            row ? "L1 to UB row pitches must cover the row width and align to 32 bytes" :
+                  "L1 to UB requires pitches in 32-byte units");
+
+    const int64_t rows = origin.front() == dynamic ? dstOrigin.front() : origin.front();
+    if (!row || width == dynamic || rows == 1)
+        return mlir::success();
+    const int64_t srcGap = srcPitch == dynamic ? dynamic : srcPitch - width;
+    const int64_t dstGap = dstPitch == dynamic ? dynamic : dstPitch - width;
+    if (!fitsBlockField(srcGap) || !fitsBlockField(dstGap) ||
+        (rows != dynamic && rows > maxBlockCount && (srcGap > 0 || dstGap > 0)))
+        return op.emitOpError("L1 to UB row count and gaps must fit the block encoding");
+    if (rows > maxBlockCount && srcGap == 0 && dstGap == 0 && width / blockElements > maxBlockField / rows)
+        return op.emitOpError("L1 to UB contiguous size must fit the block encoding");
+    return mlir::success();
+}
+
+static mlir::LogicalResult verifyL12BiasCopy(CopyOp op, TlaTensorType src, TlaTensorType dst)
+{
+    auto srcLayout = src.getLayout();
+    auto dstLayout = dst.getLayout();
+    if (srcLayout.getLayoutTag() == LayoutTag::VectorLayout && dstLayout.getLayoutTag() == LayoutTag::VectorLayout)
+        return mlir::success();
+    if (srcLayout.getLayoutTag() != LayoutTag::RowMajor || dstLayout.getLayoutTag() != LayoutTag::RowMajor)
+        return op.emitOpError("L1 to BiasTable requires matching VectorLayout or RowMajor views");
+
+    const auto srcElem = src.getPtr().getPointee();
+    const auto dstElem = dst.getPtr().getPointee();
+    if (!((srcElem == dstElem && srcElem.isSignlessInteger(32)) ||
+          (dstElem.isF32() && (srcElem.isF32() || srcElem.isF16() || srcElem.isBF16()))))
+        return op.emitOpError("unsupported L1 to BiasTable element types");
+
+    const auto origin = srcLayout.getOrigin().getTree();
+    const auto dstOrigin = dstLayout.getOrigin().getTree();
+    const auto srcStrides = srcLayout.getStride().getTree();
+    const auto dstStrides = dstLayout.getStride().getTree();
+    const auto dynamic = mlir::ShapedType::kDynamic;
+    if (origin.size() != 2 || failed(mlir::verifyCompatibleShape(origin, dstOrigin)) || srcStrides.size() != 2 ||
+        dstStrides.size() != 2 || srcStrides[1] != 1 || dstStrides[1] != 1)
+        return op.emitOpError("L1 to BiasTable RowMajor requires matching extents and unit inner strides");
+
+    const int64_t rows = origin[0] == dynamic ? dstOrigin[0] : origin[0];
+    const int64_t width = origin[1] == dynamic ? dstOrigin[1] : origin[1];
+    if (rows == 0 || width == 0)
+        return mlir::success();
+    const int64_t srcPitch = srcStrides[0], dstPitch = dstStrides[0];
+    if (width != dynamic && ((srcPitch != dynamic && srcPitch < width) || (dstPitch != dynamic && dstPitch < width)))
+        return op.emitOpError("L1 to BiasTable row pitches must cover the row width");
+
+    constexpr int64_t blockBytes = 32;
+    constexpr int64_t maxBlockCount = 4095;
+    constexpr int64_t maxBlockField = 65535;
+    const int64_t srcBlockElems = blockBytes / elementStorageBytes(srcElem);
+    const int64_t dstBlockElems = blockBytes / elementStorageBytes(dstElem);
+    const auto isAligned = [&](TlaTensorType tensor, int64_t pitch, int64_t alignment) {
+        auto coord = tensor.getCoord().getTree();
+        if (coord.size() != 2)
+            return false;
+        if (coord[0] == dynamic || coord[1] == dynamic || (pitch == dynamic && coord[0] % alignment != 0))
+            return true;
+        return ((coord[0] % alignment) * (pitch % alignment) + coord[1] % alignment) % alignment == 0;
+    };
+    if (!isAligned(src, srcPitch, srcBlockElems) || !isAligned(dst, dstPitch, 2 * dstBlockElems))
+        return op.emitOpError(
+            "L1 to BiasTable view offsets require a 32-byte source and 64-byte destination alignment");
+
+    // At runtime the caller ensures that the selected contiguous or gapped
+    // transfer fits the hardware fields. Check the static portions here.
+    if (rows == dynamic || width == dynamic)
+        return mlir::success();
+    if (rows == 1 || (srcPitch == width && dstPitch == width)) {
+        if (width > maxBlockField * srcBlockElems / rows || rows * width % (2 * srcBlockElems) != 0)
+            return op.emitOpError(
+                "L1 to BiasTable contiguous source length must be a multiple of 64 bytes and fit "
+                "the 32-byte block encoding");
+        return mlir::success();
+    }
+
+    const bool hasKnownGap = (srcPitch != dynamic && srcPitch != width) || (dstPitch != dynamic && dstPitch != width);
+    if (!hasKnownGap)
+        return mlir::success();
+
+    const int64_t srcGap = srcPitch == dynamic ? dynamic : srcPitch - width;
+    const int64_t dstGap = dstPitch == dynamic ? dynamic : dstPitch - width;
+    const auto fitsField = [&](int64_t amount, int64_t blockElems) {
+        return amount == dynamic || (amount % blockElems == 0 && amount / blockElems <= maxBlockField);
+    };
+    if (rows > maxBlockCount || width % (2 * srcBlockElems) || !fitsField(width, srcBlockElems) ||
+        !fitsField(srcGap, srcBlockElems) || !fitsField(dstGap, dstBlockElems))
+        return op.emitOpError("L1 to BiasTable row count, width and gaps must fit the 32-byte block encoding");
+    // The BiasTable DMA requires an even destination gap in 32-byte blocks,
+    // including for widening copies.
+    if (dstGap != dynamic && dstGap % (2 * dstBlockElems))
+        return op.emitOpError("L1 to BiasTable requires a 64-byte destination gap multiple");
+    return mlir::success();
+}
+
 mlir::LogicalResult CopyOp::verify()
 {
     auto srcTy = mlir::dyn_cast<TlaTensorType>(getSrc().getType());
@@ -3506,17 +3711,12 @@ mlir::LogicalResult CopyOp::verify()
 
     const bool l1ToUb = src == AddressSpace::l1 && dst == AddressSpace::ub;
     const bool l1ToBias = src == AddressSpace::l1 && dst == AddressSpace::biasbuf;
-    if (auto params = getBlockParamsAttr()) {
-        if ((!l1ToUb && !l1ToBias) || getParams())
-            return emitOpError("block_params requires L1 to UB or BiasTable without another copy parameter");
-        auto values = params.asArrayRef();
-        if (values.size() != 5 || values[0] < 0 || values[0] > 4095 ||
-            llvm::any_of(values.slice(1, 3), [](int32_t v) { return v < 0 || v > 65535; }) || values[4] < 0 ||
-            values[4] > 1)
-            return emitOpError("invalid block count, length, gaps or AIV ID in block_params");
-        if (l1ToBias && (values[4] || values[1] % 2))
-            return emitOpError("BiasTable copies require aiv_id=0 and an even block_len");
-    }
+    if (l1ToUb && failed(verifyL12UBCopy(*this, srcTy, dstTy)))
+        return mlir::failure();
+    if (l1ToBias && failed(verifyL12BiasCopy(*this, srcTy, dstTy)))
+        return mlir::failure();
+    if ((*this)->hasAttr("block_params"))
+        return emitOpError("explicit block parameters have been removed, use tensor layouts to describe blocks");
 
     bool cubeRoute = (src == AddressSpace::gm && dst == AddressSpace::l1) ||
                      (src == AddressSpace::l1 && dst == AddressSpace::l0a) ||
@@ -3582,7 +3782,7 @@ mlir::LogicalResult CopyOp::verify()
     if (getDstCachePolicyAttr() && dst != AddressSpace::gm)
         return emitOpError("dst_cache_policy requires dst to be in GM address space");
 
-    // Optional params is either L0C fixpipe knobs or CopyPadParams (GM→UB / GM→L1 VL).
+    // Typed parameter operands are specific to their copy routes.
     if (mlir::Value params = getParams()) {
         mlir::Type paramsTy = params.getType();
         if (mlir::isa<CopyPadParamsType>(paramsTy)) {
@@ -3608,6 +3808,9 @@ mlir::LogicalResult CopyOp::verify()
         } else if (mlir::isa<CopyL0C2DstParamsType>(paramsTy)) {
             if (src != AddressSpace::l0c)
                 return emitOpError("copy_l0c2dst_params require an L0C source");
+        } else if (mlir::isa<CopyL12UBParamsType>(paramsTy)) {
+            if (!l1ToUb || !params.getDefiningOp<CopyL12UBParamsOp>())
+                return emitOpError("copy_l12ub_params require a tla.CopyL12UBParams on an L1 to UB copy");
         }
     }
 

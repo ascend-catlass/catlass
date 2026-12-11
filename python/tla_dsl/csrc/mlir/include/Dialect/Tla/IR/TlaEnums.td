@@ -165,6 +165,16 @@ def Tla_L0C2UBModeAttr : Tla_EnumAttr<"L0C2UBMode", "l0c2ub_mode"> {
   }];
 }
 
+def Tla_L12UBMode_NoSplitVec0 : I32EnumAttrCase<"NO_SPLIT_VEC_0", 0>;
+def Tla_L12UBMode_NoSplitVec1 : I32EnumAttrCase<"NO_SPLIT_VEC_1", 1>;
+def Tla_L12UBModeEnum : Tla_I32Enum<"L12UBMode", "L1-to-UB destination vector core", [
+  Tla_L12UBMode_NoSplitVec0, Tla_L12UBMode_NoSplitVec1
+]>;
+def Tla_L12UBModeAttr : Tla_EnumAttr<"L12UBMode", "l12ub_mode"> {
+  let parameters = (ins EnumParameter<Tla_L12UBModeEnum>:$l12ub_mode);
+  let assemblyFormat = "`<` params `>`";
+}
+
 // LoadDist Enum Attr
 def Tla_LoadDist_Norm : I32EnumAttrCase<"norm", 0>;
 def Tla_LoadDist_BrcB32 : I32EnumAttrCase<"brc_b32", 1>;

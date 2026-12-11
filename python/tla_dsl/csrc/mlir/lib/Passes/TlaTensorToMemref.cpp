@@ -1095,21 +1095,23 @@ std::string getCopyRouteCallee(
             return {};
         return Twine("copy_l1_nZ_to_l0b_nZ_").concat(suffix).str();
     }
-    if (*srcSpace == hivm::AddressSpace::L1 && *dstSpace == hivm::AddressSpace::UB &&
-        srcLayout == LayoutTag::VectorLayout && dstLayout == LayoutTag::VectorLayout) {
+    if (*srcSpace == hivm::AddressSpace::L1 && *dstSpace == hivm::AddressSpace::UB) {
         StringRef suffix = copyRuntimeElemSuffix(srcElementType);
         if (srcElementType != dstElem || suffix.empty())
             return {};
-        return (Twine("copy_l1_VectorLayout_to_ub_VectorLayout_") + suffix).str();
+        return (Twine("copy_l1_") + stringifyLayoutTag(srcLayout) + "_to_ub_" + stringifyLayoutTag(dstLayout) + "_" +
+                suffix)
+            .str();
     }
-    if (*srcSpace == hivm::AddressSpace::L1 && *dstSpace == hivm::AddressSpace::BiasBUF &&
-        srcLayout == LayoutTag::VectorLayout && dstLayout == LayoutTag::VectorLayout) {
-        constexpr StringLiteral prefix = "copy_l1_VectorLayout_to_biasbuf_VectorLayout_";
-        if (dstElem.isF32() && (srcElementType.isF16() || srcElementType.isBF16()))
-            return (Twine(prefix) + copyRuntimeElemSuffix(srcElementType) + "_float").str();
-        if (srcElementType == dstElem && (dstElem.isF32() || dstElem.isSignlessInteger(32)))
-            return (Twine(prefix) + copyRuntimeElemSuffix(srcElementType)).str();
-        return {};
+    if (*srcSpace == hivm::AddressSpace::L1 && *dstSpace == hivm::AddressSpace::BiasBUF && srcLayout == dstLayout &&
+        (srcLayout == LayoutTag::VectorLayout || srcLayout == LayoutTag::RowMajor)) {
+        const bool convert = dstElem.isF32() && (srcElementType.isF16() || srcElementType.isBF16());
+        if (!convert && !(srcElementType == dstElem && (dstElem.isF32() || dstElem.isSignlessInteger(32))))
+            return {};
+        auto layout = stringifyLayoutTag(srcLayout);
+        return (Twine("copy_l1_") + layout + "_to_biasbuf_" + layout + "_" + copyRuntimeElemSuffix(srcElementType) +
+                (convert ? "_float" : ""))
+            .str();
     }
     // The per-tensor (PRE) quant modes reach narrower destinations than the
     // plain route, so the legal (src, dst) set depends on the quant mode that
@@ -1338,7 +1340,7 @@ static bool isAicTemplateRuntimeCall(StringRef name)
     // the catlass MxScale copy specialisations key on the e8m0 element type.
     if (name.starts_with("copy_gm_") && name.find("MxScale") != StringRef::npos && name.ends_with("_float8_e8m0_t"))
         return true;
-    if (name.starts_with("copy_l1_VectorLayout_to_ub_VectorLayout_"))
+    if (name.starts_with("copy_l1_") && name.contains("_to_ub_"))
         return true;
     // L1 operand and MX scale fill templates execute on the cube core.
     if (name.starts_with("fill_l1_zN_") || name.starts_with("fill_l1_nZ_") || name.starts_with("fill_l1_zZMxScale_") ||
@@ -1364,6 +1366,7 @@ static bool isAicTemplateRuntimeCall(StringRef name)
            name.starts_with("copy_l0c_to_gm_ColumnMajor_") || name.starts_with("copy_l0c_to_ub_ColumnMajor_") ||
            name.starts_with("copy_l0c_to_l1_zN_") || name.starts_with("copy_gm_VectorLayout_to_l1_VectorLayout_") ||
            name.starts_with("copy_l1_VectorLayout_to_biasbuf_VectorLayout_") ||
+           name.starts_with("copy_l1_RowMajor_to_biasbuf_RowMajor_") ||
            name.starts_with("copy_l1_VectorLayout_to_l0a_VectorLayout_");
 }
 

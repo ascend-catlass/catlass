@@ -194,6 +194,12 @@ def Tla_CopyL0C2DstParamsType : TypeDef<TlaDialect, "CopyL0C2DstParams", []> {
   let assemblyFormat = "";
 }
 
+def Tla_CopyL12UBParamsType : TypeDef<TlaDialect, "CopyL12UBParams", []> {
+  let mnemonic = "copy_l12ub_params";
+  let summary = "L1-to-UB destination vector core for tla.copy.";
+  let assemblyFormat = "";
+}
+
 def Tla_CopyPadParamsType : TypeDef<TlaDialect, "CopyPadParams", []> {
   let mnemonic = "copy_pad_params";
   let summary = "GM→UB DataCopyPad params bundle for tla.copy.";
