@@ -341,6 +341,7 @@ add_subdirectory(106_ascend950_conv3d)
 add_subdirectory(88_ascend950_bmm_broadcast)
 add_subdirectory(88_ascend950_matmul_permute)
 add_subdirectory(89_ascend950_hif8_quant_batch_matmul)
+add_subdirectory(108_ascend950_mamba_ssd)
 
 add_subdirectory(104_ascend950_hstu_backward)
 add_subdirectory(107_ascend950_mla)

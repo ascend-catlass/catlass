@@ -95,6 +95,7 @@ Python API (`torch_catlass.ops.*`)
 - [x] 89_ascend950_hif8_quant_batch_matmul (Ascend950)
 - [x] 104_ascend950_hstu_backward (Ascend 950)
 - [x] 107_ascend950_mla (Ascend 950)
+- [x] 108_ascend950_mamba_ssd
 
 ### 暂未接入
 

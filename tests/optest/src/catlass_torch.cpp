@@ -29,6 +29,7 @@
 #include "template/flash_attention_chunk_prefill.h"
 #include "template/hstu_infer.h"
 #include "template/hstu_backward.h"
+#include "template/mamba_ssd.h"
 #include "template/rain_fusion_attention.h"
 #include "template/grouped_matmul.h"
 #include "template/grouped_quant_matmul.h"
@@ -333,6 +334,9 @@ REGISTER_TORCH_FUNC(ascend950_hstu_infer);
 
 static auto& ascend950_hstu_backward = Ascend950HstuBackwardOp::Run;
 REGISTER_TORCH_FUNC(ascend950_hstu_backward);
+
+static auto& ascend950_mamba_ssd = Ascend950MambaSsdOp::Run;
+REGISTER_TORCH_FUNC(ascend950_mamba_ssd);
 
 using W8A16MatmulOp = MatmulLike<CatlassKernel::W8A16Matmul>;
 static auto& w8a16_matmul = W8A16MatmulOp::Run;

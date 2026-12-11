@@ -404,6 +404,28 @@ struct HstuBackwardParams : public PrebuiltParams {
 __attribute__((weak)) void Ascend950HstuBackward(
     const uint32_t blockNum, aclrtStream stream, const HstuBackwardParams& params);
 
+struct Mamba2SsdParams : public PrebuiltParams {
+    static constexpr uint32_t CHUNK_SIZE = 128;
+    static constexpr uint32_t HEAD_DIM = 64;
+    static constexpr uint32_t STATE_DIM = 128;
+    uint32_t batch;
+    uint32_t expandedHeads;
+    uint32_t groupCount;
+    uint32_t chunkCount;
+    aclDataType dataType;
+    bool hasD;
+    bool dHasHdim;
+    bool hasZ;
+    bool hasInitial;
+    bool storeIntermediate;
+};
+
+/**
+ * @brief Prebuilt interface for example 108_ascend950_mamba_ssd.
+ */
+__attribute__((weak)) void Ascend950MambaSsd(
+    uint32_t blockNum, aclrtStream stream, const Mamba2SsdParams& params);
+
 } // namespace CatlassKernel
 
 #endif // OPTEST_CATLASS_KERNEL_PREBUILT_H

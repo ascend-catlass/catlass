@@ -34,6 +34,7 @@ __all__ = [
     "ops",
     "ascend950_conv2d_dgrad",
     "ascend950_conv3d_dgrad",
+    "ascend950_mamba_ssd",
     "basic_matmul",
     "batched_matmul",
     "grouped_matmul_slice_m",
