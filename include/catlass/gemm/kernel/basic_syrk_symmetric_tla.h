@@ -215,8 +215,8 @@ public:
                         AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
                         AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
                         uint64_t offset = static_cast<uint64_t>(batch) * params.strideY +
-                                          static_cast<uint64_t>(tileRow * TILE + first) * params.problemShape.m() +
-                                          tileColumn * TILE;
+                                          (static_cast<uint64_t>(tileRow) * TILE + first) * params.problemShape.m() +
+                                          static_cast<uint64_t>(tileColumn) * TILE;
                         AscendC::DataCopyExtParams copy(
                             rows, actual.n() * sizeof(ElementY), 0,
                             (params.problemShape.m() - actual.n()) * sizeof(ElementY), 0);
