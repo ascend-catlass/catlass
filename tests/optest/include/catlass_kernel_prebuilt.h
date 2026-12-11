@@ -108,6 +108,20 @@ struct MlaParams : public FlashAttentionParams {
 };
 
 /**
+ * @brief Runtime parameters for example 107_ascend950_mla.
+ */
+struct Ascend950MlaParams : public PrebuiltParams {
+    aclDataType dataType = ACL_FLOAT16;
+    uint8_t* sAddr = nullptr;
+    uint8_t* pAddr = nullptr;
+    uint8_t* oTmpAddr = nullptr;
+    uint8_t* oUpdateAddr = nullptr;
+    uint8_t* oCoreTmpAddr = nullptr;
+    uint8_t* lAddr = nullptr;
+    uint8_t* metadataAddr = nullptr;
+};
+
+/**
  * @brief Runtime parameters for flash-attention style examples.
  */
 struct FlashAttentionChunkPrefillParams : public PrebuiltParams {
@@ -155,6 +169,11 @@ struct RainFusionAttentionParams : public PrebuiltParams {
  * @brief Reserved prebuilt interface for example 19_mla.
  */
 __attribute__((weak)) void Mla(const uint32_t blockNum, aclrtStream stream, const MlaParams& params);
+
+/**
+ * @brief Prebuilt interface for example 107_ascend950_mla (fixed tile configuration).
+ */
+__attribute__((weak)) void Ascend950Mla(const uint32_t blockNum, aclrtStream stream, const Ascend950MlaParams& params);
 
 /**
  * @brief Reserved prebuilt interface for example 23_flash_attention_infer.

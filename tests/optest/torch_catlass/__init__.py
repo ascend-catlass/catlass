@@ -71,6 +71,7 @@ __all__ = [
     "ascend950_89_ascend950_hif8_quant_batch_matmul",
     "ascend950_matmul_full_dequant",
     "mla",
+    "ascend950_mla",
     "ascend950_matmul_evg",
     "EvgPostprocessMode",
     "ascend950_matmul_full_loadA",
@@ -247,3 +248,4 @@ _load_main_lib()
 print("Importing ops module")
 from . import ops
 from .ops import *
+ascend950_mla = ops.ascend950_mla

@@ -39,6 +39,7 @@
 #include "template/matmul_full_dequant.h"
 #include "template/matmul_gather_scatter.h"
 #include "template/mla.h"
+#include "template/ascend950_mla.h"
 #include "template/mx_matmul.h"
 #include "template/mx_grouped_matmul.h"
 #include "template/grouped_fixpipe_dequant_matmul.h"
@@ -308,6 +309,9 @@ REGISTER_TORCH_FUNC(conv2d_bias_silu);
 
 static auto& mla = MlaOp::Run;
 REGISTER_TORCH_FUNC(mla);
+
+static auto& ascend950_mla = Ascend950MlaOp::Run;
+REGISTER_TORCH_FUNC(ascend950_mla);
 
 static auto& flash_attention_infer = FlashAttentionInferOp::Run;
 REGISTER_TORCH_FUNC(flash_attention_infer);

@@ -108,6 +108,7 @@ from .matmul_gelu import matmul_gelu  # example 27
 from .matmul_relu import matmul_relu  # example 26
 from .matmul_silu import matmul_silu  # example 28
 from .mla import mla  # example 19
+from .ascend950_mla import ascend950_mla  # example 107
 from .multi_core_splitk_matmul import ascend950_multi_core_splitk_matmul  # example 68
 from .optimized_matmul import optimized_matmul  # example 06
 from .optimized_matmul_tla import optimized_matmul_tla  # example 14
@@ -173,6 +174,7 @@ __all__ = [
     "gemv_aiv",  # example 17
     "gemv_aic",  # example 18
     "mla",  # example 19
+    "ascend950_mla",  # example 107
     "matmul_bias",  # example 20
     "basic_matmul_preload_zN",  # example 21
     "padding_splitk_matmul",  # example 22
