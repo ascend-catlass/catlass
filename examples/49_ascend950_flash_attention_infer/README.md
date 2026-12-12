@@ -30,7 +30,7 @@
 | `kvSeqlen` | Attr | - | `int` | 推荐 `1 ≤ kvSeqlen ≤ 16384` |
 | `numHeads` | Attr | - | `int` | `≥ kvHeads` 且为 `kvHeads` 的正整数倍（GQA/MQA），推荐 `1 ≤ numHeads ≤ 16` |
 | `kvHeads` | Attr | - | `int` | `kvHeads ≥ 1` 且整除 `numHeads`，推荐 `1 ≤ kvHeads ≤ 16` |
-| `headDim`（`embeddingSize`） | Attr | - | `int` | `headDim ≤ 128`，推荐 `128` |
+| `headDim`（`embeddingSize`） | Attr | - | `int` | 固定为 `128` |
 | `blockSize` | Attr | - | `int` | KV cache 分块大小，固定为 `128` |
 | `numBlocks` | Attr | - | `int` | `numBlocks ≥ batch * ceil(kvSeqlen / blockSize)` |
 | `isVariedLen` | Attr | - | `int` | 是否使用变长序列，当前仅支持 `0` |
@@ -42,7 +42,7 @@
 
 本样例面向 Ascend 950 推理场景的 Flash Attention 计算：
 
-- `headDim ≤ 128`（当前模板的 BlockMmadPV 仅输出到 UB，更大的头维需扩展输出到 GM），推荐使用 `128`。
+- `headDim` 固定为 `128`，当前模板的 PV 计算 N 维和输出 Tile 均固定为 `128`。
 - `isVariedLen` 当前仅支持 `0`（各 batch 等长）。
 - `numHeads ≥ kvHeads` 且 `numHeads` 为 `kvHeads` 的正整数倍（GQA/MQA）。
 - `cacheMode=1` 时 KV cache 为 Paged 布局并经 `blockTable` 寻址，`cacheMode=0` 为非 Paged 布局。
@@ -68,7 +68,7 @@ python gen_data.py [batch] [qSeqlen] [kvSeqlen] [numHeads] [kvHeads] [headSize] 
 | `kvSeqlen` | 无 | key/value 序列长度 |
 | `numHeads` | 无 | query 头数，须为 `kvHeads` 的正整数倍（GQA/MQA） |
 | `kvHeads` | 无 | key/value 头数 |
-| `headSize` | 无 | 头维度（`embeddingSize`），最大支持 128 |
+| `headSize` | 无 | 头维度（`embeddingSize`），固定为 `128` |
 | `isVariedLen` | 无 | 是否使用变长序列，当前仅支持 0 |
 | `maskType` | 无 | mask 类型，0 表示无 mask，1 表示使用 causal mask（左上/右下） |
 | `cacheMode` | 无 | 缓存模式，0 表示非 Paged Attention，1 表示 Paged Attention |
