@@ -36,7 +36,7 @@ using namespace tla;
 
 using Options = GemmOptions;
 
-static void Run(const Options& options)
+static int Run(const Options& options)
 {
     aclrtStream stream{nullptr};
 
@@ -141,6 +141,15 @@ static void Run(const Options& options)
                        CeilDiv(options.problemShape.n(), tla::get<1>(L1TileShape{}));
     uint32_t aicCoreUsed = min(aicCoreNum, taskNum);
 
+    const auto freeInputs = [&]() {
+        ACL_CHECK(aclrtFree(deviceA));
+        ACL_CHECK(aclrtFree(deviceB));
+        ACL_CHECK(aclrtFree(deviceC));
+        if constexpr (!std::is_void_v<ElementBias>) {
+            ACL_CHECK(aclrtFree(deviceBias));
+        }
+    };
+
     // if m > L1TileShape::M, split M for coreLoop.
     // Use New GemmIdentityBlockSwizzleL1FullLoad<SwizzleOffset, SwizzleDirection, AicCoreNum>.
     if (m > tla::get<0>(L1TileShape{})) {
@@ -157,13 +166,14 @@ static void Run(const Options& options)
 
         MatmulAdapter matmulOp;
         Status status = matmulOp.CanImplement(arguments);
-        if (status == Status::kInvalid) {
+        if (status != Status::kSuccess) {
             std::cout << "Not satisfy the constraints of 73_ascend950_matmul_full_loadA." << std::endl;
             std::cout << "MatA tile cannot be full loaded to L1." << std::endl;
+            freeInputs();
             ACL_CHECK(aclrtDestroyStream(stream));
             ACL_CHECK(aclrtResetDevice(options.deviceId));
             ACL_CHECK(aclFinalize());
-            return;
+            return 1;
         }
         sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         if (sizeWorkspace > 0) {
@@ -186,13 +196,14 @@ static void Run(const Options& options)
 
         MatmulAdapter matmulOp;
         Status status = matmulOp.CanImplement(arguments);
-        if (status == Status::kInvalid) {
+        if (status != Status::kSuccess) {
             std::cout << "Not satisfy the constraints of 73_ascend950_matmul_full_loadA." << std::endl;
             std::cout << "MatA tile cannot be full loaded to L1." << std::endl;
+            freeInputs();
             ACL_CHECK(aclrtDestroyStream(stream));
             ACL_CHECK(aclrtResetDevice(options.deviceId));
             ACL_CHECK(aclFinalize());
-            return;
+            return 1;
         }
         sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         if (sizeWorkspace > 0) {
@@ -232,12 +243,7 @@ static void Run(const Options& options)
         std::cerr << "Compare failed. Error count: " << errorIndices.size() << std::endl;
     }
 
-    ACL_CHECK(aclrtFree(deviceA));
-    ACL_CHECK(aclrtFree(deviceB));
-    ACL_CHECK(aclrtFree(deviceC));
-    if constexpr (!std::is_void_v<ElementBias>) {
-        ACL_CHECK(aclrtFree(deviceBias));
-    }
+    freeInputs();
     if (sizeWorkspace > 0) {
         ACL_CHECK(aclrtFree(deviceWorkspace));
     }
@@ -245,6 +251,7 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty() ? 0 : 1;
 }
 
 int main(int argc, const char** argv)
@@ -253,6 +260,13 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    if (std::atoi(argv[1]) <= 0 || std::atoi(argv[2]) <= 0 || std::atoi(argv[3]) <= 0) {
+        std::cerr << "m, n and k must be positive" << std::endl;
+        return 1;
+    }
+    if (options.problemShape.k() > 768) {
+        std::cerr << "k must be at most 768 for A to fit in L1" << std::endl;
+        return 1;
+    }
+    return Run(options);
 }

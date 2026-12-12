@@ -7,6 +7,7 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
+#include <algorithm>
 #include <iostream>
 #include <vector>
 #include <cstdlib>
@@ -28,14 +29,9 @@ using namespace tla;
 
 using Options = GroupedGemmOptions;
 
-void Run(Options const& options)
+int Run(Options const& options)
 {
     std::string datapath = "./examples/80_ascend950_grouped_matmul_slice_m_gelu/data/";
-
-    aclrtStream stream{nullptr};
-    ACL_CHECK(aclInit(nullptr));
-    ACL_CHECK(aclrtSetDevice(options.deviceId));
-    ACL_CHECK(aclrtCreateStream(&stream));
 
     uint32_t problemCount = options.problemCount;
     uint32_t m = options.problemShape.m();
@@ -66,6 +62,16 @@ void Run(Options const& options)
     std::vector<int64_t> groupList(problemCount);
     ReadFile(datapath + "group_list.bin", (void*)groupList.data(), problemCount * sizeof(int64_t));
 
+    if (groupList.front() < 0 || groupList.back() > m || !std::is_sorted(groupList.begin(), groupList.end())) {
+        std::cerr << "GroupList must be nondecreasing with values in [0, m]" << std::endl;
+        return 1;
+    }
+
+    aclrtStream stream{nullptr};
+    ACL_CHECK(aclInit(nullptr));
+    ACL_CHECK(aclrtSetDevice(options.deviceId));
+    ACL_CHECK(aclrtCreateStream(&stream));
+
     size_t sizeGroupList = problemCount * sizeof(int64_t);
     uint8_t* deviceGroupList{nullptr};
     ACL_CHECK(aclrtMalloc(reinterpret_cast<void**>(&deviceGroupList), sizeGroupList, ACL_MEM_MALLOC_HUGE_FIRST));
@@ -93,29 +99,36 @@ void Run(Options const& options)
     auto layoutB = MakeLayoutFromTag(tagB);
     auto layoutO = MakeLayoutFromTag(tagO);
 
-    grouped_matmul_slice_m_gelu_launcher(
+    const bool launched = grouped_matmul_slice_m_gelu_launcher(
         stream, options.problemShape, problemCount, deviceGroupList, deviceA, layoutA, deviceB, layoutB, deviceO,
         &deviceWorkspace);
 
-    ACL_CHECK(aclrtSynchronizeStream(stream));
+    bool passed = false;
+    if (launched) {
+        ACL_CHECK(aclrtSynchronizeStream(stream));
 
-    ACL_CHECK(aclrtMemcpy(hostO.data(), sizeO, deviceO, sizeO, ACL_MEMCPY_DEVICE_TO_HOST));
+        ACL_CHECK(aclrtMemcpy(hostO.data(), sizeO, deviceO, sizeO, ACL_MEMCPY_DEVICE_TO_HOST));
 
-    std::vector<uint64_t> errorIndices = golden::CompareData(hostO, hostO_golden, k, groupList[problemCount - 1] * n);
-    if (errorIndices.empty()) {
-        std::cout << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
-                  << ", Compare success." << std::endl;
-        std::cerr << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
-                  << ", Compare success." << std::endl;
+        std::vector<uint64_t> errorIndices =
+            golden::CompareData(hostO, hostO_golden, k, groupList[problemCount - 1] * n);
+        passed = errorIndices.empty();
+        if (passed) {
+            std::cout << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
+                      << ", Compare success." << std::endl;
+            std::cerr << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
+                      << ", Compare success." << std::endl;
+        } else {
+            std::cout << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
+                      << ", Compare failed. Error count: " << errorIndices.size() << std::endl;
+            std::cout << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
+                      << ", Compare failed. errorIndices[0]: " << errorIndices[0] << std::endl;
+            std::cerr << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
+                      << ", Compare failed. Error count: " << errorIndices.size() << std::endl;
+            std::cerr << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
+                      << ", Compare failed. errorIndices[0]: " << errorIndices[0] << std::endl;
+        }
     } else {
-        std::cout << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
-                  << ", Compare failed. Error count: " << errorIndices.size() << std::endl;
-        std::cout << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
-                  << ", Compare failed. errorIndices[0]: " << errorIndices[0] << std::endl;
-        std::cerr << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
-                  << ", Compare failed. Error count: " << errorIndices.size() << std::endl;
-        std::cerr << "case: " << problemCount << " " << int(m / problemCount) << " " << m << " " << n << " " << k
-                  << ", Compare failed. errorIndices[0]: " << errorIndices[0] << std::endl;
+        std::cerr << "GroupedMatmulSliceMGelu rejected the arguments" << std::endl;
     }
 
     ACL_CHECK(aclrtFree(deviceA));
@@ -128,13 +141,18 @@ void Run(Options const& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return passed ? 0 : 1;
 }
 
 int main(int argc, const char** argv)
 {
     Options options;
-    if (options.Parse(argc, argv) == 0) {
-        Run(options);
+    if (options.Parse(argc, argv) != 0) {
+        return 1;
     }
-    return 0;
+    if (std::atoi(argv[1]) <= 0 || std::atoi(argv[2]) <= 0 || std::atoi(argv[3]) <= 0 || std::atoi(argv[4]) <= 0) {
+        std::cerr << "group_num, m, n and k must be positive" << std::endl;
+        return 1;
+    }
+    return Run(options);
 }

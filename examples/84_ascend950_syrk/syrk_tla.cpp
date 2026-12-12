@@ -38,7 +38,7 @@ CATLASS_GLOBAL __mix__(1, 2) void SyrkKernel(typename Kernel::Params params)
     kernel(params);
 }
 
-static void Run(const Options& options)
+static int Run(const Options& options)
 {
     aclrtStream stream{nullptr};
 
@@ -122,8 +122,11 @@ static void Run(const Options& options)
                                                deviceD, options.alpha,      options.beta, aicCoreUsed};
     if (!MatmulKernel::CanImplement(arguments)) {
         std::cerr << "MatmulKernel can not implement the arguments: m must equal n." << std::endl;
+        ACL_CHECK(aclrtFree(deviceX));
+        ACL_CHECK(aclrtFree(deviceY));
+        ACL_CHECK(aclrtFree(deviceD));
         releaseAclEarly();
-        return;
+        return 1;
     }
 
     size_t sizeWorkspace = MatmulKernel::GetWorkspaceSize(arguments);
@@ -169,6 +172,7 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty() ? 0 : 1;
 }
 
 int main(int argc, const char** argv)
@@ -177,6 +181,9 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    if (std::atoi(argv[1]) <= 0 || std::atoi(argv[2]) <= 0 || (argc >= 6 && std::atoi(argv[3]) <= 0)) {
+        std::cerr << "m, k and batch must be positive" << std::endl;
+        return 1;
+    }
+    return Run(options);
 }

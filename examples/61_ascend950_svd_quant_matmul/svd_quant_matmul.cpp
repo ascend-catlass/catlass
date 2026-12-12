@@ -66,15 +66,22 @@ struct SvdQuantOptions {
             return -1;
         }
 
-        problemShape.m() = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::M_INDEX)]);
-        problemShape.n() = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::N_INDEX)]);
-        int k = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::K_INDEX)]);
+        const int m = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::M_INDEX)]);
+        const int n = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::N_INDEX)]);
+        const int k = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::K_INDEX)]);
+        const int r = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::R_INDEX)]);
+        if (m <= 0 || n <= 0 || r <= 0 || r > 128) {
+            std::cerr << "Expected m > 0, n > 0 and 0 < r <= 128, got " << m << ", " << n << ", " << r << std::endl;
+            return -1;
+        }
         if (k <= 0 || k % 64 != 0) {
             std::cerr << "k must be a positive multiple of 64, got " << k << std::endl;
             return -1;
         }
+        problemShape.m() = static_cast<uint32_t>(m);
+        problemShape.n() = static_cast<uint32_t>(n);
         problemShape.k() = static_cast<uint32_t>(k);
-        problemRank = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::R_INDEX)]);
+        problemRank = static_cast<uint32_t>(r);
         if (argc == static_cast<uint32_t>(ArgsIndex::ARGS_MAX)) {
             deviceId = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DEVICE_ID_INDEX)]);
         }
@@ -325,7 +332,28 @@ static int Run(const Options& options)
     using MatmulAdapter = Gemm::Device::DeviceGemm<MatmulKernel>;
     MatmulAdapter matmulOp;
 
-    matmulOp.CanImplement(arguments);
+    const auto freeBuffers = [&]() {
+        ACL_CHECK(aclrtFree(deviceX));
+        ACL_CHECK(aclrtFree(deviceSvd1));
+        ACL_CHECK(aclrtFree(deviceSvd2));
+        ACL_CHECK(aclrtFree(deviceW));
+        ACL_CHECK(aclrtFree(deviceMxScaleW));
+        ACL_CHECK(aclrtFree(deviceY));
+        if constexpr (!std::is_void_v<ElementSmoothScale>) {
+            ACL_CHECK(aclrtFree(deviceSmoothScale));
+        }
+        if constexpr (!std::is_void_v<ElementBias>) {
+            ACL_CHECK(aclrtFree(deviceBias));
+        }
+    };
+    if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+        std::cerr << "SvdQuantMatmul cannot implement the requested arguments." << std::endl;
+        freeBuffers();
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+        return 1;
+    }
     uint8_t* deviceWorkspace{nullptr};
     size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
     if (sizeWorkspace > 0) {
@@ -360,18 +388,7 @@ static int Run(const Options& options)
         std::cerr << "RMSE ratio: " << errorMetrics.rmseRatio << " (threshold: 1.5)" << std::endl;
     }
 
-    ACL_CHECK(aclrtFree(deviceX));
-    ACL_CHECK(aclrtFree(deviceSvd1));
-    ACL_CHECK(aclrtFree(deviceSvd2));
-    ACL_CHECK(aclrtFree(deviceW));
-    ACL_CHECK(aclrtFree(deviceMxScaleW));
-    ACL_CHECK(aclrtFree(deviceY));
-    if constexpr (!std::is_void_v<ElementSmoothScale>) {
-        ACL_CHECK(aclrtFree(deviceSmoothScale));
-    }
-    if constexpr (!std::is_void_v<ElementBias>) {
-        ACL_CHECK(aclrtFree(deviceBias));
-    }
+    freeBuffers();
     if (sizeWorkspace > 0) {
         ACL_CHECK(aclrtFree(deviceWorkspace));
     }

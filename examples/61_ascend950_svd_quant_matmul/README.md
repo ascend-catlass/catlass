@@ -1,6 +1,113 @@
 # SvdQuantMatmul Example Readme
 
-## SvdQuant算法原理简介
+## 功能说明
+
+- 算子功能：将低秩旁路与微缩放量化残差矩阵乘的结果相加。
+- 计算公式：
+
+  $$
+  \begin{aligned}
+  X' &= X\operatorname{diag}(s^{-1}) \\
+  Y &\approx (X' L_1)L_2 + \operatorname{Dequant}(Q(X'))\operatorname{Dequant}(W)
+  \end{aligned}
+  $$
+
+  其中 $X$、$L_1$、$L_2$、$W$ 和 $Y$ 的逻辑形状分别为 `(m,k)`、`(k,r)`、`(r,n)`、`(k,n)` 和 `(m,n)`。
+
+- 支持产品型号：Ascend 950PR&950DT系列产品
+
+## 样例参数说明
+
+| 参数 | 属性 | shape | dtype | 说明 |
+| --- | --- | --- | --- | --- |
+| `X` | Input | `(m,k)` | `fp16` | 输入激活，layout 支持 `RowMajor` |
+| `Svd1` | Input | `(k,r)` | `fp16` | 低秩分解左因子，layout 支持 `ColumnMajor` |
+| `Svd2` | Input | `(r,n)` | `fp16` | 低秩分解右因子，layout 支持 `ColumnMajor` |
+| `W` | Input | `(k,n)` | `float4_e2m1x2_t` | 量化残差权重，layout 支持 `ColumnMajor` |
+| `MxScaleW` | Input | `(ceil(k/32),n)` | `float8_e8m0_t` | 残差权重的微缩放因子，layout 支持 `ColumnMajor` |
+| `qmax` | Input | `(1,)` | `fp32` | 激活量化参数 |
+| `SmoothScale` | Input | `(k,)` | `fp16` | 平滑因子的倒数，layout 支持 `RowMajor` |
+| `Y` | Output | `(m,n)` | `fp16` | 低秩旁路与残差路径的累加结果，layout 支持 `RowMajor` |
+
+## 使用范围说明
+
+本样例在基础矩阵乘的基础上增加激活平滑、微缩放量化和低秩旁路。
+
+支持范围：
+
+- `k` 为 64 的正整数倍，`0 < r <= 128`。
+
+推荐范围：
+
+- `r` 取 16、32 或 64，`qmax` 取 8.0。
+
+## 代码组织
+
+```text
+61_ascend950_svd_quant_matmul
+├── README.md
+├── gen_data.py  # 生成测试输入和参考输出
+├── svd_quant_matmul.cpp  # 样例入口与调度实现
+└── CMakeLists.txt
+```
+
+## 使用示例
+
+### 命令行参数
+
+```bash
+./output/bin/61_ascend950_svd_quant_matmul m n k r [deviceId]
+```
+
+| 参数 | 默认值 | 参数说明 |
+| --- | --- | --- |
+| `m` | 无 | 输入矩阵的行数 |
+| `n` | 无 | 输出矩阵的列数 |
+| `k` | 无 | 归约维度 |
+| `r` | 无 | 低秩分解的秩 |
+| `deviceId` | `0` | 指定运行设备 ID |
+
+生成测试数据命令行如下：
+
+```bash
+python examples/61_ascend950_svd_quant_matmul/gen_data.py m n k r --dtype float16 --smooth 1 --bias 0
+```
+
+| 参数 | 默认值 | 参数说明 |
+| --- | --- | --- |
+| `m` | 无 | 输入矩阵的行数 |
+| `n` | 无 | 输出矩阵的列数 |
+| `k` | 无 | 归约维度 |
+| `r` | 无 | 低秩分解的秩 |
+| `--dtype` | `float16` | 与样例实例一致，使用 `float16` |
+| `--smooth` | `1` | 生成平滑因子，样例使用 `1` |
+| `--bias` | `0` | 样例使用 `0` |
+| `--qmax` | `8.0` | 激活量化参数，须大于 0 |
+
+### 执行示例
+
+1. 从项目根目录编译样例。
+
+    ```bash
+    bash scripts/build.sh 61_ascend950_svd_quant_matmul -DCATLASS_ARCH=3510
+    ```
+
+2. 从项目根目录生成测试数据并执行样例。程序从项目根目录解析输入及参考输出的相对路径。
+
+    ```bash
+    python examples/61_ascend950_svd_quant_matmul/gen_data.py 256 256 512 32
+    ./output/bin/61_ascend950_svd_quant_matmul 256 256 512 32 0
+    ```
+
+3. 精度通过时输出：
+
+    ```text
+    Compare success.
+    ```
+
+## 补充说明
+
+### SvdQuant算法原理简介
 
 在量化前有原始的激活X，原始的权重W。给定一个Smooth参数进行变换，可将量化难度从激活转移到权重，该部分离线融合，无在线开销。
 
@@ -61,7 +168,7 @@ $$
 
 SvdQuant更多细节参考[SvdQuant论文](https://arxiv.org/abs/2411.05007)
 
-## 输入输出
+### 输入输出
 
 - 样例中的shape参数分别为 `m, n, k, r`，量化参数`qmax`，约束如下：
 
@@ -107,63 +214,7 @@ SvdQuant更多细节参考[SvdQuant论文](https://arxiv.org/abs/2411.05007)
 
 ![算子计算流程](https://raw.gitcode.com/lavateinn/images/raw/main/svd_quant_matmul/svd_quant_kernel_overview.png)
 
-## 代码组织
-
-```text
-experimental
-├── matmul
-│   ├── 61_ascend950_svd_quant_matmul
-│   │   ├── CMakeLists.txt     # CMake编译文件
-│   │   ├── README.md
-│   │   ├── svd_quant_matmul.cpp    # 调用样例
-│   │   └── gen_data.py             # 数据生成脚本
-```
-
-## 编译及运行
-
-- 获取代码之后编译相应的算子可执行文件，可参考[quickstart](../../docs/zh/1_Practice/01_quick_start.md#编译执行)，本用例为 Ascend 950（3510）算子，编译时需加 `-DCATLASS_ARCH=3510`。
-
-```shell
-# 编译指定用例
-bash scripts/build.sh 61_ascend950_svd_quant_matmul -DCATLASS_ARCH=3510
-
-# 生成测试样例（在 examples/61_ascend950_svd_quant_matmul/data 下生成 input/ 与 golden/）
-# 参数对应 m n k r
-python examples/61_ascend950_svd_quant_matmul/gen_data.py 256 256 512 32
-
-# 执行测试样例
-# 输入参数分别对应 m, n, k, r, deviceId, deviceId可选，默认为0
-./output/bin/61_ascend950_svd_quant_matmul 256 256 512 32 0
-```
-
-执行结果如下，说明精度比对成功。
-
-```bash
-Compare success.
-```
-
-查看gen_data脚本可配参数
-
-```bash
-python examples/61_ascend950_svd_quant_matmul/gen_data.py -h
-
-positional arguments:
-    m
-    n
-    k
-    r
-
-options:
-    -h, --help
-    --dtype {float16, bfloat16}  default float16
-    --smooth {0,1}              default 1
-    --bias {0,1}                default 0
-    --qmax QMAX                 qmax>0, default 8.0
-```
-
-其中dtype、smooth等配置参数需要和svd_quant_matmul.cpp文件中一致。
-
-## 算子使用说明
+### 算子使用说明
 
 `SvdQuantMatmulTla` 所使用的模板组件有4个，分别是`Gemm::Kernel::SmoothQuant`, `Gemm::MmadSvd1`, `Gemm::MmadSvd2`, `Gemm::MmadSvd3`,
 其中`Gemm::Kernel::SmoothQuant`的定义在`include/catlass/gemm/kernel/svd_quant_matmul_tla.hpp`，3个Mmad定义在`include/catlass/gemm/block/block_mmad_svd_quant_tla.hpp`，这3个Mmad对应的 DispatchPolicy 定义在`include/catlass/gemm/dispatch_policy.hpp`。
@@ -213,9 +264,9 @@ options:
 - `MmadSvd1`的 `L1A_STAGES`需和SmoothQuant的STAGE相等
 - `MmadSvd2`和`MmadSvd3`的`L0C_STAGES`、`L1A_STAGES`、`L1B_STAGES`、`L0A_STAGES`、`L0B_STAGES`必须相等，Mmad2和Mmad3共享L1上的buffer，并交替使用。
 
-## 性能优化点
+### 性能优化点
 
-### Tiling
+#### Tiling
 
 根据SvdQuantMatmul的典型场景，本样例提供了两组Tiling配置，可根据需求自行扩展。
 
@@ -249,7 +300,7 @@ struct TilingTag2Config<SvdQuantTilingTag::Small> {
 
 选用策略是用 `m1=256, n1=256` 估计任务数，当划分的任务数大于核数的时候用Common配置，否则用Small配置，主要区别是Small减小了Mmad2和Mmad3的m1，可以使用更多核数。
 
-### SmoothQuant+Mmad1 部分的负载均衡优化
+#### SmoothQuant+Mmad1 部分的负载均衡优化
 
 这部分的Mmad1 的problemShape为`{m, r, k}`， SmoothQuant的输入X 经过UB计算得到smoothX，随即搬运到L1(没有smooth的场景是先搬运到UB然后立即搬运至L1),
 在UB上smoothX继续进行量化计算，在L1上smoothX是Mmad1的左矩阵参与矩阵乘，两边并行执行，可以掩盖Mmad1的搬运计算开销。
@@ -261,7 +312,7 @@ struct TilingTag2Config<SvdQuantTilingTag::Small> {
 
 经过负载均衡之后，在M较小时(部分典型场景M=256,512)可以有效提升这部分的性能。
 
-### Mmad2+Mmad3 部分的负载均衡优化
+#### Mmad2+Mmad3 部分的负载均衡优化
 
 Mmad2的problemShape为`{m, n, r}`，输入类型为`fp16/bf16`，Mmad3的problemShape为`{m, n, k}`， 输入类型为mxfp4，输出的shape是一样的，可以共用BlockSwizzle进行任务划分。
 kernel层伪代码如下

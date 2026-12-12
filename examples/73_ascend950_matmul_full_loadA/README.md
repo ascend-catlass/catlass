@@ -1,43 +1,76 @@
 # MatmulFullLoadA Example Readme
 
-## 代码组织
+## 功能说明
 
-```text
-├── 73_ascend950_matmul_full_loadA
-│   ├── CMakeLists.txt     # CMake编译文件
-│   ├── README.md
-│   └── matmul_full_loadA_tla.cpp # 主文件
-```
+- 算子功能：执行矩阵乘。每个基本块在 L1 全载左矩阵分块，右矩阵分块采用双缓冲搬运。
+- 计算公式：
 
-## 功能介绍
+  $$
+  C_{i,j} = \sum_{t=0}^{k-1} A_{i,t} B_{t,j}
+  $$
 
-- 该算子在34_ascend950_basic_matmul基础上支持A矩阵全载（需要一半的L1空间可以放入L1TileShape::M * problemShape.K），计算每个基本块时完整搬入A矩阵分块，而后pingpong搬入B矩阵；若L1空间不够A矩阵全载，则返回报错；
-- A矩阵全载时，N轴越大，单核越能多次复用L1中的A矩阵、无需再从GM或L2 Cache搬运A矩阵，性能收益就越大；
-- A矩阵全载时，N轴较小，无法复用A矩阵，性能收益较34_ascend950_basic_matmul可能会出现劣化；
-- 若problemShape.M <= L1TileShape::M，即M方向不切块分核，此时常用GemmIdentityBlockSwizzle策略即可适用；
-- 若problemShape.M > L1TileShape::M，新增配套的GemmIdentityBlockSwizzleL1FullLoad<SwizzleOffset, SwizzleDirection, AicCoreNum>，使得每个核需要处理的基本块尽可能地连在一起，提升A矩阵分核全载时的块间复用率；
-- 以32个cube核为例，常用的GemmIdentityBlockSwizzle策略，基本块分核顺序为0-1-2-...-30-31-0-1-2...-30-31-0-1-2...，每个核需要处理的基本块跳跃分布。新增的GemmIdentityBlockSwizzleL1FullLoad策略，基本块分核顺序为0-0..-0-1-1...-1-2-2...-31，每个核需要处理的基本块连续分布。
+  其中 $A$、$B$、$C$ 分别为形如 `(m,k)`、`(k,n)`、`(m,n)` 的矩阵。
+
+- 支持产品型号：Ascend 950PR&950DT系列产品。
+
+## 样例参数说明
+
+| 参数 | 属性 | shape | dtype | 说明 |
+| --- | --- | --- | --- | --- |
+| `A` | Input | `(m,k)` | `fp16` | 左矩阵，layout 支持 `RowMajor` |
+| `B` | Input | `(k,n)` | `fp16` | 右矩阵，layout 支持 `RowMajor` |
+| `C` | Output | `(m,n)` | `fp16` | 矩阵乘结果，layout 支持 `RowMajor` |
+
+## 使用范围说明
+
+本样例将 A 分块沿 K 轴全载至 L1，在计算不同 N 块时复用。L1 分块为 `(256,256,128)`，L0 分块为 `(256,256,32)`。
+
+支持范围：
+
+- `k <= 768`。A 全载与 B 双缓冲的总容量为 `256*k*2 + 128*256*2*2` 字节，须小于等于 512 KiB。
+
+推荐范围：
+
+- 大 N 的窄 A 场景，例如 `n >= 2048`。
 
 ## 使用示例
 
-- 获取代码之后编译相应的算子可执行文件，可参考[quickstart](../../docs/zh/1_Practice/01_quick_start.md#编译执行)，本用例为950算子，编译时需加-DCATLASS_ARCH=3510
-- 执行算子
+### 命令行参数
 
 ```bash
-# 编译指定用例
-bash scripts/build.sh -DCATLASS_ARCH=3510 73_ascend950_matmul_full_loadA
-cd output/bin
-# 可执行文件名 |矩阵m轴|n轴|k轴|Device ID
-# Device ID可选，默认为0
-./73_ascend950_matmul_full_loadA 256 512 256 0
+73_ascend950_matmul_full_loadA m n k [device_id]
 ```
 
-执行结果如下，说明精度比对成功。
+| 参数 | 默认值 | 参数说明 |
+| --- | --- | --- |
+| `m` | 无 | A 的行数 |
+| `n` | 无 | B 的列数 |
+| `k` | 无 | 归约维度 |
+| `device_id` | 0 | NPU 设备 ID |
 
-```text
-Compare success.
-```
+### 执行示例
 
-## 模板推荐场景
+1. 从项目根目录编译。
 
-推荐 MNK 范围：`K ≤ 768`，`N` 越大收益越大，推荐大 N 的窄 A 场景（如 `N ≥ 2048`）。
+    ```bash
+    bash scripts/build.sh 73_ascend950_matmul_full_loadA -DCATLASS_ARCH=3510
+    ```
+
+2. 运行可执行文件。
+
+    ```bash
+    cd output/bin
+    ./73_ascend950_matmul_full_loadA 256 512 256 0
+    ```
+
+3. 精度通过时输出：
+
+    ```text
+    Compare success.
+    ```
+
+## 补充说明
+
+- 当 `m <= 256` 时，样例使用 `GemmIdentityBlockSwizzle`。当 `m > 256` 时，使用 `GemmIdentityBlockSwizzleL1FullLoad` 将相邻块分配给同一核，提高 A 分块复用。
+- 以 32 个 Cube 核为例，常用调度策略按核号轮转，全载调度策略让各核连续处理多块。N 较小时复用减少，性能可能低于基础矩阵乘。
+- 编译流程见[快速入门](../../docs/zh/1_Practice/01_quick_start.md#编译执行)。

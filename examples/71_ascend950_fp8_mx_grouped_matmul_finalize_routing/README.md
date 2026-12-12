@@ -1,96 +1,162 @@
 # FP8MxGroupedMatmulFinalizeRouting Example Readme
 
-## 功能介绍
+## 功能说明
 
-- 演示 Ascend 950 上的 **Grouped MXFP8矩阵乘 + Finalize Routing** 融合算子：
-  - 多组（grouped）MX FP8 矩阵乘：A、B 为 MX FP8，经 `float8_e8m0` 缩放后做分组矩阵乘，结果写入 workspace 中间缓冲
-  - AIV 侧完成后处理：输出清零、可选共享专家输出赋值、Logit 加权、Scatter Add 聚合
-  - 支持可选 bias（BFLOAT16）、可选共享专家输入（SharedInput）、B 矩阵转置等特性
-- 本示例中 A、B 为 `float8_e4m3_t` 或 `float8_e5m2_t`，MX 量化scale为 `float8_e8m0_t`，输出为 `float`。
-- 默认布局：A `RowMajor`、B 支持 `RowMajor`（不转置）或 `ColumnMajor`（转置）、Out `RowMajor`。
+- 算子功能：执行分组 MX FP8 矩阵乘，并按路由索引聚合加权结果。确定性版按列分块，非确定性版采用窗口调度并支持尾块拆分。
+- 计算公式：
+
+  $$
+  \begin{aligned}
+  C_p &= \operatorname{Dequant}(A_p)\operatorname{Dequant}(B_{g(p)}) + \mathrm{Bias}_{g(p)} \\
+  \mathrm{Out}_{j,:} &= \sum_{p:\mathrm{RowIndex}_p=j}\mathrm{Logit}_p C_p + S_j
+  \end{aligned}
+  $$
+
+  其中 $p$ 为输入行，$g(p)$ 为该行所属的分组。启用共享专家输入时，$S_j$ 为对应行的加权共享专家输出，其余行取零。
+
+- 支持产品型号：Ascend 950PR&950DT系列产品
+
+## 样例参数说明
+
+| 参数 | 属性 | shape | dtype | 说明 |
+| --- | --- | --- | --- | --- |
+| `A` | Input | `(m,k)` | `float8_e4m3_t` / `float8_e5m2_t` | 左矩阵，layout 支持 `RowMajor` |
+| `B` | Input | `(problem_count,k,n)` 或 `(problem_count,n,k)` | `float8_e4m3_t` / `float8_e5m2_t` | 分组右矩阵，数据类型与左矩阵一致，layout 支持 `RowMajor`（默认）和 `ColumnMajor` |
+| `MxScaleA` | Input | `(m,ceil(k/64),2)` | `float8_e8m0_t` | 左矩阵微缩放因子 |
+| `MxScaleB` | Input | `(problem_count,ceil(k/64),n,2)` 或 `(problem_count,n,ceil(k/64),2)` | `float8_e8m0_t` | 右矩阵微缩放因子，转置状态与 B 一致 |
+| `GroupList` | Input | `(problem_count,)` | `int64` | 各组行数或前缀和 |
+| `Bias` | Input | `(problem_count,n)` | `bf16` | 可选的分组偏置 |
+| `Logit` | Input | `(m,)` | `fp32` | 路由行权重 |
+| `RowIndex` | Input | `(m,)` | `int64` | 对应的输出行索引 |
+| `SharedInput` | Input | `(batch/data_parallel_size,n)` | `bf16` | 可选的共享专家输入，行数取整数商 |
+| `shared_input_weight` | Input | 标量 | `fp32` | 共享专家输入权重 |
+| `shared_input_offset` | Input | 标量 | `uint32` | 共享专家输入映射到输出的起始行 |
+| `Out` | Output | `(batch,n)` | `fp32` | 路由聚合结果，layout 支持 `RowMajor` |
+
+## 使用范围说明
+
+本样例在基础矩阵乘的基础上增加按 M 轴分组、微缩放和路由聚合。
+
+支持范围：
+
+- B 与 MxScaleB 的转置状态一致。路由索引位于 `[0,batch)`。
+- 启用共享专家输入时，其行数须大于 0，起始行与行数之和须小于等于 `batch`。
+
+推荐范围：
+
+- `k <= 2048`。
 
 ## 代码组织
 
 ```text
-experimental
-├── gmm
-│   ├── 71_ascend950_fp8_mx_grouped_matmul_finalize_routing
-│   │   ├── CMakeLists.txt                          # CMake 编译配置
-│   │   ├── README.md
-│   │   ├── 71_ascend950_fp8_mx_grouped_matmul_finalize_routing.md  # 设计文档
-│   │   ├── gen_data_compare.py                     # 生成 data/input/ 与 golden/，执行对比
-│   │   ├── fp8_mx_grouped_matmul_finalize_routing.cpp          # 确定性版主程序
-│   │   └── fp8_mx_grouped_matmul_finalize_routing_no_deter.cpp # 非确定性版主程序
+71_ascend950_fp8_mx_grouped_matmul_finalize_routing
+├── README.md
+├── 71_ascend950_fp8_mx_grouped_matmul_finalize_routing.md  # 算子设计
+├── fp8_mx_grouped_matmul_finalize_routing.cpp  # 确定性版
+├── fp8_mx_grouped_matmul_finalize_routing_no_deter.cpp  # 非确定性版
+├── gen_data_compare.py  # 生成数据并比对精度
+└── CMakeLists.txt
 ```
 
 ## 使用示例
 
-- 获取代码之后编译相应的算子可执行文件，可参考 [quickstart](../../docs/zh/1_Practice/01_quick_start.md#编译执行)，本用例为 Ascend 950（3510）算子，编译时需加 `-DCATLASS_ARCH=3510`。
-- 本目录提供两个版本：**确定性版**（`ColumnBlockSwizzle`调度）和**非确定性版**（`GemmGroupedAswtTailSplitSwizzle`调度，多核利用率更高），两者输入参数与精度一致，仅调度策略不同。
-- 输入参数说明：`problem_count, m, n, k, trans_b, group_list_type, enable_bias, batch, data_parallel_size, enable_shared_input, shared_input_weight, shared_input_offset, quant_type, device_id`（Device ID 可选，默认为 0）
-
-### 确定性版
+### 命令行参数
 
 ```bash
-# 编译
-bash scripts/build.sh 71_ascend950_fp8_mx_grouped_matmul_finalize_routing -DCATLASS_ARCH=3510
-
-# 生成测试样例并执行精度对比（在 data/ 下生成 input/ 与 golden/）
-python3 examples/71_ascend950_fp8_mx_grouped_matmul_finalize_routing/gen_data_compare.py 4 128 128 128 0 0 0 16 2 0 0.0 0 float8_e5m2 0 --deter
-
-# 单独执行测试样例
-./output/bin/71_ascend950_fp8_mx_grouped_matmul_finalize_routing 4 128 128 128 0 0 0 16 2 0 0.0 0 float8_e5m2 0
+# 确定性版
+./output/bin/71_ascend950_fp8_mx_grouped_matmul_finalize_routing problem_count m n k trans_b group_list_type enable_bias batch data_parallel_size enable_shared_input shared_input_weight shared_input_offset quant_type [device_id]
 ```
 
-### 非确定性版（no_deter）
-
-```
-# 编译
-bash scripts/build.sh 71_ascend950_fp8_mx_grouped_matmul_finalize_routing_no_deter -DCATLASS_ARCH=3510
-
-# 生成测试样例并执行精度对比（在 data/ 下生成 input/ 与 golden/）
-python3 examples/71_ascend950_fp8_mx_grouped_matmul_finalize_routing/gen_data_compare.py 4 128 128 128 0 0 0 16 2 0 0.0 0 float8_e5m2 0
-
-# 单独执行测试样例
-./output/bin/71_ascend950_fp8_mx_grouped_matmul_finalize_routing_no_deter 4 128 128 128 0 0 0 16 2 0 0.0 0 float8_e5m2 0
+```bash
+# 非确定性版
+./output/bin/71_ascend950_fp8_mx_grouped_matmul_finalize_routing_no_deter problem_count m n k trans_b group_list_type enable_bias batch data_parallel_size enable_shared_input shared_input_weight shared_input_offset quant_type [device_id]
 ```
 
-执行结果如下，说明精度比对成功。
+上述命令行参数具体说明如下：
 
-```text
-Compare success.
+| 参数 | 默认值 | 参数说明 |
+| --- | --- | --- |
+| `problem_count` | 无 | 分组数 |
+| `m` | 无 | 输入总行数 |
+| `n` | 无 | 输出列数 |
+| `k` | 无 | 归约维度 |
+| `trans_b` | 无 | 0 为 RowMajor，1 为 ColumnMajor |
+| `group_list_type` | 无 | 0 为前缀和，1 为各组行数 |
+| `enable_bias` | 无 | 是否读取 Bias，取 0 或 1 |
+| `batch` | 无 | 输出行数 |
+| `data_parallel_size` | 无 | 数据并行数 |
+| `enable_shared_input` | 无 | 是否读取共享专家输入，取 0 或 1 |
+| `shared_input_weight` | 无 | 共享专家权重 |
+| `shared_input_offset` | 无 | 共享专家输出起始行 |
+| `quant_type` | 无 | `float8_e4m3fn` 或 `float8_e5m2` |
+| `device_id` | 0 | 设备 ID |
+
+生成测试数据命令行如下，脚本会运行对应变体并比对精度：
+
+```bash
+# 确定性版
+python3 examples/71_ascend950_fp8_mx_grouped_matmul_finalize_routing/gen_data_compare.py problem_count m n k trans_b group_list_type enable_bias batch dp enable_shared_input shared_input_weight shared_input_offset quant_type device_id --deter
 ```
 
-## 使用说明
+```bash
+# 非确定性版
+python3 examples/71_ascend950_fp8_mx_grouped_matmul_finalize_routing/gen_data_compare.py problem_count m n k trans_b group_list_type enable_bias batch dp enable_shared_input shared_input_weight shared_input_offset quant_type device_id
+```
 
-1、本 example 完成 grouped MX 量化矩阵乘 + Finalize Routing 融合操作：
-C = (MxScaleA \* A) @ (MxScaleB \* B) + Bias
-out[rowIndex[p], :] += logit[p] \* C[p, :]
-若启用SharedInput：out[offset:offset+bsdp, :] += sharedInputWeight \* SharedInput
+| 参数 | 默认值 | 参数说明 |
+| --- | --- | --- |
+| `problem_count` | 无 | 分组数 |
+| `m` | 无 | 输入总行数 |
+| `n` | 无 | 输出列数 |
+| `k` | 无 | 归约维度 |
+| `trans_b` | 无 | 0 为 RowMajor，1 为 ColumnMajor |
+| `group_list_type` | 无 | 0 为前缀和，1 为各组行数 |
+| `enable_bias` | 无 | 是否读取 Bias，取 0 或 1 |
+| `batch` | 无 | 输出行数 |
+| `dp` | 无 | 数据并行数 |
+| `enable_shared_input` | 无 | 是否读取共享专家输入，取 0 或 1 |
+| `shared_input_weight` | 无 | 共享专家权重 |
+| `shared_input_offset` | 无 | 共享专家输出起始行 |
+| `quant_type` | 无 | `float8_e4m3fn` 或 `float8_e5m2` |
+| `device_id` | 无 | 设备 ID，生成脚本要求显式指定 |
+| `--deter` | 关闭 | 生成脚本专用，运行确定性变体 |
 
-2、输入B及其scale支持转置且两者转置状态须保持一致。`gen_data_compare.py`会根据`trans_b`参数生成对应格式的数据。因为layout隐式表征转置状态，即layout::RowMajor表示不转置，layout::ColumnMajor表示转置。
+### 执行示例
 
-3、A、B支持数据类型为float8_e4m3或float8_e5m2
-MxScaleA、MxScaleB支持数据类型为float8_e8m0
-A的shape为(m, k), MxScaleA的shape为(m, ceil(k/64), 2)
-B不转置的shape为(problem_count, k, n), MxScaleB的shape为(problem_count, ceil(k/64), n, 2)
-B转置的shape为(problem_count, n, k), MxScaleB的shape为(problem_count, n, ceil(k/64), 2)
-输出Out的数据类型为float，shape为(batch, n)
+1. 从项目根目录编译两个变体。
 
-4、groupListType支持两种模式：0为cumsum（前缀和）模式，1为count模式。
+    ```bash
+    # 确定性版
+    bash scripts/build.sh 71_ascend950_fp8_mx_grouped_matmul_finalize_routing -DCATLASS_ARCH=3510
+    # 非确定性版
+    bash scripts/build.sh 71_ascend950_fp8_mx_grouped_matmul_finalize_routing_no_deter -DCATLASS_ARCH=3510
+    ```
 
-5、可选参数bias为BFLOAT16类型，shape为(problem_count, n)。
+2. 从项目根目录生成输入、运行对应变体并进行精度比对。
 
-6、可选参数SharedInput为BFLOAT16类型，shape为(bsdp, n)，其中bsdp = batch / dataParallelSize。sharedInputWeight为FLOAT32标量系数，sharedInputOffset为输出中的行偏移量。
+    ```bash
+    # 确定性版
+    python3 examples/71_ascend950_fp8_mx_grouped_matmul_finalize_routing/gen_data_compare.py 4 128 128 128 0 0 0 16 2 0 0.0 0 float8_e5m2 0 --deter
+    # 非确定性版
+    python3 examples/71_ascend950_fp8_mx_grouped_matmul_finalize_routing/gen_data_compare.py 4 128 128 128 0 0 0 16 2 0 0.0 0 float8_e5m2 0
+    ```
 
-## 特殊说明
+3. 精度通过时输出：
+
+    ```text
+    Compare success.
+    ```
+
+## 补充说明
+
+### 特殊说明
 
 - 当前example中的L1TileShape(256,256,256)和L0TileShape(256,256,128)。AIC完成矩阵乘后结果写入GM workspace，AIV从workspace读取进行后处理。
 - groupList中未指定的部分将不会参与更新。如groupList为(3,4,5)，m为20，则仅前12行参与计算，其余行不影响输出。
 - 当前实现为 mix kernel，CMakeLists.txt 中通过 `catlass_example_add_executable(... mix ...)` 指定，编译时需开启 `L2_CACHE_HINT` 宏定义。
 - AIC/AIV通过CrossCore Flag实现tile粒度的流水线化交替执行，避免全局同步。
 
-## 确定性版与非确定性版（no_deter）差异
+### 确定性版与非确定性版（no_deter）差异
 
 | 对比项         | 确定性版                                                | 非确定性版（no_deter）                                                        |
 | -------------- | ------------------------------------------------------- | ----------------------------------------------------------------------------- |

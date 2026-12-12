@@ -1,56 +1,91 @@
 # GroupedMatmulSliceMGelu Example Readme
 
+## 功能说明
+
+- 算子功能：按左矩阵的 M 轴分组，与对应的右矩阵相乘，并对结果逐元素应用 GELU。
+- 计算公式：
+
+  $$
+  O_{s_g:s_{g+1},:}=\operatorname{GELU}\bigl(A_{s_g:s_{g+1},:} B_g\bigr)
+  $$
+
+  其中 $s_0=0$，$s_{g+1}$ 为分组列表中第 $g$ 组的结束行。
+
+- 支持产品型号：Ascend 950PR&950DT系列产品。
+
+## 样例参数说明
+
+| 参数 | 属性 | shape | dtype | 说明 |
+| --- | --- | --- | --- | --- |
+| `A` | Input | `(m,k)` | `fp16` | 左矩阵，layout 支持 `RowMajor` |
+| `B` | Input | `(group_num,k,n)` | `fp16` | 分组右矩阵，layout 支持 `RowMajor` |
+| `GroupList` | Input | `(group_num,)` | `int64` | 各组结束行的前缀和 |
+| `O` | Output | `(m,n)` | `fp16` | 分组矩阵乘的 GELU 输出，layout 支持 `RowMajor` |
+
+## 使用范围说明
+
+本样例在基础矩阵乘的基础上增加 M 轴分组和 GELU 后处理。
+
+支持范围：
+
+- 分组列表的值非递减，位于 `[0,m]`。生成脚本将最后一组的结束行置为 `m`。
+
 ## 代码组织
 
 ```text
-./examples/80_ascend950_grouped_matmul_slice_m_gelu/
-├── CMakeLists.txt     // CMake编译文件
-├── gen_data.py   // 数据生成脚本
-├── 80_ascend950_grouped_matmul_slice_m_gelu.cpp   // 主文件
-├── launcher
-│   └── grouped_matmul_slice_m_gelu_launcher.hpp   // launcher文件
-└── README.md   // 说明文件
-
+80_ascend950_grouped_matmul_slice_m_gelu
+├── README.md
+├── ascend950_grouped_matmul_slice_m_gelu.cpp  # 样例入口及精度校验
+├── gen_data.py  # 生成测试数据和参考结果
+├── launcher  # 算子启动代码
+│   └── grouped_matmul_slice_m_gelu_launcher.h  # 内核参数和调度
+└── CMakeLists.txt
 ```
-
-## 功能介绍
-
-该算子支持A矩阵在m轴切分，然后和B矩阵按照group分组进行矩阵乘。基于Ascend 950架构，使用`MmadPreloadAsyncWithCallbackL0CToUB` dispatch policy、`BlockMmadTla` block组件、`EpilogueElemWiseGeluRegBase` dispatch policy、`BlockEpilogue` block组件、
-`TileCopy` tile组件、`TileElemwiseGeluRegbase` tile组件。
 
 ## 使用示例
 
-因为GroupedMatmulSliceMGelu参数较多，所以该示例直接在代码中承载输出参数列表`groupList`, 通过`golden::GenerateGroupList`来生成随机切分的序列。
-相关输入配置具体详见[ascend950_grouped_matmul_slice_m_gelu.cpp](ascend950_grouped_matmul_slice_m_gelu.cpp)。
-如果需要输入grouplist配置(例如通过tensorList方式构造输入)，可以参考python_extension中相应实现
-
-example使用
-
-- 获取代码之后编译相应的算子可执行文件，可参考[快速入门](../../docs/zh/1_Practice/01_quick_start.md)
-- 执行算子
+### 命令行参数
 
 ```bash
+./output/bin/80_ascend950_grouped_matmul_slice_m_gelu group_num m n k [device_id]
+```
 
-function build() {
-    rm -rf ./build
-    rm -rf ./output
+| 参数 | 默认值 | 参数说明 |
+| --- | --- | --- |
+| `group_num` | 无 | 分组数 |
+| `m` | 无 | 左矩阵总行数 |
+| `n` | 无 | 每组右矩阵列数 |
+| `k` | 无 | 归约维度 |
+| `device_id` | 0 | NPU 设备 ID |
+
+生成测试数据命令行如下。维度含义与上表一致，设备 ID 须显式传入。
+
+```bash
+python examples/80_ascend950_grouped_matmul_slice_m_gelu/gen_data.py group_num m n k device_id
+```
+
+### 执行示例
+
+1. 从项目根目录编译。
+
+    ```bash
     bash scripts/build.sh 80_ascend950_grouped_matmul_slice_m_gelu -DCATLASS_ARCH=3510
-}
-build
+    ```
 
-group_num=4
-m=2048
-n=256
-k=256
-device_id=1
+2. 从项目根目录生成数据并运行。
 
-python ./examples/80_ascend950_grouped_matmul_slice_m_gelu/gen_data.py "$group_num" "$m" "$n" "$k" "$device_id"
+    ```bash
+    python examples/80_ascend950_grouped_matmul_slice_m_gelu/gen_data.py 4 2048 256 256 0
+    ./output/bin/80_ascend950_grouped_matmul_slice_m_gelu 4 2048 256 256 0
+    ```
 
-./output/bin/80_ascend950_grouped_matmul_slice_m_gelu $group_num $m $n $k $device_id
-```
+3. 精度通过时输出包含：
 
-执行结果如下，说明精度比对成功。
+    ```text
+    Compare success.
+    ```
 
-```text
-Compare success.
-```
+## 补充说明
+
+- 样例采用 `MmadPreloadAsyncWithCallbackL0CToUB` 和 `BlockMmadTla` 执行矩阵乘，由 `EpilogueElemWiseGeluRegBase`、`BlockEpilogue`、`TileCopy`、`TileElemwiseGeluRegbase` 完成 GELU 后处理。
+- 编译流程见[快速入门](../../docs/zh/1_Practice/01_quick_start.md)。

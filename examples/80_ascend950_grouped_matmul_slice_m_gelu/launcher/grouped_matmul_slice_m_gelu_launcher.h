@@ -34,7 +34,7 @@ using namespace Catlass;
 using namespace tla;
 
 template <class LayoutA, class LayoutB>
-void grouped_matmul_slice_m_gelu_launcher(
+bool grouped_matmul_slice_m_gelu_launcher(
     aclrtStream stream, GemmCoord problemShape, uint32_t problemCount, uint8_t* deviceGroupList, uint8_t* deviceA,
     LayoutA layoutA, uint8_t* deviceB, LayoutB layoutB, uint8_t* deviceO, uint8_t** deviceWorkspaceOut)
 {
@@ -115,7 +115,7 @@ void grouped_matmul_slice_m_gelu_launcher(
 
     MatmulAdapter matmul_op;
     if (matmul_op.CanImplement(arguments) != Status::kSuccess) {
-        return;
+        return false;
     }
     size_t sizeWorkspace = matmul_op.GetWorkspaceSize(arguments);
     if (sizeWorkspace > 0) {
@@ -125,5 +125,6 @@ void grouped_matmul_slice_m_gelu_launcher(
     matmul_op(stream, aiCoreNum);
 
     *deviceWorkspaceOut = deviceWorkspace;
+    return true;
 }
 #endif // GROUPED_MATMUL_SLICE_M_GELU_LAUNCHER_HPP
