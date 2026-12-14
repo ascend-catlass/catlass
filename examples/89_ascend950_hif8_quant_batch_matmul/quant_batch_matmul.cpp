@@ -12,6 +12,7 @@
 #include <iostream>
 #include <cstdint>
 #include <cstdio>
+#include <cerrno>
 #include <cstdlib>
 #include <string>
 #include <vector>
@@ -62,10 +63,29 @@ struct QBMMOptions : public GroupedGemmOptions {
             return -1;
         }
         auto arg = [&](ArgsIndex i) { return argv[static_cast<int>(i)]; };
-        problemCount = std::atoi(arg(ArgsIndex::BATCH_INDEX));
-        problemShape.m() = std::atoi(arg(ArgsIndex::M_INDEX));
-        problemShape.k() = std::atoi(arg(ArgsIndex::K_INDEX));
-        problemShape.n() = std::atoi(arg(ArgsIndex::N_INDEX));
+        auto parsePositive = [](const char* text, long& value) -> bool {
+            errno = 0;
+            char* end = nullptr;
+            long parsed = std::strtol(text, &end, 10);
+            if (errno != 0 || end == text || *end != '\0' || parsed <= 0 || parsed > INT32_MAX) {
+                return false;
+            }
+            value = parsed;
+            return true;
+        };
+        long batch = 0;
+        long m = 0;
+        long k = 0;
+        long n = 0;
+        if (!parsePositive(arg(ArgsIndex::BATCH_INDEX), batch) || !parsePositive(arg(ArgsIndex::M_INDEX), m) ||
+            !parsePositive(arg(ArgsIndex::K_INDEX), k) || !parsePositive(arg(ArgsIndex::N_INDEX), n)) {
+            std::cerr << "batch, M, K and N must be positive integers" << std::endl;
+            return -1;
+        }
+        problemCount = static_cast<uint32_t>(batch);
+        problemShape.m() = static_cast<uint32_t>(m);
+        problemShape.k() = static_cast<uint32_t>(k);
+        problemShape.n() = static_cast<uint32_t>(n);
         biasElements = std::atoi(arg(ArgsIndex::BIAS_INDEX));
         int inputMode = std::atoi(arg(ArgsIndex::X1QUANTMODE_INDEX));
         int weightMode = std::atoi(arg(ArgsIndex::X2QUANTMODE_INDEX));
