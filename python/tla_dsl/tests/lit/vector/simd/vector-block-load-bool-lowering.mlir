@@ -58,14 +58,13 @@ module {
 
 // CHECK-LABEL: func.func @block_load_bool
 // CHECK-LABEL: func.func private @vector_region_
-// Same-shape i8 (preserve strided offset: ?) into shared int8 stubs — not a
-// forced memref<256xi8, strided<[1]>> static-offset carrier.
-// CHECK: hivm.hir.pointer_cast
-// CHECK-SAME: memref<256xi8, strided<[1], offset: ?>, #hivm.address_space<ub>>
-// CHECK: call @load_with_stride_int8
-// CHECK-SAME: memref<256xi8, strided<[1], offset: ?>, #hivm.address_space<ub>>
-// CHECK: call @store_with_stride_int8
-// CHECK-SAME: memref<256xi8, strided<[1], offset: ?>, #hivm.address_space<ub>>
+// Adapt the zero-offset pointer views to the shared Int8 stub signatures.
+// CHECK: %[[SRC_RAW:[^ ]+]] = hivm.hir.pointer_cast({{.*}}) : memref<256xi8, #hivm.address_space<ub>>
+// CHECK-NEXT: %[[SRC:[^ ]+]] = memref.cast %[[SRC_RAW]] : memref<256xi8, #hivm.address_space<ub>> to memref<256xi8, strided<[1], offset: ?>, #hivm.address_space<ub>>
+// CHECK: call @load_with_stride_int8(%[[SRC]],
+// CHECK: %[[DST_RAW:[^ ]+]] = hivm.hir.pointer_cast({{.*}}) : memref<256xi8, #hivm.address_space<ub>>
+// CHECK-NEXT: %[[DST:[^ ]+]] = memref.cast %[[DST_RAW]] : memref<256xi8, #hivm.address_space<ub>> to memref<256xi8, strided<[1], offset: ?>, #hivm.address_space<ub>>
+// CHECK: call @store_with_stride_int8({{[^,]+}}, %[[DST]],
 
 // CHECK-LABEL: func.func @block_load_bool_and_i8
 // CHECK-LABEL: func.func private @vector_region_

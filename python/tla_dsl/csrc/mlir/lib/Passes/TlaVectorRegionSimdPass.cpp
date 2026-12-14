@@ -639,10 +639,8 @@ static FailureOr<Value> materializeDataMemref(OpBuilder& b, Location loc, Value 
 
 /// Same-shape signed/signless ``i8`` view for shared b8 ABI (MaskLoad US/DS,
 /// DATA_BLOCK_COPY ``*_int8``, Bool AVE load/store). Pass signed/signless i8
-/// through; cast Bool ``i1`` / ``ui8`` (and other non-i8 1-byte carriers) while
-/// preserving shape/layout/memory space so mixed Bool+Int8 regions share one
-/// memref signature. Never force ``memref<256xi8, strided<[1]>>`` — that
-/// static-offset reshape crashes BiShengLIR and conflicts with Int8 tiles.
+/// through. Use the effective address for the byte view and keep the caller's
+/// memref signature so mixed Bool+Int8 regions share the same bitcode stubs.
 ///
 /// Callers must already hold a 1-byte-storage MemRef (Bool / ui8 / i8 tile).
 static Value materializeSameShapeI8Memref(OpBuilder& b, Location loc, Value ubMemref)
@@ -656,10 +654,18 @@ static Value materializeSameShapeI8Memref(OpBuilder& b, Location loc, Value ubMe
     }
     auto i8Ty = IntegerType::get(b.getContext(), 8);
     auto resultType = MemRefType::get(srcTy.getShape(), i8Ty, srcTy.getLayout(), srcTy.getMemorySpace());
-    if (srcTy == resultType)
-        return ubMemref;
     // 1-byte MemRef: memrefByteAddrI64 always succeeds under the caller contract.
-    return b.create<hivm::PointerCastOp>(loc, resultType, *memrefByteAddrI64(b, loc, ubMemref)).getResult();
+    Value address = *memrefByteAddrI64(b, loc, ubMemref);
+    auto layout = dyn_cast<StridedLayoutAttr>(srcTy.getLayout());
+    if (srcTy.getRank() == 1 && layout && ShapedType::isDynamic(layout.getOffset()) &&
+        layout.getStrides().front() == 1) {
+        // The address already includes the view offset. Build a zero-offset
+        // descriptor, then adapt its type to the shared b8 ABI.
+        auto contiguousType = MemRefType::get(srcTy.getShape(), i8Ty, AffineMap{}, srcTy.getMemorySpace());
+        Value view = b.create<hivm::PointerCastOp>(loc, contiguousType, address);
+        return b.create<mlir::memref::CastOp>(loc, resultType, view).getResult();
+    }
+    return b.create<hivm::PointerCastOp>(loc, resultType, address).getResult();
 }
 
 static std::string buildUniqueVectorHelperName(ModuleOp module, int& nextVectorRegionId)
