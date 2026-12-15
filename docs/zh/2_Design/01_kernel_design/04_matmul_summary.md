@@ -22,8 +22,8 @@
 <details>
 <summary><strong><font size="4">00_basic_matmul</font></strong></summary>
 
-- 理论模板：[`Common模板`](#理论模板清单)
-- 工程优化：[`流水优化(Multi Buffer)`](#工程优化清单)
+- 理论模板：[Common模板](#理论模板清单)
+- 工程优化：[流水优化(Multi Buffer)](#工程优化清单)
 - 关键交付件
   - host：[00_basic_matmul](../../../../examples/00_basic_matmul/basic_matmul.cpp)
   - kernel：[basic_matmul.hpp](../../../../include/catlass/gemm/kernel/basic_matmul.hpp)
@@ -35,10 +35,10 @@
 <details>
 <summary><strong><font size="4">04_padding_matmul</font></strong></summary>
 
-- 理论模板：[`Common模板`](#理论模板清单)
+- 理论模板：[Common模板](#理论模板清单)
 - 工程优化：
-- [`流水优化(Multi Buffer)`](#工程优化清单)
-- [`读取带宽优化(Padding)-PaddingMatrixND`](#工程优化清单)
+- [流水优化(Multi Buffer)](#工程优化清单)
+- [读取带宽优化(Padding)-PaddingMatrixND](#工程优化清单)
 - 关键交付件
   - host：[04_padding_matmul](../../../../examples/04_padding_matmul/padding_matmul.cpp)
   - kernel：[padding_matmul.hpp](../../../../include/catlass/gemm/kernel/padding_matmul.hpp)
@@ -50,13 +50,13 @@
 <details>
 <summary><strong><font size="4">06_optimized_matmul</font></strong></summary>
 
-- 理论模板：[`Common模板`](#理论模板清单)
+- 理论模板：[Common模板](#理论模板清单)
 - 工程优化：
-- [`流水优化(Multi Buffer)`](#工程优化清单)
-- [`流水优化(Preload)`](#工程优化清单)
-- [`读取带宽优化(Padding)- PaddingMatrixNZ`](#工程优化清单)
-- [`读取带宽优化(ShuffleK)`](#工程优化清单)
-  - [`读取带宽优化(小M下指令替换)`](#工程优化清单)（需要修改样例启用）
+- [流水优化(Multi Buffer)](#工程优化清单)
+- [流水优化(Preload)](#工程优化清单)
+- [读取带宽优化(Padding)- PaddingMatrixNZ](#工程优化清单)
+- [读取带宽优化(ShuffleK)](#工程优化清单)
+  - [读取带宽优化(小M下指令替换)](#工程优化清单)（需要修改样例启用）
 - 关键交付件
   - host：[06_optimized_matmul](../../../../examples/06_optimized_matmul/optimized_matmul.cpp)
   - kernel：[optimized_matmul.hpp](../../../../include/catlass/gemm/kernel/optimized_matmul.hpp)
@@ -70,8 +70,8 @@
 <details>
 <summary><strong><font size="4">09_splitk_matmul</font></strong></summary>
 
-- 理论模板：[`多核切K模板 MultiCoreSplitK`](#理论模板清单)
-- 工程优化：[`流水优化(Multi Buffer)`](#工程优化清单)
+- 理论模板：[多核切K模板 MultiCoreSplitK](#理论模板清单)
+- 工程优化：[流水优化(Multi Buffer)](#工程优化清单)
 - 关键交付件
   - host：[09_splitk_matmul](../../../../examples/09_splitk_matmul/splitk_matmul.cpp)
   - kernel：[splitk_matmul.hpp](../../../../include/catlass/gemm/kernel/splitk_matmul.hpp)
@@ -85,11 +85,11 @@
 
 （此样例主要承载NZ排布输入的适配方法，也可换成ND排布输入，无MIX算子编译启动的开销）
 
-- 理论模板：[`Common模板`](#理论模板清单)
+- 理论模板：[Common模板](#理论模板清单)
 - 工程优化：
-- [`流水优化(Multi Buffer)`](#工程优化清单)
-- [`流水优化(Preload)`](#工程优化清单)
-- [`读取带宽优化(ShuffleK)`](#工程优化清单)
+- [流水优化(Multi Buffer)](#工程优化清单)
+- [流水优化(Preload)](#工程优化清单)
+- [读取带宽优化(ShuffleK)](#工程优化清单)
 - 关键交付件
   - host：[21_basic_matmul_preload_zN](../../../../examples/21_basic_matmul_preload_zN/basic_matmul_preload_zN.cpp)
   - kernel：[basic_matmul_preload.hpp](../../../../include/catlass/gemm/kernel/basic_matmul_preload.hpp)
@@ -101,10 +101,10 @@
 <details>
 <summary><strong><font size="4">22_padding_splitk_matmul</font></strong></summary>
 
-- 理论模板：[`多核切K模板 MultiCoreSplitK`](#理论模板清单)
+- 理论模板：[多核切K模板 MultiCoreSplitK](#理论模板清单)
 - 工程优化：
-- [`流水优化(Multi Buffer)`](#工程优化清单)
-- [`读取带宽优化(Padding)-PaddingMatrixND`](#工程优化清单)
+- [流水优化(Multi Buffer)](#工程优化清单)
+- [读取带宽优化(Padding)-PaddingMatrixND](#工程优化清单)
 - 关键交付件
   - host：[22_padding_splitk_matmul](../../../../examples/22_padding_splitk_matmul/padding_splitk_matmul.cpp)
   - kernel：[padding_splitk_matmul.hpp](../../../../include/catlass/gemm/kernel/padding_splitk_matmul.hpp)
@@ -120,10 +120,10 @@
 
 （此样例及相关组件仅适配了A矩阵全载实现，需要实现B矩阵全载可参考关键交付件自行开发）
 
-- 理论模板：[`Common模板`](#理论模板清单)
+- 理论模板：[Common模板](#理论模板清单)
 - 工程优化：
-- [`流水优化(Multi Buffer)`](#工程优化清单)（全载的A矩阵在L1上不使用多缓冲）
-- [`读取带宽优化(L1常驻)`](#工程优化清单)
+- [流水优化(Multi Buffer)](#工程优化清单)（全载的A矩阵在L1上不使用多缓冲）
+- [读取带宽优化(L1常驻)](#工程优化清单)
 - 关键交付件
   - host：[25_matmul_full_loadA](../../../../examples/25_matmul_full_loadA/matmul_full_loadA.cpp)
   - kernel：[matmul_full_loadA.hpp](../../../../include/catlass/gemm/kernel/matmul_full_loadA.hpp)
@@ -136,10 +136,10 @@
 <details>
 <summary><strong><font size="4">31_small_matmul</font></strong></summary>
 
-- 理论模板：[`Common模板`](#理论模板清单)
+- 理论模板：[Common模板](#理论模板清单)
 - 工程优化：
-- [`流水优化(Multi Buffer)`](#工程优化清单)
-  - [`Scalar开销消减`](#工程优化清单)
+- [流水优化(Multi Buffer)](#工程优化清单)
+  - [Scalar开销消减](#工程优化清单)
 - 关键交付件
   - host：[31_small_matmul](../../../../examples/31_small_matmul/small_matmul.cpp)
   - kernel：[small_matmul.hpp](../../../../include/catlass/gemm/kernel/small_matmul.hpp)
@@ -152,11 +152,11 @@
 <details>
 <summary><strong><font size="4">34_single_core_splitk_matmul</font></strong></summary>
 
-- 理论模板：[`单核切K模板 SingleCoreSplitK`](#理论模板清单)
+- 理论模板：[单核切K模板 SingleCoreSplitK](#理论模板清单)
 - 工程优化：
-- [`流水优化(Multi Buffer)`](#工程优化清单)
-- [`读取带宽优化(Padding)- PaddingMatrixNZ`](#工程优化清单)
-  - [`写出带宽优化`](#工程优化清单)
+- [流水优化(Multi Buffer)](#工程优化清单)
+- [读取带宽优化(Padding)- PaddingMatrixNZ](#工程优化清单)
+  - [写出带宽优化](#工程优化清单)
 - 关键交付件
   - host：[34_single_core_splitk_matmul](../../../../examples/34_single_core_splitk_matmul/single_core_splitk.cpp)
   - kernel：[single_core_slicek_matmul.hpp](../../../../include/catlass/gemm/kernel/single_core_slicek_matmul.hpp)
@@ -170,10 +170,10 @@
 <details>
 <summary><strong><font size="4">37_streamk_matmul</font></strong></summary>
 
-- 理论模板：[`尾轮多核切K`](#理论模板清单)的StreamK方案，详见[设计文档](../../../../examples/102_dynamic_optimized_matmul/docs/zh/StreamkMatmul.md)
+- 理论模板：[尾轮多核切K](#理论模板清单)的StreamK方案，详见[设计文档](../../../../examples/102_dynamic_optimized_matmul/docs/zh/StreamkMatmul.md)
 - 工程优化：
-- [`流水优化(Multi Buffer)`](#工程优化清单)
-- [`读取带宽优化(ShuffleK)`](#工程优化清单)
+- [流水优化(Multi Buffer)](#工程优化清单)
+- [读取带宽优化(ShuffleK)](#工程优化清单)
 - 关键交付件
   - host：[37_streamk_matmul](../../../../examples/37_streamk_matmul/streamk_matmul.cpp)
   - kernel：[streamk_matmul.hpp](../../../../include/catlass/gemm/kernel/streamk_matmul.hpp)

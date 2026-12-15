@@ -4,7 +4,7 @@
 
 ### basic_conv2d_tla
 
-- 算子功能：使用[`TLA`](../../docs/zh/2_Design/02_tla/01_layout.md)抽象完成基础二维卷积计算
+- 算子功能：使用[TLA](../../docs/zh/2_Design/02_tla/01_layout.md)抽象完成基础二维卷积计算
 - 计算公式：
 
   $$

@@ -4,7 +4,7 @@
 
 ### basic_conv2d_tla
 
-- Function: performs basic 2D convolution computation using [`TLA`](../../docs/en/2_Design/02_tla/01_layout.md) abstractions.
+- Function: performs basic 2D convolution computation using [TLA](../../docs/en/2_Design/02_tla/01_layout.md) abstractions.
 - Formula:
 
   $$

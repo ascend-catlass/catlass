@@ -149,7 +149,7 @@ tla.kernel(fn: Callable[..., Any] | None = None, *, auto_sync: str | None = None
 | Python 标量 | `bool` / `int` / `float` | 是 |
 | `tla` 标量 | `Bool`、`Int8/16/32/64`、`UInt8/16/32/64`、`Float16/32`、`BFloat16` | 是 |
 | 编译期常量 | `tla.Constexpr[...]` | 否 |
-| 编译期函数 | `tla.Constexpr[Callable[...]]` 或 `tla.Constexpr` | 否；见 [`Constexpr Callable arguments`](#constexpr-callable-arguments) |
+| 编译期函数 | `tla.Constexpr[Callable[...]]` 或 `tla.Constexpr` | 否；见 [Constexpr Callable arguments](#constexpr-callable-arguments) |
 | 结构体 | 字段类型属于上表的 `@dataclass` 实例 | 按字段展开；Constexpr 字段 launch 时不需要传入 |
 
 调用示例：
@@ -210,7 +210,7 @@ compiled(tx, ty, block_num=1)
 将 Python 函数标注为 device 侧 Python helper。
 
 - 在 `@tla.kernel` 降级过程中被调用时，函数体内联进该 kernel 的 device IR。
-- 可作为 [`Constexpr Callable arguments`](#constexpr-callable-arguments) kernel 入参；也可在 kernel 内按名调用。
+- 可作为 [Constexpr Callable arguments](#constexpr-callable-arguments) kernel 入参；也可在 kernel 内按名调用。
 - 在 Host 上直接调用时按普通 Python 执行。
 
 函数原型：
