@@ -2160,7 +2160,7 @@ class _Tensor(TensorABC):
             Store a scalar into one tensor element (`tensor[i] = value`).
 
             Parameters:
-            - `crd` (`int | Int32 | tuple`): Element coordinate. One index per
+            - `crd` (`int | Int32 | Int64 | tuple`): Element coordinate. One index per
               logical dimension of the tensor. Required.
             - `data` (`Numeric | int | float | mlir.ir.Value`): Value to store.
               A Python literal is converted to the tensor's element type.
@@ -2173,6 +2173,10 @@ class _Tensor(TensorABC):
             - Layout must be `RowMajor`, `ColumnMajor` or `VectorLayout`.
             - Logical rank must be 1 or 2, and the number of indices must match
               it exactly.
+            - For GM scalar stores, callers must keep signed index arithmetic
+              within the range of its integer type. Behavior on overflow is
+              unspecified. For a wider range, convert the operands to
+              `tla.Int64` before the arithmetic.
             - Sub-byte element types other than `Bool` are not supported.
             - A `Numeric` value's type must match the tensor's element type
               exactly; there is no implicit promotion. Convert explicitly with

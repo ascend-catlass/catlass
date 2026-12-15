@@ -6384,10 +6384,9 @@ static LogicalResult lowerNestedVectorOp(
         return success();
     }
 
-    // Rebuild the descriptor view used by a scalar access from the base memref
-    // passed to the helper.
+    // Rebuild the scalar access view and its alignment from the helper's memref.
     if (isa<mlir::memref::ExtractStridedMetadataOp, mlir::memref::ReinterpretCastOp,
-            mlir::memref::ExtractAlignedPointerAsIndexOp>(op)) {
+            mlir::memref::ExtractAlignedPointerAsIndexOp, mlir::memref::AssumeAlignmentOp>(op)) {
         IRMapping mapper;
         for (Value operand : op.getOperands()) {
             Value mapped = lookupOrCloneScalarValue(b, operand, valueMap);

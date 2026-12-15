@@ -17,6 +17,10 @@
 #include "mlir/Dialect/Func/Transforms/FuncConversions.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/SCF/Transforms/Patterns.h"
+#include "llvm/ADT/TypeSwitch.h"
+#include "llvm/Support/KnownBits.h"
+
+#include <numeric>
 
 namespace tla {
 namespace {
@@ -110,6 +114,102 @@ private:
     llvm::DenseMap<Value, Value>& baseMemrefCache;
 };
 
+static Value lowerGmStoreIndex(OpBuilder& builder, Value index)
+{
+    auto cast = index.getDefiningOp<arith::IndexCastOp>();
+    if (!cast || !cast.getIn().getType().isInteger(32))
+        return index;
+    auto add = cast.getIn().getDefiningOp<arith::AddIOp>();
+    if (!add)
+        return index;
+
+    auto flags = add.getOverflowFlags() | arith::IntegerOverflowFlags::nsw;
+    if (flags == add.getOverflowFlags())
+        return index;
+
+    // The caller guarantees that a GM store's index arithmetic does not
+    // overflow. Apply the guarantee to the store's index use so that other
+    // consumers of the original sum retain their arithmetic semantics.
+    Value sum = builder.create<arith::AddIOp>(add.getLoc(), add.getLhs(), add.getRhs(), flags);
+    return builder.create<arith::IndexCastOp>(cast.getLoc(), index.getType(), sum);
+}
+
+class GmStoreAlignment {
+public:
+    bool hasEightByteAlignment(Value base)
+    {
+        return getKnownBits(base).countMinTrailingZeros() >= 3;
+    }
+
+private:
+    static unsigned getEntryAlignment(BlockArgument base)
+    {
+        auto func = dyn_cast<func::FuncOp>(base.getOwner()->getParentOp());
+        if (!isa<MemRefType>(base.getType()) || !func || base.getOwner() != &func.getBody().front() ||
+            !hasRequiredHaccEntryAttrs(func))
+            return 0;
+
+        // Take alignment from ABI descriptors of this entry argument. A
+        // derived pointer can retain the allocation's alignment in its type.
+        unsigned alignment = 0;
+        for (Operation* user : base.getUsers()) {
+            if (auto desc = dyn_cast<::tla::TensorDescOp>(user)) {
+                auto pointer = cast<::tla::TlaTensorType>(desc.getResult().getType()).getPtr();
+                if (pointer.getAddrspace() == ::AddressSpace::gm)
+                    alignment = std::gcd(alignment, pointer.getAlignment());
+            }
+        }
+        return alignment;
+    }
+
+    llvm::KnownBits getKnownBits(Value value)
+    {
+        if (auto it = knownBits.find(value); it != knownBits.end())
+            return it->second;
+        llvm::KnownBits bits = inferKnownBits(value);
+        knownBits.try_emplace(value, bits);
+        return bits;
+    }
+
+    llvm::KnownBits inferKnownBits(Value value)
+    {
+        auto integerType = dyn_cast<IntegerType>(value.getType());
+        // C310 lowers index to a 64-bit integer.
+        unsigned width = integerType ? integerType.getWidth() : 64;
+        llvm::APInt constant;
+        if (matchPattern(value, m_ConstantInt(&constant)))
+            return llvm::KnownBits::makeConstant(constant.sextOrTrunc(width));
+        if (auto argument = dyn_cast<BlockArgument>(value)) {
+            llvm::KnownBits bits(width);
+            if (unsigned alignment = getEntryAlignment(argument))
+                bits.Zero.setLowBits(llvm::countr_zero(alignment));
+            return bits;
+        }
+
+        // Pointer lowering has already scaled each offset by its source
+        // element size. Prove alignment on that byte address expression.
+        return llvm::TypeSwitch<Operation*, llvm::KnownBits>(value.getDefiningOp())
+            .Case<::tla::IntToPtrOp, mlir::memref::ExtractAlignedPointerAsIndexOp>(
+                [&](auto op) { return getKnownBits(op->getOperand(0)); })
+            .Case<arith::IndexCastOp, arith::ExtSIOp, arith::TruncIOp>(
+                [&](auto op) { return getKnownBits(op.getIn()).sextOrTrunc(width); })
+            .Case<arith::IndexCastUIOp, arith::ExtUIOp>(
+                [&](auto op) { return getKnownBits(op.getIn()).zextOrTrunc(width); })
+            .Case<arith::AddIOp, arith::SubIOp>([&](auto op) {
+                return llvm::KnownBits::computeForAddSub(
+                    isa<arith::AddIOp>(op), false, false, getKnownBits(op.getLhs()), getKnownBits(op.getRhs()));
+            })
+            .Case<arith::MulIOp>(
+                [&](auto op) { return llvm::KnownBits::mul(getKnownBits(op.getLhs()), getKnownBits(op.getRhs())); })
+            .Case<arith::ShLIOp>(
+                [&](auto op) { return llvm::KnownBits::shl(getKnownBits(op.getLhs()), getKnownBits(op.getRhs())); })
+            .Case<arith::AndIOp>([&](auto op) { return getKnownBits(op.getLhs()) & getKnownBits(op.getRhs()); })
+            .Default([&](Operation*) { return llvm::KnownBits(width); });
+    }
+
+    llvm::DenseMap<Value, llvm::KnownBits> knownBits;
+};
+
 struct LowerScalarStore : OpConversionPattern<::tla::ScalarStoreOp> {
     LowerScalarStore(TypeConverter& converter, MLIRContext* context, llvm::DenseMap<Value, Value>& baseMemrefCache)
         : OpConversionPattern(converter, context), baseMemrefCache(baseMemrefCache)
@@ -125,12 +225,27 @@ struct LowerScalarStore : OpConversionPattern<::tla::ScalarStoreOp> {
         FailureOr<Value> view = materializeScalarView(rewriter, op, adaptor.getDest(), baseMemrefCache);
         if (failed(view))
             return failure();
-        rewriter.replaceOpWithNewOp<mlir::memref::StoreOp>(op, adaptor.getValue(), *view, adaptor.getIndices());
+        auto destType = cast<::tla::TlaTensorType>(adaptor.getDest().getType());
+        auto pointer = destType.getPtr();
+        SmallVector<Value, 2> indices(adaptor.getIndices());
+        if (pointer.getAddrspace() == ::AddressSpace::gm && hasC310TargetAttrs(op->getParentOfType<ModuleOp>())) {
+            for (Value& index : indices)
+                index = lowerGmStoreIndex(rewriter, index);
+
+            // Descriptor offsets and strides count storage elements. For an
+            // eight-byte element, they preserve the base address's alignment.
+            Type storageType = cast<MemRefType>(view->getType()).getElementType();
+            auto desc = adaptor.getDest().getDefiningOp<::tla::TensorDescOp>();
+            if (::tla::elementStorageBytes(storageType) == 8 && gmStoreAlignment.hasEightByteAlignment(desc.getBase()))
+                rewriter.create<mlir::memref::AssumeAlignmentOp>(op.getLoc(), *view, 8);
+        }
+        rewriter.replaceOpWithNewOp<mlir::memref::StoreOp>(op, adaptor.getValue(), *view, indices);
         return success();
     }
 
 private:
     llvm::DenseMap<Value, Value>& baseMemrefCache;
+    mutable GmStoreAlignment gmStoreAlignment;
 };
 
 struct LowerScalarStorageByte : OpConversionPattern<::tla::ScalarStorageByteOp> {
