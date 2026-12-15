@@ -318,3 +318,12 @@ Main methods:
 | Profiling (`msProf`)| Network-wide profile data collection and analysis| [Whole-Network Profiling](./performance_tools.md#whole-network-profiling)|
 | msTuner_CATLASS | Tiling parameter auto-tuning| [msTuner_CATLASS](../../../../tools/tuner/README.md) |
 | MindStudio Insight | Profile data visualization and analysis| [MindStudio Insight User Guide](https://www.hiascend.com/document/detail/en/mindstudio/latest/visualization_tool/MindStudioInsight/docs/en/user_guide/overview.md)|
+
+### Matmul Optimization References
+
+After identifying a performance bottleneck in a Matmul operator, use the following guides to choose your next tuning step.
+
+| Document | Topics |
+| --- | --- |
+| [CATLASS Optimization Guide](../11_matmul_optimization.md) | How to select a sample and adjust TileShape and Swizzle. |
+| [Matrix Multiplication Template Summary](../../2_Design/01_kernel_design/04_matmul_summary.md) | When to use each matrix multiplication template, which components it combines, and how it implements optimizations. |

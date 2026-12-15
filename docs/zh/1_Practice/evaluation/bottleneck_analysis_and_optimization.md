@@ -318,3 +318,12 @@ Cube和Vector/Scalar分开计算后再求和，因为三者可并行执行到一
 | Profiling（`msprof`）               | 整网性能数据采集与分析 | [用Profiling进行整网性能分析](./performance_tools.md#profiling-network-analysis)                                                                                 |
 | msTuner_CATLASS                     | Tiling参数自动寻优     | [msTuner_CATLASS](../../../../tools/tuner/README.md)                                                                                                       |
 | MindStudio Insight                  | 性能数据可视化分析     | [MindStudio Insight用户指南](https://www.hiascend.com/document/redirect/MindStudioinsight) |
+
+### Matmul 优化参考
+
+定位 Matmul 算子的性能瓶颈后，可根据调优需求查阅以下文档。
+
+| 文档 | 主要内容 |
+| --- | --- |
+| [CATLASS矩阵乘基础优化指引](../11_matmul_optimization.md) | 如何选择样例、调整 TileShape 和 Swizzle。 |
+| [矩阵乘模板总结](../../2_Design/01_kernel_design/04_matmul_summary.md) | 不同矩阵乘模板的适用场景、组件组合和工程优化方法。 |
