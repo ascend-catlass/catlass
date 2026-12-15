@@ -218,10 +218,21 @@ AIC 与 AIV 之间、不同 AIV 之间共享数据时，核内 flag 无效，必
 | 2（默认） | 单核内 AIC <-> 全部 AIV | AIC set 后两个 AIV 都放行；两个 AIV 都 set 后 AIC 才放行 |
 | 4 | 单核内 AIC <-> 单个 AIV | 按 `aiv_id`（0/1）独立寻址，仅 Ascend 950 支持 |
 
+在 1:2 混合 kernel 中，mode 2 和 mode 4 的跨核 flag 都使用计数器。每次 set 将对应计数器加 1，
+wait 在计数为 0 时阻塞，在计数大于 0 时将其减 1。每个硬件计数器的取值范围为 0～15，
+同一个计数器上第 16 次尚未被 wait 消耗的 set 会触发硬件错误。
+
+生产者与消费者之间的环形缓冲区可以让各槽位共用两个跨核 flag。生产者用一个 flag 通知数据就绪，
+消费者用另一个 flag 通知槽位可复用。两端按相同顺序处理槽位，并保证每个计数器中尚未被 wait
+消耗的 set 不超过 15 次。
+
 规则与限制：
 
 - mode 0/1/2 的 flag id 范围是 0..15；mode 4 下 AIC<->AIV0 占 0..15、AIC<->AIV1 占 16..31；
-  一个 kernel 最多 **16 个 cross flag**，否则报 `cross flag id exhausted`；
+  编译器为 FFTS 指令，以及 1:2 下 INTRA 指令的 AIC→AIV、AIV→AIC 两个方向分别分配 ID。
+  每组有 16 个可分配 ID。1:2 下 mode 2 和 mode 4 在同一方向共用这 16 个 ID，
+  mode 4 的两个 `aiv_id` 也共用这组 ID。1:1 下这两种 mode 都使用 FFTS。
+  当 flag 跨多组使用时，需要在各组中分配同一个 ID。无可用 ID 时报告 `cross flag id exhausted`。
 - `cross_core_set_flag` / `cross_core_wait_flag` 的 `pipe` 不支持 `ALL`；
   常用 `tla.pipes.CUBE`、`tla.pipes.FIX`、`tla.pipes.VECTOR`、`tla.pipes.MTE2`；
 - mode 4 必须显式给出 `aiv_id=0/1`。AIC 侧写 `aiv_id=i`，AIV 侧对 0 和 1 各写一次，
@@ -394,7 +405,7 @@ mutex 形式的同步，适合规则的搬运-计算流水。限制：
 | 现象 / 报错 | 原因 | 修法 |
 | --- | --- | --- |
 | `event id exhausted (max 7)` | 同一 pipe pair 旗标超过 8 个 | 复用 flag、减少并发缓冲，或合并同向同步 |
-| `cross flag id exhausted` | cross flag 超过 16 个 | 合并 mode 相同的同步，或复用 flag |
+| `cross flag id exhausted` | flag 所用的分配组中没有共同可用的 ID | 合并同方向的同步或复用 flag |
 | `wait_flag used without set_flag for 'xxx'` | 只写了 wait，没有对应 set；或名字写错 | 检查名称拼写与配对关系 |
 | `mutex id auto allocation is not implemented` | `tla.mutex` 用了默认 `id=-1` | 显式写 `id=0..31` |
 | `in vector pipe_barrier only support [...]` | vector 区域写了 PIPE_V 等不支持的 pipe | 改用 `MTE2`/`MTE3`/`ALL` |
@@ -408,7 +419,7 @@ mutex 形式的同步，适合规则的搬运-计算流水。限制：
 - [ ] 每个 `tla.copy` / `tla.mmad` / `vec.func` 的消费者，都确认了它与生产者的流水；
 - [ ] 所有跨流水数据依赖都有 set/wait，且 set 与 wait 引用同一个 flag；
 - [ ] 双缓冲有初始 `available` flag，且每轮结束后重新 set；
-- [ ] 同一 pipe pair 的 flag 数不超过 8，cross flag 不超过 16；
+- [ ] 同一 pipe pair 的 flag 数不超过 8，每组 cross flag 的 ID 用量不超过 16。
 - [ ] `pipe_barrier` 的 pipe 在所在区域的白名单内；
 - [ ] kernel 末尾有 `pipe_barrier(tla.pipes.ALL)`；
 - [ ] 跨核场景检查 mode、`aiv_id` 与 `core_ratio`；

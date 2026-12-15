@@ -11,6 +11,9 @@
 #include "Passes/PipelineExtension.h"
 #include "PassesCommon.h"
 #include "mlir/Dialect/SCF/Transforms/Patterns.h"
+#include "llvm/ADT/bit.h"
+#include "llvm/ADT/SmallPtrSet.h"
+#include "llvm/ADT/StringExtras.h"
 
 namespace tla {
 namespace {
@@ -59,10 +62,19 @@ private:
         Operation* firstWaitOp = nullptr;
     };
 
+    enum CrossFlagPool : unsigned
+    {
+        Ffts = 1 << 0,
+        CubeToVector = 1 << 1,
+        VectorToCube = 1 << 2,
+        AllCrossFlagPools = Ffts | CubeToVector | VectorToCube,
+    };
+
     struct CrossFlagInfo {
         int64_t id = -1;
         int64_t mode = -1;
         Operation* firstDecl = nullptr;
+        unsigned pools = 0;
     };
 
     static FailureOr<hivm::PIPE> getHivmPipe(Pipe pipe)
@@ -257,6 +269,82 @@ private:
             return false;
         auto attr = func->getAttrOfType<DenseI64ArrayAttr>(kCoreRatioAttrName);
         return attr && attr.size() == 2 && attr[0] == 1 && attr[1] == 1;
+    }
+
+    static unsigned getCrossFlagPools(::tla::CrossFlagOp flag, int64_t mode)
+    {
+        const bool fftsOnly = mode == 0 || mode == 1;
+        unsigned pools = 0;
+        SmallVector<Value> pending{flag.getFlag()};
+        llvm::SmallPtrSet<Value, 8> visited;
+        while (!pending.empty()) {
+            Value value = pending.pop_back_val();
+            if (!visited.insert(value).second)
+                continue;
+
+            for (OpOperand& use : value.getUses()) {
+                Operation* user = use.getOwner();
+                unsigned operand = use.getOperandNumber();
+                if (auto loop = dyn_cast<scf::ForOp>(user)) {
+                    unsigned index = operand - loop.getNumControlOperands();
+                    pending.push_back(loop.getRegionIterArgs()[index]);
+                    // The initializer also reaches the result when the loop has zero trips.
+                    pending.push_back(loop.getResult(index));
+                    continue;
+                }
+                if (auto loop = dyn_cast<scf::WhileOp>(user)) {
+                    pending.push_back(loop.getBeforeArguments()[operand]);
+                    continue;
+                }
+                if (auto condition = dyn_cast<scf::ConditionOp>(user)) {
+                    auto loop = cast<scf::WhileOp>(condition->getParentOp());
+                    // Operand zero is the boolean condition.
+                    unsigned index = operand - 1;
+                    pending.push_back(loop.getAfterArguments()[index]);
+                    pending.push_back(loop.getResult(index));
+                    continue;
+                }
+                if (auto yield = dyn_cast<scf::YieldOp>(user)) {
+                    Operation* parent = yield->getParentOp();
+                    if (auto branch = dyn_cast<scf::IfOp>(parent)) {
+                        pending.push_back(branch.getResult(operand));
+                        continue;
+                    }
+                    if (auto loop = dyn_cast<scf::ForOp>(parent)) {
+                        pending.push_back(loop.getRegionIterArgs()[operand]);
+                        pending.push_back(loop.getResult(operand));
+                        continue;
+                    }
+                    if (auto loop = dyn_cast<scf::WhileOp>(parent)) {
+                        pending.push_back(loop.getBeforeArguments()[operand]);
+                        continue;
+                    }
+                }
+
+                // A set/wait or an untracked use of these modes can only use FFTS.
+                if (fftsOnly)
+                    return Ffts;
+
+                const bool isSet = isa<::tla::CrossCoreSetFlagOp>(user);
+                // An untracked use may forward the flag to any counter bank.
+                if (!isSet && !isa<::tla::CrossCoreWaitFlagOp>(user))
+                    return AllCrossFlagPools;
+
+                auto func = user->getParentOfType<func::FuncOp>();
+                if (isMixCoreRatio11(func)) {
+                    pools |= Ffts;
+                    continue;
+                }
+
+                auto core = getFunctionCoreType(func);
+                if (core != hivm::TFuncCoreType::AIC && core != hivm::TFuncCoreType::AIV)
+                    return AllCrossFlagPools;
+
+                // An AIC set and an AIV wait address the same counter bank.
+                pools |= (core == hivm::TFuncCoreType::AIC) == isSet ? CubeToVector : VectorToCube;
+            }
+        }
+        return pools;
     }
 
     class CrossUseOpConversion : public ConversionPattern {
@@ -547,6 +635,7 @@ public:
                 info.firstDecl = flagOp;
                 info.mode = mode;
             }
+            info.pools |= getCrossFlagPools(flagOp, mode);
         }
 
         SmallVector<StringRef> crossFlagNames;
@@ -554,14 +643,45 @@ public:
         for (auto& entry : crossFlagInfoByName)
             crossFlagNames.push_back(entry.getKey());
         llvm::sort(crossFlagNames);
-        if (crossFlagNames.size() > static_cast<size_t>(kMaxCrossFlagId + 1)) {
-            tlaCrossFlagOps.back()->emitError() << "cross flag id exhausted (legal range 0-" << kMaxCrossFlagId
-                                                << "; maximum " << (kMaxCrossFlagId + 1) << " flags)";
-            signalPassFailure();
-            return;
+        if (crossFlagNames.size() <= static_cast<size_t>(kMaxCrossFlagId + 1)) {
+            // Keep existing ID assignments for kernels within the original limit.
+            for (auto [id, name] : llvm::enumerate(crossFlagNames))
+                crossFlagInfoByName.find(name)->second.id = id;
+        } else {
+            // Reserve IDs for flags that span multiple pools first so those
+            // flags retain a common ID at every use.
+            llvm::stable_sort(crossFlagNames, [&](StringRef lhs, StringRef rhs) {
+                return llvm::popcount(crossFlagInfoByName.find(lhs)->second.pools) >
+                       llvm::popcount(crossFlagInfoByName.find(rhs)->second.pools);
+            });
+
+            unsigned poolsById[kMaxCrossFlagId + 1] = {};
+            for (StringRef name : crossFlagNames) {
+                CrossFlagInfo& info = crossFlagInfoByName.find(name)->second;
+                for (int64_t id = 0; id <= kMaxCrossFlagId; ++id) {
+                    if (poolsById[id] & info.pools)
+                        continue;
+                    poolsById[id] |= info.pools;
+                    info.id = id;
+                    break;
+                }
+                if (info.id < 0) {
+                    SmallVector<StringRef, 3> poolNames;
+                    if (info.pools & Ffts)
+                        poolNames.push_back("FFTS");
+                    if (info.pools & CubeToVector)
+                        poolNames.push_back("Cube-to-Vector");
+                    if (info.pools & VectorToCube)
+                        poolNames.push_back("Vector-to-Cube");
+                    info.firstDecl->emitError()
+                        << "cross flag id exhausted (legal range 0-" << kMaxCrossFlagId << "; maximum "
+                        << (kMaxCrossFlagId + 1) << " flags per pool) while allocating '" << name
+                        << "': no common free ID in required pools [" << llvm::join(poolNames, ", ") << "]";
+                    signalPassFailure();
+                    return;
+                }
+            }
         }
-        for (auto [id, name] : llvm::enumerate(crossFlagNames))
-            crossFlagInfoByName.find(name)->second.id = id;
 
         for (Operation* op : toErase) {
             if (op && op->getBlock())

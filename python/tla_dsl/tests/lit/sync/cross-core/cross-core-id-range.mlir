@@ -1,7 +1,7 @@
 // RUN: %tla_compile %s -o - | %filecheck %s
 
 // Exhausts the legal cross flag id range (0-15) without erroring: 16 flags is
-// the maximum the lowering supports, the 16th flag must land on sync_id 15.
+// the maximum for one allocation pool, the 16th flag must land on sync_id 15.
 
 module {
   tla.func @full_id_range() {

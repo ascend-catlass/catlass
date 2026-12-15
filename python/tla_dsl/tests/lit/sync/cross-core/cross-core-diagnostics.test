@@ -8,7 +8,7 @@
 // MODE2-WITH-AIV: error:
 // MODE2-WITH-AIV-SAME: aiv_id is only valid for mode 4
 // EXHAUSTED: error:
-// EXHAUSTED-SAME: cross flag id exhausted (legal range 0-15; maximum 16 flags)
+// EXHAUSTED-SAME: cross flag id exhausted (legal range 0-15; maximum 16 flags per pool) while allocating 'flag_16': no common free ID in required pools [Vector-to-Cube]
 // Cross-mode dynamic selection is rejected by scf.if's generic type verifier
 // (mode 4 flag cannot be yielded as mode 2), not by a flag-specific check.
 // MODE-MISMATCH: error:
@@ -62,7 +62,7 @@
 //       %f13 = tla.cross_flag "flag_13" -> !tla.cross_flag<2>
 //       %f14 = tla.cross_flag "flag_14" -> !tla.cross_flag<2>
 //       %f15 = tla.cross_flag "flag_15" -> !tla.cross_flag<2>
-//       %f16 = tla.cross_flag "flag_16" -> !tla.cross_flag<2>
+//       %f16 = tla.cross_flag "flag_16" -> !tla.cross_flag<4>
 //       tla.cross_core_set_flag %f00 {pipe = #tla.pipe<fix>} : !tla.cross_flag<2>
 //       tla.cross_core_set_flag %f01 {pipe = #tla.pipe<fix>} : !tla.cross_flag<2>
 //       tla.cross_core_set_flag %f02 {pipe = #tla.pipe<fix>} : !tla.cross_flag<2>
@@ -79,7 +79,7 @@
 //       tla.cross_core_set_flag %f13 {pipe = #tla.pipe<fix>} : !tla.cross_flag<2>
 //       tla.cross_core_set_flag %f14 {pipe = #tla.pipe<fix>} : !tla.cross_flag<2>
 //       tla.cross_core_set_flag %f15 {pipe = #tla.pipe<fix>} : !tla.cross_flag<2>
-//       tla.cross_core_set_flag %f16 {pipe = #tla.pipe<fix>} : !tla.cross_flag<2>
+//       tla.cross_core_set_flag %f16 {aiv_id = 0 : i64, pipe = #tla.pipe<fix>} : !tla.cross_flag<4>
 //     }) : () -> ()
 //     "tla.cube"() ({
 //     }) : () -> ()

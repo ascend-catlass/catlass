@@ -243,11 +243,25 @@ flags. `tla.cross_flag(name, mode=...)` creates the handle, and
 | 2 (default) | AIC <-> all AIVs in one core | AIC set releases both AIVs; both AIVs must set to release AIC |
 | 4 | AIC <-> one AIV in one core | Addressed by `aiv_id` (0/1); Ascend 950 only |
 
+In 1:2 mixed kernels, modes 2 and 4 use counting cross-core flags. Each set increments
+the corresponding counter by one. A wait blocks at zero and decrements a positive
+counter by one. Each hardware counter ranges from 0 to 15, and a 16th outstanding
+set on the same counter raises a hardware error.
+
+A producer-consumer ring can share two cross-core flags across its slots. The producer
+uses one flag to signal that data is ready, and the consumer uses the other to signal
+that a slot can be reused. Both sides must process slots in the same order and keep
+the number of outstanding sets at 15 or fewer per counter.
+
 Rules and limits:
 
 - Modes 0/1/2 use cross flag ids 0..15. In mode 4, AIC<->AIV0 uses 0..15 and AIC<->AIV1 uses
-  16..31. A kernel may have at most **16 cross flags**, otherwise compilation fails with
-  `cross flag id exhausted`;
+  16..31. The compiler allocates IDs from three pools: one for FFTS instructions and one for each
+  direction (AIC to AIV and AIV to AIC) of the 1:2 INTRA instructions.
+  Each pool has 16 allocatable IDs. In 1:2 kernels, modes 2 and 4 share the same pool for a given
+  direction, and both mode-4 `aiv_id` values use that pool. In 1:1 kernels, both modes use FFTS.
+  A flag used across multiple pools needs the same ID in each. If no ID is available,
+  compilation reports `cross flag id exhausted`.
 - `pipe` for set/wait does not support `ALL`; common choices are `tla.pipes.CUBE`,
   `tla.pipes.FIX`, `tla.pipes.VECTOR`, `tla.pipes.MTE2`;
 - Mode 4 requires an explicit `aiv_id=0/1`. Write `aiv_id=i` on the AIC side, and write both
@@ -437,7 +451,7 @@ behavior, while AutoSync has a clearly bounded coverage.
 | Symptom / error | Cause | Fix |
 | --- | --- | --- |
 | `event id exhausted (max 7)` | More than 8 flags on one pipe pair | Reuse flags, reduce concurrent buffers, or merge same-direction syncs |
-| `cross flag id exhausted` | More than 16 cross flags | Merge syncs with the same mode, or reuse flags |
+| `cross flag id exhausted` | No common ID is available in the pools used by the flag | Merge same-direction syncs or reuse flags |
 | `wait_flag used without set_flag for 'xxx'` | A wait without a matching set, or a typo | Check the name and the pairing |
 | `mutex id auto allocation is not implemented` | `tla.mutex` left at the default `id=-1` | Pass an explicit `id=0..31` |
 | `in vector pipe_barrier only support [...]` | Unsupported pipe (e.g. PIPE_V) in a vector region | Use `MTE2`, `MTE3`, or `ALL` |
@@ -451,7 +465,7 @@ behavior, while AutoSync has a clearly bounded coverage.
 - [ ] For every `tla.copy` / `tla.mmad` / `vec.func` consumer, the producer pipe is known;
 - [ ] Every cross-pipe data dependency has a set/wait pair referencing the same flag;
 - [ ] Double buffering presets `available` before the loop and re-sets it each round;
-- [ ] A pipe pair has no more than 8 flags, and there are no more than 16 cross flags;
+- [ ] A pipe pair has no more than 8 flags, and each cross-flag pool uses at most 16 IDs.
 - [ ] Every `pipe_barrier` pipe is allowed in its region;
 - [ ] The kernel ends with `pipe_barrier(tla.pipes.ALL)`;
 - [ ] Cross-core kernels check mode, `aiv_id`, and `core_ratio`;
