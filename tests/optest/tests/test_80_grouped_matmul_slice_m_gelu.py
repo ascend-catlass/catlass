@@ -26,19 +26,23 @@ K = 256
 def _prefix_sum_group_list(group_sizes: tuple[int, ...]) -> torch.Tensor:
     return torch.tensor(group_sizes, dtype=torch.int64).cumsum(0).npu()
 
-def group_matmul_reference(tensor_a, tensor_b, m_cumsum_list):
+def group_matmul_reference(tensor_a, tensor_b, m_cumsum_list, trans_a=False, trans_b=False):
     if m_cumsum_list is None:
         return None
     group_num = len(m_cumsum_list)
     m = m_cumsum_list[-1]
-    n = tensor_b.shape[-1]
+    if trans_b:
+        n = tensor_b.shape[-2]
+    else:
+        n = tensor_b.shape[-1]
     ab = torch.zeros(m, n, device="npu", dtype=torch.float32).to(torch.float32)
 
+    a = tensor_a.T if trans_a else tensor_a
     for i in range(group_num):
         m_start = 0 if i == 0 else m_cumsum_list[i - 1]
         m_end = m_cumsum_list[i]
-        a_in_group = tensor_a[m_start:m_end]
-        b_in_group = tensor_b[i]
+        a_in_group = a[m_start:m_end]
+        b_in_group = tensor_b[i].T if trans_b else tensor_b[i]
         ab_in_group = torch.matmul(a_in_group, b_in_group)
         ab[m_start:m_end, :] = ab_in_group
     return ab
@@ -54,8 +58,10 @@ def gelu_reference_sigmod(x: torch.Tensor) -> torch.Tensor:
     denominator = 1 + torch.exp(exponent)
     return x / denominator
 
-def _grouped_matmul_slice_m_gelu_reference(tensor_a, tensor_b, m_cumsum_list, gelu_flag=0):
-    ab = group_matmul_reference(tensor_a, tensor_b, m_cumsum_list)
+def _grouped_matmul_slice_m_gelu_reference(
+    tensor_a, tensor_b, m_cumsum_list, gelu_flag=0, trans_a=False, trans_b=False
+):
+    ab = group_matmul_reference(tensor_a, tensor_b, m_cumsum_list, trans_a=trans_a, trans_b=trans_b)
     if gelu_flag == 0:
         return ab
     # gelu处理：torch.nn.functional.gelu(ab)
@@ -101,6 +107,37 @@ def test_grouped_matmul_slice_gelu_small_k_many_tiles():
     assert torch.allclose(result.cpu().float(), expected.cpu(), rtol=1e-2, atol=1e-2), (
         f"max diff = {(result.cpu().float() - expected.cpu()).abs().max().item()}"
     )
+
+@only_on_3510
+@pytest.mark.parametrize(
+    "trans_a,trans_b",
+    [(True, False), (False, True)],
+)
+def test_grouped_matmul_slice_gelu_trans(trans_a, trans_b):
+    if trans_a:
+        a = torch.randn(K, M_TOTAL, dtype=torch.float16)
+    else:
+        a = torch.randn(M_TOTAL, K, dtype=torch.float16)
+    if trans_b:
+        b = torch.randn(len(GROUP_SIZES), N, K, dtype=torch.float16)
+    else:
+        b = torch.randn(len(GROUP_SIZES), K, N, dtype=torch.float16)
+    grouplist = _prefix_sum_group_list(GROUP_SIZES)
+
+    result = torch_catlass.grouped_matmul_slice_m_gelu(
+        a.npu(), b.npu(), grouplist, transA=trans_a, transB=trans_b
+    )
+    _, expected = _grouped_matmul_slice_m_gelu_reference(
+        a, b, grouplist.cpu(), gelu_flag=1, trans_a=trans_a, trans_b=trans_b
+    )
+
+    assert result.shape == (M_TOTAL, N)
+    assert result.dtype == torch.float16
+    assert result.device.type == "npu"
+    assert torch.allclose(result.cpu().float(), expected.cpu(), rtol=1e-2, atol=1e-2), (
+        f"max diff = {(result.cpu().float() - expected.cpu()).abs().max().item()}"
+    )
+
 
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])

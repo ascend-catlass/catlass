@@ -46,10 +46,10 @@ using namespace Catlass;
 using ArchTag = Arch::Ascend950;
 
 using ElementA = CATLASS_JIT_ELEMENT_A;
-using LayoutTagA = layout::RowMajor;
+using LayoutTagA = layout::CATLASS_JIT_LAYOUT_A;
 
 using ElementB = CATLASS_JIT_ELEMENT_B;
-using LayoutTagB = layout::RowMajor;
+using LayoutTagB = layout::CATLASS_JIT_LAYOUT_B;
 
 using ElementO = CATLASS_JIT_ELEMENT_C;
 using LayoutTagO = layout::RowMajor;
@@ -107,11 +107,8 @@ extern "C" void run(uint32_t blockNum, aclrtStream stream, const CatlassKernel::
 
     Catlass::GemmCoord problemShape{m, n, k};
 
-    LayoutTagA tagA{m, k};
-    LayoutTagB tagB{k, n};
-
-    auto layoutA = tla::MakeLayoutFromTag(tagA);
-    auto layoutB = tla::MakeLayoutFromTag(tagB);
+    auto layoutA = tla::MakeLayout<ElementA, LayoutTagA>(m, k);
+    auto layoutB = tla::MakeLayout<ElementB, LayoutTagB>(k, n);
 
     typename MatmulKernel::Arguments arguments{
         problemShape,         problemCount, params->inputAddr[2], params->inputAddr[0], layoutA,
