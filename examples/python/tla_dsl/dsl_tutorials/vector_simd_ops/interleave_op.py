@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import catlass.tla as tla
+from catlass.tla.runtime import from_dlpack
 
 from vector_op_harness import (
     DirectVectorOpConfig,
@@ -337,8 +338,63 @@ HARNESS = DirectVectorOpHarness(
 )
 
 
+@tla.kernel
+def _deinterleave_x2(src: tla.Tensor, rhs: tla.Tensor, dst: tla.Tensor):
+    src_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    rhs_ptr = tla.allocate(64, rhs.element_type, tla.AddressSpace.ub, 32)
+    rhs_ub = tla.make_tensor_like(rhs_ptr, rhs, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(128, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(rhs_ub, rhs)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            first, second = tla.deinterleave(src_ub.load(wide), rhs_ub.load(wide))
+            all_lanes = tla.create_mask(pattern=tla.mask.ALL, dtype=dst.element_type, length=tla.arch.VLx2)
+            tla.tile_view(dst_ub, tla.make_shape(64), tla.make_coord(0)).store(first, mask=all_lanes)
+            tla.tile_view(dst_ub, tla.make_shape(64), tla.make_coord(1)).store(second, mask=all_lanes)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_deinterleave_x2(device, dtype):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(64, dtype=torch.int64)
+    source = (lanes - 32) * ((1 << 34) + 7) + 3
+    other = (lanes + 67) * ((1 << 41) + 13)
+    joined = torch.cat((source, other))
+    expected = torch.cat((joined[::2], joined[1::2]))
+    initial = torch.empty_like(expected)
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, other, initial))
+    tensors = tuple(from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype) for buffer in device_buffers)
+    artifact = tla.compile(_deinterleave_x2, *tensors, options="--npu-arch 3510")
+    artifact(*tensors, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_deinterleave_x2(device: int) -> None:
+    for dtype in (tla.Int64, tla.UInt64):
+        check_deinterleave_x2(device, dtype)
+        print(f"PASS deinterleave_x2 dtype={dtype}")
+
+
 def main() -> int:
-    return HARNESS.main()
+    return HARNESS.main(vlx2_cases={"deinterleave": _run_deinterleave_x2})
 
 
 if __name__ == "__main__":

@@ -17,6 +17,10 @@
 
 #include <cstdint>
 
+// Slim AIV bc stubs for b64 2×VL (vector_2xvl_s64). ConvertHIVMAVEToStandard
+// lowers VFLoad/VFAdd/VFStore on i64 2×VL to these _mlir_ciface_* symbols;
+// CANN toolkit VecOpI64.cpp is not linked into the DSL aggregate.
+
 namespace {
 
 template <typename T, AscendC::CMPMODE mode>
@@ -40,8 +44,6 @@ __simd_callee__ inline ave_preg compareRegX2(const vector_2xvl_s64& lhs, const v
 }
 
 } // namespace
-
-// The AVE ABI carries both signed and unsigned b64 values in vector_2xvl_s64.
 
 extern "C" {
 
@@ -67,6 +69,12 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_masked_store_NORM_B64_i
     __ubuf__ int64_t* offsetPtr = basePtr + offset;
     vector_bool p = convertAVEPregToVecBool(preg);
     vsts(*src, offsetPtr, 0, p);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vdintlv_int64_t(
+    vector_2xvl_s64* first, vector_2xvl_s64* second, vector_2xvl_s64* lhs, vector_2xvl_s64* rhs)
+{
+    vdintlv(*first, *second, *lhs, *rhs);
 }
 
 #define DEFINE_COMPARE_REG_X2(name, mode, dtype)                                        \

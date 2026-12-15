@@ -1323,6 +1323,12 @@ mlir::LogicalResult DeInterleaveOp::verify()
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))
         return emitOpError("must be nested inside a tla.vec.func region");
 
+    if (auto type = mlir::dyn_cast<VectorSSAx2Type>(getSrc0().getType())) {
+        if (getSrc1().getType() != type || getDst0().getType() != type || getDst1().getType() != type)
+            return emitOpError("requires matching double-VL operands and results");
+        return mlir::success();
+    }
+
     if (auto srcType = mlir::dyn_cast<VectorSSAType>(getSrc0().getType())) {
         auto src1Type = mlir::dyn_cast<VectorSSAType>(getSrc1().getType());
         auto dst0Type = mlir::dyn_cast<VectorSSAType>(getDst0().getType());

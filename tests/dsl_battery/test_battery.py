@@ -1286,6 +1286,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             for part in ("low", "high")
         ],
     )
+    yield ("simd-x2-deinterleave", [["dsl_tutorials/vector_simd_ops/interleave_op.py", "--vlx2", "deinterleave", *dev]])
     # Vector Pack/UnPack: 16/32-bit truncation and sign/zero-extension, both
     # register halves, both the signed-unpack and bitcast-through-unsigned
     # routes.

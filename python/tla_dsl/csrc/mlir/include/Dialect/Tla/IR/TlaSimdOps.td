@@ -753,10 +753,10 @@ def Tla_InterleaveOp : Tla_Op<"interleave", [Pure]> {
 
 def Tla_DeInterleaveOp : Tla_Op<"deinterleave", [Pure]> {
   let summary = "Deinterleave on VectorSSA or MaskSSA values";
-  let arguments = (ins AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$src0,
-                       AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$src1);
-  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$dst0,
-                      AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$dst1);
+  let arguments = (ins AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$src0,
+                       AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$src1);
+  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$dst0,
+                      AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$dst1);
   let assemblyFormat = [{
     $src0 `,` $src1 attr-dict `:`
     qualified(type($src0)) `,` qualified(type($src1)) `->` qualified(type($dst0)) `,` qualified(type($dst1))

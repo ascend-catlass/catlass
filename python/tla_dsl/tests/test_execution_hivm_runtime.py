@@ -3336,6 +3336,11 @@ def test_bc_build_identity_invalidates_counter_and_b64_vector_kernels(
     (stubs / "Vector" / "pack_reg.cpp").write_text("changed double-VL pack and unpack")
     assert execution._cache_key(tlair_mlir=pack_x2, **kwargs) != pack_key
     assert execution._cache_key(tlair_mlir=unpack_x2, **kwargs) != unpack_key
+
+    wide_load = '"tla.load_x2"(%x) : (!tla.tensor<...>) -> !tla.vector_x2<ui64>'
+    wide_load_key = execution._cache_key(tlair_mlir=wide_load, **kwargs)
+    (stubs / "Vector" / "vec_b64_2xvl.cpp").write_text("changed register-pair helper")
+    assert execution._cache_key(tlair_mlir=wide_load, **kwargs) != wide_load_key
     assert execution._cache_key(tlair_mlir=load, **kwargs) == before[load]
 
 
