@@ -11973,17 +11973,27 @@ def interleave(
 ) -> tuple[VectorSSA, VectorSSA] | tuple[MaskSSA, MaskSSA]:
     """Directory: SIMD Vector Compute / Data Rearrange
     Description:
-        Interleave two vector registers or predicate masks lane-wise.
+        Alternate lanes from `src0` and `src1`, starting with lane zero of `src0`. Return the first half of the interleaved sequence as the first result and the second half as the second result.
+
+        For `Int64` or `UInt64`, a double-VL vector is one `VectorSSA` value occupying two vector registers with 32 lanes each, for 64 lanes total. Load a 64-element UB tile in this form with `tla.params.NormalLoadParams(length=tla.arch.VLx2)`.
+
+        Given two double-VL inputs `a = [a0, ..., a63]` and `b = [b0, ..., b63]`, the two results have the following lane order.
+
+        ```text
+        lo = [a0, b0, ..., a31, b31]
+        hi = [a32, b32, ..., a63, b63]
+        ```
 
         Parameters:
         - `src0` (`VectorSSA` or `MaskSSA`): Even-lane input. Required.
         - `src1` (`VectorSSA` or `MaskSSA`): Odd-lane input of the same category and type. Required.
 
         Constraints:
+        - The double-VL form requires `tla.vec.func(mode="simd")` and two double-VL inputs of the same element type (`Int64` or `UInt64`). Both results are double-VL vectors of that type.
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`; inputs must match type. MaskSSA supports only mask<64>, mask<128>, and mask<256>. mask<32>/b64 is unsupported.
-        - VectorSSA supports bool, i8/i16/i32, u8/u16/u32, and f16/bf16/f32. Bool is carried one byte per lane (b8, 256 lanes), the same register rearrange as i8.
-        - Use MaskSSA for predicate rearrangement. The b64 RegTraitNumTwo form is unsupported.
+        - Single-VL `VectorSSA` supports bool, i8/i16/i32, u8/u16/u32, and f16/bf16/f32. Bool occupies one byte per lane (b8, 256 lanes) and uses the same rearrangement as i8.
+        - Use `MaskSSA` to rearrange masks.
 
         Example:
         ```python
@@ -11994,18 +12004,27 @@ def interleave(
     """
     src0_category = _category(src0)
     src1_category = _category(src1)
-    expected = ("mask_ssa", "vector_ssa")
+    expected = ("mask_ssa", "vector_ssa", "vector_ssa_x2")
     if src0_category not in expected:
         _require_categories("interleave", "src0", src0, expected, 0)
     if src1_category not in expected:
         _require_categories("interleave", "src1", src1, expected, 1)
     if src0_category != src1_category:
+        if "mask_ssa" not in (src0_category, src1_category):
+            _op_error(
+                "interleave",
+                "src0 and src1 must have the same vector length (both single-VL or both double-VL)",
+            )
         _op_error(
             "interleave",
             "src0 and src1 must both be MaskSSA values or both be VectorSSA values",
         )
     _require_frontend_state("interleave")
-    _runtime._require_enclosing_region("interleave", "vec.func")
+    double_vl = src0_category == "vector_ssa_x2"
+    if double_vl:
+        _runtime._require_kernel_simd_region("interleave")
+    else:
+        _runtime._require_enclosing_region("interleave", "vec.func")
 
     src0_value = _as_value(src0)
     src1_value = _as_value(src1)
@@ -12022,16 +12041,20 @@ def interleave(
         dst0, dst1 = _tla_ops_gen.interleave(src0_value.type, src0_value.type, src0_value, src1_value, loc=loc)
         return MaskSSA(dst0), MaskSSA(dst1)
 
-    src_desc = _vector_ssa_type_for_mlir_value(src0_value)
-    element_type = str(src_desc.element_type).lower()
-    if element_type not in _INTERLEAVE_ELEMENT_TYPES:
-        _op_error(
-            "interleave",
-            f"unsupported element type {src_desc.element_type}; supported types are "
-            f"{', '.join(sorted(_INTERLEAVE_ELEMENT_TYPES))}",
-        )
+    if double_vl:
+        if src0_value.type != src1_value.type:
+            _op_error("interleave", "double-VL operands must have the same type")
+    else:
+        src_desc = _vector_ssa_type_for_mlir_value(src0_value)
+        element_type = str(src_desc.element_type).lower()
+        if element_type not in _INTERLEAVE_ELEMENT_TYPES:
+            _op_error(
+                "interleave",
+                f"unsupported element type {src_desc.element_type}; supported types are "
+                f"{', '.join(sorted(_INTERLEAVE_ELEMENT_TYPES))}",
+            )
 
-    dst0_value, dst1_value = _tla_ops_gen.interleave(
+    lo, hi = _tla_ops_gen.interleave(
         src0_value.type,
         src0_value.type,
         src0_value,
@@ -12039,7 +12062,7 @@ def interleave(
         loc=loc,
     )
 
-    return VectorSSA(dst0_value), VectorSSA(dst1_value)
+    return VectorSSA(lo), VectorSSA(hi)
 
 
 @dsl_user_op

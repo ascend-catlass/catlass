@@ -77,6 +77,12 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_vdintlv_int64_t(
     vdintlv(*first, *second, *lhs, *rhs);
 }
 
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vintlv_int64_t(
+    vector_2xvl_s64* first, vector_2xvl_s64* second, vector_2xvl_s64* lhs, vector_2xvl_s64* rhs)
+{
+    vintlv(*first, *second, *lhs, *rhs);
+}
+
 #define DEFINE_COMPARE_REG_X2(name, mode, dtype)                                        \
     __aiv__ __attribute__((always_inline)) ave_preg _mlir_ciface_vcmp_##name##_##dtype( \
         vector_2xvl_s64* lhs, vector_2xvl_s64* rhs, ave_preg preg)                      \

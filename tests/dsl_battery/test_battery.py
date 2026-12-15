@@ -1306,6 +1306,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             for signed_unpack in (False, True)
         ],
     )
+    yield ("simd-x2-interleave", [["dsl_tutorials/vector_simd_ops/interleave_op.py", "--vlx2", "interleave", *dev]])
     # UnPack 32-bit sources -> 64-bit destinations: the composed (no native
     # vunpack) sign/zero-extension route, both register halves; the script
     # also regresses the 8/16-bit native paths. Battery-only script under

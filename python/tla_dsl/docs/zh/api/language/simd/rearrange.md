@@ -105,7 +105,16 @@ with tla.vec.func(mode="simd"):
 
 功能说明：
 
-按 lane 交替排列两个 vector 寄存器或两个 predicate mask，并返回两个寄存器。
+从 `src0` 下标为 0 的元素开始，交替取出 `src0` 和 `src1` 的元素。第一个结果包含交织序列的前半段，第二个结果包含后半段。
+
+对于 `Int64` 或 `UInt64`，一个双 VL 向量是占用两个向量寄存器的 `VectorSSA` 值。每个寄存器包含 32 个元素，共 64 个元素。使用 `tla.params.NormalLoadParams(length=tla.arch.VLx2)` 可将包含 64 个元素的 UB tile 加载为双 VL 向量。
+
+以两个双 VL 输入 `a = [a0, ..., a63]` 和 `b = [b0, ..., b63]` 为例，两个结果的元素顺序如下。
+
+```text
+lo = [a0, b0, ..., a31, b31]
+hi = [a32, b32, ..., a63, b63]
+```
 
 函数原型：
 
@@ -120,10 +129,11 @@ tla.interleave(src0: VectorSSA | MaskSSA, src1: VectorSSA | MaskSSA) -> tuple[Ve
 
 约束说明：
 
+- 双 VL 形式须在 `tla.vec.func(mode="simd")` 内调用。两个输入须为元素类型相同的双 VL 向量（`Int64` 或 `UInt64`），两个结果均为该类型的双 VL 向量。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用；输入类型须匹配。MaskSSA 仅支持 `mask<64>`、`mask<128>` 和 `mask<256>`；不支持 `mask<32>`/b64。
-- VectorSSA 支持 bool、i8/i16/i32、u8/u16/u32 和 f16/bf16/f32。Bool 按每 lane 一个字节承载（b8，256 lane），寄存器重排方式与 i8 相同。
-- 谓词重排使用 MaskSSA。暂不支持 b64 的 RegTraitNumTwo 形式。
+- 单 VL 的 `VectorSSA` 支持 bool、i8/i16/i32、u8/u16/u32 和 f16/bf16/f32。Bool 每个 lane 占 1 字节（b8，256 个 lane），重排方式与 i8 相同。
+- 使用 `MaskSSA` 重排掩码。
 
 调用示例：
 

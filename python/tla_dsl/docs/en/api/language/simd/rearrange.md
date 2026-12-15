@@ -106,7 +106,16 @@ with tla.vec.func(mode="simd"):
 
 Description:
 
-Interleave two vector registers or predicate masks lane-wise.
+Alternate lanes from `src0` and `src1`, starting with lane zero of `src0`. Return the first half of the interleaved sequence as the first result and the second half as the second result.
+
+For `Int64` or `UInt64`, a double-VL vector is one `VectorSSA` value occupying two vector registers with 32 lanes each, for 64 lanes total. Load a 64-element UB tile in this form with `tla.params.NormalLoadParams(length=tla.arch.VLx2)`.
+
+Given two double-VL inputs `a = [a0, ..., a63]` and `b = [b0, ..., b63]`, the two results have the following lane order.
+
+```text
+lo = [a0, b0, ..., a31, b31]
+hi = [a32, b32, ..., a63, b63]
+```
 
 Prototype:
 
@@ -121,10 +130,11 @@ Parameters:
 
 Constraints:
 
+- The double-VL form requires `tla.vec.func(mode="simd")` and two double-VL inputs of the same element type (`Int64` or `UInt64`). Both results are double-VL vectors of that type.
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`; inputs must match type. MaskSSA supports only mask<64>, mask<128>, and mask<256>. mask<32>/b64 is unsupported.
-- VectorSSA supports bool, i8/i16/i32, u8/u16/u32, and f16/bf16/f32. Bool is carried one byte per lane (b8, 256 lanes), the same register rearrange as i8.
-- Use MaskSSA for predicate rearrangement. The b64 RegTraitNumTwo form is unsupported.
+- Single-VL `VectorSSA` supports bool, i8/i16/i32, u8/u16/u32, and f16/bf16/f32. Bool occupies one byte per lane (b8, 256 lanes) and uses the same rearrangement as i8.
+- Use `MaskSSA` to rearrange masks.
 
 Example:
 
