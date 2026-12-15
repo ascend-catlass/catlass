@@ -3381,6 +3381,11 @@ mlir::LogicalResult ArangeOp::verify()
     if (order != "increase" && order != "decrease")
         return emitOpError("unsupported arange order '") << order << "'; expected 'increase' or 'decrease'";
     auto resultType = mlir::dyn_cast<VectorSSAType>(getResult().getType());
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
+        if (!wide.getElementType().isSignlessInteger(64) || !getStart().getType().isSignlessInteger(64))
+            return emitOpError("double-VL arange requires an Int64 base and result");
+        return mlir::success();
+    }
     if (!resultType)
         return emitOpError("result must be a tla.vector type");
     mlir::Type elementType = resultType.getElementType();

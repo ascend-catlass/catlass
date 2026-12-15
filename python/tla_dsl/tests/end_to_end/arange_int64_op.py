@@ -41,13 +41,68 @@ def arange_int64(
         tla.copy(dst, ub)
 
 
+@tla.kernel
+def _arange_x2(dst: tla.Tensor, base: tla.Int64, order: tla.Constexpr):
+    dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            sequence = tla.arange(
+                base, order=order, dtype=tla.Int64, length=tla.arch.VLx2
+            )
+            all_lanes = tla.create_mask(
+                pattern=tla.mask.ALL, dtype=dst.element_type, length=tla.arch.VLx2
+            )
+            dst_ub.store(sequence, mask=all_lanes)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_arange_x2(device, order):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    base = (1 << 35) - 17 if order == "increase" else -(1 << 37) - 19
+    offsets = torch.arange(64, dtype=torch.int64)
+    if order == "decrease":
+        offsets = offsets.flip(0)
+    expected = base + offsets
+    output = torch.empty_like(expected).npu()
+
+    dst = from_dlpack(output, layout_tag=tla.arch.RowMajor)
+    args = (dst, tla.Int64(base))
+    artifact = tla.compile(_arange_x2, *args, order, options="--npu-arch 3510")
+    artifact(*args, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(output.cpu(), expected, rtol=0, atol=0)
+
+
+def _run_arange_x2(device: int) -> None:
+    for order in ("increase", "decrease"):
+        check_arange_x2(device, order)
+        print(f"PASS arange_x2 order={order}")
+
+
 def main() -> None:
     import torch
     import torch_npu  # noqa: F401
 
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", type=int, default=0)
+    vlx2_cases = {
+        "arange": _run_arange_x2,
+    }
+    parser.add_argument("--vlx2", choices=vlx2_cases, help="Run the selected double-VL case.")
     args = parser.parse_args()
+    if args.vlx2 is not None:
+        vlx2_cases[args.vlx2](args.device)
+        return
     torch.npu.set_device(args.device)
 
     output = torch.empty(LANES, dtype=torch.int64, device="npu")

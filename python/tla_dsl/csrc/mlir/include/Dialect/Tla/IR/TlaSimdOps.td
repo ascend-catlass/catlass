@@ -121,17 +121,19 @@ def Tla_FullOp : Tla_Op<"full", [Pure]> {
 }
 
 def Tla_ArangeOp : Tla_Op<"arange", [Pure]> {
-  let summary = "Create monotonic lane indices in a vector register";
+  let summary = "Create monotonic lane indices in one or two vector registers";
   let description = [{
-    Fill the vector helper register with a monotonic sequence.
-
-    With ``order = increase``(default), lane ``i`` holds ``base + i`` (i.e. ``start``, ``start + 1``, ...).
-    With ``order = decrease``, lane ``i`` holds ``base + VL - 1 - i`` (i.e. ``start + VL - 1``, ``start + VL - 2``, ..., ``start``).
+    Fill the result with a monotonic sequence. Let ``N`` be the number of
+    lanes in the result. With ``order = increase`` (default), lane ``i``
+    holds ``start + i``. With ``order = decrease``, lane ``i`` holds
+    ``start + N - 1 - i``.
 
     8-, 16-, and 32-bit integer results lower to AVE ``vci`` with
-    ``INCREASE`` / ``DECREASE`` mode. 64-bit integer results use AIV bitcode
-    and occupy a single register. For descending i64, the bitcode widens
-    32-bit offsets and adds the 64-bit base.
+    ``INCREASE`` / ``DECREASE`` mode. Both i64 result forms use AIV bitcode.
+    A single-VL i64 result occupies one register with 32 lanes and descends
+    from ``start + 31`` to ``start``. A double-VL i64 result occupies two
+    registers with 64 lanes in total and descends from ``start + 63`` to
+    ``start``.
 
     ``start`` is the integral lane base. For a floating-point result it keeps the
     matching integer width (``f16`` -> ``i16``, ``f32`` -> ``i32``) and must be a
@@ -141,7 +143,7 @@ def Tla_ArangeOp : Tla_Op<"arange", [Pure]> {
   }];
   let arguments = (ins AnyTypeOf<[I8, I16, I32, I64, F16, F32]>:$start,
                        StrAttr:$order);
-  let results = (outs Tla_VectorSSAType:$result);
+  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$result);
   let assemblyFormat = [{
     $start attr-dict `:` type($start) `->` qualified(type($result))
   }];

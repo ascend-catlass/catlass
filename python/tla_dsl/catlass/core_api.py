@@ -10508,6 +10508,7 @@ def arange(
     *,
     order: str = "increase",
     dtype: type[Numeric],
+    length: _Sentinel | None = None,
     loc: mlir_ir.Location | None = None,
 ) -> VectorSSA:
     """Directory: SIMD Vector Compute / Data Fill
@@ -10520,8 +10521,11 @@ def arange(
         - `order` (`str`): `'increase'` ascending or `'decrease'` descending. Optional, default `'increase'`.
         - `dtype` (`type[Numeric]`): Vector element type. Required. Supported types:
           `Int8`, `Int16`, `Int32`, `Int64`, `Float16`, `Float32`.
+        - `length` (`None | tla.arch.VLx2`): Use `tla.arch.VLx2` to produce
+          64 Int64 lanes in a register pair.
 
         Constraints:
+        - `length=tla.arch.VLx2` with `dtype=tla.Int64` produces 64 lanes in SIMD mode. In increasing order the offsets from `base` are 0 through 63. In decreasing order they are 63 through 0.
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`; `order` supports only `increase` / `decrease`.
         - `base` must be an integer value. With integer dtypes a lane index that
@@ -10559,9 +10563,16 @@ def arange(
             f"{', '.join(sorted(_ARANGE_SUPPORTED_DTYPES))}",
         )
     _require_frontend_state(op_name)
-    _runtime._require_enclosing_region(op_name, "vec.func")
     desc = _full_vector_ssa_descriptor(dtype_token)
     context = loc.context if loc is not None else mlir_ir.Context.current
+    if _is_double_vl(length, op_name=op_name):
+        _runtime._require_kernel_simd_region(op_name)
+        if dtype_token != "i64":
+            _op_error(op_name, "length=tla.arch.VLx2 requires Int64")
+        start = _arange_integer_start_value(op_name, base, desc.element_mlir_type(context), loc=loc)
+        result = TlaVectorSSAx2TypeDescriptor(dtype_token).to_mlir_type(context)
+        return VectorSSA(_tla_ops_gen.arange(result, start, order=order, loc=loc))
+    _runtime._require_enclosing_region(op_name, "vec.func")
     element_type = desc.element_mlir_type(context)
     # A floating-point result is built from an integral lane sequence, so its
     # start operand keeps the matching integer width (f16 -> i16, f32 -> i32)

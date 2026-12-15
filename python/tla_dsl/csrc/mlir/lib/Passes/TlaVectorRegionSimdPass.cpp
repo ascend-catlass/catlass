@@ -3757,6 +3757,13 @@ static LogicalResult lowerArange(
     Value start = lookupOrCloneScalarValue(b, arangeOp.getStart(), valueMap);
     if (!start)
         return failure();
+    if (isa<::tla::VectorSSAx2Type>(arangeOp.getResult().getType())) {
+        auto mode = arangeOp.getOrder() == "increase" ? hivmave::VCIType::INCREASE : hivmave::VCIType::DECREASE;
+        auto order = hivmave::VCITypeAttr::get(b.getContext(), mode);
+        valueMap[arangeOp.getResult()] =
+            b.create<hivmave::VFVCIOp>(loc, vectorX2AveType(b.getContext()), start, order).getRes();
+        return success();
+    }
     // Width comes from the result VectorSSA element type.
     auto resultType = dyn_cast<::tla::VectorSSAType>(arangeOp.getResult().getType());
     if (!resultType)

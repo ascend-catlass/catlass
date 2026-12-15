@@ -84,11 +84,12 @@ with tla.vec.func(mode="simd"):
 函数原型：
 
 ```python
-tla.arange(base: bool | int | float | Numeric = 0, *, order: str = 'increase', dtype: type[Numeric]) -> VectorSSA
+tla.arange(base: bool | int | float | Numeric = 0, *, order: str = 'increase', dtype: type[Numeric], length: _Sentinel | None = None) -> VectorSSA
 ```
 
 参数说明：
 
+- `length`（`_Sentinel | None`）：`tla.arch.VLx2` 生成包含 64 个元素的双 VL `Int64` 向量。可选，默认 `None`。
 - `base`（`bool | int | float | Numeric`）：起始基数。可选，默认 `0`。
 - `order`（`str`）：`'increase'` 递增或 `'decrease'` 递减。可选，默认 `'increase'`。
 - `dtype`（`type[Numeric]`）：vector 元素类型。必填。支持 `Int8`/`Int16`/`Int32`/
@@ -96,6 +97,7 @@ tla.arange(base: bool | int | float | Numeric = 0, *, order: str = 'increase', d
 
 约束说明：
 
+- 在 SIMD 模式下，`length=tla.arch.VLx2` 与 `dtype=tla.Int64` 生成 64 个元素。递增时相对于 `base` 的偏移为 0 到 63，递减时为 63 到 0。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用；`order` 仅支持 `increase` / `decrease`。
 - `base` 须为整数值。整数 `dtype` 下 lane 索引越界会回绕（如 `Int8` 的第 128 个

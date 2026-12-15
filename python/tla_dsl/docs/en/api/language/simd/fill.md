@@ -92,7 +92,7 @@ Create a monotonically increasing or decreasing 1-D vector SSA (`base` + `order`
 Prototype:
 
 ```python
-tla.arange(base: bool | int | float | Numeric = 0, *, order: str = 'increase', dtype: type[Numeric]) -> VectorSSA
+tla.arange(base: bool | int | float | Numeric = 0, *, order: str = 'increase', dtype: type[Numeric], length: _Sentinel | None = None) -> VectorSSA
 ```
 
 Parameters:
@@ -101,9 +101,12 @@ Parameters:
 - `order` (`str`): `'increase'` ascending or `'decrease'` descending. Optional, default `'increase'`.
 - `dtype` (`type[Numeric]`): Vector element type. Required. Supported types:
   `Int8`, `Int16`, `Int32`, `Int64`, `Float16`, `Float32`.
+- `length` (`None | tla.arch.VLx2`): Use `tla.arch.VLx2` to produce
+  64 Int64 lanes in a register pair.
 
 Constraints:
 
+- `length=tla.arch.VLx2` with `dtype=tla.Int64` produces 64 lanes in SIMD mode. In increasing order the offsets from `base` are 0 through 63. In decreasing order they are 63 through 0.
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`; `order` supports only `increase` / `decrease`.
 - `base` must be an integer value. With integer dtypes a lane index that

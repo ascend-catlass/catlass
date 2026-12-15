@@ -1253,6 +1253,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "vector-arange-float-edge",
         [["end_to_end/arange_edge_op.py", *dev, "--block-num", "1"]],
     )
+    yield ("simd-x2-arange", [["end_to_end/arange_int64_op.py", "--vlx2", "arange", *dev]])
     yield (
         "vector-arange-int64",
         [["end_to_end/arange_int64_op.py", *dev]],
