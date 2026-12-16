@@ -5,6 +5,7 @@
 // the arith op for its element type, so none of them may survive the pass.
 
 !fscalar = !tla.tensor<!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<f32, gm, 4>>
+!bscalar = !tla.tensor<!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<bf16, gm, 4>>
 
 module {
   func.func @simt_scalar_ops(
@@ -34,7 +35,28 @@ module {
       %ex  = tla.simt_exp %sqr : f32
       %lg  = tla.simt_log %ex : f32
       %ab  = tla.simt_abs %lg : f32
-      tla.simt_store %dst[%i], %ab : <!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<f32, gm, 4>>, f32
+      %fl  = tla.simt_floor %ab : f32
+      tla.simt_store %dst[%i], %fl : <!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<f32, gm, 4>>, f32
+    }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
+    return
+  }
+
+  // bf16 selects the floory intrinsic; it keeps its native width rather than
+  // promoting through f32.
+  func.func @simt_floor_bf16(
+      %src_memref: memref<1xbf16, #hivm.address_space<gm>>,
+      %dst_memref: memref<1xbf16, #hivm.address_space<gm>>) {
+    %src_c0 = arith.constant 0 : index
+    %src_c1 = arith.constant 1 : index
+    %src = tla.tensor_desc %src_memref shape [%src_c1, %src_c1, %src_c1, %src_c1] stride [%src_c1, %src_c1, %src_c1, %src_c1] origin_shape [%src_c1, %src_c1] coord [%src_c0, %src_c0] : memref<1xbf16, #hivm.address_space<gm>> -> !bscalar
+    %dst_c0 = arith.constant 0 : index
+    %dst_c1 = arith.constant 1 : index
+    %dst = tla.tensor_desc %dst_memref shape [%dst_c1, %dst_c1, %dst_c1, %dst_c1] stride [%dst_c1, %dst_c1, %dst_c1, %dst_c1] origin_shape [%dst_c1, %dst_c1] coord [%dst_c0, %dst_c0] : memref<1xbf16, #hivm.address_space<gm>> -> !bscalar
+    "tla.vec.func"() ({
+      %i = arith.constant 0 : index
+      %x = tla.simt_load %src[%i] : <!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<bf16, gm, 4>> -> bf16
+      %r = tla.simt_floor %x : bf16
+      tla.simt_store %dst[%i], %r : <!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<bf16, gm, 4>>, bf16
     }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
     return
   }
@@ -66,6 +88,13 @@ module {
 // CHECK: math.exp
 // CHECK: llvm.intr.log
 // CHECK: math.absf
+// CHECK: hivm_regbaseintrins.floorf
+// CHECK: memref.store
+
+// The bf16 case keeps its native width and selects floory.
+// CHECK-LABEL: func.func @simt_floor_bf16_vf_simt
+// CHECK: memref.load
+// CHECK: hivm_regbaseintrins.floory
 // CHECK: memref.store
 
 // Nothing SIMT-specific may be left behind for the later passes.
@@ -80,6 +109,7 @@ module {
 // CHECK-NOT: tla.simt_where
 // CHECK-NOT: tla.simt_cast
 // CHECK-NOT: tla.simt_sqrt
+// CHECK-NOT: tla.simt_floor
 // CHECK-NOT: tla.simt_exp
 // CHECK-NOT: tla.simt_log
 // CHECK-NOT: tla.simt_abs

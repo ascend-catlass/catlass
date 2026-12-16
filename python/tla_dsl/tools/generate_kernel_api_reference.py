@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import ast
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import ModuleType
 
@@ -337,14 +338,14 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
         "Arithmetic and unary math on `Numeric` values keep their SIMD "
         "spelling inside a SIMT region but emit the per-thread op: `+` / `-` / "
         "`*` / `/` become `tla.simt_add` / `simt_sub` / `simt_mul` / "
-        "`simt_div`, and `tla.exp` / `log` / `abs` / `sqrt` / `max` / `min` "
-        "become their `simt_` forms. The entries are shared with **SIMD "
+        "`simt_div`, and `tla.exp` / `log` / `abs` / `sqrt` / `floor` / "
+        "`max` / `min` become their `simt_` forms. The entries are shared with **SIMD "
         "Vector Compute / Basic Arithmetic**, where each one states its SIMT "
         "form under `Constraints:`.\n"
         "\n"
-        "`tla.exp` and `tla.log` are available *only* in this mode: the "
-        "core's own scalar unit has neither, so the scalar form is rejected "
-        "outside a SIMT region.\n"
+        "`tla.exp`, `tla.log`, and scalar `tla.math.floor` (`tla.floor` is the "
+        "same function) are only supported inside "
+        "`tla.vec.func(mode=\"simt\")`.\n"
         "\n"
         "```python\n"
         'with tla.vec.func(mode="simt", thread_block_dim=256):\n'
@@ -748,8 +749,8 @@ def _collect_scalar_aware_binary_aliases(tree: ast.Module, exported: set[str]) -
 # same source of truth the runtime uses.
 
 
-def _arch_set_bindings(tree: ast.Module) -> dict[str, str]:
-    """Map ``arch._set("public", func)`` to ``{func_name: "arch.public"}``."""
+def _namespace_set_bindings(tree: ast.Module, variable: str, public_prefix: str) -> dict[str, str]:
+    """Map ``<variable>._set("public", func)`` to ``{func_name: "<public_prefix>.public"}``."""
     bindings: dict[str, str] = {}
     for node in tree.body:
         if not isinstance(node, ast.Expr):
@@ -760,7 +761,7 @@ def _arch_set_bindings(tree: ast.Module) -> dict[str, str]:
             and isinstance(call.func, ast.Attribute)
             and call.func.attr == "_set"
             and isinstance(call.func.value, ast.Name)
-            and call.func.value.id == "arch"
+            and call.func.value.id == variable
             and len(call.args) == 2
         ):
             continue
@@ -768,8 +769,13 @@ def _arch_set_bindings(tree: ast.Module) -> dict[str, str]:
         public_name = const_str(public)
         if public_name is None or not isinstance(target, ast.Name):
             continue
-        bindings[target.id] = f"arch.{public_name}"
+        bindings[target.id] = f"{public_prefix}.{public_name}"
     return bindings
+
+
+def _arch_set_bindings(tree: ast.Module) -> dict[str, str]:
+    """Map ``arch._set("public", func)`` to ``{func_name: "arch.public"}``."""
+    return _namespace_set_bindings(tree, "arch", "arch")
 
 
 def _collect_arch_documented_functions(tree: ast.Module) -> dict[str, APIEntry]:
@@ -793,6 +799,36 @@ def _collect_arch_documented_functions(tree: ast.Module) -> dict[str, APIEntry]:
             qualified_name=f"{CORE_API_QUALNAME_PREFIX}{node.name}",
         )
     return entries
+
+
+def _apply_math_namespace_bindings(tree: ast.Module, entries: dict[str, APIEntry]) -> None:
+    """Document ``_math_namespace._set`` aliases (e.g. ``math.floor``) once.
+
+    The bound target is a core API entry that already carries the full
+    ``Directory:`` docstring, so reuse its signature and docstring and change
+    only the public spelling. The namespace spelling replaces the legacy
+    top-level entry in place: both names refer to the same function at
+    runtime, so they share one API reference section. The namespace binding is
+    the source of truth, which also keeps the generator from treating ``math``
+    itself as a callable.
+    """
+    bindings = _namespace_set_bindings(tree, "_math_namespace", "math")
+    replacements: dict[str, tuple[str, APIEntry]] = {}
+    for target, public in bindings.items():
+        entry = entries.get(target)
+        if entry is not None:
+            replacements[target] = (public, replace(entry, name=public))
+    if not replacements:
+        return
+    rebuilt: dict[str, APIEntry] = {}
+    for name, entry in entries.items():
+        if name in replacements:
+            public, public_entry = replacements[name]
+            rebuilt[public] = public_entry
+        else:
+            rebuilt[name] = entry
+    entries.clear()
+    entries.update(rebuilt)
 
 
 def _collect_class_methods(
@@ -892,6 +928,7 @@ def parse_core_api(path: Path) -> dict[str, APIEntry]:
         )
     )
     entries.update(_collect_arch_documented_functions(tree))
+    _apply_math_namespace_bindings(tree, entries)
     entries.update(
         _collect_class_methods(
             TENSOR_API_PATH,

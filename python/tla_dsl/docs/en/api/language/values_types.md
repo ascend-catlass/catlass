@@ -274,6 +274,46 @@ def kernel() -> None:
 
 ---
 
+## `tla.Float.floor`
+
+**Source:** [`catlass.base_dsl.typing.Float.floor`](../../../../catlass/base_dsl/typing.py)
+
+Description:
+
+Round a scalar float toward negative infinity.
+
+Prototype:
+
+```python
+tla.Float.floor() -> 'Float'
+```
+
+Parameters:
+
+- (none besides `self`)
+
+Constraints:
+
+- Must be called inside a `@tla.kernel` body.
+- For a runtime scalar, only supported inside
+  `tla.vec.func(mode="simt")` (f16/f32/bf16); calling it outside
+  this region raises `TypeError`.
+- Float constants of f16/f32/bf16 are converted to the declared
+  element type first, then rounded with Python `math.floor()`;
+  NaN and +/-Inf are returned unchanged, and `-0.0` returns `+0.0`.
+- Other float types (e.g. `Float64`) raise `TypeError` for both
+  runtime scalars and constants.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=64):
+    tid, _, _ = tla.arch.thread_idx()
+    out[tid] = tla.Float32(-1.5).floor()
+```
+
+---
+
 ## `tla.ceil_div`
 
 **Source:** [`catlass.core_api.ceil_div`](../../../../catlass/core_api.py)

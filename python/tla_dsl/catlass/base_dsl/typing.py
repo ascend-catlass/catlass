@@ -1726,6 +1726,58 @@ class Float(Numeric, metaclass=FloatMeta, width=32, mlir_type=_mlir_f32, is_abst
         result = mlir_ir.Operation.create(name, operands=[v], results=[v.type], loc=loc).results[0]
         return type(self)(result)
 
+    @dsl_user_op
+    def floor(self, *, loc: mlir_ir.Location | None = None) -> "Float":
+        """Directory: Scalar Compute
+
+        Description:
+            Round a scalar float toward negative infinity.
+
+            Parameters:
+            - (none besides `self`)
+
+            Constraints:
+            - Must be called inside a `@tla.kernel` body.
+            - For a runtime scalar, only supported inside
+              `tla.vec.func(mode="simt")` (f16/f32/bf16); calling it outside
+              this region raises `TypeError`.
+            - Float constants of f16/f32/bf16 are converted to the declared
+              element type first, then rounded with Python `math.floor()`;
+              NaN and +/-Inf are returned unchanged, and `-0.0` returns `+0.0`.
+            - Other float types (e.g. `Float64`) raise `TypeError` for both
+              runtime scalars and constants.
+
+            Example:
+            ```python
+            with tla.vec.func(mode="simt", thread_block_dim=64):
+                tid, _, _ = tla.arch.thread_idx()
+                out[tid] = tla.Float32(-1.5).floor()
+            ```
+        """
+        if type(self).dtype not in ("f16", "f32", "bf16"):
+            raise TypeError(f"floor requires f16, f32, or bf16 element type, got {type(self).dtype}")
+        if isinstance(self.value, (int, float, bool)):
+            # Fold at the declared precision so a literal and the materialized
+            # device constant agree (e.g. BFloat16(9.99) is already 10.0).
+            value = _round_host_float_to_dtype(float(self.value), type(self))
+            if not math.isfinite(value):
+                return type(self)(value)
+            return type(self)(math.floor(value))
+        if _current_frontend_state() is None:
+            raise RuntimeError("Float.floor on SSA requires frontend context")
+        from ..runtime import _in_simt_vec_func
+
+        if not _in_simt_vec_func():
+            raise TypeError(
+                "floor on a scalar is only available inside a "
+                "tla.vec.func(mode='simt'); got "
+                f"{type(self).__name__}. Use a SIMT region, or pass a "
+                "VectorSSA for the whole-vector form"
+            )
+        v = self.ir_value(loc=loc)
+        result = mlir_ir.Operation.create("tla.simt_floor", operands=[v], results=[v.type], loc=loc).results[0]
+        return type(self)(result)
+
     def __c_pointers__(self) -> list[int]:
         cls = type(self)
         if isinstance(self.value, mlir_ir.Value):

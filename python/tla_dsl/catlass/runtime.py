@@ -385,6 +385,7 @@ _CORE_API_EXPORTS = (
     "FastDivDivisor",
     "dsl_user_op",
     "arch",
+    "math",
     "vec",
     "mask",
     "create_mask",
@@ -444,6 +445,7 @@ _CORE_API_EXPORTS = (
     "exp",
     "log",
     "sqrt",
+    "floor",
     "abs",
     "neg",
     "interleave",
@@ -499,6 +501,12 @@ def kernel(fn: Callable[..., Any]) -> Any:
 
 
 def __getattr__(name: str) -> Any:
+    if name == "math":
+        # ``core_api`` imports the stdlib ``math`` module, so the public
+        # ``tla.math`` namespace is held there under a private name.
+        from . import core_api as _core_api
+
+        return _core_api._math_namespace
     if name in _CORE_API_EXPORTS:
         from . import core_api as _core_api
 

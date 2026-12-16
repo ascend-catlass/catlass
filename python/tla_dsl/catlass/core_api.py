@@ -11109,6 +11109,9 @@ def _emit_vector_shift(
 
 
 _FLOAT_UNARY_ELEMENT_TYPES = frozenset({"f16", "f32"})
+# floor additionally has a native bf16 vector form (AVE vtrc); the other float
+# unaries still reject bf16.
+_FLOOR_ELEMENT_TYPES = _FLOAT_UNARY_ELEMENT_TYPES | {"bf16"}
 _INTEGER_ABS_ELEMENT_TYPES = frozenset({"i8", "i16", "i32", "i64"})
 _ABS_ELEMENT_TYPES = _FLOAT_UNARY_ELEMENT_TYPES | _INTEGER_ABS_ELEMENT_TYPES
 # Packed FP4 pair carriers are byte-sized, so bitwise ops handle them exactly
@@ -11143,6 +11146,12 @@ def _emit_vector_unary(
             _op_error(
                 op_name,
                 f"tla.{op_name} requires f16 or f32 element type, got {element_type}",
+            )
+    elif op_name == "floor":
+        if element_type not in _FLOOR_ELEMENT_TYPES:
+            _op_error(
+                op_name,
+                f"tla.{op_name} requires f16, f32, or bf16 element type, got {element_type}",
             )
     elif op_name == "relu":
         if element_type not in ("f16", "f32", "i32", "i64"):
@@ -11196,14 +11205,16 @@ _SIMT_UNARY_OPS = {
     "sqrt": "tla.simt_sqrt",
     "abs": "tla.simt_abs",
     "log": "tla.simt_log",
+    "floor": "tla.simt_floor",
 }
 
 
 # Scalar unaries that also have a form outside a SIMT region, on the core's own
 # scalar unit. These reach the backend as plain ``math`` ops, the same route
-# ``Numeric.__abs__`` takes. exp and log are absent on purpose: probing hivmc
-# shows math.exp/log on a non-SIMT scalar lower to a libm call and leave an
-# undefined expf/logf symbol, so neither is usable on this path.
+# ``Numeric.__abs__`` takes. exp, log and floor are absent on purpose: probing
+# hivmc shows math.exp/log/floor on a non-SIMT scalar lower to a libm call and
+# leave an undefined expf/logf/floorf symbol, so none of them is usable on this
+# path.
 _SCALAR_UNARY_OPS = {
     "sqrt": "math.sqrt",
 }
@@ -11229,6 +11240,11 @@ def _emit_simt_unary(mnemonic: str, operand: Any, *, loc: mlir_ir.Location | Non
     num = operand if isinstance(operand, Numeric) else as_numeric(operand)
     if not type(num).is_float:
         _op_error(mnemonic, f"is float-only; got {type(num).__name__}")
+    if mnemonic == "floor" and type(num).dtype not in _FLOOR_ELEMENT_TYPES:
+        _op_error(
+            mnemonic,
+            f"requires f16, f32, or bf16 element type, got {type(num).dtype}",
+        )
     if not in_simt and type(num) is not _SCALAR_UNARY_ELEMENT_TYPE:
         _op_error(
             mnemonic,
@@ -11550,6 +11566,51 @@ Description:
 
     with tla.cube():
         s = tla.sqrt(scale)
+    ```
+    """,
+)
+floor = _make_scalar_aware_unary_op(
+    "floor",
+    doc="""Directory: SIMD Vector Compute / Basic Arithmetic
+
+Description:
+    Round toward negative infinity of a vector or of a scalar, i.e. the largest
+    integer less than or equal to the input.
+
+    You can call it as `tla.math.floor` or `tla.floor`; both are the same
+    function object.
+
+    Given a `VectorSSA` this is the element-wise AVE op (requires f16/f32/bf16).
+    Given a float `Numeric` it is the per-thread scalar form and is only
+    supported inside `tla.vec.func(mode="simt")` (f16/f32/bf16). `x.floor()`
+    on a float `Numeric` is the same operation.
+
+    Parameters:
+    - `operand` (`VectorSSA | Numeric`): Source vector register, or a float scalar. Required.
+    - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Vector form only. Optional, default `None`.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - The vector form must be called inside `tla.vec.func()`; element type must be f16/f32/bf16.
+    - The scalar form is only supported inside `tla.vec.func(mode="simt")`.
+    - The scalar form is float-only and takes no `mask`.
+    - Follows the `floorf` value contract for finite inputs: `1.7` rounds to
+      `1`, `-1.3` to `-2`; `-0.0` returns `+0.0` because the instruction does
+      not preserve the zero sign.
+    - For f32, NaN, `+Inf`, and `-Inf` are returned unchanged. For f16/bf16,
+      NaN and `+/-Inf` follow the global floating saturation setting: in
+      non-saturating mode (the default) they are returned unchanged; in
+      saturating mode NaN returns `0`, `+Inf` returns the largest positive
+      finite value, and `-Inf` returns the smallest negative finite value.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simd"):
+        y = tla.math.floor(x_reg)
+
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        tid, _, _ = tla.arch.thread_idx()
+        gm_out[tid] = tla.math.floor(gm_in[tid])
     ```
     """,
 )
@@ -17493,7 +17554,7 @@ _require_generated("mull")
 _require_generated("deinterleave")
 _require_generated("pack")
 _require_generated("unpack")
-for _unary_op_name in ("exp", "log", "sqrt", "abs", "neg"):
+for _unary_op_name in ("exp", "log", "sqrt", "floor", "abs", "neg"):
     _require_generated(_unary_op_name)
 _require_generated("cmp")
 _require_generated("arch_block_idx")
@@ -17523,6 +17584,7 @@ _require_generated("simt_div")
 _require_generated("simt_abs")
 _require_generated("simt_exp")
 _require_generated("simt_sqrt")
+_require_generated("simt_floor")
 _require_generated("simt_pow")
 _require_generated("simt_load")
 _require_generated("simt_store")
@@ -18139,6 +18201,7 @@ __all__ = [
     "exp",
     "log",
     "sqrt",
+    "floor",
     "abs",
     "neg",
     "interleave",
@@ -18217,3 +18280,10 @@ _tla_ast_decorators._register_trusted_dsl_types(
         if isinstance(candidate, type) and getattr(candidate, "__module__", None) in _TRUSTED_DSL_TYPE_MODULES
     )
 )
+
+# Formal math namespace: ``tla.math.floor`` is the documented spelling and
+# ``tla.floor`` stays as the compatibility alias; both are the same object.
+# Keep it under a private name -- this module already imports the stdlib
+# ``math`` module and must not shadow it.
+_math_namespace = _Namespace()
+_math_namespace._set("floor", floor)

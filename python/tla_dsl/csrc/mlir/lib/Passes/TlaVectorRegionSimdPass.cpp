@@ -778,6 +778,7 @@ enum class VectorUnaryKind
     Exp,
     Log,
     Sqrt,
+    Floor,
     Abs,
     Relu,
     Neg,
@@ -811,6 +812,8 @@ static std::optional<VectorUnaryInfo> getVectorUnaryInfo(Operation* op)
         return VectorUnaryInfo{VectorUnaryKind::Log, "log", getTlaUnaryOperands(o)};
     if (auto o = dyn_cast<::tla::SqrtOp>(op))
         return VectorUnaryInfo{VectorUnaryKind::Sqrt, "sqrt", getTlaUnaryOperands(o)};
+    if (auto o = dyn_cast<::tla::FloorOp>(op))
+        return VectorUnaryInfo{VectorUnaryKind::Floor, "floor", getTlaUnaryOperands(o)};
     if (auto o = dyn_cast<::tla::AbsOp>(op))
         return VectorUnaryInfo{VectorUnaryKind::Abs, "abs", getTlaUnaryOperands(o)};
     if (auto o = dyn_cast<::tla::ReluOp>(op))
@@ -837,6 +840,13 @@ static LogicalResult validateVectorUnaryElementType(Operation* op, VectorUnaryIn
         case VectorUnaryKind::Relu:
             // ReluOp::verify checks the source type before signedness is erased.
             return success();
+        case VectorUnaryKind::Floor:
+            // vtrc has f16/f32/bf16 forms; anything else would silently change
+            // the rounding of a non-float operand.
+            if (elementType.isF16() || elementType.isF32() || elementType.isBF16())
+                return success();
+            return op->emitError() << "tla." << info.name << " requires f16, f32, or bf16 element type, got "
+                                   << elementType;
         case VectorUnaryKind::Abs:
         case VectorUnaryKind::Neg:
         case VectorUnaryKind::Not:
@@ -2276,6 +2286,11 @@ static Value createVectorUnaryResult(
             return b.create<hivmave::VFLnOp>(loc, vecType, operand, mask).getResult();
         case VectorUnaryKind::Sqrt:
             return b.create<hivmave::VFSqrtOp>(loc, vecType, operand, mask).getResult();
+        case VectorUnaryKind::Floor:
+            return b
+                .create<hivmave::VFVtrcOp>(
+                    loc, vecType, operand, hivm::RoundModeAttr::get(b.getContext(), hivm::RoundMode::FLOOR), mask)
+                .getResult();
         case VectorUnaryKind::Abs:
             return b.create<hivmave::VFAbsOp>(loc, vecType, operand, mask).getResult();
         case VectorUnaryKind::Relu: {

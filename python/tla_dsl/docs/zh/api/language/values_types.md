@@ -268,6 +268,43 @@ def kernel() -> None:
 
 ---
 
+## `tla.Float.floor`
+
+**源码：** [`catlass.base_dsl.typing.Float.floor`](../../../../catlass/base_dsl/typing.py)
+
+功能说明：
+
+标量浮点向负无穷取整。
+
+函数原型：
+
+```python
+tla.Float.floor() -> 'Float'
+```
+
+参数说明：
+
+- （除 `self` 外无额外参数）
+
+约束说明：
+
+- 须在 `@tla.kernel` 函数体内调用。
+- 运行时标量仅支持在 `tla.vec.func(mode="simt")` 内调用（f16/f32/bf16）；
+  在该区域外调用抛 `TypeError`。
+- f16/f32/bf16 浮点常量先转换为声明的元素类型，再用 Python `math.floor()` 取整；
+  NaN 与 ±Inf 原样返回，`-0.0` 返回 `+0.0`。
+- 其他浮点类型（如 `Float64`）无论运行时标量还是常量都抛 `TypeError`。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=64):
+    tid, _, _ = tla.arch.thread_idx()
+    out[tid] = tla.Float32(-1.5).floor()
+```
+
+---
+
 ## `tla.ceil_div`
 
 **源码：** [`catlass.core_api.ceil_div`](../../../../catlass/core_api.py)

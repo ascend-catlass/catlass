@@ -93,6 +93,7 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
         "simt_div",
         "simt_pow",
         "simt_sqrt",
+        "simt_floor",
         "simt_exp",
         "simt_abs",
         "simt_load",
@@ -189,6 +190,12 @@ def test_cross_flag_public_api_emits_call_site_pipes() -> None:
     )
     assert "pipe = #tla.pipe<mte3>" in set_line
     assert "pipe = #tla.pipe<scalar>" in wait_line
+
+
+def test_math_namespace_exposes_floor_alias() -> None:
+    assert "math" in dir(tla)
+    assert callable(tla.math.floor)
+    assert tla.math.floor is tla.floor
 
 
 def test_public_api_exports_representative_helpers() -> None:

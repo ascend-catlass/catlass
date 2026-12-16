@@ -121,6 +121,7 @@ _PARENT_EXPORTS = (
     "utils",
     "pipes",
     "arch",
+    "math",
     "fp16",
     "bf16",
     "fp32",

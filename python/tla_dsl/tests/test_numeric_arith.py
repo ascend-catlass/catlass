@@ -6,6 +6,7 @@ from catlass.tla.runtime import make_fake_tensor
 
 
 import operator
+import math
 
 import pytest
 
@@ -434,6 +435,126 @@ def test_numeric_sqrt_rejects_integer() -> None:
 
 def test_numeric_sqrt_constant_folds() -> None:
     assert abs(float(tla.Float32(6.25).sqrt().value) - 2.5) < 1e-6
+
+
+@tla.kernel
+def _kernel_numeric_floor(meta: tla.Tensor, out: tla.Tensor) -> None:
+    out[0] = tla.floor(meta[0])
+
+
+@tla.kernel
+def _kernel_numeric_floor_method(meta: tla.Tensor, out: tla.Tensor) -> None:
+    out[0] = meta[0].floor()
+
+
+@tla.kernel
+def _kernel_numeric_floor_in_cube(meta: tla.Tensor, out: tla.Tensor) -> None:
+    with tla.cube():
+        out[0] = tla.floor(meta[0])
+
+
+@tla.kernel
+def _kernel_numeric_floor_in_simt(meta: tla.Tensor, out: tla.Tensor) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=64):
+            out[0] = tla.floor(meta[0])
+
+
+@tla.kernel
+def _kernel_numeric_floor_method_in_simt(meta: tla.Tensor, out: tla.Tensor) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=64):
+            out[0] = meta[0].floor()
+
+
+def test_numeric_floor_outside_simt_is_rejected() -> None:
+    """No scalar-unit instruction: the kernel body must point at the SIMT form."""
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    with pytest.raises(Exception, match="only available inside a tla.vec.func"):
+        _kernel_numeric_floor.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_floor_method_outside_simt_is_rejected() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    with pytest.raises(Exception, match="only available inside a tla.vec.func"):
+        _kernel_numeric_floor_method.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_floor_in_cube_region_is_rejected() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    with pytest.raises(Exception, match="only available inside a tla.vec.func"):
+        _kernel_numeric_floor_in_cube.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_floor_in_simt_region_emits_simt_floor() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    mlir = _kernel_numeric_floor_in_simt.dump_mlir(type_args=(meta, out))
+    assert "tla.simt_floor" in mlir
+
+
+def test_numeric_floor_method_in_simt_region_emits_simt_floor() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    mlir = _kernel_numeric_floor_method_in_simt.dump_mlir(type_args=(meta, out))
+    assert "tla.simt_floor" in mlir
+
+
+def test_numeric_floor_rejects_float64_in_simt() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float64)
+    out = _gm_tensor_1d(8, dtype=tla.Float64)
+    with pytest.raises(Exception, match="requires f16, f32, or bf16 element type, got f64"):
+        _kernel_numeric_floor_in_simt.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_floor_method_rejects_float64_in_simt() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float64)
+    out = _gm_tensor_1d(8, dtype=tla.Float64)
+    with pytest.raises(Exception, match="requires f16, f32, or bf16 element type, got f64"):
+        _kernel_numeric_floor_method_in_simt.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_floor_rejects_integer() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Int32)
+    out = _gm_tensor_1d(8, dtype=tla.Int32)
+    with pytest.raises(Exception, match="float-only"):
+        _kernel_numeric_floor_in_simt.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_floor_constant_folds() -> None:
+    assert float(tla.Float32(1.7).floor().value) == 1.0
+    assert float(tla.Float32(-1.3).floor().value) == -2.0
+    assert float(tla.Float32(3.9).floor().value) == 3.0
+    assert float(tla.Float16(3.9).floor().value) == 3.0
+    assert float(tla.BFloat16(-0.5).floor().value) == -1.0
+    assert math.copysign(1.0, float(tla.Float32(-0.0).floor().value)) == 1.0
+
+
+def test_numeric_floor_constant_folds_at_declared_precision() -> None:
+    # A literal is materialized at the declared type before the fold, so the
+    # method and the function form (which emits a typed constant) agree.
+    assert float(tla.BFloat16(9.99).floor().value) == 10.0
+    assert float(tla.Float16(99.99).floor().value) == 100.0
+    assert float(tla.Float32(0.99999999).floor().value) == 1.0
+    assert float(tla.Float16(-1.0001).floor().value) == -1.0
+
+
+def test_numeric_floor_constant_rejects_unsupported_float_type() -> None:
+    with pytest.raises(TypeError, match="requires f16, f32, or bf16 element type"):
+        tla.Float64(2.5).floor()
+
+
+def test_numeric_floor_constant_folds_non_finite() -> None:
+    assert math.isnan(float(tla.Float32(float("nan")).floor().value))
+    assert float(tla.Float32(float("inf")).floor().value) == float("inf")
+    assert float(tla.Float32(float("-inf")).floor().value) == float("-inf")
+    assert math.isnan(float(tla.Float16(float("nan")).floor().value))
+    assert float(tla.Float16(float("inf")).floor().value) == float("inf")
+    assert math.isnan(float(tla.BFloat16(float("nan")).floor().value))
+    assert float(tla.BFloat16(float("-inf")).floor().value) == float("-inf")
 
 
 @tla.kernel

@@ -215,6 +215,62 @@ with tla.cube():
 
 ---
 
+## `tla.math.floor`
+
+**Source:** [`catlass.core_api.floor`](../../../../../catlass/core_api.py)
+
+Description:
+
+Round toward negative infinity of a vector or of a scalar, i.e. the largest
+integer less than or equal to the input.
+
+You can call it as `tla.math.floor` or `tla.floor`; both are the same
+function object.
+
+Given a `VectorSSA` this is the element-wise AVE op (requires f16/f32/bf16).
+Given a float `Numeric` it is the per-thread scalar form and is only
+supported inside `tla.vec.func(mode="simt")` (f16/f32/bf16). `x.floor()`
+on a float `Numeric` is the same operation.
+
+Prototype:
+
+```python
+tla.math.floor(operand: VectorSSA | Numeric, *, mask: MaskSSA | None = None) -> VectorSSA | Numeric
+```
+
+Parameters:
+
+- `operand` (`VectorSSA | Numeric`): Source vector register, or a float scalar. Required.
+- `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Vector form only. Optional, default `None`.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- The vector form must be called inside `tla.vec.func()`; element type must be f16/f32/bf16.
+- The scalar form is only supported inside `tla.vec.func(mode="simt")`.
+- The scalar form is float-only and takes no `mask`.
+- Follows the `floorf` value contract for finite inputs: `1.7` rounds to
+  `1`, `-1.3` to `-2`; `-0.0` returns `+0.0` because the instruction does
+  not preserve the zero sign.
+- For f32, NaN, `+Inf`, and `-Inf` are returned unchanged. For f16/bf16,
+  NaN and `+/-Inf` follow the global floating saturation setting: in
+  non-saturating mode (the default) they are returned unchanged; in
+  saturating mode NaN returns `0`, `+Inf` returns the largest positive
+  finite value, and `-Inf` returns the smallest negative finite value.
+
+Example:
+
+```python
+with tla.vec.func(mode="simd"):
+    y = tla.math.floor(x_reg)
+
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.floor(gm_in[tid])
+```
+
+---
+
 ## `tla.abs`
 
 **Source:** [`catlass.core_api.abs`](../../../../../catlass/core_api.py)

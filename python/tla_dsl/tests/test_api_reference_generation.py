@@ -165,6 +165,28 @@ def test_host_api_reference_includes_extern() -> None:
     assert extern.qualified_name == "catlass.tla.ffi.extern"
 
 
+def test_math_namespace_floor_is_generated() -> None:
+    """The ``tla.math.floor`` spelling replaces the top-level alias section."""
+    package_root = pathlib.Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(package_root / "tools"))
+    generator = importlib.import_module("generate_kernel_api_reference")
+    entries = generator.parse_core_api(package_root / "catlass" / "core_api.py")
+
+    assert entries["tla.math.floor"].qualified_name == "catlass.core_api.floor"
+    # The top-level alias shares the same function object and one doc section.
+    assert "tla.floor" not in entries
+    # ``math`` is a namespace, not a callable entry of its own.
+    assert "tla.math" not in entries
+
+    section = _generated_kernel_section("language/simd/arithmetic.md", "tla.math.floor")
+    assert "tla.math.floor" in section
+    assert "tla.floor" in section
+    page = generator.generate_pages(docs_dir=package_root / "docs" / "en" / "api")[
+        pathlib.Path("language/simd/arithmetic.md")
+    ]
+    assert "## `tla.floor`" not in page
+
+
 def test_scalar_aware_aliases_have_public_signatures() -> None:
     """Do not expose the narrower vector-helper signature for scalar overloads."""
     package_root = pathlib.Path(__file__).resolve().parents[1]

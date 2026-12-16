@@ -194,6 +194,56 @@ with tla.cube():
 
 ---
 
+## `tla.math.floor`
+
+**源码：** [`catlass.core_api.floor`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+vector 或标量的向负无穷取整，即小于或等于输入数据的最大整数。
+
+可通过 `tla.math.floor` 或 `tla.floor` 调用；两者是同一个函数对象。
+
+对 `VectorSSA`：逐元素 AVE 运算（需 f16/f32/bf16）。
+对浮点 `Numeric`：仅可在 `tla.vec.func(mode="simt")` 内使用（f16/f32/bf16），
+生成逐线程 `tla.simt_floor`。浮点 `Numeric` 上的 `x.floor()` 是同一操作。
+
+函数原型：
+
+```python
+tla.math.floor(operand: VectorSSA | Numeric, *, mask: MaskSSA | None = None) -> VectorSSA | Numeric
+```
+
+参数说明：
+
+- `operand`（`VectorSSA | Numeric`）：源 vector 寄存器，或浮点标量。必填。
+- `mask`（`MaskSSA | None`）：可选执行掩码；`None` 表示全有效。仅 vector 形态。可选，默认 `None`。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- vector 形态须在 `tla.vec.func()` 内调用；元素类型须为 f16/f32/bf16。
+- 标量形态仅支持在 `tla.vec.func(mode="simt")` 内调用。
+- 标量形态仅支持浮点，且不接受 `mask`。
+- 有限输入的取值遵循 `floorf` 约定：`1.7` 取 `1`，`-1.3` 取 `-2`；
+  `-0.0` 返回 `+0.0`，因为指令不保留零的符号。
+- f32 的 NaN、`+Inf`、`-Inf` 原样返回。f16/bf16 的 NaN 与 ±Inf 跟随全局浮点饱和设置：
+  默认的非饱和模式下原样返回；饱和模式下 NaN 返回 `0`，`+Inf` 返回最大正有限值，
+  `-Inf` 返回最小负有限值。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simd"):
+    y = tla.math.floor(x_reg)
+
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.floor(gm_in[tid])
+```
+
+---
+
 ## `tla.abs`
 
 **源码：** [`catlass.core_api.abs`](../../../../../catlass/core_api.py)

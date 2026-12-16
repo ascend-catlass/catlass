@@ -118,15 +118,15 @@ def Tla_SimtCmpOp : Tla_Op<"simt_cmp", [Pure, AllTypesMatch<["lhs", "rhs"]>]> {
 // Per-thread scalar math. Each lowers to the matching `math` op, which reaches
 // the hardware through --convert-math-to-llvm. Only the subset that is
 // measured to work inside a SIMT vector function is exposed here. sin/cos,
-// floor/ceil/round, log2/exp2, tanh/erf/atan have no instruction on this target
-// and need a bitcode helper instead. log takes a different route: see
-// Tla_SimtLogOp below.
+// ceil/round, log2/exp2, tanh/erf/atan have no instruction on this target and
+// need a bitcode helper instead. floor takes the regbase-intrinsic route: see
+// Tla_SimtFloorOp below. log takes a different route: see Tla_SimtLogOp below.
 //
 // bf16 has no transcendental unit -- exp, log, sqrt and pow all fail to
 // select -- so for a bf16 operand tla-vector-region-simt evaluates these in f32 and
 // rounds the result back. The f32 intermediate makes them slightly more
-// accurate than a native bf16 evaluation would be. simt_abs needs no such
-// promotion; it has a bf16 instruction.
+// accurate than a native bf16 evaluation would be. simt_abs and simt_floor
+// need no such promotion; they have bf16 instructions.
 class Tla_SimtUnaryOp<string mnemonic, string opSummary, string lowering>
     : Tla_Op<mnemonic, [Pure, AllTypesMatch<["operand", "result"]>]> {
   let summary = opSummary;
@@ -143,6 +143,14 @@ class Tla_SimtUnaryOp<string mnemonic, string opSummary, string lowering>
 
 def Tla_SimtSqrtOp  : Tla_SimtUnaryOp<"simt_sqrt",  "Per-thread scalar square root",
     "``math.sqrt``">;
+
+// floor cannot go through `math`: math.floor lowers to a libm `floorf` call that
+// leaves an undefined symbol at device link. The regbase intrinsic is the
+// instruction route: floorf/floorh/floory select the scalar F2F rounding form
+// for f32/f16/bf16.
+def Tla_SimtFloorOp : Tla_SimtUnaryOp<"simt_floor", "Per-thread scalar floor",
+    "``hivm_regbaseintrins.floorf`` for f32, ``floorh`` for f16, and ``floory`` for bf16">;
+
 def Tla_SimtExpOp   : Tla_SimtUnaryOp<"simt_exp",   "Per-thread scalar exponential",
     "``math.exp``">;
 def Tla_SimtAbsOp   : Tla_SimtUnaryOp<"simt_abs",   "Per-thread scalar absolute value",

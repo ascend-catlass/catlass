@@ -499,8 +499,36 @@ static void lowerSimtUnaryIn(func::FuncOp vf, bool promoteBF16 = true)
     }
 }
 
+// floor cannot ride `math`: math.floor lowers to a libm `floorf` call that
+// leaves an undefined symbol at device link. The regbase intrinsic selects
+// directly and keeps the native f16/bf16 width.
+static LogicalResult lowerSimtFloorIn(func::FuncOp vf)
+{
+    SmallVector<::tla::SimtFloorOp, 8> ops;
+    vf.walk([&](::tla::SimtFloorOp op) { ops.push_back(op); });
+    for (::tla::SimtFloorOp op : ops) {
+        OpBuilder builder(op);
+        Location loc = op.getLoc();
+        Type resultType = op.getResult().getType();
+        Value operand = op.getOperand();
+        Value lowered;
+        if (resultType.isF32()) {
+            lowered = builder.create<hivm_regbaseintrins::FloorOpF32>(loc, resultType, operand).getResult();
+        } else if (resultType.isF16()) {
+            lowered = builder.create<hivm_regbaseintrins::FloorOpF16>(loc, resultType, operand).getResult();
+        } else if (resultType.isBF16()) {
+            lowered = builder.create<hivm_regbaseintrins::FloorOpBF16>(loc, resultType, operand).getResult();
+        } else {
+            return op.emitOpError() << "requires f16, f32, or bf16 element type, got " << resultType;
+        }
+        op.getResult().replaceAllUsesWith(lowered);
+        op.erase();
+    }
+    return success();
+}
+
 // Lower every tla.simt_* arithmetic op in the outlined vector function.
-static void lowerSimtArithmeticIn(func::FuncOp vf)
+static LogicalResult lowerSimtArithmeticIn(func::FuncOp vf)
 {
     lowerSimtBinaryIn<::tla::SimtAddOp, arith::AddFOp, arith::AddIOp>(vf);
     lowerSimtBinaryIn<::tla::SimtSubOp, arith::SubFOp, arith::SubIOp>(vf);
@@ -547,6 +575,8 @@ static void lowerSimtArithmeticIn(func::FuncOp vf)
         op.getResult().replaceAllUsesWith(lowered);
         op.erase();
     }
+
+    return lowerSimtFloorIn(vf);
 }
 
 // Declare (once) a per-thread bitcode helper and mark it as a SIMT callable so
@@ -1256,7 +1286,8 @@ public:
         lowerSimtTripleOpsIn<
             ::tla::ThreadBlockDimOp, hivm_regbaseintrins::BlockDimXOp, hivm_regbaseintrins::BlockDimYOp,
             hivm_regbaseintrins::BlockDimZOp>(vf);
-        lowerSimtArithmeticIn(vf);
+        if (failed(lowerSimtArithmeticIn(vf)))
+            return failure();
         lowerSimtFastDivIn(vf);
         if (failed(lowerSimtWarpOpsIn(vf, blockDimX, blockDimY, blockDimZ)))
             return failure();
