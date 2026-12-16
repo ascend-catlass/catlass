@@ -7,7 +7,7 @@
 │   ├── CMakeLists.txt # CMake build configuration file
 │   ├── gen_data.py
 │   ├── kernel_common.hpp
-│   ├── main.cpp
+│   ├── fai.cpp
 │   ├── fai_kernel.cpp
 │   ├── fai_tiling.cpp
 │   └── README.md

@@ -7,7 +7,7 @@
 │   ├── CMakeLists.txt # CMake build file
 │   ├── gen_data.py
 │   ├── kernel_common.hpp # Common variables and macros shared across kernel implementations
-│   ├── main.cpp
+│   ├── mla.cpp
 │   ├── mla_kernel.cpp # MLA TP 2/4/8 template
 │   ├── mla_kernel_tp1_spec.cpp # MLA TP 1 template
 │   └── README.md
