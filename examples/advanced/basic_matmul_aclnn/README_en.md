@@ -144,7 +144,7 @@ cd output/run
 chmod +x ./custom_opp_*.run
 ./custom_opp_*.run
 export LD_LIBRARY_PATH=$ASCEND_HOME_PATH/opp/vendors/customize/op_api/lib/:${LD_LIBRARY_PATH}
-cd output/bin
+cd ../bin/advanced
 # Executable file name | Matrix M-axis | N-axis | K-axis | Device ID
 # The device ID is optional. The default value is 0.
 ./basic_matmul_aclnn 256 512 1024 0

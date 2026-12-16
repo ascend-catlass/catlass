@@ -143,7 +143,7 @@ cd output/run
 chmod +x ./custom_opp_*.run
 ./custom_opp_*.run
 export LD_LIBRARY_PATH=$ASCEND_HOME_PATH/opp/vendors/customize/op_api/lib/:${LD_LIBRARY_PATH}
-cd output/bin
+cd ../bin/advanced
 # 可执行文件名 |矩阵m轴|n轴|k轴|Device ID
 # Device ID可选，默认为0
 ./basic_matmul_aclnn 256 512 1024 0
