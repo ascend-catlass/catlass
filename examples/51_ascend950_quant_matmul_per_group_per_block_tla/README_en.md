@@ -6,7 +6,7 @@
 ├── 51_ascend950_quant_matmul_per_group_per_block_tla
 │   ├── CMakeLists.txt # CMake build file
 │   ├── README.md
-│   └── matmul_quant_pertile.cpp # Main file
+│   └── quant_matmul_per_group_per_block.cpp # Main file
 ```
 
 ## Function
