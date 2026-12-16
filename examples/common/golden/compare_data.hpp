@@ -161,6 +161,10 @@ std::vector<uint64_t> CompareData(
     for (uint64_t i = 0; i < result.size(); ++i) {
         ElementCompare actualValue = static_cast<ElementCompare>(result[i]);
         ElementCompare expectValue = expect[i];
+        if (!std::isfinite(static_cast<double>(actualValue)) || !std::isfinite(static_cast<double>(expectValue))) {
+            errorIndices.push_back(i);
+            continue;
+        }
         ElementCompare diff = std::fabs(actualValue - expectValue);
         if (diff > rtol * std::max(1.0f, std::fabs(expectValue))) {
             errorIndices.push_back(i);
@@ -219,6 +223,10 @@ std::vector<uint64_t> CompareDataBfloat16(
     for (uint64_t i = 0; i < result.size(); ++i) {
         ElementCompare actualValue = static_cast<ElementCompare>(result[i]);
         ElementCompare expectValue = expect[i];
+        if (!std::isfinite(static_cast<double>(actualValue)) || !std::isfinite(static_cast<double>(expectValue))) {
+            errorIndices.push_back(i);
+            continue;
+        }
         ElementCompare diff = std::fabs(actualValue - expectValue);
         if (diff > rtol * std::max(smallValThres, std::fabs(expectValue))) {
             errorIndices.push_back(i);
@@ -242,6 +250,10 @@ std::vector<uint64_t> CompareData(
     for (uint64_t i = 0; i < validNum; ++i) {
         ElementCompare actualValue = static_cast<ElementCompare>(result[i]);
         ElementCompare expectValue = expect[i];
+        if (!std::isfinite(static_cast<double>(actualValue)) || !std::isfinite(static_cast<double>(expectValue))) {
+            errorIndices.push_back(i);
+            continue;
+        }
         ElementCompare diff = std::fabs(actualValue - expectValue);
         if (diff > rtol * std::max(1.0f, std::fabs(expectValue))) {
             errorIndices.push_back(i);
@@ -275,9 +287,13 @@ std::vector<uint64_t> CompareData(
                 break;
             ElementCompare actualValue = static_cast<ElementCompare>(result[currentIndex]);
             ElementCompare expectValue = expect[currentIndex];
-            ElementCompare diff = std::fabs(actualValue - expectValue);
-            if (diff > rtol * std::max(1.0f, std::fabs(expectValue))) {
+            if (!std::isfinite(static_cast<double>(actualValue)) || !std::isfinite(static_cast<double>(expectValue))) {
                 errorIndices.push_back(currentIndex);
+            } else {
+                ElementCompare diff = std::fabs(actualValue - expectValue);
+                if (diff > rtol * std::max(1.0f, std::fabs(expectValue))) {
+                    errorIndices.push_back(currentIndex);
+                }
             }
             currentIndex++;
         }
