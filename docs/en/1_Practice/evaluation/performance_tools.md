@@ -1,32 +1,34 @@
 # Tuning Performance in a CATLASS Sample Project
 
-CANN provides performance tuning tools for two operator development scenarios: single-operator and whole-network. These tools are [**msProf**](https://www.hiascend.com/en/document/redirect/CannCommunitymsOpProf) and [**Profiling**](https://www.hiascend.com/en/document/redirect/CannCommunitymsopprofuserguide).
+This page explains how to collect and visualize profile data in CATLASS samples. For tool capabilities, full parameter lists, and field definitions, see the docs. For bottleneck criteria and optimization tactics after you have data, see [Performance Bottleneck Analysis and Optimization](./bottleneck_analysis_and_optimization.md). For the evaluation doc map, see [CATLASS Functional Performance Profiling and Tuning](../08_evaluation.md).
+
+## Tool Selection Guide
+
+| Stage | Recommended tool | Purpose |
+| ----- | ---------------- | ------- |
+| Initial measurement | `msprof op` (onboard) | Measure real operator latency and pipe ratios; check if performance is acceptable |
+| Deep dive | `msprof op simulator` | Inspect instruction-level traces to find pipeline stalls |
+| Whole-network | Profiling (`msprof`) | Analyze the operator in a whole-network context |
 
 ## Performance Tuning Tool Overview
 
+CANN provides **msProf** (`msprof op` / `msopprof`) for single-operator tuning and **Profiling** (`msprof`) for whole-network tuning.
+
 ### msProf
 
-[msProf](https://www.hiascend.com/en/document/redirect/CannCommunitymsOpProf) is a single-operator profiler. The corresponding commands are `msprof op` and `msopprof`.
-
-[msProf](https://www.hiascend.com/en/document/redirect/CannCommunitymsOpProf) collects and analyzes key profile data of operators running on Ascend AI processors. Based on the output profile data, you can quickly locate software and hardware performance bottlenecks in operators, improving the efficiency of operator profiling.
-
-Profile data can currently be collected and automatically parsed based on various running modes (onboard or simulation) and file formats (executable files or operator binary `.o` files).
+msProf collects and analyzes key metrics of operators on Ascend AI processors. It supports onboard and simulation modes, and executable or `.o` inputs. Official user guide (commands, parameters, constraints): [msOpProf User Guide](https://gitcode.com/Ascend/msopprof/blob/master/docs/en/user_guide/msopprof_user_guide.md). CSV fields and tuning tips: [msOpProf Performance Data](https://gitcode.com/Ascend/msopprof/blob/master/docs/en/user_guide/msopprof_performance_data.md).
 
 ### Profiling Overview
 
-[Profiling](https://www.hiascend.com/en/document/redirect/CannCommunitymsopprofuserguide) is a whole-network profiler. Its corresponding command is `msprof`.
+Profiling collects AI job runtime data and Ascend AI processor system data. Quick start: [msProf Quick Start](https://gitcode.com/Ascend/msprof/blob/master/docs/en/quick_start/msprof_quick_start.md). Output layout and field reference: [Profile Data File Reference](https://gitcode.com/Ascend/msprof/blob/master/docs/en/user_guide/profile_data_file_references.md).
 
-[Profiling](https://www.hiascend.com/en/document/redirect/CannCommunitymsopprofuserguide) collects and parses the AI job runtime profile data, system data of Ascend AI processors, and other required data.
+## <a name="single-operator-profiling-using-msprof"></a>Single-Operator Profiling Using `msProf`
 
-The basic `msprof` profiling commands query the basic information about profiling, including parameter description, AI job file, data storage path, and custom environment variables.
-
-## Single-Operator Profiling Using `msProf`
-
-Using `00_basic_matmul` as an example, this section demonstrates the profiling process using [msProf](https://www.hiascend.com/en/document/redirect/CannCommunitymsOpProf).
+Using `00_basic_matmul` as an example. For more parameters and constraints, follow [msOpProf User Guide](https://gitcode.com/Ascend/msopprof/blob/master/docs/en/user_guide/msopprof_user_guide.md).
 
 ### Onboard Profiling
 
-Through onboard profiling, you can directly measure the running time of an operator on an NPU and determine whether the performance meets the expected standard.
+Onboard profiling measures operator runtime on the NPU so you can check whether performance is roughly on target.
 
 #### Example with `msprof op`
 
@@ -47,8 +49,6 @@ Common parameters:
 | `--launch-count` | No               | Specifies the maximum number of operators to collect.                                                     | Integer greater than or equal to 1 (default: 1, The upper limit is subject to the tool version.)  | Must be used with `--kernel-name`.                    |
 | `--warm-up`      | No               | Specifies the number of warm-up times (for chip frequency increasing).                                    | Integer (default: 5)                        | For small shape scenarios, consider increasing to 30. |
 | `--output`       | No               | Specifies the data output path.                                                                           | Valid path (default: the current directory) | Ensure that the path is writable.                     |
-
-For more parameters, see [msProf Overview](https://www.hiascend.com/en/document/redirect/CannCommunitymsOpProf).
 
 - ⚠ Precautions
   - The tool reads the performance of the first operator by default. When debugging with the example, results can be obtained directly. If integrating with another project where other operators may exist (even if you test only one operator), results may not be obtained if the operator name is not specified with `--kernel-name` during profiling.
@@ -76,9 +76,11 @@ The following is an example of the profile data folder structure:
 └──ResourceConflictRatio.csv  # Ratio of bank group conflicts, bank conflicts, and resource conflicts on UB across all instructions. It is advised to reduce/avoid read/write conflicts on the same bank or read-read conflicts on the same bank group.
 ```
 
-### Profile Pipeline Simulation
+For CSV field details, see [msOpProf Performance Data](https://gitcode.com/Ascend/msopprof/blob/master/docs/en/user_guide/msopprof_performance_data.md). After you have files such as `PipeUtilization.csv`, see [Analyzing Pipelines from Onboard Profiling](./bottleneck_analysis_and_optimization.md#analyzing-pipelines-from-onboard-profiling) for bottleneck judgment.
 
-Through simulation, you can obtain visual data such as **pipeline diagrams**, **instruction-to-code-line mapping**, **code hotspot maps**, and **memory hotspot maps** for further analysis to identify operator computation bottlenecks.
+### <a name="profile-pipeline-simulation"></a>Profile Pipeline Simulation
+
+Through simulation, you can obtain visual data such as **pipeline diagrams**, **instruction-to-code-line mapping**, **code hotspot maps**, and **memory hotspot maps** for further analysis of operator computation bottlenecks. For official simulation-mode details, see [msOpProf Simulator User Guide](https://gitcode.com/Ascend/msopprof/blob/master/docs/en/user_guide/msopprof_simulator_user_guide.md).
 
 #### Example with msprof op simulator
 
@@ -136,7 +138,7 @@ Through simulation, you can obtain visual data such as **pipeline diagrams**, **
 
 #### Visualizing Profile Data
 
-- Data visualization relies on the [MindStudio Insight](https://www.hiascend.com/zh/developer/software/mindstudio/download?versionId=148), which must be downloaded and installed in advance.
+- Data visualization relies on [MindStudio Insight](https://gitcode.com/Ascend/msinsight/blob/master/docs/en/quick_start/system_tuning_quick_start.md). Download builds from the [MindStudio download page](https://www.hiascend.com/zh/developer/software/mindstudio/download?versionId=148).
 
 ##### Code Hotspot Maps
 
@@ -164,15 +166,15 @@ Obtain the `visualize_data.bin` file from the `simulator/` output folder. Load t
 
 ### Viewing More Visual Data with MindStudio Insight
 
-Data collected by msProf can be imported into [MindStudio Insight](https://www.hiascend.com/document/detail/en/mindstudio/latest/visualization_tool/MindStudioInsight/docs/en/user_guide/overview.md) for further analysis of operator computation bottlenecks. You can import the `visualize_data.bin` file into the tool to visually analyze operator performance.
+Data collected by msProf can be imported into MindStudio Insight for further analysis. Import `visualize_data.bin` to visualize operator performance. Quick start: [System Tuning Quick Start](https://gitcode.com/Ascend/msinsight/blob/master/docs/en/quick_start/system_tuning_quick_start.md).
 
 ![MindStudio Insight Details](https://www.hiascend.com/doc_center/source/zh/mindstudio/80RC1/GUI_baseddevelopmenttool/msascendinsightug/figure/zh-cn_image_0000002274911037.png)
 
 ![MindStudio Insight Cache](https://www.hiascend.com/doc_center/source/zh/mindstudio/80RC1/GUI_baseddevelopmenttool/msascendinsightug/figure/zh-cn_image_0000002274870637.png)
 
-## Whole-Network Profiling
+## <a name="whole-network-profiling"></a>Whole-Network Profiling
 
-Although CATLASS only provides single-operator call examples, the single-operator call examples can also be analyzed for performance using [Profiling](https://www.hiascend.com/en/document/redirect/CannCommunitymsopprofuserguide).
+Although CATLASS only provides single-operator call examples, those examples can also be profiled with Profiling. Official quick start: [msProf Quick Start](https://gitcode.com/Ascend/msprof/blob/master/docs/en/quick_start/msprof_quick_start.md).
 
 The following uses `00_basic_matmul` as an example.
 
@@ -184,7 +186,7 @@ The following uses `00_basic_matmul` as an example.
     bash scripts/build.sh 00_basic_matmul
     ```
 
-2. Change to the executable build directory `output/bin` and execute the operator sample program with `msProf`.
+2. Change to the executable build directory `output/bin` and execute the operator sample program with `msprof`.
 
     ```bash
     cd output/bin
@@ -192,4 +194,4 @@ The following uses `00_basic_matmul` as an example.
     msprof ./00_basic_matmul 256 512 1024 0
     ```
 
-For details about the functions of each profile data file, see [msProf Profile Data File Reference](https://www.hiascend.com/document/detail/en/CANNCommunityEdition/latest/devaids/Profiling/atlasprofiling_16_0057.html).
+For details about each profile data file, see [Profile Data File Reference](https://gitcode.com/Ascend/msprof/blob/master/docs/en/user_guide/profile_data_file_references.md).

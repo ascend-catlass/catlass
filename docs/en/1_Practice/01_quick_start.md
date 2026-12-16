@@ -256,8 +256,6 @@ bash scripts/build.sh [options] <target>
   - `catlass_examples`: Builds all samples in the repository.
   - `python_extension`: Builds the Pybind extension. For details, see [Python-based CATLASS Sample Calls](../../../examples/python_extension/README.md).
   - `torch_library`: Builds the Torch extension. For details, see [Python-based CATLASS Sample Calls](../../../examples/python_extension/README.md).
-  - `mstuner_catlass`: Builds msTuner_CATLASS. For details, see [`mstuner_catlass` Usage Guide](../../../tools/tuner/README.md).
-
 Take the [basic_matmul](../../../examples/00_basic_matmul/README.md) sample as an example. Run the following command (for other samples that support the Ascend 950PR&950DT series products, add `-DCATLASS_ARCH=3510`):
 
 ```bash

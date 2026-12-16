@@ -256,7 +256,6 @@ bash scripts/build.sh [options] <target>
   - `catlass_examples`：对当前仓样例进行全量编译。
   - `python_extension`：编译pybind扩展，详见[Python调用CATLASS样例](../../../examples/python_extension/README.md)。
   - `torch_library`：编译torch扩展，详见[Python调用CATLASS样例](../../../examples/python_extension/README.md)。
-  - `mstuner_catlass`：编译msTuner_CATLASS工具，详见[`mstuner_catlass`使用说明](../../../tools/tuner/README.md)。
 
 以[00_basic_matmul](../../../examples/00_basic_matmul/README.md)样例编译过程为例，执行下述指令（若为其他支持Ascend 950PR&950DT系列产品的样例，需要添加`-DCATLASS_ARCH=3510`）：
 

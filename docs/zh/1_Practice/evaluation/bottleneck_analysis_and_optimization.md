@@ -2,7 +2,11 @@
 
 ## 写在前面
 
-该文档主要说明在CATLASS算子开发过程中，如何使用性能调优工具获取性能数据、定位性能瓶颈，以及针对不同瓶颈类型选择对应的优化策略。
+该文档主要说明在CATLASS算子开发过程中，如何基于已采集的性能数据定位性能瓶颈，以及针对不同瓶颈类型选择对应的优化策略。
+
+- 样例工程中的工具使用与输出目录说明：见[在CATLASS样例工程进行性能调优](./performance_tools.md)。
+- 调测文档总览与工具入口：见[CATLASS功能性能调测](../08_evaluation.md)。
+- 单算子CSV字段说明：见[msOpProf模式性能数据](https://gitcode.com/Ascend/msopprof/blob/master/docs/zh/user_guide/msopprof_performance_data.md)。
 
 ## 测试环境
 
@@ -14,146 +18,15 @@
 | CANN toolkit | 9.2.0-beta.2                            |
 | 性能数据采集 | `msprof op`                             |
 
-## 性能数据获取工具
+## 性能数据获取
 
-CATLASS示例工程适配CANN提供的主流性能调测工具，工具的详细使用步骤见[CATLASS性能调测](../08_evaluation.md)。
+先按阶段选择工具并采集性能数据，再回到本文进行瓶颈判断。
 
-### msProf — 单算子性能分析
-
-[msProf](https://www.hiascend.com/document/redirect/CannCommunitymsOpProf)是单算子性能分析工具，对应指令为`msprof op`，支持上板和仿真两种运行模式。使用方式见[msProf单算子性能分析](./performance_tools.md#msprof-single-operator-analysis)。
-
-#### 上板性能采集
-
-直接在NPU上运行算子并采集实际性能数据，是性能调优的第一步。
-
-```bash
-# 在仓库根目录编译样例，生成 output/bin/00_basic_matmul
-bash scripts/build.sh 00_basic_matmul
-
-# 切换到可执行文件所在目录后运行
-cd output/bin
-msprof op --application="./00_basic_matmul 256 512 1024 0"
-```
-
-其中`./00_basic_matmul`为可执行文件名，`256`、`512`、`1024`分别为矩阵m轴、n轴、k轴的维度，末尾`0`为Device ID（可选，默认0）。
-
-常用参数：
-
-| 参数             | 说明                                                           |
-| ---------------- | -------------------------------------------------------------- |
-| `--application`  | 指定可执行文件及参数（与`--config`二选一）                     |
-| `--config`       | 指定算子二进制`.o`文件（与`--application`二选一）              |
-| `--kernel-name`  | 指定采集的算子名称，支持模糊匹配                               |
-| `--launch-count` | 最大采集算子数量，默认1                                        |
-| `--warm-up`      | 预热次数，默认5。小shape场景建议提高到30，以解决芯片未提频问题 |
-| `--output`       | 性能数据输出路径，默认当前目录                                 |
-
-采集后生成的关键性能数据文件：
-
-| 文件                        | 内容                                        | 瓶颈分析用途                           |
-| --------------------------- | ------------------------------------------- | -------------------------------------- |
-| `PipeUtilization.csv`       | 各流水线（Cube/Vector/MTE2/MTE3）耗时及占比 | 定位流水线bound阶段                    |
-| `ArithmeticUtilization.csv` | Cube/Vector指令cycle占比                    | 判断计算单元利用效率                   |
-| `L2Cache.csv`               | L2 Cache命中率                              | 判断搬运效率是否受Cache影响            |
-| `Memory.csv`                | UB、L1和主存储器读写带宽（GB/s）            | 判断带宽利用率                         |
-| `MemoryL0.csv`              | L0A、L0B、L0C读写带宽                       | 判断L0数据读写带宽速率                 |
-| `MemoryUB.csv`              | Vector/Scalar到UB的读写带宽                 | 判断UB访问效率                         |
-| `OpBasicInfo.csv`           | 算子基础信息（Block Dim等）                 | 分析多核利用率、算子执行耗时和频率表现 |
-| `ResourceConflictRatio.csv` | UB Bank Group/Bank Conflict占比             | 判断UB访问冲突程度                     |
-
-#### 性能流水仿真
-
-当上板Profiling显示存在流水瓶颈后，通过仿真在指令级别进一步定位问题。
-
-```bash
-# 编译时启用 simulator 模式
-bash scripts/build.sh --simulator 00_basic_matmul
-
-# 按编译输出提示加载仿真器二进制路径，Ascendxxxyy 替换为实际产品目录
-export LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib:$LD_LIBRARY_PATH
-export LD_PRELOAD=/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib/libruntime_camodel.so:/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib/libnpu_drv_camodel.so
-
-# 切换到可执行文件所在目录后运行
-cd output/bin
-msprof op simulator ./00_basic_matmul 256 512 1024 0
-```
-
-仿真生成`simulator/trace.json`（指令流水图，可通过Chrome Trace Viewer或Perfetto查看）和`simulator/visualize_data.bin`（MindStudio Insight可视化数据，含流水图、代码热点图、内存热点图）。
-
-流水图可视化方式：
-
-- Chrome Trace Viewer：在Chrome地址栏输入`chrome://tracing`，将`trace.json`拖入窗口。快捷键：`W`放大、`S`缩小、`A`左移、`D`右移。
-- Perfetto：访问[ui.perfetto.dev](https://ui.perfetto.dev/)，导入`trace.json`。
-- MindStudio Insight：导入`visualize_data.bin`，以时序图展示指令执行情况，可分析指令详情、执行时间、调用栈及流水间同步关系。
-
-三种工具功能均一致，选择任一可用的即可。
-
-注意事项：
-
-- 若需查看代码热点图，需在`examples/CMakeLists.txt`的开始位置增加以下代码：
-
-    ```cmake
-    add_compile_options("SHELL:$<$<COMPILE_LANGUAGE:ASC>:-Xaicore-start -g -Xaicore-end>")
-    ```
-
-- 若仿真结果中大量`Vector`操作被映射为`Scalar`操作导致性能异常（`vector_ratio < 10%`），这是编译优化等级造成的，可在`examples/CMakeLists.txt`的开始位置增加以下代码，用于提升优化等级：
-
-    ```cmake
-    add_compile_options("SHELL:$<$<COMPILE_LANGUAGE:ASC>:-Xaicore-start -O3 -Xaicore-end>")
-    ```
-
-- 仿真只能在0卡运行，不能指定NPU卡号。
-
-### Profiling — 整网性能分析
-
-[Profiling](https://www.hiascend.com/document/redirect/CannCommunitymsopprofuserguide)是整网性能分析工具，对应指令为`msprof`。虽然CATLASS主要面向单算子场景，单算子调用示例也可使用Profiling进行分析：
-
-```bash
-# 在仓库根目录编译样例；--enable_profiling 已废弃，无需指定，msprof 启动程序时会自动启用 Profiling
-bash scripts/build.sh 00_basic_matmul
-
-# 切换到可执行文件所在目录后执行
-cd output/bin
-msprof ./00_basic_matmul 256 512 1024 0
-```
-
-详细使用教程见[用Profiling进行整网性能分析](./performance_tools.md#profiling-network-analysis)。性能数据各字段含义见[msProf性能数据文件参考](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/latest/devaids/Profiling/docs/zh/user_guide/profile_data_file_references.md)。
-
-### msTuner_CATLASS — Tiling自动寻优
-
-[msTuner_CATLASS](../../../../tools/tuner/README.md)是面向CATLASS算子的Tiling参数自动寻优工具。它支持自定义搜索空间（L0/L1 TileShape、数据类型、内存排布、Swizzle策略等；Swizzle决定AI Core处理基本块的顺序，见[Swizzle设计](../../2_Design/01_kernel_design/02_swizzle.md)），能够实例化搜索空间内的所有算子并批量完成上板性能测试，输出Top N性能最优配置。
-
-```bash
-# 在仓库根目录编译；-DCATLASS_LIBRARY_KERNELS 过滤参与寻优的算子
-bash scripts/build.sh -DCATLASS_LIBRARY_KERNELS=00_basic_matmul mstuner_catlass
-
-# 设置工具依赖库路径后运行寻优
-export LD_LIBRARY_PATH=$PWD/output/lib64/:$LD_LIBRARY_PATH
-./output/bin/mstuner_catlass --m=256 --n=512 --k=1024 --device=0 --output=results.csv
-```
-
-常用参数：
-
-| 参数       | 默认值 | 说明                                 |
-| ---------- | ------ | ------------------------------------ |
-| `--m`      | 256    | 输入矩阵的m轴大小                    |
-| `--n`      | 512    | 输入矩阵的n轴大小                    |
-| `--k`      | 1024   | 输入矩阵的k轴大小                    |
-| `--device` | 0      | 指定运行的单卡ID                     |
-| `--output` | 无     | 性能数据落盘文件路径，不指定时不落盘 |
-
-以上参数均可选，不指定时使用默认值；`--kernels`、`--A/--B/--C`等过滤参数的用法见[msTuner_CATLASS](../../../../tools/tuner/README.md)。
-
-输出中逐个case回显`case_id`、`task_duration(us)`、`device_id`、`operation`、`description`、`l0_tile_shape`、`l1_tile_shape`、`swizzle`、`m`、`n`、`k`、`A`、`B`、`C`字段，末尾按`task_duration(us)`汇总Top 10最优配置，汇总列依次为`case_id`、`task_duration(us)`、`device_id`、`operation`、`description`、`m`、`n`、`k`、`A`、`B`、`C`。搜索空间配置支持入门级和高级两种模式，见[msTuner_CATLASS](../../../../tools/tuner/README.md)。建议将搜索空间规模控制在5000以内，以避免编译耗时过长。
-
-### 工具选型建议
-
-| 阶段       | 推荐工具                      | 目的                                         |
-| ---------- | ----------------------------- | -------------------------------------------- |
-| 初测性能   | `msprof op`（上板）           | 获取算子实际耗时和流水占比，判断性能是否达标 |
-| 深入定位   | `msprof op simulator`（仿真） | 查看指令级流水图，定位断流原因               |
-| 整网场景   | Profiling（`msprof`）         | 在整网上下文中分析算子性能                   |
-| Tiling选参 | `mstuner_catlass`（自动寻优）  | 自动搜索最优TileShape / Swizzle组合          |
+| 阶段     | 推荐动作 | 建议重点阅读 |
+| -------- | -------- | ------------ |
+| 初测性能 | 上板 `msprof op` | [用msProf进行单算子性能分析](./performance_tools.md#msprof-single-operator-analysis)中的上板示例与`PipeUtilization.csv`等输出 |
+| 深入定位 | 仿真 `msprof op simulator` | [性能流水仿真](./performance_tools.md#performance-pipeline-simulation)，重点看`trace.json` / Insight流水图 |
+| 整网场景 | `msprof` | [用Profiling进行整网性能分析](./performance_tools.md#profiling-network-analysis)；字段见[性能数据文件参考](https://gitcode.com/Ascend/msprof/blob/master/docs/zh/user_guide/profile_data_file_references.md) |
 
 ## 理论性能计算
 
@@ -191,7 +64,7 @@ Cube和Vector/Scalar分开计算后再求和，因为三者可并行执行到一
 
 ### 上板Profiling分析流水情况
 
-通过`PipeUtilization.csv`分析各流水线利用率。
+通过`PipeUtilization.csv`分析各流水线利用率。字段含义也可对照官方[msOpProf模式性能数据](https://gitcode.com/Ascend/msopprof/blob/master/docs/zh/user_guide/msopprof_performance_data.md)。
 
 关键指标：
 
@@ -206,7 +79,7 @@ Cube和Vector/Scalar分开计算后再求和，因为三者可并行执行到一
 
 1. 根据算子数据量计算理论搬运耗时和理论计算耗时。
 2. 计算搬运耗时比 `aic_mte2_time` / 理论搬运耗时，按该比值判定：
-   - 不大于1.5：属正常范围。GM地址未512字节对齐、搬运指令拆分和ND2NZ随路转换都会带来额外开销；CANN官方最佳实践《[GM地址尽量512B对齐](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/920beta2/programug/Ascendcopdevg/docs/zh/guide/operator_practice/simd_operator_optimization/memory_access/gm_address_512b_alignment.md)》在Atlas A2系列产品上的实测显示，最差情况下（32字节对齐）带宽仅为512字节对齐的70%，对应耗时约为理论值的1.43倍。
+   - 不大于1.5：属正常范围。GM地址未512字节对齐、搬运指令拆分和ND2NZ随路转换都会带来额外开销；CANN官方最佳实践《[GM地址尽量512B对齐](https://gitcode.com/cann/asc-devkit/blob/master/docs/zh/guide/operator_practice/simd_operator_optimization/memory_access/gm_address_512b_alignment.md)》在Atlas A2系列产品上的实测显示，最差情况下（32字节对齐）带宽仅为512字节对齐的70%，对应耗时约为理论值的1.43倍。
    - 大于1.5且不大于2：需检查搬运地址对齐、单次搬运长度（单次16KB以上才能发挥较佳带宽）以及是否启用双缓冲。
    - 大于2：判为数据重复搬运或搬运效率严重偏低。前者指基本块之间无法复用已搬入的数据（如输入数据总量超过L1容量），后者指有效带宽不足理论带宽的一半。
 3. 检查`aic_mac_ratio`，按经验阈值判定计算单元是否充分发挥：
@@ -221,15 +94,15 @@ Cube和Vector/Scalar分开计算后再求和，因为三者可并行执行到一
 | Cube/Vector耗时占主导    | Compute bound | 计算流水优化           |
 | 两者均不接近理论值       | 流水掩盖不足  | 用仿真流水图进一步分析 |
 
-示例：MatMul算子shape为 (2048, 12288)*(12288, 6144)，bfloat16类型。按Atlas A2训练系列产品的1.6TB/s带宽计算，理论搬运约125.8μs；输入数据总大小超过L1空间（Atlas A2系列产品为512KB，见[NPU架构版本2201](https://www.hiascend.com/document/detail/zh/CANNCommunityEdition/920beta2/programug/Ascendcopdevg/docs/zh/guide/programming_guide/advanced_programming/hardware_implementation/architecture_spec/npu_arch_2201.md)），基本块之间无法复用A、B矩阵。实测`aic_mte2_time`约1215μs、Task Duration约1276μs，搬运耗时比约9.7，`aic_mte2_ratio`约0.96，按上述判据属于数据重复搬运，应结合Tiling优化和仿真流水图进一步分析。
+示例：MatMul算子shape为 (2048, 12288)*(12288, 6144)，bfloat16类型。按Atlas A2训练系列产品的1.6TB/s带宽计算，理论搬运约125.8μs；输入数据总大小超过L1空间（Atlas A2系列产品为512KB，见[NPU架构版本2201](https://gitcode.com/cann/asc-devkit/blob/master/docs/zh/guide/programming_guide/advanced_programming/hardware_implementation/architecture_spec/npu_arch_2201.md)），基本块之间无法复用A、B矩阵。实测`aic_mte2_time`约1215μs、Task Duration约1276μs，搬运耗时比约9.7，`aic_mte2_ratio`约0.96，按上述判据属于数据重复搬运，应结合Tiling优化和仿真流水图进一步分析。
 
 ### 上板Profiling分析Tiling情况
 
-通过`OpBasicInfo.csv`中的Block Dim信息分析多核利用情况。若Block Dim未达到硬件可用核数上限（例如某AI处理器有48个Vector核但Block Dim < 48），则存在算力浪费。优化方向为调整Tiling策略使更多核参与计算。若不确定最优TileShape组合，可使用msTuner_CATLASS自动搜索。
+通过`OpBasicInfo.csv`中的Block Dim信息分析多核利用情况。若Block Dim未达到硬件可用核数上限（例如某AI处理器有48个Vector核但Block Dim < 48），则存在算力浪费。优化方向为调整Tiling策略使更多核参与计算。
 
 ### 仿真流水图分析流水情况
 
-当上板Profiling显示存在流水瓶颈，但仅凭`PipeUtilization.csv`无法定位具体原因时，使用仿真流水图在指令级别深入分析。
+当上板Profiling显示存在流水瓶颈，但仅凭`PipeUtilization.csv`无法定位具体原因时，使用仿真流水图在指令级别深入分析。样例工程中的仿真采集步骤见[性能流水仿真](./performance_tools.md#performance-pipeline-simulation)。
 
 观察重点：
 
@@ -287,7 +160,6 @@ Cube和Vector/Scalar分开计算后再求和，因为三者可并行执行到一
 
 - 调整L0/L1 TileShape使基本块数量与AI Core数量匹配，减少尾轮造成的长尾耗时。
 - 选择合适的Swizzle策略改善A/B访问局部性。
-- 使用msTuner_CATLASS自动搜索最优参数组合。
 
 ### 内存优化
 
@@ -308,16 +180,6 @@ Cube和Vector/Scalar分开计算后再求和，因为三者可并行执行到一
 
 - 调整核数配置，在计算并行度与核启动开销之间取得平衡。
 - 优化Kernel Type选择以减少不必要的资源初始化。
-
-## 工具与文档索引
-
-| 工具                                | 用途                   | CATLASS文档                                                                                                                                                       |
-| ----------------------------------- | ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| msProf（`msprof op`）               | 单算子上板性能采集     | [msProf单算子性能分析](./performance_tools.md#msprof-single-operator-analysis)                                                                                             |
-| msProf仿真（`msprof op simulator`） | 单算子仿真流水图采集   | [性能流水仿真](./performance_tools.md#performance-pipeline-simulation)                                                                                                               |
-| Profiling（`msprof`）               | 整网性能数据采集与分析 | [用Profiling进行整网性能分析](./performance_tools.md#profiling-network-analysis)                                                                                 |
-| msTuner_CATLASS                     | Tiling参数自动寻优     | [msTuner_CATLASS](../../../../tools/tuner/README.md)                                                                                                       |
-| MindStudio Insight                  | 性能数据可视化分析     | [MindStudio Insight用户指南](https://www.hiascend.com/document/redirect/MindStudioinsight) |
 
 ### Matmul 优化参考
 

@@ -167,7 +167,6 @@ The default `<96>` yields only 1 tile when Cout=80. If Cout is large (e.g. 512),
 - The three need to be adjusted in coordination: after increasing the Fmap/Filter tile, L1 usage rises. If multiple stages cannot be supported, you can keep stage=2 first, and trade off between reducing the tile shape and increasing stages.
 - The M/N of L0TileShape should be aligned with the corresponding dimensions of L1TileShape as much as possible, to avoid an overly small tail block. For example, when `FmapL1TileShape::Ho=16`, the M of L0 had better divide 16 evenly (such as 16 or 32).
 - When Cube bound, prioritize increasing L0TileShape; when MTE2 bound, prioritize increasing L1TileShape.
-- You can use CATLASS's `msTuner` to automatically search for the optimal combination; it is recommended to keep the search space within 5000.
 
 ### Case 4: Padding and Boundary Handling Optimization
 

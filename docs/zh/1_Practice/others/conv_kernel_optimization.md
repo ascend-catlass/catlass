@@ -167,7 +167,6 @@ Filter重复读取次数 ≈ batch*hoTiles*woTiles*cin1Tiles*(coTiles的减少�
 - 三者需联动调整：增大Fmap/Filter tile后L1占用上升，若无法支持多stage，可先保持stage=2，减小tile shape或增大stage tradeoff。
 - L0TileShape的M/N应尽量与L1TileShape的对应维度对齐，避免尾块过小。例如`FmapL1TileShape::Ho=16`时，L0的M最好能整除16（如16或32）。
 - Cube bound时优先增大L0TileShape；MTE2 bound时优先增大L1TileShape。
-- 可使用CATLASS的`msTuner`自动搜索最优组合，搜索空间建议控制在5000以内。
 
 ### 案例四：Padding与边界处理优化
 
