@@ -36,7 +36,7 @@ docker pull swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.2.0-910b-ubuntu22.
 
 #### 运行Docker
 
-拉取镜像后，需要以特定参数启动容器，以便容器内能访问宿主的昇腾设备。
+拉取镜像后，需要以特定参数启动容器，以便容器内能访问宿主机的昇腾设备。
 
 === "Atlas A2系列产品"
 
@@ -78,7 +78,7 @@ docker pull swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.2.0-910b-ubuntu22.
         -it $CANN_REPO:$CANN_TAG bash
     ```
 
-=== "基于x86_64架构处理器的Ascend 950系列产品"
+=== "基于x86_64架构处理器的Ascend 950PR&950DT系列产品"
 
     ```bash
     export CANN_REPO=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann
@@ -97,7 +97,7 @@ docker pull swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.2.0-910b-ubuntu22.
         -it $CANN_REPO:$CANN_TAG bash
     ```
 
-=== "基于aarch64架构处理器的Ascend 950系列产品"
+=== "基于aarch64架构处理器的Ascend 950PR&950DT系列产品"
 
     ```bash
     export CANN_REPO=swr.cn-south-1.myhuaweicloud.com/ascendhub/cann
@@ -128,8 +128,8 @@ docker pull swr.cn-south-1.myhuaweicloud.com/ascendhub/cann:9.2.0-910b-ubuntu22.
 | `--device /dev/davinci_manager` | 映射NPU设备管理接口。 | - |
 | `--device /dev/devmm_svm` | 映射设备内存管理接口。 | 仅在Atlas A2系列产品、Atlas A3系列产品上需要。 |
 | `--device /dev/hisi_hdc` | 映射主机与设备间的通信接口。 | - |
-| `--device /dev/ubcore` <br> `--device /dev/ummu` <br> `--device /dev/uburma` | 灵衢总线相关设备通信接口。 | 仅在基于aarch64架构处理器的Ascend 950系列产品上需要。 |
-| `-v /usr/local/dcmi:/usr/local/dcmi` | 挂载设备容器管理接口（DCMI）相关工具和库。 | - |
+| `--device /dev/ubcore` <br> `--device /dev/ummu` <br> `--device /dev/uburma` | 灵衢总线相关设备通信接口。 | 仅在基于aarch64架构处理器的Ascend 950PR&950DT系列产品上需要。 |
+| `-v /usr/local/dcmi:/usr/local/dcmi` | 挂载设备管理接口（DCMI）相关工具和库。 | - |
 | `-v /usr/local/bin/npu-smi:/usr/local/bin/npu-smi` | 挂载`npu-smi`工具。 | 使容器内可以直接运行此命令来查询NPU状态和性能信息。|
 | `-v /usr/local/Ascend/driver/lib64/:/usr/local/Ascend/driver/lib64/` | 关键挂载：将宿主机的NPU驱动库映射到容器内。 | - |
 | `-v /usr/local/Ascend/driver/version.info:/usr/local/Ascend/driver/version.info` | 挂载驱动版本信息文件。 | - |

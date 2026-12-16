@@ -291,13 +291,13 @@ Compared to the Common template, to reduce the amount of data read and further i
 
 ### Amount of Data Read
 
-Using the data read formula in the `Common` template, scale $n_1$ to $N$. Alternatively, from the perspective of tiling basic task blocks from matrix A, get $\frac{MK}{m_1k_1}$ basic blocks tiled. Each basic block moves in this matrix A tile and the corresponding entire B matrix tile. The amount of data moved is $m_1k_1+k_1N$:
+Using the data read formula in the `Common` template, scale $n_1$ to $N$. Alternatively, from the perspective of tiling basic task blocks from matrix A, get $\frac{MK}{m_1k_1}$ basic task blocks tiled. Each basic task block moves in this matrix A tile and the corresponding entire B matrix tile. The amount of data moved is $m_1k_1+k_1N$:
 
 $2Byte * [m_1k_1+k_1N] * \frac{MK}{m_1k_1} = 2Byte * MNK * [\frac{1}{m_1}+\frac{1}{N}]$
 
 ### Amount of Data Written
 
-Tile matrix A into basic task blocks, producing $\frac{MK}{m_1k_1}$ basic blocks. Each basic task block computes and moves out $m_1N$ results. The total amount of data written is:
+Tile matrix A into basic task blocks, producing $\frac{MK}{m_1k_1}$ basic task blocks. Each basic task block computes and moves out $m_1N$ results. The total amount of data written is:
 
 $2Byte * MNK / k_1$
 
@@ -320,7 +320,7 @@ The following figure shows a simple scenario under a `Common` template. For a si
 
 An example of the instruction pipeline diagram for each pipe is as follows:
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/1dca48b1-2b5d-450c-9f66-18dbc1f7e2d1/8pingpong1.png" alt="Instruction pipeline with a single buffer: MTE2, MTE1, CUBE, and FIXPIPE run serially through copyGmToL1A/copyGmToL1B, copyL1ToL0A/copyL1ToL0B, tileMmad, and copyL0CToGm without overlap" width="100%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/1dca48b1-2b5d-450c-9f66-18dbc1f7e2d1/8pingpong1.png" alt="Instruction pipeline with a single buffer: MTE2, MTE1, Cube, and FIXPIPE run serially through copyGmToL1A/copyGmToL1B, copyL1ToL0A/copyL1ToL0B, tileMmad, and copyL0CToGm without overlap" width="100%">
 
 If, when loading data tiles into AIC's L1/L0A/L0B/L0C, you always try to fill all the space, it leads to serialized pipelines across different pipes, resulting in low efficiency.
 
@@ -332,7 +332,7 @@ Use the conventional optimization technique Multi-Buffer. Enable multi-buffering
 
 An example of the instruction pipeline diagram for each pipe is as follows. `0` and `1` on MTE1 instructions indicate ping-pong pipelining:
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/5917e1ca-dea0-4e00-8322-ef5ba2f32f46/8pingpong3.png" alt="Instruction pipeline with double buffering: MTE2, MTE1, CUBE, and FIXPIPE alternate between 0/1 buffers, overlapping data movement and computation" width="100%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/5917e1ca-dea0-4e00-8322-ef5ba2f32f46/8pingpong3.png" alt="Instruction pipeline with double buffering: MTE2, MTE1, Cube, and FIXPIPE alternate between 0/1 buffers, overlapping data movement and computation" width="100%">
 
 ⚠️ Note that when combined with `L1 residency` optimization, disable multi-buffering for the resident tiles of matrix A/B.
 
@@ -443,7 +443,7 @@ Typically, all AIC cores start moving data from the first tile along the $K$ dir
 
 ### Optimization Solution
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/3b79fdb8-1154-46fa-bde8-057950d16b86/5shuffleK.png" alt="ShuffleK: rows of matB along the K axis are permuted so that blocks of matA and matB mapped by Swizzle<2, 1> are computed by the same core" width="100%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/3b79fdb8-1154-46fa-bde8-057950d16b86/5shuffleK.png" alt="ShuffleK: rows of matB along the K axis are permuted so that blocks of matA and matB mapped by Swizzle&lt;2, 1&gt; are computed by the same core" width="100%">
 
 Using the `Common` template as an example:
 

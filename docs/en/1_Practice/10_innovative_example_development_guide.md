@@ -41,9 +41,9 @@ Determine the core template parameters of the operator, including TileShape, dat
 | -------------- | --------------- | --------------------------------- |
 | L1TileShape    | `128*256*512`   | L1-level tile size, M=128, N=256, K=512 |
 | L0TileShape    | `128*256*128`   | L0-level compute tile size                  |
-| ElementA/B     | int8_t          | quantized input matrices                      |
-| ElementC       | int32_t         | accumulator type                        |
-| ElementD       | bfloat16_t      | final output type                      |
+| ElementA/B     | `int8_t`        | quantized input matrices                      |
+| ElementC       | `int32_t`       | accumulator type                        |
+| ElementD       | `bfloat16_t`    | final output type                      |
 | DispatchPolicy | `MmadFullLoadA` | pipeline policy for fully loading the A matrix               |
 
 #### (2) Component splitting and reuse

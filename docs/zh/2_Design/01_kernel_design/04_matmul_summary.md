@@ -83,7 +83,7 @@
 <details>
 <summary><strong><font size="4">21_basic_matmul_preload_zN</font></strong></summary>
 
-（此样例主要承载NZ排布输入的适配方法，也可换成ND排布输入，无MIX算子编译启动的开销）
+（此样例主要承载NZ排布输入的适配方法，也可换成ND排布输入，无MIX算子编译启动的开销。）
 
 - 理论模板：[Common模板](#理论模板清单)
 - 工程优化：
@@ -118,7 +118,7 @@
 <details>
 <summary><strong><font size="4">25_matmul_full_loadA</font></strong></summary>
 
-（此样例及相关组件仅适配了A矩阵全载实现，需要实现B矩阵全载可参考关键交付件自行开发）
+（此样例及相关组件仅适配了A矩阵全载实现，需要实现B矩阵全载可参考关键交付件自行开发。）
 
 - 理论模板：[Common模板](#理论模板清单)
 - 工程优化：
@@ -247,7 +247,7 @@ $2MNK$
 
 $k$为每个基本任务块在$K$方向上的长度，切分份数为$\lceil K/k \rceil$。为使$\frac{MNK}{m_1n_1k}$为整数，$k$需整除$K$；切分份数不超过$\lceil K/k_1 \rceil$，即$k$与L1TileShape的$k_1$同量级，并受切分份数上限约束：$K \le 1024$时最多2份，$K \le 2048$时最多4份，$K \le 4096$时最多8份，否则最多16份。切分份数的具体选取见[splitk_matmul.hpp](../../../../include/catlass/gemm/kernel/splitk_matmul.hpp)中的`GetSplitkFactor`。
 
-在$m_1$、$n_1$较大时，可能存在负载不均问题，即M、N方向切分的任务块远少于AIC核数，导致读取带宽不高（核数不够），因此可以在K方向上分核。产生$\frac{MNK}{m_1n_1k}$个基本任务块、分配给AIC核完成搬运和计算，每个基本任务块需要搬运$m_1k+kn_1$的数据、计算得到$m_1n_1$的结果并搬出。硬件上约束与Common相同。
+在$m_1$、$n_1$较大时，可能存在负载不均问题，即M、N方向切分的任务块远少于AIC核数，导致读取带宽不高（核数不够），因此可以在K方向上分核，产生$\frac{MNK}{m_1n_1k}$个基本任务块、分配给AIC核完成搬运和计算，每个基本任务块需要搬运$m_1k+kn_1$的数据、计算得到$m_1n_1$的结果并搬出。硬件上约束与Common相同。
 
 ### 读取数据量
 
@@ -291,7 +291,7 @@ $2Byte * MNK / k$
 
 ### 读取数据量
 
-在`Common模板`的读取数据量公式上，将$n_1$放大到$N$；或者从A矩阵分基本任务块来理解，切分$\frac{MK}{m_1k_1}$个基本块，每个基本块完成搬入此块A矩阵tile块以及对应全部的B矩阵tile块，搬入的数据量为$m_1k_1+k_1N$：
+在`Common模板`的读取数据量公式上，将$n_1$放大到$N$；或者从A矩阵分基本任务块来理解，切分$\frac{MK}{m_1k_1}$个基本任务块，每个基本任务块完成搬入此块A矩阵tile块以及对应全部的B矩阵tile块，搬入的数据量为$m_1k_1+k_1N$：
 
 $2Byte * [m_1k_1+k_1N] * \frac{MK}{m_1k_1} = 2Byte * MNK * [\frac{1}{m_1}+\frac{1}{N}]$
 
@@ -320,7 +320,7 @@ $2Byte * MNK / k_1$
 
 各PIPE的指令流水图示例如下：
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/59f2458f-719d-4711-8ed9-5e51732de2d0/SingleBuffer.png" alt="单Buffer指令流水图：MTE2、MTE1、CUBE、FIXPIPE四个阶段串行执行，搬入与计算无重叠" width="100%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/59f2458f-719d-4711-8ed9-5e51732de2d0/SingleBuffer.png" alt="单Buffer指令流水图：MTE2、MTE1、Cube、FIXPIPE四个阶段串行执行，搬入与计算无重叠" width="100%">
 
 如果在AIC的L1/L0A/L0B/L0C上，每次载入数据tile块时都尽量填满所有空间，会导致各PIPE的流水串行，整体效率低下。
 
@@ -332,7 +332,7 @@ $2Byte * MNK / k_1$
 
 各PIPE的指令流水图示例如下，MTE1上指令的0、1表示pingpong流水：
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/e5cc2db5-873e-47f0-a425-464957168132/DoubleBuffer.png" alt="双Buffer指令流水图：MTE2、MTE1、CUBE、FIXPIPE按0/1双缓冲交替执行，实现搬运与计算重叠" width="100%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/e5cc2db5-873e-47f0-a425-464957168132/DoubleBuffer.png" alt="双Buffer指令流水图：MTE2、MTE1、Cube、FIXPIPE按0/1双缓冲交替执行，实现搬运与计算重叠" width="100%">
 
 ⚠️ 需要注意的是，与`L1常驻`优化结合时，常驻的A/B矩阵的tile块，不启用多缓冲。
 
@@ -443,7 +443,7 @@ for ... {
 
 ### 优化方案
 
-<img src="https://raw.gitcode.com/user-images/assets/7801479/3b79fdb8-1154-46fa-bde8-057950d16b86/5shuffleK.png" alt="ShuffleK错位搬运示意图：matB沿K轴行序交错，使经Swizzle<2, 1>映射的matA与matB分块由同一Core计算" width="100%">
+<img src="https://raw.gitcode.com/user-images/assets/7801479/3b79fdb8-1154-46fa-bde8-057950d16b86/5shuffleK.png" alt="ShuffleK错位搬运示意图：matB沿K轴行序交错，使经Swizzle&lt;2, 1&gt;映射的matA与matB分块由同一Core计算" width="100%">
 
 以`Common模板`为例，如图：
 

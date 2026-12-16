@@ -34,7 +34,7 @@
 
 ### 搬运流水理论耗时
 
-搬运相关流水（MTE1/MTE2/MTE3）的理论耗时计算公式为“搬运数据量（Byte）除以理论带宽”。以Atlas A2训练系列产品为例，其片上内存峰值带宽为1.6TB/s，见[Atlas 800T A2 训练服务器 用户指南-技术规格](https://support.huawei.com/enterprise/zh/doc/EDOC1100317202/f3dba488)。`float16`类型的4096*4096矩阵搬运理论耗时如下：
+搬运相关流水（MTE1/MTE2/MTE3）的理论耗时计算公式为“搬运数据量（Byte）除以理论带宽”。以Atlas A2训练系列产品为例，其片上内存峰值带宽为1.6TB/s，见[Atlas 800T A2训练服务器 用户指南-技术规格](https://support.huawei.com/enterprise/zh/doc/EDOC1100317202/f3dba488)。`float16`类型的4096*4096矩阵搬运理论耗时如下：
 
 ```text
 2Byte*4096*4096 / 1.6TB/s ≈ 20.97 μs
@@ -123,10 +123,10 @@ Cube和Vector/Scalar分开计算后再求和，因为三者可并行执行到一
 
 1. 构造空Kernel：以目标样例为基础，保留核数（Block Dim）与Kernel Type配置，移除搬运和计算逻辑，使Kernel只完成启动过程。
 2. 采集空Kernel性能数据：编译后按[msProf单算子性能分析](./performance_tools.md#msprof-single-operator-analysis)的方式执行`msprof op`，得到性能数据目录。
-3. 读取头开销：在`OpBasicInfo.csv`中查看Kernel的执行耗时（Task Duration），空Kernel的执行耗时即为该核配置下的启动开销。
-4. 调整核数配置，重复步骤1～3，记录不同核数下的启动开销。
+3. 读取头开销：在`OpBasicInfo.csv`中查看Kernel的执行耗时（Task Duration），空Kernel的执行耗时即为该核配置下的头开销。
+4. 调整核数配置，重复步骤1～3，记录不同核数下的头开销。
 5. 调整Kernel Type，重复步骤1～3。Kernel Type决定算子使用的核类型：AIC为Cube核，AIV为Vector核，MIX为AIC与AIV协同计算；取值通过Kernel入口的`KERNEL_TASK_TYPE_DEFAULT`宏设置，如[`x_attention_device.hpp`](../../../../examples/78_x_attention/x_attention_device.hpp)中的`KERNEL_TASK_TYPE_DEFAULT(KERNEL_TYPE_MIX_AIC_1_2)`。
-6. 在启动开销与计算并行度之间取舍，选择综合耗时最优的核数与Kernel Type组合。
+6. 在头开销与计算并行度之间取舍，选择综合耗时最优的核数与Kernel Type组合。
 
 ## 优化手段
 
@@ -178,7 +178,7 @@ Cube和Vector/Scalar分开计算后再求和，因为三者可并行执行到一
 
 主要手段：
 
-- 调整核数配置，在计算并行度与核启动开销之间取得平衡。
+- 调整核数配置，在计算并行度与核头开销之间取得平衡。
 - 优化Kernel Type选择以减少不必要的资源初始化。
 
 ### Matmul 优化参考

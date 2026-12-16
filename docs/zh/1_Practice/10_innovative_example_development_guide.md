@@ -41,9 +41,9 @@ CATLASS中的每个样例都是在已有样例基础上的创新和扩展，都�
 | -------------- | --------------- | --------------------------------- |
 | L1TileShape    | `128*256*512`   | L1级计算分块大小（M\*N\*K） |
 | L0TileShape    | `128*256*128`   | L0级计算分块大小（M\*N\*K）                  |
-| ElementA/B     | int8_t          | 量化输入矩阵                      |
-| ElementC       | int32_t         | 累加器类型                        |
-| ElementD       | bfloat16_t      | 最终输出类型                      |
+| ElementA/B     | `int8_t`        | 量化输入矩阵                      |
+| ElementC       | `int32_t`       | 累加器类型                        |
+| ElementD       | `bfloat16_t`    | 最终输出类型                      |
 | DispatchPolicy | `MmadFullLoadA` | 全载A矩阵的流水策略               |
 
 #### （2）组件拆分与复用
@@ -110,7 +110,7 @@ include/catlass/epilogue/block/
    cp examples/44_quant_matmul_full_loadA_tla/quant_matmul_full_loadA_tla.cpp examples/quant_matmul_full_loadA_demo/
    ```
 
-2. 创建 `examples/quant_matmul_full_loadA_demo/CMakeLists.txt`，写入以下内容。第一行将源码标记为AscendC，第二行用 `catlass_example_add_executable` 注册可执行目标。该样例实现CV融合算子，第二个参数沿用 `44_quant_matmul_full_loadA_tla` 的写法 `mix`。
+2. 创建 `examples/quant_matmul_full_loadA_demo/CMakeLists.txt`，写入以下内容。第一行将源码标记为Ascend C，第二行用 `catlass_example_add_executable` 注册可执行目标。该样例实现CV融合算子，第二个参数沿用 `44_quant_matmul_full_loadA_tla` 的写法 `mix`。
 
    ```cmake
    set_source_files_properties(quant_matmul_full_loadA_tla.cpp PROPERTIES LANGUAGE ASC)

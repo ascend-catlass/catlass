@@ -44,7 +44,7 @@ Common parameters:
 | Parameter        | Mandatory        | Description                                                                                               | Value                                       | Note/Associated Parameter                             |
 | ---------------- | ---------------- | --------------------------------------------------------------------------------------------------------- | ------------------------------------------- | ----------------------------------------------------- |
 | `--application`  | Yes (one of two) | Specifies the executable file or command.                                                                 | Valid path or command                       | Mutually exclusive with `--config`.                   |
-| `--config`       | Yes (one of two) | Specifies the `.o` binary file.                                                                           | Valid path                                  | Mutually exclusive with `--application`.              |
+| `--config`       | Yes (one of two) | Specifies the operator JSON configuration file (the file provides the path to the `.o` binary).           | Valid path                                  | Mutually exclusive with `--application`.              |
 | `--kernel-name`  | No               | Specifies the name of the operator to collect. (Fuzzy match and multi-operator collection are supported.) | Example: `"conv*"` or `"add\|mul"`          | Must be used with `--launch-count`.                   |
 | `--launch-count` | No               | Specifies the maximum number of operators to collect.                                                     | Integer greater than or equal to 1 (default: 1, The upper limit is subject to the tool version.)  | Must be used with `--kernel-name`.                    |
 | `--warm-up`      | No               | Specifies the number of warm-up times (for chip frequency increasing).                                    | Integer (default: 5)                        | For small shape scenarios, consider increasing to 30. |
@@ -90,7 +90,7 @@ Through simulation, you can obtain visual data such as **pipeline diagrams**, **
     bash scripts/build.sh --simulator 00_basic_matmul
     ```
 
-    - This option does not actually change the built binary program. The difference is whether it outputs the simulator path prompt in step 2.
+    - This option changes linking and the generated binary (non-simulator builds additionally link `ascend_hal`; binaries built without it usually cannot collect simulation data under `msprof op simulator`). Rebuild with this option before simulation profiling, and set the simulator environment variables from the build output in step 2.
 
 2. After the build completes, load the simulator binary path based on the prompt.
 
