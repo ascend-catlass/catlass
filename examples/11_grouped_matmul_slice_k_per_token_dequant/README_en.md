@@ -6,7 +6,7 @@
 ├── 11_grouped_matmul_slice_k_per_token_dequant
 │   ├── CMakeLists.txt     # CMake build file
 │   ├── README.md
-│   └── 11_grouped_matmul_slice_k_per_token_dequant.cpp # Main file
+│   └── grouped_matmul_slice_k_per_token_dequant.cpp # Main file
 ```
 
 ## Function
