@@ -59,7 +59,7 @@ examples
 │   ├── CMakeLists.txt     # CMake 编译文件
 │   ├── 75_symm.md     # 设计文档
 │   ├── README.md
-│   └── 75_symm.cpp    # 主文件（包含 host 数据生成、kernel 调度、正确性验证）
+│   └── symm.cpp    # 主文件（包含 host 数据生成、kernel 调度、正确性验证）
 ```
 
 ## 使用示例
