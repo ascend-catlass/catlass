@@ -635,7 +635,6 @@ struct CopyL0CToUBTla<
             dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], intriParams);
     }
 };
-#endif
 
 // FP32 NZ output retains L0C's 16-column fractals; ordinary FP32 zN uses only 8 columns.
 template <class TensorSrc_, class LayoutDst_, class CoordDst_, bool ReluEnable_>
@@ -666,6 +665,7 @@ struct CopyL0CToUBTla<
             dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], intriParams);
     }
 };
+#endif
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////////
 
