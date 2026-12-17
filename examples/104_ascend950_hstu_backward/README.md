@@ -26,19 +26,21 @@
 
 | 参数 | 属性 | shape | dtype | 说明 |
 | --- | --- | --- | --- | --- |
-| `Q` | Input | `[totalQ, H, Dqk]` | `fp16 / bf16` | Query 输入张量，packed TND 布局 |
-| `K` | Input | `[totalK, H, Dqk]` | `fp16 / bf16` | Key 输入张量，packed TND 布局，数据类型与 `Q` 一致 |
-| `V` | Input | `[totalK, H, Dv]` | `fp16 / bf16` | Value 输入张量，packed TND 布局，数据类型与 `Q` 一致 |
-| `grad` | Input | `[totalQ, H, Dv]` | `fp16 / bf16` | 上游输出梯度，packed TND 布局，数据类型与 `Q` 一致 |
-| `RAB` | Input | `[B, H, maxLq, maxLk]` | `fp16 / bf16` | 可选相对注意力偏置（启用 `--rab 1` 时生效），数据类型与 `Q` 一致 |
-| `seqOffsetsQ` | Input | `[B + 1]` | `int32` | Query 序列各 batch 的 packed token 前缀和偏移 |
-| `seqOffsetsK` | Input | `[B + 1]` | `int32` | Key/Value 序列各 batch 的 packed token 前缀和偏移 |
-| `qGrad` | Output | `[totalQ, H, Dqk]` | `fp16 / bf16` | Query 梯度输出，packed TND 布局，数据类型与 `Q` 一致 |
-| `kGrad` | Output | `[totalK, H, Dqk]` | `fp16 / bf16` | Key 梯度输出，packed TND 布局，数据类型与 `Q` 一致 |
-| `vGrad` | Output | `[totalK, H, Dv]` | `fp16 / bf16` | Value 梯度输出，packed TND 布局，数据类型与 `Q` 一致 |
-| `dRab` | Output | `[B, H, maxLq, maxLk]` | `fp16 / bf16` | 可选相对注意力偏置梯度（启用 `--rab 1` 时输出），数据类型与 `Q` 一致 |
+| `Q` | Input | `(totalQ, H, Dqk)` | `fp16 / bf16` | Query 输入张量，packed TND 布局 |
+| `K` | Input | `(totalK, H, Dqk)` | `fp16 / bf16` | Key 输入张量，packed TND 布局，数据类型与 `Q` 一致 |
+| `V` | Input | `(totalK, H, Dv)` | `fp16 / bf16` | Value 输入张量，packed TND 布局，数据类型与 `Q` 一致 |
+| `grad` | Input | `(totalQ, H, Dv)` | `fp16 / bf16` | 上游输出梯度，packed TND 布局，数据类型与 `Q` 一致 |
+| `RAB` | Input | `(B, H, maxLq, maxLk)` | `fp16 / bf16` | 可选相对注意力偏置（启用 `--rab 1` 时生效），数据类型与 `Q` 一致 |
+| `seqOffsetsQ` | Input | `(B + 1)` | `int32` | Query 序列各 batch 的 packed token 前缀和偏移 |
+| `seqOffsetsK` | Input | `(B + 1)` | `int32` | Key/Value 序列各 batch 的 packed token 前缀和偏移 |
+| `qGrad` | Output | `(totalQ, H, Dqk)` | `fp16 / bf16` | Query 梯度输出，packed TND 布局，数据类型与 `Q` 一致 |
+| `kGrad` | Output | `(totalK, H, Dqk)` | `fp16 / bf16` | Key 梯度输出，packed TND 布局，数据类型与 `Q` 一致 |
+| `vGrad` | Output | `(totalK, H, Dv)` | `fp16 / bf16` | Value 梯度输出，packed TND 布局，数据类型与 `Q` 一致 |
+| `dRab` | Output | `(B, H, maxLq, maxLk)` | `fp16 / bf16` | 可选相对注意力偏置梯度（启用 `--rab 1` 时输出），数据类型与 `Q` 一致 |
 
 ## 使用范围说明
+
+本样例为 Ascend 950 上的 HSTU 注意力反向传播算子样例，在单个 MIX_AIC_1_2 Kernel 内完成 QK/GV 计算、SiLU 反向与梯度写回；相对基础矩阵乘样例扩展了变长序列、可选相对注意力偏置与右下对齐因果掩码能力，不包含前向计算。
 
 支持范围：
 
@@ -46,18 +48,18 @@
 - `seqOffsetsQ` 和 `seqOffsetsK` 均从 0 开始，分别累计各样本 Q 和 K 的实际 token 长度。
 - `maxLq` 和 `maxLk` 须分别覆盖全部样本的实际序列长度。
 - 因果掩码保留 `k <= q + Lk - Lq` 的位置，使用当前样本的实际长度计算。
-- 编译期头维度通过 `-DHSTU_BACKWARD_HEAD_DIM_QK=<值>` 和 `-DHSTU_BACKWARD_HEAD_DIM_V=<值>` 指定，默认均为 `64`，两者可不同，均须为 `16` 到 `256`（含）之间且 16 对齐（16 的倍数）。
+- 编译期头维度通过编译宏 `HSTU_BACKWARD_HEAD_DIM_QK` 和 `HSTU_BACKWARD_HEAD_DIM_V` 设置，默认均为 `64`，两者可不同，均须为 `16` 到 `256`（含）之间且 16 对齐（16 的倍数）。
 
 ## 代码组织
 
 ```text
 104_ascend950_hstu_backward
-├── CMakeLists.txt             # 样例构建配置
-├── README.md                  # 中文样例说明文档
-├── README_en.md               # 英文样例说明文档
-├── ascend950_hstu_backward.md # 算子分层架构与数据流设计文档
-├── hstu_backward.cpp          # 样例主程序，构造输入、管理设备资源并校验梯度
-└── hstu_backward_tiling.h     # 编译期头维度分块选择、工作区规划与内核分派头文件
+├── CMakeLists.txt
+├── README.md
+├── README_en.md                # 英文样例说明文档
+├── ascend950_hstu_backward.md  # 算子分层架构与数据流设计文档
+├── hstu_backward.cpp           # 样例主程序，构造输入、管理设备资源并校验梯度
+└── hstu_backward_tiling.h      # 编译期头维度分块选择、工作区规划与内核分派头文件
 ```
 
 ## 使用示例
@@ -81,21 +83,22 @@
 
 ### 执行示例
 
-1. 加载 CANN 环境，并在项目根目录编译样例代码生成可执行文件（Ascend 950 需指定 `-DCATLASS_ARCH=3510`；如需修改头维度可附加 `-DHSTU_BACKWARD_HEAD_DIM_QK=<值> -DHSTU_BACKWARD_HEAD_DIM_V=<值>`）。
+1. 加载 CANN 环境，并在项目根目录编译样例代码生成相应的算子可执行文件（Ascend 950 需指定 `-DCATLASS_ARCH=3510`；如需修改头维度，可通过 `CMAKE_ASC_FLAGS` 附加 `-DHSTU_BACKWARD_HEAD_DIM_QK=<值> -DHSTU_BACKWARD_HEAD_DIM_V=<值>`）。
 
     ```bash
     source /path/to/cann/set_env.sh
-    bash scripts/build.sh -DCATLASS_ARCH=3510 104_ascend950_hstu_backward
+    bash scripts/build.sh 104_ascend950_hstu_backward -DCATLASS_ARCH=3510
     ```
 
-2. 在项目根目录执行算子样例程序（设备号根据可见设备调整，host 按数据类型与掩码选择对应预编译入口）。
+2. 切换到可执行文件的编译目录 `output/bin`，执行算子样例程序（设备号根据可见设备调整，host 按数据类型与掩码选择对应预编译入口）。
 
     ```bash
+    cd output/bin
     # FP16 默认模式（device=0, dtype=fp16, causal=0, rab=1）
-    ./output/bin/104_ascend950_hstu_backward
+    ./104_ascend950_hstu_backward
 
     # BF16 + 因果掩码 + RAB 模式
-    ./output/bin/104_ascend950_hstu_backward --device 0 --dtype bf16 --causal 1 --rab 1
+    ./104_ascend950_hstu_backward --device 0 --dtype bf16 --causal 1 --rab 1
     ```
 
 3. 样例构造单头输入（Q 长度 5，K 长度 3，每行首元素为 1、其余为 0；启用 RAB 时偏置为 1），分配工作区并启动一次内核后，对照 CPU 按有效 Q/K 位置累计的期望值逐项检查所有梯度。执行结果如下，说明样例执行成功，精度通过：

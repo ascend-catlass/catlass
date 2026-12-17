@@ -84,8 +84,6 @@ The general command for the example executable is:
 | `--device` | `0` | Device ID visible to the current process |
 | `--seed` | `0` | Random input seed |
 | `--repeat` | `1` | Number of executions on the same stream, with output consistency checks |
-| `--iterations` | `0` | Number of Event timing launches; `0` disables timing |
-| `--warmup` | `3` | Number of warmup launches before Event timing |
 | `--verify` | `1` | Verifies outputs by default; set to `0` for performance-only runs |
 | `--has-d` | `0` | `1` enables D residuals |
 | `--d-has-hdim` | `0` | When D is enabled, `0` broadcasts per head and `1` specifies values per channel |

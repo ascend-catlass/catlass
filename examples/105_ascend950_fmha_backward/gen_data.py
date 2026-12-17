@@ -240,6 +240,8 @@ def main():
         print(__doc__)
         sys.exit(1)
     batch = int(sys.argv[1])
+    if batch <= 0:
+        raise ValueError("batch must be > 0")
     seqlens = parse_seqlens(sys.argv[2], batch)
     num_heads = int(sys.argv[3])
     kv_heads = int(sys.argv[4])
