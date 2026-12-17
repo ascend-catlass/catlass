@@ -51,7 +51,7 @@ public:
     CATLASS_HOST_DEVICE static VectorLayout MakeLayoutInUb(TensorCoord const& tileShape)
     {
         constexpr uint32_t ELE_NUM_PER_BLK = BytesToBits(BYTE_PER_BLK) / SizeOfBits<Element>::value;
-        return VectorLayout{ELE_NUM_PER_BLK > (tileShape[0])};
+        return VectorLayout{RoundUp<ELE_NUM_PER_BLK>(tileShape[0])};
     }
 
     CATLASS_HOST_DEVICE

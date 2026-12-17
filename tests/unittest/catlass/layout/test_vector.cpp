@@ -26,3 +26,13 @@ TEST(VectorLayoutTest, ConstructionOffsetAndTile)
     EXPECT_EQ(tile.shape(0), 8u);
     EXPECT_EQ(tile.stride(0), 1);
 }
+
+TEST(VectorLayoutTest, MakeLayoutInUbRoundsUpToBlockElementCount)
+{
+    // 32B block: 8 floats, 16 uint16, 32 uint8.
+    EXPECT_EQ(VectorLayout::MakeLayoutInUb<float>(MakeCoord(64u)).shape(0), 64u);
+    EXPECT_EQ(VectorLayout::MakeLayoutInUb<float>(MakeCoord(65u)).shape(0), 72u);
+    EXPECT_EQ(VectorLayout::MakeLayoutInUb<uint16_t>(MakeCoord(1u)).shape(0), 16u);
+    EXPECT_EQ(VectorLayout::MakeLayoutInUb<uint16_t>(MakeCoord(17u)).shape(0), 32u);
+    EXPECT_EQ(VectorLayout::MakeLayoutInUb<uint8_t>(MakeCoord(0u)).shape(0), 0u);
+}
