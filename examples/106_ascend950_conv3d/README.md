@@ -1,28 +1,24 @@
-# Conv3D Example Readme
+# Conv3d Example Readme
 
 ## 功能说明
 
-- **算子功能**。实现带 bias 的三维前向卷积，支持 FP16、BF16、stride、对称 padding 和 dilation。乘加使用 FP32 累加，写回时转换为输出类型。
-- **计算公式**。固定一个输出位置和输出通道，将对应的输入窗口与该通道的卷积核逐元素相乘并求和，再加上该通道的 bias。
+- 算子功能：实现带 bias 的三维前向卷积，支持 `fp16` / `bf16`、stride、对称 padding 和 dilation；乘加使用 FP32 累加，写回时转换为输出类型。
+- 计算公式：固定一个输出位置和输出通道，将对应的输入窗口与该通道的卷积核逐元素相乘并求和，再加上该通道的 bias。
 
   $$
-  \text{输出值} = \sum \bigl(\text{输入窗口} \odot \text{卷积核}\bigr) + \text{bias}
+    \begin{aligned}
+    y_{n,o,d_o,h_o,w_o} &= b_o + \sum_{i=0}^{C_{in}-1}\sum_{k_d}\sum_{k_h}\sum_{k_w}
+    x_{n,i,d_i,h_i,w_i}\,w_{o,i,k_d,k_h,k_w}, \\
+    d_i &= d_o s_D + k_d d_D - p_D, \\
+    h_i &= h_o s_H + k_h d_H - p_H, \\
+    w_i &= w_o s_W + k_w d_W - p_W, \\
+    O &= \left\lfloor
+    \frac{I + 2p - \left(1 + (K - 1)d\right)}{s}
+    \right\rfloor + 1
+    \end{aligned}
   $$
 
-  $\odot$ 表示逐元素相乘，求和覆盖所有输入通道和卷积核位置。步长决定输入窗口的起点，膨胀率决定窗口内的采样间隔，超出输入范围的位置取零。
-
-  D、H、W 三轴分别用同一公式计算输出长度。
-
-  $$
-  \begin{aligned}
-  K_{\mathrm{eff}} &= 1 + (K - 1)\times\mathrm{dilation},\\
-  O &= \left\lfloor
-  \frac{I + 2\times\mathrm{padding} - K_{\mathrm{eff}}}{\mathrm{stride}}
-  \right\rfloor + 1.
-  \end{aligned}
-  $$
-
-  $I$、$K$、$K_{\mathrm{eff}}$ 和 $O$ 分别是该轴的输入长度、卷积核长度、有效卷积核长度和输出长度。对称 padding 在两侧各补一次，因此公式中使用 $2\times\mathrm{padding}$。
+  其中 $n$、$i$、$o$ 分别索引 batch、输入通道和输出通道；输入窗口与该通道的卷积核逐元素相乘后，对全部输入通道与卷积核位置求和；输入坐标 $d_i/h_i/w_i$ 越出输入范围的位置取 0；$1+(K-1)d$ 为该轴的有效卷积核长度，D、H、W 三轴分别套用输出长度公式，$I$、$K$、$p$、$s$、$d$、$O$ 分别对应该轴的输入长度、卷积核长度、单侧补零量、步长、膨胀率和输出长度。步长决定输入窗口的起点，膨胀率决定窗口内的采样间隔；对称 padding 在两侧各补一次，因此公式中使用 $2p$。
 
 - 支持产品型号：Ascend 950PR&950DT系列产品
 
@@ -30,55 +26,46 @@
 
 | 参数 | 属性 | shape | dtype | 说明 |
 | --- | --- | --- | --- | --- |
-| `fmap` | Input | `[N, Cin, Di, Hi, Wi]` | `fp16` / `bf16` | 输入特征图，采用 NCDHW 排布 |
-| `weight` | Input | `[Cout, Cin, Kd, Kh, Kw]` | `fp16` / `bf16` | 卷积权重，采用 OIDHW 排布，类型与输入一致 |
-| `bias` | Input | `[Cout]` | `fp16` / `fp32` | 每个输出通道一个偏置值。FP16 输入使用 FP16 bias，BF16 输入使用 FP32 bias |
-| `output` | Output | `[N, Cout, Do, Ho, Wo]` | `fp16` / `bf16` | 卷积结果，采用 NCDHW 排布，类型与输入一致 |
-
-输入和权重无需预转换。
+| `fmap` | Input | `(N, Cin, Di, Hi, Wi)` | `fp16 / bf16` | 输入特征图，layout支持`NCDHW` |
+| `weight` | Input | `(Cout, Cin, Kd, Kh, Kw)` | `fp16 / bf16` | 卷积权重，layout支持`OIDHW`，数据类型与 `fmap` 一致 |
+| `bias` | Input | `(Cout)` | `fp16 / fp32` | 每个输出通道一个偏置值；数据类型与 `fmap` 联动，`fmap` 为 `bf16` 时取 `fp32` |
+| `output` | Output | `(N, Cout, Do, Ho, Wo)` | `fp16 / bf16` | 卷积结果，layout支持`NCDHW`，数据类型与 `fmap` 一致 |
 
 ## 使用范围说明
 
-本样例适用于使用 `1*1*1`、`3*3*3`、`5*5*5`、`7*7*7` 等常见卷积核的三维卷积，例如步长为 1 的卷积、步长为 2 的下采样和膨胀卷积。
+本样例面向 Ascend 950 上的三维前向卷积，适用于使用 `1*1*1`、`3*3*3`、`5*5*5`、`7*7*7` 等常见卷积核的三维卷积，例如步长为 1 的卷积、步长为 2 的下采样和膨胀卷积；相对 `00_basic_matmul` 基线扩展了三维卷积窗口展开与输出通道偏置，仅支持 `groups=1` 的普通前向卷积，不支持转置卷积。
 
-### 支持范围
+支持范围：
 
-- 支持 `groups=1` 的三维前向卷积，不支持转置卷积。
-- `stride`、`dilation` 和 `padding` 按 D/H/W 顺序填写。D、H、W 每轴各指定一个 `padding` 值，用于该轴两侧。
-- 输入尺寸、卷积核、`stride` 和 `dilation` 必须为正整数，`padding` 必须为非负整数。
-- 每轴的有效卷积核必须落在填充后的输入范围内，即 `dilation * (K - 1) + 1 <= I + 2 * padding`。
-
-H/W 方向传给 Load3D 的参数还需满足以下校验范围。D 方向由软件计算索引，适用上述各轴共用的约束以及输出尺寸和索引范围检查。
-
-| 参数 | 校验范围 |
-| --- | --- |
-| H/W 步长 | `1 <= stride <= 63` |
-| H/W 膨胀率 | `1 <= dilation <= 255` |
-| H/W 补零量 | `0 <= padding <= 255` |
-| 卷积核高、宽 | `1 <= Kh <= 511`、`1 <= Kw <= 511`，且 `Kh * Kw * 16 <= 65535` |
-| 输入高、宽 | `1 <= Hi <= 65535`、`1 <= Wi <= 65535` |
-| 对齐后的输入通道数 | `ceil(Cin / 16) * 16 <= 65535` |
+- `groups=1`，仅普通三维前向卷积，不含转置卷积。
+- `stride`、`dilation` 和 `padding` 按 D/H/W 顺序填写；每轴只指定一个 `padding` 值，同时作用于该轴两侧。
+- 参数校验：host 在参数解析阶段要求输入尺寸、卷积核、`stride` 与 `dilation` 为正整数，`padding` 为非负整数，零值（`padding` 除外）与负值会被拒绝；`fmap` 与 `weight` 的 `Cin` 须一致，无法推导输出尺寸的卷积参数组合会在启动前报错并以非零退出码结束。
+- 每轴有效卷积核须满足 `dilation * (K - 1) + 1 <= I + 2 * padding`，否则无法产生输出尺寸，host 报错 `Invalid Conv3D output dimensions` 并以非零退出码结束。
+- H/W 方向传给 Load3D 的参数受字段宽度限制，超出时直接拒绝：H/W 步长 `1 <= sH/sW <= 63`，H/W 膨胀率 `1 <= dH/dW <= 255`，H/W 补零量 `0 <= pH/pW <= 255`，卷积核高、宽 `1 <= Kh/Kw <= 511` 且 `Kh * Kw * 16 <= 65535`，输入高、宽 `1 <= Hi/Wi <= 65535`，对齐后的输入通道数 `ceil(Cin / 16) * 16 <= 65535`。
+- D 方向由软件计算索引，适用上述各轴共用的约束以及输出尺寸和索引范围检查。
 
 ## 代码组织
 
 ```text
 106_ascend950_conv3d
-├── CMakeLists.txt
 ├── README.md
 ├── ascend950_conv3d.md  # 卷积分块与流水设计
 ├── conv3d.cpp           # 配置分块、启动算子并校验输出
-└── gen_data.py          # 生成输入、权重、bias 和 CPU 参考结果
+├── gen_data.py          # 生成输入、权重、bias 和 CPU 参考结果
+└── CMakeLists.txt
 ```
 
 ## 使用示例
 
 ### 命令行参数
 
-#### 算子程序
+执行样例命令如下：
 
-```text
-./output/bin/106_ascend950_conv3d batch cin di hi wi cout kd kh kw sD sH sW dD dH dW pD pH pW dtype [device_id] [warmup] [iterations]
+```bash
+106_ascend950_conv3d batch cin di hi wi cout kd kh kw sD sH sW dD dH dW pD pH pW dtype [device_id]
 ```
+
+上述命令行参数具体说明如下：
 
 | 参数 | 默认值 | 参数说明 |
 | --- | --- | --- |
@@ -92,16 +79,15 @@ H/W 方向传给 Load3D 的参数还需满足以下校验范围。D 方向由软
 | `pD`、`pH`、`pW` | 无 | D/H/W 方向的单侧补零量，两侧取相同值 |
 | `dtype` | 无 | 输入和权重的数据类型，支持 `float16`、`bfloat16` |
 | `device_id` | `0` | 运行设备编号 |
-| `warmup` | `5` | 预热次数，可填 `0` |
-| `iterations` | `20` | 预热后的执行次数，必须为正整数 |
 
-可选参数从末尾依次省略。指定 `iterations` 时，需要同时填写 `device_id` 和 `warmup`。
 
-#### 数据生成脚本
+数据由随样例提供的 [gen_data.py](./gen_data.py) 生成。生成测试数据命令行如下：
 
-```text
+```bash
 python3 examples/106_ascend950_conv3d/gen_data.py n cin di hi wi cout kd kh kw sd sh sw dd dh dw pd ph pw dtype
 ```
+
+上述命令行参数具体说明如下：
 
 | 参数 | 默认值 | 参数说明 |
 | --- | --- | --- |
@@ -117,22 +103,24 @@ python3 examples/106_ascend950_conv3d/gen_data.py n cin di hi wi cout kd kh kw s
 
 ### 执行示例
 
-以下小卷积采用 `1*3*3` 卷积核：输入 `[1, 16, 1, 10, 18]`，权重 `[32, 16, 1, 3, 3]`，stride、dilation 均为 `[1, 1, 1]`，padding 为 `[0, 0, 0]`，输出为 `[1, 32, 1, 8, 16]`，数据类型为 FP16。
+以下小卷积采用 `1*3*3` 卷积核：输入 `(1, 16, 1, 10, 18)`，权重 `(32, 16, 1, 3, 3)`，stride、dilation 均为 `(1, 1, 1)`，padding 为 `(0, 0, 0)`，输出为 `(1, 32, 1, 8, 16)`，数据类型为 `fp16`。
 
-1. **编译。** 在仓库根目录加载本机 CANN 环境并编译。将环境脚本路径替换为实际安装路径，编译器、CMake 的 ASC 包和运行库使用同一套 CANN 环境。详细步骤见 [快速开始](../../docs/zh/1_Practice/01_quick_start.md#编译执行)。
+1. 进入项目根目录，加载 CANN 环境，编译样例代码生成相应的算子可执行文件。将环境脚本路径替换为实际安装路径，编译器、CMake 的 ASC 包和运行库使用同一套 CANN 环境。
 
     ```bash
     source /path/to/ascend-toolkit/set_env.sh
-    bash scripts/build.sh -DCATLASS_ARCH=3510 106_ascend950_conv3d
+    bash scripts/build.sh 106_ascend950_conv3d -DCATLASS_ARCH=3510
     ```
 
-2. **生成数据并执行。** 在仓库根目录依次执行以下命令。生成脚本和算子程序必须在同一工作目录执行，因为两者都使用当前目录下的 `data/`。两条命令的 shape、卷积参数和 dtype 须一致。
+    产物为 `output/bin/106_ascend950_conv3d`。
+
+2. 生成测试数据，并切换到可执行文件的编译目录 `output/bin` 执行算子样例程序。生成脚本和算子程序必须在同一工作目录执行，因为两者都使用当前目录下的 `data/`；两条命令的 shape、卷积参数和 dtype 须一致。
 
     ```bash
-    python3 -m pip install torch numpy
-    python3 examples/106_ascend950_conv3d/gen_data.py \
+    cd output/bin
+    python3 ../../examples/106_ascend950_conv3d/gen_data.py \
         1 16 1 10 18 32 1 3 3 1 1 1 1 1 1 0 0 0 float16
-    ./output/bin/106_ascend950_conv3d \
+    ./106_ascend950_conv3d \
         1 16 1 10 18 32 1 3 3 1 1 1 1 1 1 0 0 0 float16 0 5 20
     ```
 
@@ -146,13 +134,16 @@ python3 examples/106_ascend950_conv3d/gen_data.py n cin di hi wi cout kd kh kw s
     └── golden.bin   # NCDHW，CPU FP32 标杆结果
     ```
 
-3. **核对结果。** 出现以下输出，表示算子结果与 CPU 参考结果的精度比较通过。
+3. 核对结果。出现以下输出，表示算子结果与 CPU 参考结果的精度比较通过。
 
     ```text
     Compare success.
     ```
 
 ## 补充说明
+
+- 运行数据生成脚本前需安装 `torch` 与 `numpy`；输入和权重无需预转换，直接按 `NCDHW` / `OIDHW` 连续内存读取。
+- 编译与执行环境准备见 [快速开始](../../docs/zh/1_Practice/01_quick_start.md#编译执行)。
 
 ### 模式选择
 

@@ -63,7 +63,7 @@ Supported inputs:
 Run the example with:
 
 ```bash
-output/bin/112_ascend950_conv2d_dgrad N Cin Hi Wi Cout Kh Kw sH sW dH dW pH pW dtype [deviceId] [warmup] [iterations] [groups]
+output/bin/112_ascend950_conv2d_dgrad N Cin Hi Wi Cout Kh Kw sH sW dH dW pH pW dtype [deviceId]
 ```
 
 | Parameter | Default | Description |
@@ -77,11 +77,8 @@ output/bin/112_ascend950_conv2d_dgrad N Cin Hi Wi Cout Kh Kw sH sW dH dW pH pW d
 | `pH / pW` | None | Symmetric padding per axis |
 | `dtype` | None | `float16` or `bfloat16` |
 | `deviceId` | `0` | Device ID, from 0 to 7 |
-| `warmup` | `5` | Warmup calls; zero is allowed |
-| `iterations` | `20` | Measured calls; must be positive |
-| `groups` | `1` | Number of convolution groups |
 
-Arguments are positional. Supply preceding optional arguments before a later one; `warmup + iterations <= INT32_MAX`. Geometry and `dtype` are required. Slashes in the table group related parameter names; the command supplies each value separately.
+Arguments are positional. Supply preceding optional arguments before a later one. Geometry and `dtype` are required. Slashes in the table group related parameter names; the command supplies each value separately.
 
 Generate data with:
 
@@ -99,7 +96,6 @@ python3 examples/112_ascend950_conv2d_dgrad/gen_data.py N Cin Hi Wi Cout Kh Kw s
 | `dH / dW` | None | Dilation per axis |
 | `pH / pW` | None | Symmetric padding per axis |
 | `dtype` | None | `float16` or `bfloat16` |
-| `groups` | `1` | Number of convolution groups |
 
 ### Execution example
 
@@ -181,4 +177,4 @@ Optest is in `tests/optest/`. See the [design description](ascend950_conv2d_dgra
 
 ### Timing
 
-`CATLASS average time` is the average Host submission and stream-completion time over `iterations` calls after warmup. It excludes input upload, output download, and CPU comparison. Use profiling for device task time. Remeasure performance after changing the configuration; measurements from another static configuration do not apply.
+`CATLASS average time` is the average Host submission and stream-completion time over multiple calls. It excludes input upload, output download, and CPU comparison. Use profiling for device task time. Remeasure performance after changing the configuration; measurements from another static configuration do not apply.
