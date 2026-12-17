@@ -55,6 +55,14 @@ repos:
         types: [python]
         exclude: '(?:^|/)gen_data\.py$'
 
+  # OAT 合规性检查 (Open Source Audit Tool)
+  # 使用 CANN 统一的远程 oat-check：pre-commit 自动克隆 compliance 仓、在 hook
+  # 虚拟环境中安装 OAT 并执行，许可证判定与过滤规则读取仓库根目录的 OAT.xml。
+  - repo: https://gitcode.com/HiAgent/compliance
+    rev: v1.0.6
+    hooks:
+      - id: oat-check
+
   # Markdown 内部链接有效性检查
   - repo: local
     hooks:

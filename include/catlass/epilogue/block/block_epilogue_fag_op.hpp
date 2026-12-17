@@ -1,7 +1,7 @@
-/*
+/**
  * Copyright (c) 2026 Huawei Technologies Co., Ltd.
- * This file is a part of the CANN Open Software.
- * Licensed under CANN Open Software License Agreement Version 1.0 (the "License").
+ * This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+ * CANN Open Software License Agreement Version 2.0 (the "License").
  * Please refer to the License for details. You may not use this file except in compliance with the License.
  * THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
@@ -32,9 +32,7 @@ using AscendC::TQue;
 
 namespace Catlass::Epilogue::Block {
 
-template <
-    class OutputType_, class UpdateType_, class InputType_, uint32_t INPUT_LAYOUT_
-    >
+template <class OutputType_, class UpdateType_, class InputType_, uint32_t INPUT_LAYOUT_>
 class BlockEpilogue<EpilogueAtlasA2CustomSabVec<INPUT_LAYOUT_>, OutputType_, UpdateType_, InputType_> {
 public:
     using DispatchPolicy = EpilogueAtlasA2CustomSabVec<INPUT_LAYOUT_>;
@@ -232,8 +230,8 @@ public:
         __gm__ uint8_t* value, __gm__ uint8_t* dx, __gm__ uint8_t* drop_mask, __gm__ uint8_t* atten_mask,
         __gm__ uint8_t* forward_res, __gm__ uint8_t* softmax_max, __gm__ uint8_t* softmax_sum,
         __gm__ uint8_t* softmax_lse, __gm__ uint8_t* actual_seq_qlen, __gm__ uint8_t* actual_seq_kvlen,
-        __gm__ uint8_t* dq, __gm__ uint8_t* dk, __gm__ uint8_t* dv, __gm__ uint8_t* workspace,
-        const Params& params, TBuf<>& buf)
+        __gm__ uint8_t* dq, __gm__ uint8_t* dk, __gm__ uint8_t* dv, __gm__ uint8_t* workspace, const Params& params,
+        TBuf<>& buf)
     {
         keyGm.SetGlobalBuffer((__gm__ T1*)key);
         valueGm.SetGlobalBuffer((__gm__ T1*)value);
@@ -314,8 +312,8 @@ public:
         dvWorkSpaceGm.SetGlobalBuffer((__gm__ float*)workspace + params.dvWorkSpaceOffset / sizeof(float));
 
         sfmgWorkspaceGm.SetGlobalBuffer((__gm__ T2*)workspace + params.sfmgPreBeginAddr / sizeof(T2));
-        int64_t workspaceOffsets =
-            (params.sfmgPreBeginAddr + sfmgOutputSize * sizeof(float) + ADDR_ALIGN_SIZE) / ADDR_ALIGN_SIZE * ADDR_ALIGN_SIZE;
+        int64_t workspaceOffsets = (params.sfmgPreBeginAddr + sfmgOutputSize * sizeof(float) + ADDR_ALIGN_SIZE) /
+                                   ADDR_ALIGN_SIZE * ADDR_ALIGN_SIZE;
 
         uint32_t matmulWorkspaceSize = cubeBaseMN * sizeof(float);
         mm1WorkspaceGm.SetGlobalBuffer(
@@ -576,18 +574,17 @@ public:
         bool prefixCompressCanSimplify = false;
         if (isAttenMask == ENABLE) {
             int64_t attenMaskOffset = 0;
-            
+
             CalcAttenMaskOffsetWithSparseMode(
                 attenMaskOffset, attenMaskOffsetPre, s1ExtendSubGraph, s2Extend, curS1Idx, s2VBegin,
                 prefixCompressCanSimplify, dbParam);
-            
+
             if (AttenBandMode == AttenMaskCompress::All || AttenBandMode == AttenMaskCompress::NextOnly) {
                 CopyInAttenMaskBool(attenMaskUbuint8, attenMaskOffset, s1ExtendSubGraph, s2Extend);
             } else if (AttenBandMode == AttenMaskCompress::PreOnly) {
                 CopyInAttenMaskBool(attenMaskUbuint8, attenMaskOffsetPre, s1ExtendSubGraph, s2Extend);
             }
         }
-
 
         LocalTensor<float> vecClc2Buffer =
             unifiedBuffer.GetWithOffset<float>(32 * 1024 / sizeof(float), ubBufferOffset + T2Begin);
@@ -630,7 +627,7 @@ public:
             simpleSoftmaxResBuf, vecClc2Buffer, vecInBuffer3, s1ExtendSubGraph, s2Extend, s2ExtendAlign,
             softmaxTilingData);
         LocalTensor<T2> vecDropBuffer = simpleSoftmaxResBuf;
-        
+
         LocalTensor<T1> vecCopyOutBuffer = vecDropBuffer.template ReinterpretCast<T1>();
         if constexpr (!AscendC::IsSameType<T1, float>::value) {
             vecCopyOutBuffer = unifiedBuffer.GetWithOffset<T1>(17 * 1024 / sizeof(T1), ubBufferOffset + T1Begin);
@@ -776,7 +773,6 @@ public:
                 s2Accu += actualS2Len;
             }
         }
-        
 
         sfmgOffset = 0;
         if constexpr (INPUT_LAYOUT == TND) {
