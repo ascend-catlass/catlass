@@ -14,6 +14,9 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <algorithm>
+#include <cerrno>
+#include <cstdlib>
 #include <iostream>
 #include "catlass/arch/arch.hpp"
 #include "catlass/catlass.hpp"
@@ -45,6 +48,22 @@ struct Options {
 
     Options() = default;
 
+    // 以有符号方式解析非负整数：拒绝负数、非数字与超出 uint32_t 的取值。
+    static bool ParseUInt(const char* str, uint32_t& value)
+    {
+        if (str == nullptr || *str == '\0') {
+            return false;
+        }
+        errno = 0;
+        char* end = nullptr;
+        const long long parsed = std::strtoll(str, &end, 10);
+        if (errno != 0 || end == str || *end != '\0' || parsed < 0 || parsed > 0xFFFFFFFFLL) {
+            return false;
+        }
+        value = static_cast<uint32_t>(parsed);
+        return true;
+    }
+
     int Parse(int argc, const char** argv)
     {
         enum class ArgsIndex
@@ -75,31 +94,45 @@ struct Options {
         if (argc > static_cast<uint32_t>(ArgsIndex::ARGS_MAX) ||
             argc < static_cast<uint32_t>(ArgsIndex::DEVICE_ID_INDEX)) {
             std::cerr << HELPER << std::endl;
-            return 0;
+            return -1;
         }
 
-        fmapRelated[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::BATCH_INDEX)]);
-        fmapRelated[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DI_INDEX)]);
-        fmapRelated[2] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::CIN1_INDEX)]);
-        fmapRelated[3] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::HI_INDEX)]);
-        fmapRelated[4] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::WI_INDEX)]);
-        fmapRelated[5] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::CIN0_INDEX)]);
-        filterRelated[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::KD_INDEX)]);
-        filterRelated[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::KH_INDEX)]);
-        filterRelated[2] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::KW_INDEX)]);
-        filterRelated[3] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::COUT_INDEX)]);
-        strides[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::SD_INDEX)]);
-        strides[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::SH_INDEX)]);
-        strides[2] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::SW_INDEX)]);
-        dilations[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DD_INDEX)]);
-        dilations[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DH_INDEX)]);
-        dilations[2] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DW_INDEX)]);
-        pads[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PD_INDEX)]);
-        pads[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PH_INDEX)]);
-        pads[2] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PW_INDEX)]);
+        // 统一用有符号方式解析：std::atoi 会把负数回绕成巨大正数（-1 -> 4294967295），
+        // 后续的 == 0 检查与范围检查都拦不住，故在解析层直接拒绝负数、非数字与溢出。
+        const char* numericArgs[] = {
+            argv[static_cast<uint32_t>(ArgsIndex::BATCH_INDEX)], argv[static_cast<uint32_t>(ArgsIndex::DI_INDEX)],
+            argv[static_cast<uint32_t>(ArgsIndex::CIN1_INDEX)],  argv[static_cast<uint32_t>(ArgsIndex::HI_INDEX)],
+            argv[static_cast<uint32_t>(ArgsIndex::WI_INDEX)],    argv[static_cast<uint32_t>(ArgsIndex::CIN0_INDEX)],
+            argv[static_cast<uint32_t>(ArgsIndex::KD_INDEX)],    argv[static_cast<uint32_t>(ArgsIndex::KH_INDEX)],
+            argv[static_cast<uint32_t>(ArgsIndex::KW_INDEX)],    argv[static_cast<uint32_t>(ArgsIndex::COUT_INDEX)],
+            argv[static_cast<uint32_t>(ArgsIndex::SD_INDEX)],    argv[static_cast<uint32_t>(ArgsIndex::SH_INDEX)],
+            argv[static_cast<uint32_t>(ArgsIndex::SW_INDEX)],    argv[static_cast<uint32_t>(ArgsIndex::DD_INDEX)],
+            argv[static_cast<uint32_t>(ArgsIndex::DH_INDEX)],    argv[static_cast<uint32_t>(ArgsIndex::DW_INDEX)],
+            argv[static_cast<uint32_t>(ArgsIndex::PD_INDEX)],    argv[static_cast<uint32_t>(ArgsIndex::PH_INDEX)],
+            argv[static_cast<uint32_t>(ArgsIndex::PW_INDEX)],
+        };
+        uint32_t* numericTargets[] = {
+            &fmapRelated[0], &fmapRelated[1],   &fmapRelated[2],   &fmapRelated[3],   &fmapRelated[4],
+            &fmapRelated[5], &filterRelated[0], &filterRelated[1], &filterRelated[2], &filterRelated[3],
+            &strides[0],     &strides[1],       &strides[2],       &dilations[0],     &dilations[1],
+            &dilations[2],   &pads[0],          &pads[1],          &pads[2],
+        };
+        constexpr size_t numericArgCount = sizeof(numericTargets) / sizeof(numericTargets[0]);
+        for (size_t i = 0; i < numericArgCount; ++i) {
+            if (!ParseUInt(numericArgs[i], *numericTargets[i])) {
+                std::cerr << "Invalid numeric argument at position " << (i + 1) << ": must be a non-negative integer."
+                          << std::endl;
+                return -1;
+            }
+        }
 
         if (argc == static_cast<uint32_t>(ArgsIndex::ARGS_MAX)) {
-            deviceId = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DEVICE_ID_INDEX)]);
+            uint32_t parsedDeviceId = 0;
+            if (!ParseUInt(argv[static_cast<uint32_t>(ArgsIndex::DEVICE_ID_INDEX)], parsedDeviceId)) {
+                std::cerr << "Invalid device_id: must be a non-negative integer." << std::endl;
+                return -1;
+            }
+            deviceId = static_cast<int32_t>(parsedDeviceId);
         }
 
         return 0;
@@ -119,6 +152,12 @@ struct Options {
             return false;
         }
 
+        if (fmapRelated[0] == 0 || fmapRelated[1] == 0 || fmapRelated[3] == 0 || fmapRelated[4] == 0 ||
+            filterRelated[3] == 0) {
+            // batch, di, hi, wi and cout 直接决定问题规模与输出维度，必须为正数。
+            return false;
+        }
+
         if (fmapRelated[1] + pads[0] * 2 <
                 dilations[0] * (filterRelated[0] - 1) + 1 /* di + 2 * padD < dD * (kd - 1) + 1*/
             || fmapRelated[3] + pads[1] * 2 <
@@ -126,6 +165,22 @@ struct Options {
             || fmapRelated[4] + pads[2] * 2 <
                    dilations[2] * (filterRelated[2] - 1) + 1 /* wi + 2 * padW < dW * (kw - 1) + 1*/) {
             // The filter should not be larger than the padded map, otherwise the output size is 0.
+            return false;
+        }
+
+        // L1 搬运量上限：w 轴全载时 weight + fmap + bias 不得超出 L1（与 README「支持范围」一致）。
+        // 原实现缺少这条校验，超限用例会直接下发内核并触发 aicore exception。
+        constexpr uint32_t L1_SIZE = 524288;
+        const uint32_t wo = (fmapRelated[4] + 2 * pads[2] - dilations[2] * (filterRelated[2] - 1) - 1) / strides[2] + 1;
+        if (wo == 0) {
+            return false;
+        }
+        const uint32_t hoInL1Max = 16 / wo + 2;
+        const uint32_t hiInL1Max = std::min<uint32_t>(
+            fmapRelated[3], (hoInL1Max - 1) * strides[1] + 1 + (filterRelated[1] - 1) * dilations[1]);
+        const uint64_t weightL1Size = static_cast<uint64_t>(filterRelated[1]) * filterRelated[2] * 512;
+        const uint64_t inputL1Size = static_cast<uint64_t>(hiInL1Max) * fmapRelated[4] * 32;
+        if (weightL1Size + inputL1Size + 64 >= L1_SIZE) {
             return false;
         }
 
@@ -285,7 +340,7 @@ static int Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
-    return 0;
+    return errorIndices.empty() ? 0 : -1;
 }
 
 int main(int argc, const char** argv)

@@ -15,6 +15,8 @@
 #endif
 
 #include <iostream>
+#include <cerrno>
+#include <cstdlib>
 #include "catlass/gemm/kernel/strided_batched_matmul_tla.hpp"
 
 #include "catlass/arch/arch.hpp"
@@ -129,6 +131,15 @@ struct BatchedMatmulTlaOptions {
             return -1;
         }
 
+        for (int i = 1; i <= 4; ++i) {
+            char* end = nullptr;
+            errno = 0;
+            long long value = std::strtoll(argv[i], &end, 10);
+            if (errno != 0 || end == argv[i] || *end != '\0' || value < 1 || value > 4294967295LL) {
+                std::cerr << "batch, m, n and k must be positive uint32 values." << std::endl;
+                return -1;
+            }
+        }
         problemCount = std::atoi(argv[1]);
         problemShape.m() = std::atoi(argv[2]);
         problemShape.n() = std::atoi(argv[3]);
@@ -272,7 +283,7 @@ static void ComputeTlaBatchedMatmul(
 }
 
 template <typename LayoutTagA, typename LayoutTagB>
-static void RunWithLayouts(const Options& options)
+static bool RunWithLayouts(const Options& options)
 {
     aclrtStream stream{nullptr};
 
@@ -359,7 +370,16 @@ static void RunWithLayouts(const Options& options)
         MatmulAdapter matmulOp;
 
         uint8_t* deviceWorkspace{nullptr};
-        matmulOp.CanImplement(arguments);
+        if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+            std::cerr << "Strided batched matmul cannot implement supplied arguments." << std::endl;
+            ACL_CHECK(aclrtFree(deviceA));
+            ACL_CHECK(aclrtFree(deviceB));
+            ACL_CHECK(aclrtFree(deviceC));
+            ACL_CHECK(aclrtDestroyStream(stream));
+            ACL_CHECK(aclrtResetDevice(options.deviceId));
+            ACL_CHECK(aclFinalize());
+            return false;
+        }
         matmulOp.Initialize(arguments, deviceWorkspace);
         matmulOp(stream, aicCoreNum);
         ACL_CHECK(aclrtSynchronizeStream(stream));
@@ -377,7 +397,16 @@ static void RunWithLayouts(const Options& options)
         MatmulAdapter matmulOp;
 
         uint8_t* deviceWorkspace{nullptr};
-        matmulOp.CanImplement(arguments);
+        if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+            std::cerr << "Strided batched matmul cannot implement supplied arguments." << std::endl;
+            ACL_CHECK(aclrtFree(deviceA));
+            ACL_CHECK(aclrtFree(deviceB));
+            ACL_CHECK(aclrtFree(deviceC));
+            ACL_CHECK(aclrtDestroyStream(stream));
+            ACL_CHECK(aclrtResetDevice(options.deviceId));
+            ACL_CHECK(aclFinalize());
+            return false;
+        }
         matmulOp.Initialize(arguments, deviceWorkspace);
         matmulOp(stream, aicCoreNum);
         ACL_CHECK(aclrtSynchronizeStream(stream));
@@ -411,19 +440,20 @@ static void RunWithLayouts(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
-static void Run(const Options& options)
+static bool Run(const Options& options)
 {
     using ML = Options::MatrixLayout;
     if (options.layoutA == ML::RowMajor && options.layoutB == ML::RowMajor) {
-        RunWithLayouts<layout::RowMajor, layout::RowMajor>(options);
+        return RunWithLayouts<layout::RowMajor, layout::RowMajor>(options);
     } else if (options.layoutA == ML::RowMajor && options.layoutB == ML::ColumnMajor) {
-        RunWithLayouts<layout::RowMajor, layout::ColumnMajor>(options);
+        return RunWithLayouts<layout::RowMajor, layout::ColumnMajor>(options);
     } else if (options.layoutA == ML::ColumnMajor && options.layoutB == ML::RowMajor) {
-        RunWithLayouts<layout::ColumnMajor, layout::RowMajor>(options);
+        return RunWithLayouts<layout::ColumnMajor, layout::RowMajor>(options);
     } else {
-        RunWithLayouts<layout::ColumnMajor, layout::ColumnMajor>(options);
+        return RunWithLayouts<layout::ColumnMajor, layout::ColumnMajor>(options);
     }
 }
 
@@ -433,6 +463,5 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options) ? 0 : -1;
 }

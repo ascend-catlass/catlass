@@ -113,6 +113,56 @@ struct StridedBatchedMatmulLike {
         return output;
     }
 
+    static OutputType RunWithStrides(
+        const at::Tensor& mat1, const at::Tensor& mat2,
+        const c10::ScalarType& outDType, bool transA, bool transB,
+        bool formatA, bool formatB, bool batchTransA, bool batchTransB,
+        const std::vector<int64_t>& strides)
+    {
+        TORCH_CHECK(!formatA && !formatB && !batchTransB,
+                    "Example45 explicit strides require ND and first-dimension batch for B");
+        TORCH_CHECK(strides.size() == 6, "Expected lda, ldb, ldc, strideA, strideB, strideC");
+        for (auto value : strides) {
+            TORCH_CHECK(value > 0, "Leading dimensions and batch strides must be positive");
+        }
+        TORCH_CHECK(mat1.storage_offset() == 0 && mat2.storage_offset() == 0,
+                    "Explicit-stride tensors must start at storage offset zero");
+        CatlassKernel::TParams tParams;
+        CatlassKernel::StridedBatchedMatmulParams params;
+        GetKernelInfo(mat1, mat2, outDType, transA, transB, formatA, formatB,
+                      batchTransA, batchTransB, tParams, params);
+        params.lda = strides[0]; params.ldb = strides[1]; params.ldc = strides[2];
+        params.strideA = strides[3]; params.strideB = strides[4]; params.strideC = strides[5];
+        int64_t m = params.m, n = params.n, k = params.k, batch = params.batch;
+        TORCH_CHECK(m > 0 && n > 0 && k > 0 && batch > 0, "Dimensions must be positive");
+        int64_t innerA = transA ? m : k, outerA = transA ? k : m;
+        int64_t innerB = transB ? k : n, outerB = transB ? n : k;
+        int64_t minLda = innerA + (batchTransA ? (batch - 1) * params.strideA : 0);
+        int64_t capMatA = (outerA - 1) * params.lda + innerA;
+        int64_t capMatB = (outerB - 1) * params.ldb + innerB;
+        int64_t capMatC = (m - 1) * params.ldc + n;
+        TORCH_CHECK(params.lda >= minLda && params.ldb >= innerB && params.ldc >= n,
+                    "Leading dimensions do not cover logical matrices and batch slices");
+        TORCH_CHECK((batchTransA || params.strideA >= capMatA) &&
+                    params.strideB >= capMatB && params.strideC >= capMatC,
+                    "Batch strides do not cover a full matrix");
+        int64_t capA = (batch - 1) * params.strideA + capMatA;
+        int64_t capB = (batch - 1) * params.strideB + capMatB;
+        int64_t capC = (batch - 1) * params.strideC + capMatC;
+        TORCH_CHECK(capA > 0 && capB > 0 && capC > 0 &&
+                    capA <= static_cast<int64_t>(mat1.storage().nbytes() / mat1.element_size()) &&
+                    capB <= static_cast<int64_t>(mat2.storage().nbytes() / mat2.element_size()),
+                    "Explicit strides exceed input storage");
+        OutputType backing = GetOutputTensor({capC}, AclDtypeToTorchDtype(tParams.elem("C")));
+        OutputType output = backing.as_strided({batch, m, n}, {params.strideC, params.ldc, 1});
+        params.outputAddr.resize(1);
+        params.outputAddr[0] = static_cast<uint8_t*>(output.data_ptr());
+        aclrtStream stream = c10_npu::getCurrentNPUStream().stream(false);
+        uint32_t aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
+        RUN_NPU_FUNC(KernelFunc, aicCoreNum, stream, tParams, params);
+        return output;
+    }
+
     static OutputType Run(
         const at::Tensor& mat1, const at::Tensor& mat2,
         const c10::ScalarType& outDType, bool transA, bool transB,

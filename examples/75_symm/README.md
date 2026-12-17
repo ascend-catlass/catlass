@@ -2,97 +2,94 @@
 
 ## 功能说明
 
-- 算子功能：完成对称矩阵乘法计算（75_symm），利用输入矩阵的对称性，仅读取上三角（或下三角）有效数据，通过 direct/transpose 双路径完成等价的全量矩阵乘。
+- 算子功能：由选定三角镜像生成完整对称矩阵后，执行左侧或右侧对称矩阵乘。
 - 计算公式：
 
-  左侧对称矩阵乘（`symmSide=0`，要求 `M == K`）：
-
   $$
-  C = S \times B
-  $$
-
-  其中 $S$ 是 $M \times M$ 对称方阵（$S = S^T$），$B$ 是 $K \times N$ 的普通矩阵。
-
-  右侧对称矩阵乘（`symmSide=1`，要求 `K == N`）：
-
-  $$
-  C = B \times S
+    \begin{aligned}
+    C &= S B, && symmSide=0 \\
+    C &= A S, && symmSide=1
+    \end{aligned}
   $$
 
-  其中 $B$ 是 $M \times K$ 的普通矩阵，$S$ 是 $N \times N$ 对称方阵。
+  S 为对称方阵；左侧模式由A的有效三角恢复S，右侧模式由B的有效三角恢复S。输出形状为 `(m,n)`。
 
-- 支持上三角（`symmFill=1`）和下三角（`symmFill=0`）两种有效数据区域。
+- 支持产品型号：Atlas A2系列产品、Atlas A3系列产品
 
-## 参数说明
+## 样例参数说明
 
-以下是本样例的命令行参数：
+| 参数 | 属性 | shape | dtype | 说明 |
+| --- | --- | --- | --- | --- |
+| `A` | Input | `(m,k)` | fp32 | 左矩阵，layout 支持 `RowMajor`；symmSide=0时为对称矩阵 |
+| `B` | Input | `(k,n)` | fp32 | 右矩阵，layout 支持 `RowMajor`；symmSide=1时为对称矩阵 |
+| `C` | Output | `(m,n)` | fp32 | 对称矩阵乘结果，layout 支持 `RowMajor` |
 
-| 参数名 | 描述 | 默认值 |
-| ----- | -------- | ------ |
-| `m` | 输出矩阵 C 的行数 | 必填 |
-| `n` | 输出矩阵 C 的列数 | 必填 |
-| `k` | GEMM 归约维度 | 必填 |
-| `deviceId` | 使用的 NPU 卡 ID | `0` |
-| `symmSide` | 对称矩阵所在侧：`0`=LEFT（C=S*B），`1`=RIGHT（C=B*S） | `1` |
-| `symmFill` | 有效三角区域：`1`=UPPER（上三角），`0`=LOWER（下三角） | `1` |
+## 使用范围说明
 
-### Shape 约束
+本样例的host数据生成器提供完整对称矩阵，kernel根据所选三角区域决定分块direct/transpose加载路径。左侧模式L1=(128,256,128)、L0=(128,256,32)；右侧模式L1=(256,128,128)、L0=(256,128,32)。
 
-| 模式 | 约束 | 原因 |
-|------|------|------|
-| LEFT（`symmSide=0`） | `M == K` | 左侧操作数必须是方阵 |
-| RIGHT（`symmSide=1`） | `K == N` | 右侧操作数必须是方阵 |
+支持范围：
 
-### 支持的数据类型
+- `symmSide=0` 要求 `m == k`，`symmSide=1` 要求 `k == n`。
+- `symmFill=1` 选择上三角分块路径，`symmFill=0` 选择下三角分块路径；输入须包含完整对称数据，不将另一半置零。
 
-当前示例固定使用 `float`（fp32）：
+推荐范围：
 
-| ElementA | ElementB | ElementC | Layout |
-|----------|----------|----------|--------|
-| `float` | `float` | `float` | `RowMajor` |
+- `k <= 2048`。
 
 ## 代码组织
 
 ```text
-examples
-├── 75_symm
-│   ├── CMakeLists.txt     # CMake 编译文件
-│   ├── 75_symm.md     # 设计文档
-│   ├── README.md
-│   └── symm.cpp    # 主文件（包含 host 数据生成、kernel 调度、正确性验证）
+75_symm
+├── README.md
+├── 75_symm.md  # 对称矩阵乘设计
+├── symm.cpp  # 左右侧与上下三角实现
+└── CMakeLists.txt
 ```
 
 ## 使用示例
 
-1. 编译样例代码：
+### 命令行参数
+
+执行样例命令如下：
+
+```bash
+75_symm m n k [deviceId] [symmSide] [symmFill]
+```
+
+上述命令行参数具体说明如下：
+
+| 参数 | 默认值 | 参数说明 |
+| --- | --- | --- |
+| `m/n/k` | 无 | 矩阵逻辑维度 |
+| `deviceId` | `0` | 指定运行设备ID |
+| `symmSide` | `0` | 0左侧、1右侧 |
+| `symmFill` | `1` | 0下三角、1上三角 |
+
+### 执行示例
+
+1. 进入项目根目录，编译样例代码生成相应的算子可执行文件。
 
     ```bash
     bash scripts/build.sh 75_symm
     ```
 
-2. 执行算子样例程序：
+2. 从output/bin分别运行四种模式。
 
     ```bash
     cd output/bin
-
-    # 可执行文件名 |矩阵m轴|n轴|k轴|Device ID|symmSide|symmFill
-    # 左乘 + 上三角：C = S(M*M)*B(M*N)，S 上三角有效
-    ./75_symm 768 4096 768 0 0 1
-
-    # 左乘 + 下三角
-    ./75_symm 768 4096 768 0 0 0
-
-    # 右乘 + 上三角：C = B(M*K)*S(K*K)，S 上三角有效
-    ./75_symm 4096 768 768 0 1 1
-
-    # 右乘 + 下三角
-    ./75_symm 4096 768 768 0 1 0
+    ./75_symm 128 256 128 0 0 1
+    ./75_symm 128 256 128 0 0 0
+    ./75_symm 256 128 128 0 1 1
+    ./75_symm 256 128 128 0 1 0
     ```
 
-    参数含义依次为：`m n k deviceId symmSide symmFill`。
-
-3. 执行成功输出：
+3. 执行结果如下，说明样例执行成功，精度通过：
 
     ```text
     Compare success.
     ```
+
+## 补充说明
+
+设计说明见[75_symm.md](75_symm.md)。原展示规模的左侧模式为 `768 4096 768`，右侧模式为 `4096 768 768`，上下三角均可选择，参数顺序同上述命令。原说明中的仅读取有效三角表述不作为元素级存储保证：当前host实际镜像生成完整对称矩阵。矩阵layout与内部transpose加载路径为不同概念。

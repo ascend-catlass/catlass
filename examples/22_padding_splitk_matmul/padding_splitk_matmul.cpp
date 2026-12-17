@@ -34,7 +34,7 @@ using namespace Catlass;
 
 using Options = GemmOptions;
 
-static void Run(const Options& options)
+static bool Run(const Options& options)
 {
     aclrtStream stream{nullptr};
 
@@ -116,7 +116,18 @@ static void Run(const Options& options)
         MatmulKernel::Arguments arguments{options.problemShape, aicCoreNum, align,   aNeedPadding, bNeedPadding,
                                           sizeof(float),        deviceA,    deviceB, deviceC};
         MatmulAdapter matmulOp;
-        matmulOp.CanImplement(arguments);
+        // CanImplement 的返回值必须检查：原实现丢弃返回值，非法 problem shape 仍会继续下发算子。
+        if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+            std::cerr << "PaddingSplitkMatmul cannot be implemented! m = " << m << ", n = " << n << ", k = " << k << "."
+                      << std::endl;
+            ACL_CHECK(aclrtFree(deviceA));
+            ACL_CHECK(aclrtFree(deviceB));
+            ACL_CHECK(aclrtFree(deviceC));
+            ACL_CHECK(aclrtDestroyStream(stream));
+            ACL_CHECK(aclrtResetDevice(options.deviceId));
+            ACL_CHECK(aclFinalize());
+            return false;
+        }
         size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         uint8_t* deviceWorkspace = nullptr;
         if (sizeWorkspace > 0) {
@@ -142,7 +153,18 @@ static void Run(const Options& options)
         MatmulKernel::Arguments arguments{options.problemShape, aicCoreNum, align,   aNeedPadding, bNeedPadding,
                                           sizeof(float),        deviceA,    deviceB, deviceC};
         MatmulAdapter matmulOp;
-        matmulOp.CanImplement(arguments);
+        // CanImplement 的返回值必须检查：原实现丢弃返回值，非法 problem shape 仍会继续下发算子。
+        if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+            std::cerr << "PaddingSplitkMatmul cannot be implemented! m = " << m << ", n = " << n << ", k = " << k << "."
+                      << std::endl;
+            ACL_CHECK(aclrtFree(deviceA));
+            ACL_CHECK(aclrtFree(deviceB));
+            ACL_CHECK(aclrtFree(deviceC));
+            ACL_CHECK(aclrtDestroyStream(stream));
+            ACL_CHECK(aclrtResetDevice(options.deviceId));
+            ACL_CHECK(aclFinalize());
+            return false;
+        }
         size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         uint8_t* deviceWorkspace = nullptr;
         if (sizeWorkspace > 0) {
@@ -176,6 +198,7 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
@@ -184,6 +207,6 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    // CanImplement 失败时 Run 返回 false，必须透传为非零退出码。
+    return Run(options) ? 0 : -1;
 }

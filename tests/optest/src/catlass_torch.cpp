@@ -350,6 +350,8 @@ REGISTER_TORCH_FUNC(w8a16_matmul);
 using W4A8MatmulOp = W4A8MatmulLike<CatlassKernel::W4A8Matmul>;
 static auto& w4a8_matmul = W4A8MatmulOp::Run;
 REGISTER_TORCH_FUNC(w4a8_matmul);
+static auto& w4a8_matmul_with_logical_n = W4A8MatmulOp::RunWithLogicalN;
+REGISTER_TORCH_FUNC(w4a8_matmul_with_logical_n);
 
 using W4A4MatmulPerTokenPerChannelDequantOp =
     W4A4MatmulPerTokenPerChannelDequantLike<CatlassKernel::W4A4MatmulPerTokenPerChannelDequant>;
@@ -363,6 +365,8 @@ REGISTER_TORCH_FUNC(sparse_matmul_tla);
 using StridedBatchedMatmulTLAOp = StridedBatchedMatmulLike<CatlassKernel::StridedBatchedMatmulTLA>;
 static auto& strided_batched_matmul_tla = StridedBatchedMatmulTLAOp::Run;
 REGISTER_TORCH_FUNC(strided_batched_matmul_tla);
+static auto& strided_batched_matmul_tla_with_strides = StridedBatchedMatmulTLAOp::RunWithStrides;
+REGISTER_TORCH_FUNC(strided_batched_matmul_tla_with_strides);
 
 using Ascend950MatmulFixpipeOptiOp = MatmulLike<CatlassKernel::Ascend950MatmulFixpipeOpti>;
 static auto& ascend950_matmul_fixpipe_opti = Ascend950MatmulFixpipeOptiOp::Run;

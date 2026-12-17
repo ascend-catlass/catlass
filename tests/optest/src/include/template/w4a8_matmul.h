@@ -78,6 +78,26 @@ struct W4A8MatmulLike {
         return output;
     }
 
+    static OutputType RunWithLogicalN(
+        const at::Tensor& mat1, const at::Tensor& mat2,
+        const c10::ScalarType& outDType, bool transA, bool transB,
+        bool formatA, bool formatB, int64_t logicalN)
+    {
+        TORCH_CHECK(!transA && !transB && !formatA && !formatB,
+                    "Explicit logical N requires the example 32 RowMajor ND path");
+        TORCH_CHECK(logicalN > 0 && logicalN <= static_cast<int64_t>(UINT32_MAX) &&
+                    (logicalN + 1) / 2 == mat2.size(1), "Invalid logical N for packed int4 weights");
+        CatlassKernel::TParams tParams;
+        CatlassKernel::MatmulParams params;
+        GetKernelInfo(mat1, mat2, outDType, transA, transB, formatA, formatB, tParams, params);
+        params.n = static_cast<uint32_t>(logicalN);
+        OutputType output = AllocOutput(tParams, params);
+        aclrtStream stream = c10_npu::getCurrentNPUStream().stream(false);
+        uint32_t aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
+        RUN_NPU_FUNC(KernelFunc, aicCoreNum, stream, tParams, params);
+        return output;
+    }
+
     static OutputType Run(
         const at::Tensor& mat1, const at::Tensor& mat2,
         const c10::ScalarType& outDType, bool transA, bool transB,

@@ -122,7 +122,7 @@ static int Run(const Options& options)
     size_t lenA = tagA.Capacity();
     size_t lenB = tagB.Capacity(); // For 4:2 sparse pattern, only half of the elements are stored
     size_t lenC = tagC.Capacity();
-    size_t lenIdx = static_cast<size_t>((n * k + 7) / 8); // For index matrix
+    size_t lenIdx = (static_cast<size_t>(n) * k + 7) / 8; // For index matrix
 
     size_t sizeA = lenA * sizeof(ElementA);
     size_t sizeB = lenB * sizeof(ElementB);
@@ -208,7 +208,7 @@ static int Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
-    return 0;
+    return errorIndices.empty() ? 0 : -1;
 }
 
 int main(int argc, const char** argv)

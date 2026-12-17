@@ -15,6 +15,8 @@
 #endif
 
 #include <iostream>
+#include <cerrno>
+#include <cstdlib>
 #include "catlass/gemm/kernel/planar_complex_gemm_tla.hpp"
 
 #include "catlass/arch/arch.hpp"
@@ -51,6 +53,15 @@ struct Options {
         if (argc < 4) {
             std::cerr << HELPER;
             return -1;
+        }
+        for (int i = 1; i <= 3; ++i) {
+            char* end = nullptr;
+            errno = 0;
+            long long value = std::strtoll(argv[i], &end, 10);
+            if (errno != 0 || end == argv[i] || *end != '\0' || value < 1 || value > 4294967295LL) {
+                std::cerr << "m, n and k must be positive uint32 values." << std::endl;
+                return -1;
+            }
         }
         problemShape.m() = std::atoi(argv[1]);
         problemShape.n() = std::atoi(argv[2]);
@@ -159,6 +170,18 @@ static bool Run(const Options& options)
 
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
 
+    const auto releaseRejected = [&]() {
+        ACL_CHECK(aclrtFree(deviceAReal));
+        ACL_CHECK(aclrtFree(deviceAImag));
+        ACL_CHECK(aclrtFree(deviceBReal));
+        ACL_CHECK(aclrtFree(deviceBImag));
+        ACL_CHECK(aclrtFree(deviceCReal));
+        ACL_CHECK(aclrtFree(deviceCImag));
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+    };
+
     // ---- Common template config shared by both variants ----
     using ArchTag = Arch::AtlasA2;
     using DispatchPolicy = Gemm::MmadPingpong<ArchTag, /*enableUnitFlag=*/true>;
@@ -198,6 +221,11 @@ static bool Run(const Options& options)
                 deviceBImag,          nullptr,     deviceCReal, deviceCImag,
             };
             DeviceOp op;
+            if (op.CanImplement(arguments) != Status::kSuccess) {
+                std::cerr << "Planar complex matmul cannot implement supplied arguments." << std::endl;
+                releaseRejected();
+                return false;
+            }
             size_t workspaceSize = op.GetWorkspaceSize(arguments);
             uint8_t* deviceWorkspace{nullptr};
             if (workspaceSize > 0) {
@@ -222,6 +250,11 @@ static bool Run(const Options& options)
                 deviceBImag,          nullptr,     deviceCReal, deviceCImag,
             };
             DeviceOp op;
+            if (op.CanImplement(arguments) != Status::kSuccess) {
+                std::cerr << "Planar complex matmul cannot implement supplied arguments." << std::endl;
+                releaseRejected();
+                return false;
+            }
             size_t workspaceSize = op.GetWorkspaceSize(arguments);
             uint8_t* deviceWorkspace{nullptr};
             if (workspaceSize > 0) {
@@ -252,6 +285,11 @@ static bool Run(const Options& options)
                 deviceBImag,          nullptr,     deviceCReal, deviceCImag,
             };
             DeviceOp op;
+            if (op.CanImplement(arguments) != Status::kSuccess) {
+                std::cerr << "Planar complex matmul cannot implement supplied arguments." << std::endl;
+                releaseRejected();
+                return false;
+            }
             size_t workspaceSize = op.GetWorkspaceSize(arguments);
             uint8_t* deviceWorkspace{nullptr};
             if (workspaceSize > 0) {
@@ -276,6 +314,11 @@ static bool Run(const Options& options)
                 deviceBImag,          nullptr,     deviceCReal, deviceCImag,
             };
             DeviceOp op;
+            if (op.CanImplement(arguments) != Status::kSuccess) {
+                std::cerr << "Planar complex matmul cannot implement supplied arguments." << std::endl;
+                releaseRejected();
+                return false;
+            }
             size_t workspaceSize = op.GetWorkspaceSize(arguments);
             uint8_t* deviceWorkspace{nullptr};
             if (workspaceSize > 0) {

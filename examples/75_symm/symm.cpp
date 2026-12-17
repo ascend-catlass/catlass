@@ -35,6 +35,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cerrno>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -75,7 +76,7 @@ static inline aclError AclCheckWithMsg(aclError error, const char* expr, const c
 }
 #define ACL_CHECK_MSG(expr) AclCheckWithMsg((expr), #expr, __FILE__, __LINE__)
 
-static void Run(const SymmOptions& opt)
+static bool Run(const SymmOptions& opt)
 {
     uint32_t m = opt.problemShape.m(), n = opt.problemShape.n(), k = opt.problemShape.k();
     SymmSide symmSide = (opt.symmSide == 0) ? SymmSide::LEFT : SymmSide::RIGHT;
@@ -83,11 +84,11 @@ static void Run(const SymmOptions& opt)
 
     if (symmSide == SymmSide::LEFT && m != k) {
         std::cerr << "Left symm: M == K required." << std::endl;
-        return;
+        return false;
     }
     if (symmSide == SymmSide::RIGHT && k != n) {
         std::cerr << "Right symm: K == N required." << std::endl;
-        return;
+        return false;
     }
 
     aclrtStream stream{nullptr};
@@ -127,6 +128,14 @@ static void Run(const SymmOptions& opt)
     ACL_CHECK_MSG(aclrtMemset(deviceC, sizeC, 0, sizeC));
 
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
+    const auto releaseRejected = [&]() {
+        ACL_CHECK(aclrtFree(deviceA));
+        ACL_CHECK(aclrtFree(deviceB));
+        ACL_CHECK(aclrtFree(deviceC));
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(opt.deviceId));
+        ACL_CHECK(aclFinalize());
+    };
     using ArchTag = Arch::AtlasA2;
 
     if (symmSide == SymmSide::LEFT) {
@@ -151,6 +160,11 @@ static void Run(const SymmOptions& opt)
                 Gemm::Kernel::SymmMatmulSide::LEFT, Gemm::Kernel::SymmMatmulFillMode::UPPER, Block, Sched>;
             typename Kern::Arguments args{opt.problemShape, deviceA, lAP, lAQ, deviceB, lB, deviceC, lC};
             Gemm::Device::DeviceGemm<Kern> op;
+            if (op.CanImplement(args) != Status::kSuccess) {
+                std::cerr << "Symm cannot implement supplied arguments." << std::endl;
+                releaseRejected();
+                return false;
+            }
             op.Initialize(args, nullptr);
             op(stream, aicCoreNum);
         } else {
@@ -158,6 +172,11 @@ static void Run(const SymmOptions& opt)
                 Gemm::Kernel::SymmMatmulSide::LEFT, Gemm::Kernel::SymmMatmulFillMode::LOWER, Block, Sched>;
             typename Kern::Arguments args{opt.problemShape, deviceA, lAP, lAQ, deviceB, lB, deviceC, lC};
             Gemm::Device::DeviceGemm<Kern> op;
+            if (op.CanImplement(args) != Status::kSuccess) {
+                std::cerr << "Symm cannot implement supplied arguments." << std::endl;
+                releaseRejected();
+                return false;
+            }
             op.Initialize(args, nullptr);
             op(stream, aicCoreNum);
         }
@@ -184,6 +203,11 @@ static void Run(const SymmOptions& opt)
                 Gemm::Kernel::SymmMatmulSide::RIGHT, Gemm::Kernel::SymmMatmulFillMode::UPPER, Block, Sched>;
             typename Kern::Arguments args{opt.problemShape, deviceA, lBP, lBQ, deviceB, lA, deviceC, lC};
             Gemm::Device::DeviceGemm<Kern> op;
+            if (op.CanImplement(args) != Status::kSuccess) {
+                std::cerr << "Symm cannot implement supplied arguments." << std::endl;
+                releaseRejected();
+                return false;
+            }
             op.Initialize(args, nullptr);
             op(stream, aicCoreNum);
         } else {
@@ -191,6 +215,11 @@ static void Run(const SymmOptions& opt)
                 Gemm::Kernel::SymmMatmulSide::RIGHT, Gemm::Kernel::SymmMatmulFillMode::LOWER, Block, Sched>;
             typename Kern::Arguments args{opt.problemShape, deviceA, lBP, lBQ, deviceB, lA, deviceC, lC};
             Gemm::Device::DeviceGemm<Kern> op;
+            if (op.CanImplement(args) != Status::kSuccess) {
+                std::cerr << "Symm cannot implement supplied arguments." << std::endl;
+                releaseRejected();
+                return false;
+            }
             op.Initialize(args, nullptr);
             op(stream, aicCoreNum);
         }
@@ -214,23 +243,36 @@ static void Run(const SymmOptions& opt)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(opt.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
 {
-    if (argc < 4) {
+    if (argc < 4 || argc > 7) {
         std::cerr << "Usage: " << argv[0] << " <m> <n> <k> [device_id] [symm_side: 0=left, 1=right] "
                   << "[symm_fill: 0=lower, 1=upper]" << std::endl;
         return 1;
     }
 
     SymmOptions opt;
-    opt.problemShape.m() = std::atoi(argv[1]);
-    opt.problemShape.n() = std::atoi(argv[2]);
-    opt.problemShape.k() = std::atoi(argv[3]);
-    opt.deviceId = (argc >= 5) ? std::atoi(argv[4]) : 0;
+    for (int i = 1; i <= 3; ++i) {
+        char* end = nullptr;
+        errno = 0;
+        long long value = std::strtoll(argv[i], &end, 10);
+        if (errno != 0 || end == argv[i] || *end != '\0' || value < 1 || value > 4294967295LL) {
+            std::cerr << "Invalid matrix dimension at argument " << i << std::endl;
+            return -1;
+        }
+    }
+    if (opt.Parse(std::min(argc, 5), argv) != 0) {
+        return -1;
+    }
+    if ((argc >= 6 && std::string(argv[5]) != "0" && std::string(argv[5]) != "1") ||
+        (argc >= 7 && std::string(argv[6]) != "0" && std::string(argv[6]) != "1")) {
+        std::cerr << "symmSide and symmFill must be 0 or 1." << std::endl;
+        return -1;
+    }
     opt.symmSide = (argc >= 6) ? std::atoi(argv[5]) : 0;
     opt.symmFill = (argc >= 7) ? std::atoi(argv[6]) : 1;
-    Run(opt);
-    return 0;
+    return Run(opt) ? 0 : -1;
 }

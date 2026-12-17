@@ -38,7 +38,7 @@ using namespace Catlass;
 
 using Options = GemmOptions;
 
-static void Run(Options const& options)
+static bool Run(Options const& options)
 {
     aclrtStream stream{nullptr};
 
@@ -144,7 +144,18 @@ static void Run(Options const& options)
         MatmulAdapter matmulOp;
         typename MatmulKernel::Arguments arguments{
             options.problemShape, deviceA, layoutA, deviceB, layoutPrologueB, deviceC, layoutC, scalar, aicoreNum};
-        matmulOp.CanImplement(arguments);
+        if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+            std::cerr << "W4A8Matmul cannot implement the supplied arguments." << std::endl;
+            ACL_CHECK(aclrtFree(deviceA));
+            ACL_CHECK(aclrtFree(deviceB));
+            ACL_CHECK(aclrtFree(deviceC));
+            ACL_CHECK(aclrtFreeHost(hostA));
+            ACL_CHECK(aclrtFreeHost(hostB));
+            ACL_CHECK(aclrtDestroyStream(stream));
+            ACL_CHECK(aclrtResetDevice(options.deviceId));
+            ACL_CHECK(aclFinalize());
+            return false;
+        }
 
         size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         uint8_t* deviceWorkspace = nullptr;
@@ -168,7 +179,18 @@ static void Run(Options const& options)
         MatmulAdapter matmulOp;
         typename MatmulKernel::Arguments arguments{
             options.problemShape, deviceA, layoutA, deviceB, layoutPrologueB, deviceC, layoutC, scalar, aicoreNum};
-        matmulOp.CanImplement(arguments);
+        if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+            std::cerr << "W4A8Matmul cannot implement the supplied arguments." << std::endl;
+            ACL_CHECK(aclrtFree(deviceA));
+            ACL_CHECK(aclrtFree(deviceB));
+            ACL_CHECK(aclrtFree(deviceC));
+            ACL_CHECK(aclrtFreeHost(hostA));
+            ACL_CHECK(aclrtFreeHost(hostB));
+            ACL_CHECK(aclrtDestroyStream(stream));
+            ACL_CHECK(aclrtResetDevice(options.deviceId));
+            ACL_CHECK(aclFinalize());
+            return false;
+        }
 
         size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         uint8_t* deviceWorkspace = nullptr;
@@ -206,6 +228,7 @@ static void Run(Options const& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
@@ -214,6 +237,5 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options) ? 0 : -1;
 }

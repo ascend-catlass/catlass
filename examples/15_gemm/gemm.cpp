@@ -15,6 +15,9 @@
 #endif
 
 #include <iostream>
+#include <cerrno>
+#include <cstdlib>
+#include <limits>
 #include "catlass/gemm/kernel/gemm.hpp"
 
 #include "catlass/arch/arch.hpp"
@@ -41,7 +44,26 @@ using namespace Catlass;
 
 using ScalarType = float;
 
-using Options = GemmOptions;
+struct ValidatedGemmOptions : GemmOptions {
+    int Parse(int argc, const char** argv)
+    {
+        if (argc >= 4) {
+            const char* names[] = {"m", "n", "k"};
+            for (int i = 1; i <= 3; ++i) {
+                char* end = nullptr;
+                errno = 0;
+                long long value = std::strtoll(argv[i], &end, 10);
+                if (errno == ERANGE || end == argv[i] || *end != '\0' || value <= 0 ||
+                    value > std::numeric_limits<int>::max()) {
+                    std::cerr << names[i - 1] << " must be a positive integer within int range." << std::endl;
+                    return -1;
+                }
+            }
+        }
+        return GemmOptions::Parse(argc, argv);
+    }
+};
+using Options = ValidatedGemmOptions;
 
 inline layout::RowMajor GetWorkspaceLayout(layout::RowMajor layout, uint32_t align)
 {
@@ -86,7 +108,7 @@ void FillRandomScalarData(ElementRandom& scalarData, ElementRandom low, ElementR
         low + (static_cast<ElementRandom>(rand()) / static_cast<ElementRandom>(RAND_MAX)) * (high - low));
 }
 
-static void Run(Options options)
+static bool Run(Options options)
 {
     aclrtStream stream{nullptr};
     ACL_CHECK(aclInit(nullptr));
@@ -190,7 +212,23 @@ static void Run(Options options)
                                              gmWorkspace,          deviceWA, deviceWB, epilogueParams};
     using GemmAdapter = Gemm::Device::DeviceGemm<GemmKernel>;
     GemmAdapter gemm_op;
-    gemm_op.CanImplement(arguments);
+    if (gemm_op.CanImplement(arguments) != Status::kSuccess) {
+        std::cerr << "Gemm cannot implement the supplied arguments." << std::endl;
+        ACL_CHECK(aclrtFree(deviceA));
+        ACL_CHECK(aclrtFree(deviceB));
+        ACL_CHECK(aclrtFree(deviceX));
+        if (!IsSameStride(layoutWA, layoutA)) {
+            ACL_CHECK(aclrtFree(deviceWA));
+        }
+        if (!IsSameStride(layoutWB, layoutB)) {
+            ACL_CHECK(aclrtFree(deviceWB));
+        }
+        ACL_CHECK(aclrtFree(gmWorkspace));
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+        return false;
+    }
     RunAdapter(gemm_op, arguments, stream, aicCoreNum, hardwareSyncAddr);
 
     std::vector<float> hostRes(lenX);
@@ -220,6 +258,7 @@ static void Run(Options options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
@@ -228,6 +267,5 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options) ? 0 : -1;
 }

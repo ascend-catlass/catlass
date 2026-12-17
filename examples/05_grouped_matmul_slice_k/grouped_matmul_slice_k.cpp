@@ -15,6 +15,9 @@
 #endif
 
 #include <iostream>
+#include <cerrno>
+#include <cstdlib>
+#include <limits>
 #include "catlass/gemm/kernel/grouped_matmul_slice_k.hpp"
 
 #include "catlass/arch/arch.hpp"
@@ -32,9 +35,27 @@
 
 using namespace Catlass;
 
-using Options = GroupedGemmOptions;
+struct Options : GroupedGemmOptions {
+    int Parse(int argc, const char** argv)
+    {
+        if (argc >= 5) {
+            const char* names[] = {"problemCount", "m", "n", "k"};
+            for (int i = 1; i <= 4; ++i) {
+                char* end = nullptr;
+                errno = 0;
+                long long value = std::strtoll(argv[i], &end, 10);
+                if (errno == ERANGE || end == argv[i] || *end != '\0' || value <= 0 ||
+                    value > std::numeric_limits<int>::max()) {
+                    std::cerr << names[i - 1] << " must be a positive integer within int range." << std::endl;
+                    return -1;
+                }
+            }
+        }
+        return GroupedGemmOptions::Parse(argc, argv);
+    }
+};
 
-static void Run(const Options& options)
+static bool Run(const Options& options)
 {
     aclrtStream stream{nullptr};
     ACL_CHECK(aclInit(nullptr));
@@ -124,7 +145,17 @@ static void Run(const Options& options)
     // call a kernel
     MatmulAdapter matmulOp;
     // judge arguments can run
-    matmulOp.CanImplement(arguments);
+    if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+        std::cerr << "GroupedMatmulSliceK cannot implement the supplied arguments." << std::endl;
+        ACL_CHECK(aclrtFree(deviceA));
+        ACL_CHECK(aclrtFree(deviceB));
+        ACL_CHECK(aclrtFree(deviceC));
+        ACL_CHECK(aclrtFree(deviceGroupList));
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+        return false;
+    }
     // get workspace
     size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
     uint8_t* deviceWorkspace{nullptr};
@@ -172,13 +203,14 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
 {
     Options options;
-    if (options.Parse(argc, argv) == 0) {
-        Run(options);
+    if (options.Parse(argc, argv) != 0) {
+        return -1;
     }
-    return 0;
+    return Run(options) ? 0 : -1;
 }

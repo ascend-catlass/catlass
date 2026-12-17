@@ -33,7 +33,7 @@ using namespace Catlass;
 
 using Options = GemmOptions;
 
-static void Run(const Options& options)
+static bool Run(const Options& options)
 {
     aclrtStream stream{nullptr};
 
@@ -112,7 +112,7 @@ static void Run(const Options& options)
         ACL_CHECK(aclrtDestroyStream(stream));
         ACL_CHECK(aclrtResetDevice(options.deviceId));
         ACL_CHECK(aclFinalize());
-        return;
+        return false;
     }
 
     size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
@@ -147,6 +147,7 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
@@ -155,6 +156,7 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    // CanImplement 失败时 Run 返回 false，此处必须透传为非零退出码，
+    // 否则脚本无法区分「样例通过」与「参数不被支持」。
+    return Run(options) ? 0 : -1;
 }

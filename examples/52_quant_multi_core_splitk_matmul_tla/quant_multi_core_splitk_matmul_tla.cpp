@@ -42,7 +42,7 @@ using namespace tla;
 
 using Options = GemmOptions;
 
-static void Run(const Options& options)
+static bool Run(const Options& options)
 {
     aclrtStream stream{nullptr};
     ACL_CHECK(aclInit(nullptr));
@@ -181,7 +181,18 @@ static void Run(const Options& options)
                                                layoutPerTokenScale,  layoutD};
 
     MatmulAdapter matmulOp;
-    matmulOp.CanImplement(arguments);
+    if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+        std::cerr << "Quant multi-core split-K cannot implement supplied arguments." << std::endl;
+        ACL_CHECK(aclrtFree(deviceA));
+        ACL_CHECK(aclrtFree(deviceB));
+        ACL_CHECK(aclrtFree(deviceScale));
+        ACL_CHECK(aclrtFree(devicePerTokenScale));
+        ACL_CHECK(aclrtFree(deviceD));
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+        return false;
+    }
     size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
 
     if (sizeWorkspace > 0) {
@@ -220,6 +231,7 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
@@ -228,6 +240,5 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options) ? 0 : -1;
 }

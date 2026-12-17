@@ -66,7 +66,7 @@ CATLASS_GLOBAL __attribute__((aic)) void SmallMatmul(
 
 using Options = GemmOptions;
 
-static void Run(const Options& options)
+static bool Run(const Options& options)
 {
     aclrtStream stream{nullptr};
 
@@ -80,13 +80,14 @@ static void Run(const Options& options)
 
     // Get the number of cube cores of the current hardware
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
-    if ((CeilDiv(m, L1TileShape::M) * CeilDiv(n, L1TileShape::N) > aicCoreNum) || (k > L1TileShape::K)) {
+    if ((static_cast<uint64_t>(CeilDiv(m, L1TileShape::M)) * CeilDiv(n, L1TileShape::N) > aicCoreNum) ||
+        (k > L1TileShape::K)) {
         std::cout << "Not satisfy the constraints of small_matmul." << std::endl;
         std::cout << "Please see ReadMe or code for more details." << std::endl;
         ACL_CHECK(aclrtDestroyStream(stream));
         ACL_CHECK(aclrtResetDevice(options.deviceId));
         ACL_CHECK(aclFinalize());
-        return;
+        return false;
     }
 
     size_t lenA = static_cast<size_t>(m) * k;
@@ -144,6 +145,7 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
@@ -152,6 +154,5 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options) ? 0 : -1;
 }

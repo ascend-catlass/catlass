@@ -12,6 +12,7 @@ def strided_batched_matmul_tla(
     formatB: bool = False,
     batchTransA: bool = False,
     batchTransB: bool = False,
+    strides: list[int] | None = None,
 ) -> Tensor:
     """Run CATLASS strided batched matmul (TLA) on NPU tensors.
 
@@ -24,6 +25,7 @@ def strided_batched_matmul_tla(
     Args:
         mat1: Left input matrix (float16). Shape ``(B, M, K)``.
         mat2: Right input matrix (float16). Shape ``(B, K, N)``.
+        strides: Optional [lda, ldb, ldc, strideA, strideB, strideC] in elements.
         outDType: Output dtype. Default ``float16``.
         transA: Whether to read each ``mat1[b]`` as transposed.
         transB: Whether to read each ``mat2[b]`` as transposed.
@@ -42,6 +44,11 @@ def strided_batched_matmul_tla(
         outDType = getattr(torch, dtype_lower, None)
     if outDType is None:
         raise ValueError(f"{outDType} is not a data type of torch")
+    if strides is not None:
+        return torch.ops.catlass.strided_batched_matmul_tla_with_strides(
+            mat1, mat2, outDType, transA, transB, formatA, formatB,
+            batchTransA, batchTransB, strides,
+        )
     return torch.ops.catlass.strided_batched_matmul_tla(
         mat1, mat2, outDType, transA, transB, formatA, formatB,
         batchTransA, batchTransB,
