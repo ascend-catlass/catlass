@@ -241,6 +241,7 @@ _CACHE_SOURCE_FILES = (
     "Vector/mul_inplace_add.cpp",
     "Vector/muls_cast.cpp",
     "Vector/pack_reg.cpp",
+    "Vector/simt_math.cpp",
     "Vector/sub_abs.cpp",
     "Vector/system_counter.cpp",
     "Vector/vec_b64_2xvl.cpp",

@@ -187,6 +187,27 @@ def test_math_namespace_floor_is_generated() -> None:
     assert "## `tla.floor`" not in page
 
 
+def test_math_namespace_trig_is_generated(monkeypatch) -> None:
+    """The formal ``tla.math.sin/cos/tan`` spellings come from the namespace binding."""
+    package_root = pathlib.Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(package_root / "tools"))
+    generator = importlib.import_module("generate_kernel_api_reference")
+    entries = generator.parse_core_api(package_root / "catlass" / "core_api.py")
+
+    page = generator.generate_pages(docs_dir=package_root / "docs" / "en" / "api")[
+        pathlib.Path("language/simd/arithmetic.md")
+    ]
+    for name in ("sin", "cos", "tan"):
+        entry = entries[f"tla.math.{name}"]
+        assert entry.qualified_name == f"catlass.core_api.{name}"
+        assert [(param.name, param.annotation) for param in entry.params] == [("operand", "Numeric")]
+        assert entry.returns == "Numeric"
+        assert f"tla.{name}" not in entries
+        assert page.count(f"## `tla.math.{name}`") == 1
+        assert f"## `tla.{name}`" not in page
+        assert f"`tla.{name}`" in page
+
+
 def test_scalar_aware_aliases_have_public_signatures() -> None:
     """Do not expose the narrower vector-helper signature for scalar overloads."""
     package_root = pathlib.Path(__file__).resolve().parents[1]

@@ -628,6 +628,28 @@ static void lowerSimtFastDivIn(func::FuncOp vf)
             ValueRange{op.getDividend(), op.getDivisor(), op.getMagic(), op.getShift()}, op.getResult());
 }
 
+// Use the native half helpers for f16 sin/cos and the f32 helpers for bf16 and f32.
+template <typename OpTy>
+static void lowerSimtTrigIn(func::FuncOp vf, StringRef stem)
+{
+    auto module = vf->getParentOfType<ModuleOp>();
+    SmallVector<OpTy, 4> ops;
+    vf.walk([&](OpTy op) { ops.push_back(op); });
+    for (OpTy op : ops) {
+        OpBuilder builder(op);
+        Location loc = op.getLoc();
+        Value operand = promoteForSimtMath(builder, loc, op.getOperand());
+        Type type = operand.getType();
+        StringRef suffix = type.isF16() ? "_f16" : "_f32";
+        auto name = (stem + suffix).str();
+        auto callee = getOrCreateSimtCallee(module, name, TypeRange{type}, TypeRange{type});
+        auto call = builder.create<func::CallOp>(loc, callee, ValueRange{operand});
+        Value result = demoteAfterSimtMath(builder, loc, call.getResult(0), op.getResult().getType());
+        op.getResult().replaceAllUsesWith(result);
+        op.erase();
+    }
+}
+
 // Raw device pointer for a memref, the three steps the SIMT ABI expects.
 static Value memrefToRawPointer(OpBuilder& builder, Location loc, Value memref, int addressSpace)
 {
@@ -1289,6 +1311,9 @@ public:
         if (failed(lowerSimtArithmeticIn(vf)))
             return failure();
         lowerSimtFastDivIn(vf);
+        lowerSimtTrigIn<::tla::SimtSinOp>(vf, "_mlir_ciface_tla_simt_sin");
+        lowerSimtTrigIn<::tla::SimtCosOp>(vf, "_mlir_ciface_tla_simt_cos");
+        lowerSimtTrigIn<::tla::SimtTanOp>(vf, "_mlir_ciface_tla_simt_tan");
         if (failed(lowerSimtWarpOpsIn(vf, blockDimX, blockDimY, blockDimZ)))
             return failure();
         lowerSimtSyncThreadsIn(vf);

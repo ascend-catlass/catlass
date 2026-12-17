@@ -130,7 +130,7 @@ op：`+` / `-` / `*` / `/` 变为 `tla.simt_add` / `simt_sub` / `simt_mul` /
 `simt_` 形态。条目与 [SIMD 向量计算 / 基础算术](simd/arithmetic.md#基础算术) 共用，各条约束说明中写明
 SIMT 形态。
 
-`tla.exp`、`tla.log` 与标量 `tla.math.floor`（`tla.floor` 是同一个函数）仅支持在 `tla.vec.func(mode="simt")` 内调用。
+`tla.exp`、`tla.log` 与标量 `tla.math.floor`（`tla.floor` 是同一个函数）仅支持在 `tla.vec.func(mode="simt")` 内调用。`tla.math.sin`、`tla.math.cos` 和 `tla.math.tan` 也仅支持在 SIMT 区域内调用。
 
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):

@@ -38,6 +38,7 @@ def fake_build(tmp_path: Path, monkeypatch):
     (stubs / "Scalar" / "store_bypass_dcache.cpp").write_text("store_bypass_dcache")
     (stubs / "Vector" / "basic_arithmetic.cpp").write_text("arithmetic")
     (stubs / "Vector" / "log.cpp").write_text("log")
+    (stubs / "Vector" / "simt_math.cpp").write_text("simt_math")
     for op in ("arange_reg", "sub_abs", "axpy", "mul_inplace_add", "muls_cast", "vec_b64_2xvl"):
         (stubs / "Vector" / f"{op}.cpp").write_text(op)
     (stubs / "Vector" / "lowp_cast.cpp").write_text("cast")
@@ -220,7 +221,7 @@ def test_ar_stubs_invalidate_the_previous_bitcode_cache(fake_build, monkeypatch)
         assert symbol not in (previous_cache / aggregate).read_text()
 
 
-@pytest.mark.parametrize("stub", ["lowp_cast", "arange_reg"])
+@pytest.mark.parametrize("stub", ["lowp_cast", "arange_reg", "simt_math"])
 def test_updated_stubs_rebuild_the_bitcode_cache(fake_build, stub):
     cfg, compiled = fake_build
     first = bc_compile.autobuild_on_import()
@@ -383,6 +384,7 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "mul_inplace_add",
         "muls_cast",
         "pack_reg",
+        "simt_math",
         "store_bypass_dcache",
         "vec_b64_2xvl",
     }

@@ -1541,6 +1541,8 @@ def _cache_key(
         tlair_mlir,
     ):
         key_payload["b64_vector_helper_build"] = _system_counter_build_id()
+    elif re.search(r'"tla\.simt_(?:sin|cos|tan)"', tlair_mlir):
+        key_payload["simt_math_helper_build"] = _system_counter_build_id()
     # The generic TLAIR prints the cast and its operand and result types on one line.
     if "!tla.f8e8m0" in tlair_mlir and any(
         '"tla.cast"' in line and "!tla.f8e8m0" in line for line in tlair_mlir.splitlines()

@@ -11706,6 +11706,133 @@ Description:
     ```
     """,
 )
+
+
+# Per-thread trigonometric functions. They are SIMT-only and lowered to AIV
+# bitcode helpers: sin and cos accept f16/bf16/f32 (f16 uses the half helpers
+# hsin/hcos; bf16 is promoted to f32 and rounded), while tan is f32-only.
+def _make_simt_helper_unary_op(
+    mnemonic: str,
+    *,
+    doc: str,
+    allowed_types: tuple[type[Numeric], ...],
+) -> Callable[..., Any]:
+    op_name = f"math.{mnemonic}"
+    op_symbol = f"simt_{mnemonic}"
+    type_error = (
+        "requires tla.Float32; got {}"
+        if allowed_types == (Float32,)
+        else "requires tla.Float16, tla.BFloat16, or tla.Float32; got {}"
+    )
+
+    @dsl_user_op
+    def _unary(operand: Any, *, loc: mlir_ir.Location | None = None) -> Any:
+        _require_frontend_state(op_name)
+        if not _runtime._in_simt_vec_func():
+            _op_error(
+                op_name,
+                "on a scalar is only available inside a tla.vec.func with mode='simt'",
+            )
+        num = operand if isinstance(operand, Numeric) else as_numeric(operand)
+        if type(num) not in allowed_types:
+            _op_error(op_name, type_error.format(type(num).__name__))
+        value = num.ir_value(loc=loc)
+        result = getattr(_tla_ops_gen, op_symbol)(value.type, value, loc=loc)
+        return type(num)(result)
+
+    _unary.__name__ = mnemonic
+    _unary.__doc__ = doc
+    return _unary
+
+
+sin = _make_simt_helper_unary_op(
+    "sin",
+    doc="""Directory: SIMD Vector Compute / Basic Arithmetic
+
+Description:
+    Sine of a per-thread scalar, in radians.
+
+    Two calling forms are available: `tla.math.sin` (preferred name) and
+    `tla.sin` (compatibility alias); both refer to the same function object.
+
+    Parameters:
+    - `operand` (`Numeric`): Source float scalar. Required.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - Must be called inside a `tla.vec.func(mode="simt")` region.
+    - The operand must be `tla.Float16`, `tla.BFloat16`, or `tla.Float32`;
+      the result has the same type.
+    - Calls the underlying SIMT math function: `hsin` for
+      `tla.Float16`, `sinf` for `tla.Float32`, and `sinf` after promotion to
+      `tla.Float32` followed by rounding back for `tla.BFloat16`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        y = tla.math.sin(x)
+    ```
+    """,
+    allowed_types=(Float16, BFloat16, Float32),
+)
+cos = _make_simt_helper_unary_op(
+    "cos",
+    doc="""Directory: SIMD Vector Compute / Basic Arithmetic
+
+Description:
+    Cosine of a per-thread scalar, in radians.
+
+    Two calling forms are available: `tla.math.cos` (preferred name) and
+    `tla.cos` (compatibility alias); both refer to the same function object.
+
+    Parameters:
+    - `operand` (`Numeric`): Source float scalar. Required.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - Must be called inside a `tla.vec.func(mode="simt")` region.
+    - The operand must be `tla.Float16`, `tla.BFloat16`, or `tla.Float32`;
+      the result has the same type.
+    - Calls the underlying SIMT math function: `hcos` for
+      `tla.Float16`, `cosf` for `tla.Float32`, and `cosf` after promotion to
+      `tla.Float32` followed by rounding back for `tla.BFloat16`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        y = tla.math.cos(x)
+    ```
+    """,
+    allowed_types=(Float16, BFloat16, Float32),
+)
+tan = _make_simt_helper_unary_op(
+    "tan",
+    doc="""Directory: SIMD Vector Compute / Basic Arithmetic
+
+Description:
+    Tangent of a per-thread f32 scalar, in radians.
+
+    Two calling forms are available: `tla.math.tan` (preferred name) and
+    `tla.tan` (compatibility alias); both refer to the same function object.
+
+    Parameters:
+    - `operand` (`Numeric`): Source f32 scalar. Required.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - Must be called inside a `tla.vec.func(mode="simt")` region.
+    - The operand must be `tla.Float32`.
+    - Calls the underlying SIMT math function `tanf`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        y = tla.math.tan(x)
+    ```
+    """,
+    allowed_types=(Float32,),
+)
+
 neg = _make_unary_op(
     "neg",
     doc="""Directory: SIMD Vector Compute / Basic Arithmetic
@@ -17649,6 +17776,9 @@ _require_generated("simt_abs")
 _require_generated("simt_exp")
 _require_generated("simt_sqrt")
 _require_generated("simt_floor")
+_require_generated("simt_sin")
+_require_generated("simt_cos")
+_require_generated("simt_tan")
 _require_generated("simt_pow")
 _require_generated("simt_load")
 _require_generated("simt_store")
@@ -18267,6 +18397,9 @@ __all__ = [
     "sqrt",
     "floor",
     "abs",
+    "sin",
+    "cos",
+    "tan",
     "neg",
     "interleave",
     "addc",
@@ -18345,9 +18478,11 @@ _tla_ast_decorators._register_trusted_dsl_types(
     )
 )
 
-# Formal math namespace: ``tla.math.floor`` is the documented spelling and
-# ``tla.floor`` stays as the compatibility alias; both are the same object.
+# Document functions under ``tla.math.*`` and keep their top-level aliases.
 # Keep it under a private name -- this module already imports the stdlib
 # ``math`` module and must not shadow it.
 _math_namespace = _Namespace()
 _math_namespace._set("floor", floor)
+_math_namespace._set("sin", sin)
+_math_namespace._set("cos", cos)
+_math_namespace._set("tan", tan)

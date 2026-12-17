@@ -312,6 +312,123 @@ with tla.vec.func(mode="simd"):
 
 ---
 
+## `tla.math.sin`
+
+**Source:** [`catlass.core_api.sin`](../../../../../catlass/core_api.py)
+
+Description:
+
+Sine of a per-thread scalar, in radians.
+
+Two calling forms are available: `tla.math.sin` (preferred name) and
+`tla.sin` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.sin(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source float scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand must be `tla.Float16`, `tla.BFloat16`, or `tla.Float32`;
+  the result has the same type.
+- Calls the underlying SIMT math function: `hsin` for
+  `tla.Float16`, `sinf` for `tla.Float32`, and `sinf` after promotion to
+  `tla.Float32` followed by rounding back for `tla.BFloat16`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.sin(x)
+```
+
+---
+
+## `tla.math.cos`
+
+**Source:** [`catlass.core_api.cos`](../../../../../catlass/core_api.py)
+
+Description:
+
+Cosine of a per-thread scalar, in radians.
+
+Two calling forms are available: `tla.math.cos` (preferred name) and
+`tla.cos` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.cos(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source float scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand must be `tla.Float16`, `tla.BFloat16`, or `tla.Float32`;
+  the result has the same type.
+- Calls the underlying SIMT math function: `hcos` for
+  `tla.Float16`, `cosf` for `tla.Float32`, and `cosf` after promotion to
+  `tla.Float32` followed by rounding back for `tla.BFloat16`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.cos(x)
+```
+
+---
+
+## `tla.math.tan`
+
+**Source:** [`catlass.core_api.tan`](../../../../../catlass/core_api.py)
+
+Description:
+
+Tangent of a per-thread f32 scalar, in radians.
+
+Two calling forms are available: `tla.math.tan` (preferred name) and
+`tla.tan` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.tan(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand must be `tla.Float32`.
+- Calls the underlying SIMT math function `tanf`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.tan(x)
+```
+
+---
+
 ## `tla.neg`
 
 **Source:** [`catlass.core_api.neg`](../../../../../catlass/core_api.py)

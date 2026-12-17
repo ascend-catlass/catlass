@@ -1,0 +1,35 @@
+// RUN: split-file %s %t
+// RUN: not %tla_compile %t/outside.mlir -o %t/outside.out 2>&1 | %filecheck %s --check-prefix=OUTSIDE
+// RUN: not %tla_compile %t/sin_bad_type.mlir -o %t/sin_bad_type.out 2>&1 | %filecheck %s --check-prefix=SIN_TYPE
+// RUN: not %tla_compile %t/tan_bad_type.mlir -o %t/tan_bad_type.out 2>&1 | %filecheck %s --check-prefix=TAN_TYPE
+
+// A per-thread trigonometric op is only meaningful inside a SIMT region.
+// OUTSIDE: must be nested inside a tla.vec.func with mode='simt'
+
+// sin/cos accept f16, bf16 and f32; tan stays f32-only.
+// SIN_TYPE: 'tla.simt_sin' op operand #0 must be 16-bit float or bfloat16 type or 32-bit float
+// TAN_TYPE: 'tla.simt_tan' op operand #0 must be 32-bit float, but got 'f16'
+
+//--- outside.mlir
+module {
+  func.func @bad(%x: f32) -> f32 {
+    %y = tla.simt_sin %x : f32
+    return %y : f32
+  }
+}
+
+//--- sin_bad_type.mlir
+module {
+  func.func @bad(%x: i32) -> i32 {
+    %y = tla.simt_sin %x : i32
+    return %y : i32
+  }
+}
+
+//--- tan_bad_type.mlir
+module {
+  func.func @bad(%x: f16) -> f16 {
+    %y = tla.simt_tan %x : f16
+    return %y : f16
+  }
+}

@@ -36,6 +36,7 @@ def helper_build(tmp_path: Path, monkeypatch):
             "pack_reg",
             "system_counter",
             "log",
+            "simt_math",
             "basic_arithmetic",
             "vec_b64_2xvl",
         ),
@@ -89,7 +90,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
     assert (cache / "meta_op.aiv.c310.bc").read_text() == (
         "data_sync_barrier\nstore_bypass_dcache\narange_reg\naxpy\nbasic_arithmetic\n"
         "data_sync_barrier_ub\ndma\nlog\nlowp_cast\nmul_inplace_add\nmuls_cast\npack_reg\n"
-        "sub_abs\nsystem_counter\nvdiv\nvec_b64_2xvl\n"
+        "simt_math\nsub_abs\nsystem_counter\nvdiv\nvec_b64_2xvl\n"
     )
     assert (cache / "meta_op.aic.print.c310.bc").read_text() == (
         "debug_tunnel\ndma\nmmad\nprint_tensor\nprintf\nsystem_counter\n"
@@ -98,7 +99,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
     assert (cache / "meta_op.aiv.print.c310.bc").read_text() == (
         "data_sync_barrier\nstore_bypass_dcache\narange_reg\naxpy\nbasic_arithmetic\n"
         "data_sync_barrier_ub\ndma\nlog\nlowp_cast\nmul_inplace_add\nmuls_cast\npack_reg\n"
-        "print_tensor\nprintf\nsub_abs\nsystem_counter\nvdiv\nvec_b64_2xvl\nvf_print\n"
+        "print_tensor\nprintf\nsimt_math\nsub_abs\nsystem_counter\nvdiv\nvec_b64_2xvl\nvf_print\n"
     )
     compiled_once = len(set(compiled))
     assert len(compiled) == compiled_once
@@ -127,6 +128,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
     [
         "Scalar/store_bypass_dcache.cpp",
         "Vector/system_counter.cpp",
+        "Vector/simt_math.cpp",
         "Vector/sub_abs.cpp",
         "Vector/axpy.cpp",
         "Vector/mul_inplace_add.cpp",

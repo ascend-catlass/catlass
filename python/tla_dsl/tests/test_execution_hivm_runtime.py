@@ -3263,7 +3263,7 @@ def test_tool_metadata_fingerprint_unavailable_binary(tmp_path, symlink_loop) ->
     assert execution._tool_metadata_fingerprint(binary) == "missing"
 
 
-def test_bc_build_identity_invalidates_counter_and_b64_vector_kernels(
+def test_bc_build_identity_invalidates_counter_b64_and_simt_math_kernels(
     monkeypatch, tmp_path
 ):
     from catlass import bc_compile
@@ -3342,6 +3342,14 @@ def test_bc_build_identity_invalidates_counter_and_b64_vector_kernels(
     (stubs / "Vector" / "vec_b64_2xvl.cpp").write_text("changed register-pair helper")
     assert execution._cache_key(tlair_mlir=wide_load, **kwargs) != wide_load_key
     assert execution._cache_key(tlair_mlir=load, **kwargs) == before[load]
+
+    trig_ops = [f'"tla.simt_{name}"(%x) : (f32) -> f32' for name in ("sin", "cos", "tan")]
+    trig_keys = {ir: execution._cache_key(tlair_mlir=ir, **kwargs) for ir in trig_ops}
+    (stubs / "Vector" / "simt_math.cpp").write_text("changed simt math")
+    for ir, key in trig_keys.items():
+        assert execution._cache_key(tlair_mlir=ir, **kwargs) != key, ir
+    assert execution._cache_key(tlair_mlir=load, **kwargs) == before[load]
+    assert execution._cache_key(tlair_mlir="module {}", **kwargs) == ordinary
 
 
 def test_cache_key_uses_ir_and_debug_print_workspace_abi_revision(

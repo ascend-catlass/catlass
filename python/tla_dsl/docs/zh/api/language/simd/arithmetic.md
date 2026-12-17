@@ -284,6 +284,114 @@ with tla.vec.func(mode="simd"):
 
 ---
 
+## `tla.math.sin`
+
+**源码：** [`catlass.core_api.sin`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+逐线程标量的正弦值，角度单位为弧度。
+
+有两个调用方式：`tla.math.sin`（正式名）和 `tla.sin`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.sin(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源浮点标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数须为 `tla.Float16`、`tla.BFloat16` 或 `tla.Float32`；结果类型与操作数相同。
+- 调用底层 SIMT 数学函数：`tla.Float16` 调用 `hsin`，`tla.Float32` 调用 `sinf`，`tla.BFloat16` 提升到 `tla.Float32` 调用 `sinf` 后再舍入回原类型。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.sin(x)
+```
+
+---
+
+## `tla.math.cos`
+
+**源码：** [`catlass.core_api.cos`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+逐线程标量的余弦值，角度单位为弧度。
+
+有两个调用方式：`tla.math.cos`（正式名）和 `tla.cos`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.cos(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源浮点标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数须为 `tla.Float16`、`tla.BFloat16` 或 `tla.Float32`；结果类型与操作数相同。
+- 调用底层 SIMT 数学函数：`tla.Float16` 调用 `hcos`，`tla.Float32` 调用 `cosf`，`tla.BFloat16` 提升到 `tla.Float32` 调用 `cosf` 后再舍入回原类型。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.cos(x)
+```
+
+---
+
+## `tla.math.tan`
+
+**源码：** [`catlass.core_api.tan`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+逐线程 f32 标量的正切值，角度单位为弧度。
+
+有两个调用方式：`tla.math.tan`（正式名）和 `tla.tan`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.tan(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数须为 `tla.Float32`。
+- 调用底层 SIMT `tanf` 数学函数。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.tan(x)
+```
+
+---
+
 ## `tla.neg`
 
 **源码：** [`catlass.core_api.neg`](../../../../../catlass/core_api.py)

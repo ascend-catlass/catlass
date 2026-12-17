@@ -125,12 +125,11 @@ def Tla_SimtCmpOp : Tla_Op<"simt_cmp", [Pure, AllTypesMatch<["lhs", "rhs"]>]> {
   }];
 }
 
-// Per-thread scalar math. Each lowers to the matching `math` op, which reaches
-// the hardware through --convert-math-to-llvm. Only the subset that is
-// measured to work inside a SIMT vector function is exposed here. sin/cos,
-// ceil/round, log2/exp2, tanh/erf/atan have no instruction on this target and
-// need a bitcode helper instead. floor takes the regbase-intrinsic route: see
-// Tla_SimtFloorOp below. log takes a different route: see Tla_SimtLogOp below.
+// Most per-thread scalar math ops lower through --convert-math-to-llvm.
+// sin/cos/tan call AIV bitcode helpers (see Tla_SimtHelperUnaryOp below).
+// ceil/round, log2/exp2, tanh/erf/atan also lack native instructions and
+// need bitcode helpers. For the regbase floor and LLVM log lowering paths,
+// see Tla_SimtFloorOp and Tla_SimtLogOp below.
 //
 // bf16 has no transcendental unit -- exp, log, sqrt and pow all fail to
 // select -- so for a bf16 operand tla-vector-region-simt evaluates these in f32 and
@@ -173,6 +172,21 @@ def Tla_SimtAbsOp   : Tla_SimtUnaryOp<"simt_abs",   "Per-thread scalar absolute 
 // inline, leaving no undefined symbol behind.
 def Tla_SimtLogOp   : Tla_SimtUnaryOp<"simt_log",   "Per-thread scalar natural logarithm",
     "``llvm.intr.log``">;
+
+// Keep the scalar unary assembly format, but restrict types to the helper ABI.
+// Lowering promotes bf16 to f32 and uses native half helpers for f16 sin/cos.
+class Tla_SimtHelperUnaryOp<string mnemonic, string opSummary, Type valueType>
+    : Tla_SimtUnaryOp<mnemonic, opSummary, "an AIV bitcode helper"> {
+  let arguments = (ins valueType:$operand);
+  let results = (outs valueType:$result);
+  let hasVerifier = 1;
+}
+
+def Tla_SimtSinOp : Tla_SimtHelperUnaryOp<"simt_sin", "Per-thread scalar sine",
+    AnyTypeOf<[F16, BF16, F32]>>;
+def Tla_SimtCosOp : Tla_SimtHelperUnaryOp<"simt_cos", "Per-thread scalar cosine",
+    AnyTypeOf<[F16, BF16, F32]>>;
+def Tla_SimtTanOp : Tla_SimtHelperUnaryOp<"simt_tan", "Per-thread scalar tangent", F32>;
 
 // Per-thread fast unsigned division / remainder. These are consumed by the
 // reflected FastDivDivisor operators when they are used inside a

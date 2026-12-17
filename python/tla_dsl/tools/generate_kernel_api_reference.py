@@ -345,7 +345,8 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
         "\n"
         "`tla.exp`, `tla.log`, and scalar `tla.math.floor` (`tla.floor` is the "
         "same function) are only supported inside "
-        "`tla.vec.func(mode=\"simt\")`.\n"
+        "`tla.vec.func(mode=\"simt\")`. "
+        "`tla.math.sin`, `tla.math.cos`, and `tla.math.tan` also require a SIMT region.\n"
         "\n"
         "```python\n"
         'with tla.vec.func(mode="simt", thread_block_dim=256):\n'
@@ -583,7 +584,7 @@ KERNEL_DISPLAY_NAMES: dict[str, str] = {
 }
 
 
-_MAKE_UNARY_HELPERS = frozenset({"_make_unary_op", "_make_scalar_aware_unary_op"})
+_MAKE_UNARY_HELPERS = frozenset({"_make_unary_op", "_make_scalar_aware_unary_op", "_make_simt_helper_unary_op"})
 
 
 def _unary_op_template(tree: ast.Module) -> APIEntry | None:
@@ -694,6 +695,10 @@ def _collect_unary_aliases(tree: ast.Module, exported: set[str], template: APIEn
                 ParamInfo("mask", "MaskSSA | None", "keyword_only", "None"),
             ]
             returns = "VectorSSA | Numeric"
+        elif value.func.id == "_make_simt_helper_unary_op":
+            # SIMT-only scalar operations accept a single operand.
+            params = [ParamInfo("operand", "Numeric", "positional", None)]
+            returns = "Numeric"
         entries[name] = APIEntry(
             name=name,
             qualified_name=f"catlass.core_api.{name}",
