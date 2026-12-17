@@ -20,9 +20,9 @@ Modes (positional ``op``):
   ``vldas``+``vldus.post`` / empty ureg+``vstus.post``+``vstas``.
   ``--offset``: element offset of the first window (``1`` is not 32-byte aligned).
   Omitting ``post_update_stride`` uses ``tile_extent`` (``origin_shape``) for
-  both load and store. The effective stride in elements is ``(0, VL]`` for
-  load and ``[0, VL]`` for store. An explicit store stride of ``0`` writes
-  zero elements and leaves the address unchanged.
+  both load and store. The effective stride for each is in ``[0, VL]``
+  elements. An explicit ``0`` keeps the current address. A zero-stride
+  load has zero valid lanes, and a zero-stride store writes zero elements.
   ``--tile-extent``: window length in elements (default: dtype full-register
   width; ``1`` = one element per UPDATE).
   ``--mode once``: e2e-only; set loop trips to 1 (not a DSL API).
@@ -278,6 +278,253 @@ def run(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+@tla.kernel
+def _load_x2(src: tla.Tensor, dst: tla.Tensor, offset: tla.Int32):
+    src_ptr = tla.allocate(128, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    tile_layout = tla.make_layout(tla.make_shape(64), tla.make_stride(1))
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            window = tla.make_tensor(src_ptr + offset, tile_layout)
+            values = window.load(tla.params.UnalignLoadParams(length=tla.arch.VLx2))
+            all_lanes = tla.create_mask(pattern=tla.mask.ALL, dtype=dst.element_type, length=tla.arch.VLx2)
+            dst_ub.store(values, mask=all_lanes)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_load_x2(device, dtype, offset):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(128, dtype=torch.int64)
+    source = (lanes - 64) * ((1 << 37) + 0x100001B) + 13
+    expected = source[offset : offset + 64].clone()
+    initial = torch.empty_like(expected)
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, initial))
+    tensors = tuple(
+        from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        for buffer, dtype in zip(device_buffers, (dtype, dtype), strict=True)
+    )
+    args = (*tensors, tla.Int32(offset))
+    artifact = tla.compile(_load_x2, *args, options="--npu-arch 3510")
+    artifact(*args, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_load_x2(device: int) -> None:
+    for dtype in (tla.Int64, tla.UInt64):
+        for offset in (1, 3):
+            check_load_x2(device, dtype, offset)
+            print(f"PASS load_x2 dtype={dtype} offset={offset}")
+
+
+@tla.kernel
+def _load_unalign_update_x2(
+    src: tla.Tensor,
+    dst: tla.Tensor,
+    stride: tla.Constexpr,
+):
+    src_ptr = tla.allocate(160, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(128, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    tile_layout = tla.make_layout(tla.make_shape(64), tla.make_stride(1))
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(dst_ub, dst)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            first_dst = tla.tile_view(dst_ub, tla.make_shape(64), tla.make_coord(0))
+            second_dst = tla.tile_view(dst_ub, tla.make_shape(64), tla.make_coord(1))
+            window = tla.make_tensor(src_ptr + 1, tile_layout)
+            params = tla.params.UnalignLoadParams(
+                length=tla.arch.VLx2,
+                post_mode=tla.params.PostMode.POST_MODE_UPDATE,
+                post_update_stride=stride,
+            )
+            active, _ = tla.update_mask(stride, dtype=src.element_type, length=tla.arch.VLx2)
+            first, window = window.load(params)
+            second, _ = window.load(params)
+            first_dst.store(first, mask=active)
+            second_dst.store(second, mask=active)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_load_unalign_update_x2(device, dtype, stride):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(160, dtype=torch.int64)
+    source = (lanes - 64) * ((1 << 37) + 0x100001B) + 13
+    initial = torch.full((128,), -9123456789, dtype=torch.int64)
+    expected = initial.clone()
+    expected[:stride] = source[1 : 1 + stride]
+    expected[64 : 64 + stride] = source[1 + stride : 1 + 2 * stride]
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, initial))
+    tensors = tuple(
+        from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        for buffer, dtype in zip(device_buffers, (dtype, dtype), strict=True)
+    )
+    artifact = tla.compile(_load_unalign_update_x2, *tensors, stride, options="--npu-arch 3510")
+    artifact(*tensors, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_load_unalign_x2(device: int) -> None:
+    for dtype in (tla.Int64, tla.UInt64):
+        for stride in (1, 17, 32, 33, 43, 63, 64):
+            check_load_unalign_update_x2(device, dtype, stride)
+            print(f"PASS load_unalign_update_x2 dtype={dtype} stride={stride}")
+
+
+@tla.kernel
+def _store_x2(src: tla.Tensor, dst: tla.Tensor, valid: tla.Constexpr):
+    src_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(96, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(dst_ub, dst)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            window_layout = tla.make_layout(tla.make_shape(valid), tla.make_stride(1))
+            window = tla.make_tensor(dst_ptr + 1, window_layout)
+            window.store(src_ub.load(wide), tla.params.UnalignStoreParams())
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_store_x2(device, dtype, valid):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(64, dtype=torch.int64)
+    source = (lanes - 32) * ((1 << 34) + 7) + 3
+    initial = torch.full((96,), -9123456789, dtype=torch.int64)
+    expected = initial.clone()
+    expected[1 : 1 + valid] = source[:valid]
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, initial))
+    tensors = tuple(
+        from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        for buffer, dtype in zip(device_buffers, (dtype, dtype), strict=True)
+    )
+    artifact = tla.compile(_store_x2, *tensors, valid, options="--npu-arch 3510")
+    artifact(*tensors, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_store_x2(device: int) -> None:
+    for dtype in (tla.Int64, tla.UInt64):
+        for valid in (17, 43, 64):
+            check_store_x2(device, dtype, valid)
+            print(f"PASS store_x2 dtype={dtype} valid={valid}")
+
+
+@tla.kernel
+def _store_unalign_update_x2(
+    src: tla.Tensor,
+    dst: tla.Tensor,
+    stride: tla.Constexpr,
+):
+    src_ptr = tla.allocate(128, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(160, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    tile_layout = tla.make_layout(tla.make_shape(64), tla.make_stride(1))
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(dst_ub, dst)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            first_src = tla.tile_view(src_ub, tla.make_shape(64), tla.make_coord(0))
+            second_src = tla.tile_view(src_ub, tla.make_shape(64), tla.make_coord(1))
+            wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            window = tla.make_tensor(dst_ptr + 1, tile_layout)
+            params = tla.params.UnalignStoreParams(
+                post_mode=tla.params.PostMode.POST_MODE_UPDATE,
+                post_update_stride=stride,
+            )
+            window = window.store(first_src.load(wide), params)
+            _ = window.store(second_src.load(wide), params)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_store_unalign_update_x2(device, dtype, stride):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(128, dtype=torch.int64)
+    source = (lanes - 64) * ((1 << 37) + 0x100001B) + 13
+    initial = torch.full((160,), -9123456789, dtype=torch.int64)
+    expected = initial.clone()
+    expected[1 : 1 + stride] = source[:stride]
+    expected[1 + stride : 1 + 2 * stride] = source[64 : 64 + stride]
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, initial))
+    tensors = tuple(
+        from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        for buffer, dtype in zip(device_buffers, (dtype, dtype), strict=True)
+    )
+    artifact = tla.compile(_store_unalign_update_x2, *tensors, stride, options="--npu-arch 3510")
+    artifact(*tensors, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_store_unalign_x2(device: int) -> None:
+    for dtype in (tla.Int64, tla.UInt64):
+        for stride in (17, 43, 64):
+            check_store_unalign_update_x2(device, dtype, stride)
+            print(f"PASS store_unalign_update_x2 dtype={dtype} stride={stride}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Unaligned PostMode UPDATE load/store with auto Pre/Post")
     parser.add_argument("op", nargs="?", default="add", choices=("add",))
@@ -311,7 +558,17 @@ def main() -> int:
         action="store_true",
         help=("Run f32/f16 × update/once × offset{0,1} × tile_extent{default,1} (dense); also one inplace case."),
     )
+    vlx2_cases = {
+        "load": _run_load_x2,
+        "load-unalign": _run_load_unalign_x2,
+        "store": _run_store_x2,
+        "store-unalign": _run_store_unalign_x2,
+    }
+    parser.add_argument("--vlx2", choices=vlx2_cases, help="Run the selected double-VL case.")
     args = parser.parse_args()
+    if args.vlx2 is not None:
+        vlx2_cases[args.vlx2](args.device)
+        return 0
     if args.offset < 0:
         raise SystemExit("--offset must be >= 0")
     if args.tile_extent is not None and args.tile_extent < 1:

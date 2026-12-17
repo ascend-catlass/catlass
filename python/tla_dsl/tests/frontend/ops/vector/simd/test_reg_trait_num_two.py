@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import re
+
 import pytest
 
 from catlass import _tla_type_bridge, tla
@@ -131,40 +133,58 @@ def test_vector_ssa_x2_rejects_single_vl_mask(compiler_tlair) -> None:
         )
 
 
-def test_vector_ssa_x2_rejects_post_mode_update(compiler_tlair) -> None:
-    tile = _ub(tla.Int64)
-    params = tla.params.NormalLoadParams(
-        length=tla.arch.VLx2, post_mode=tla.params.PostMode.POST_MODE_UPDATE
-    )
-    with pytest.raises(TlaCoreAPIError, match="requires a normal aligned load"):
-        compiler_tlair(
-            _kernel(tla.Int64, load_params=params),
-            type_args=(tile, tile, tla.Int32(40)),
-        )
+@pytest.mark.parametrize(
+    ("dtype", "length", "stride_options", "expected"),
+    [
+        pytest.param(tla.Int32, None, {"post_update_stride": 0}, 0, id="single-vl-zero"),
+        pytest.param(tla.Int64, tla.arch.VLx2, {}, 64, id="double-vl-omitted"),
+        pytest.param(tla.UInt64, tla.arch.VLx2, {"post_update_stride": None}, 64, id="double-vl-none"),
+        pytest.param(tla.Int64, tla.arch.VLx2, {"post_update_stride": 0}, 0, id="double-vl-zero"),
+    ],
+)
+def test_vector_post_mode_update_stride(compiler_tlair, dtype, length, stride_options, expected) -> None:
+    mode = tla.params.PostMode.POST_MODE_UPDATE
+    load = tla.params.NormalLoadParams(length=length, post_mode=mode, **stride_options)
+    store = tla.params.NormalStoreParams(post_mode=mode, **stride_options)
+    unalign_load = tla.params.UnalignLoadParams(length=length, post_mode=mode, **stride_options)
+
+    @tla.kernel
+    def update(src: tla.Tensor, dst: tla.Tensor) -> None:
+        with tla.vector():  # noqa: SIM117
+            with tla.vec.func(mode="simd"):
+                mask = tla.create_mask(pattern=tla.mask.ALL, dtype=dtype, length=length)
+                _, next_tile = src.load(load)
+                value, _ = next_tile.load(load)
+                dst.store(value, store, mask=mask)
+                src.load(unalign_load)
+
+    ir = compiler_tlair(update, type_args=(_ub(dtype), _ub(dtype)))
+    load_steps = re.findall(r'"tla.load_update"\([^,]+, (%\w+)', ir)
+    store_steps = re.findall(r'"tla.store_update"\([^,]+, [^,]+, (%\w+)', ir)
+    unaligned_steps = re.findall(r'"tla.load_unalign_update"\([^,]+, (%\w+)\)', ir)
+    assert len(load_steps) == 2
+    assert len(store_steps) == len(unaligned_steps) == 1
+    for step in load_steps + store_steps + unaligned_steps:
+        assert f'{step} = "arith.constant"() <{{value = {expected} : i32}}>' in ir
 
 
 @pytest.mark.parametrize(
-    "kwargs",
+    ("operation", "options", "match"),
     [
-        {
-            "load_params": tla.params.NormalLoadParams(
-                length=tla.arch.VLx2, post_update_stride=1
-            )
-        },
-        {"store_params": tla.params.NormalStoreParams(post_update_stride=1)},
+        ("load", {"post_update_stride": 1}, "post_update_stride requires post_mode=update"),
+        ("store", {"post_update_stride": 1}, "post_update_stride requires post_mode=update"),
+        ("load", {"post_mode": "UPDATE"}, "unsupported post_mode='UPDATE'"),
+        ("store", {"post_mode": "bad"}, "unsupported post_mode='bad'"),
     ],
 )
-def test_vector_ssa_x2_rejects_post_update_stride_in_normal_mode(
-    compiler_tlair, kwargs
-) -> None:
+def test_vector_ssa_x2_rejects_invalid_post_update_params(compiler_tlair, operation, options, match) -> None:
+    if operation == "load":
+        kwargs = {"load_params": tla.params.NormalLoadParams(length=tla.arch.VLx2, **options)}
+    else:
+        kwargs = {"store_params": tla.params.NormalStoreParams(**options)}
     tile = _ub(tla.Int64)
-    with pytest.raises(
-        TlaLoweringError, match="post_update_stride requires post_mode=update"
-    ):
-        compiler_tlair(
-            _kernel(tla.Int64, **kwargs),
-            type_args=(tile, tile, tla.Int32(40)),
-        )
+    with pytest.raises(TlaLoweringError, match=match):
+        compiler_tlair(_kernel(tla.Int64, **kwargs), type_args=(tile, tile, tla.Int32(40)))
 
 
 @pytest.mark.parametrize(

@@ -863,7 +863,8 @@ def Tla_AddX2Op : Tla_Op<"add_x2", [Pure]> {
 
 def Tla_StoreX2Op : Tla_Op<"store_x2", []> {
   let summary = "Store an explicitly masked b64 register pair to a contiguous UB tile.";
-  let arguments = (ins Tla_TensorType:$dest, Tla_VectorSSAx2Type:$source, Tla_MaskSSAType:$mask);
+  let arguments = (ins Tla_TensorType:$dest, Tla_VectorSSAx2Type:$source, Tla_MaskSSAType:$mask,
+                       UnitAttr:$packed);
   let assemblyFormat = [{
     $dest `,` $source `mask` $mask attr-dict `:`
     type($dest) `,` qualified(type($source)) `mask` qualified(type($mask))
@@ -917,6 +918,7 @@ def Tla_LoadOp : Tla_Op<"load", []> {
 
     Must be nested inside a ``tla.vec.func`` region.
   }];
+  // Unaligned b64 transfers also accept a !tla.vector_x2 register pair.
   let arguments = (ins Tla_TensorType:$source,
                        Optional<Tla_MaskSSAType>:$mask,
                        OptionalAttr<I32Attr>:$block_stride,
@@ -924,7 +926,7 @@ def Tla_LoadOp : Tla_Op<"load", []> {
                        OptionalAttr<Tla_LoadDistAttr>:$load_dist,
                        OptionalAttr<UnitAttr>:$unaligned_ub_access);
   // Second result: dintlv even/odd vector only.
-  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$result,
+  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$result,
                       Optional<Tla_VectorSSAType>:$result2);
   let assemblyFormat = [{
     $source (`mask` $mask^)? attr-dict `:`
@@ -958,8 +960,9 @@ def Tla_StoreOp : Tla_Op<"store", [AttrSizedOperandSegments]> {
 
     Destination must be UB. Must be nested inside a ``tla.vec.func`` region.
   }];
+  // Unaligned b64 transfers also accept a !tla.vector_x2 register pair.
   let arguments = (ins Tla_TensorType:$dest,
-                       AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$source,
+                       AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$source,
                        Optional<Tla_VectorSSAType>:$source2,
                        Optional<Tla_MaskSSAType>:$mask,
                        Optional<Tla_IntegerOrIndexType>:$block_stride,
@@ -1027,7 +1030,9 @@ def Tla_LoadUpdateOp : Tla_Op<"load_update", [AttrSizedOperandSegments]> {
 
     * Without ``block_stride``: continuous aligned load. ``post_update_stride``
       is an **element** count. DINTLV distributions return even and odd
-      vectors through HIVM ``vldsx2.post``; NORM uses ``vldsx1.post``.
+      vectors through HIVM ``vldsx2.post``. NORM uses ``vldsx1.post`` for
+      single-VL loads. A double-VL NORM load returns one ``!tla.vector_x2``
+      and advances the pointer by the element stride.
     * With ``block_stride``: AscendC ``LoadAlign<T, DATA_BLOCK_COPY,
       POST_MODE_UPDATE>`` (``vsldb`` POST). Both ``block_stride`` and
       ``post_update_stride`` are 32B DataBlock counts. There is no HIVMC
@@ -1042,7 +1047,7 @@ def Tla_LoadUpdateOp : Tla_Op<"load_update", [AttrSizedOperandSegments]> {
                        Optional<Tla_IntegerOrIndexType>:$block_stride,
                        Optional<Tla_MaskSSAType>:$mask,
                        OptionalAttr<Tla_LoadDistAttr>:$load_dist);
-  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$result,
+  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$result,
                       Optional<Tla_VectorSSAType>:$result2,
                       Tla_PtrType:$next_ptr);
   let assemblyFormat = [{
@@ -1064,8 +1069,10 @@ def Tla_StoreUpdateOp : Tla_Op<"store_update", [AttrSizedOperandSegments]> {
     ``!tla.ptr``. Optional predicate ``mask``.
 
     * Without ``block_stride``: continuous aligned store. ``post_update_stride``
-      is an **element** count. NORM uses HIVM ``vstsx1.post``. INTLV
-      stores two vectors through ``vstsx2`` and advances the pointer after
+      is an **element** count. NORM uses HIVM ``vstsx1.post`` for single-VL
+      stores. A double-VL NORM store takes a register pair and a 64-lane mask
+      and advances the pointer by the element stride. INTLV stores two
+      vectors through ``vstsx2`` and advances the pointer after
       the write. INTLV writes two full vectors and requires no predicate.
     * With ``block_stride``: AscendC ``StoreAlign<T, DATA_BLOCK_COPY,
       POST_MODE_UPDATE>`` (``vsstb`` POST). Both strides are 32B DataBlock
@@ -1076,7 +1083,7 @@ def Tla_StoreUpdateOp : Tla_Op<"store_update", [AttrSizedOperandSegments]> {
     UnAlign UPDATE is not this op.
   }];
   let arguments = (ins Tla_TensorType:$dest,
-                       AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$source,
+                       AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$source,
                        Tla_IntegerOrIndexType:$post_update_stride,
                        Optional<Tla_MaskSSAType>:$mask,
                        Optional<Tla_IntegerOrIndexType>:$block_stride,
@@ -1146,20 +1153,21 @@ def Tla_LoadUnalignUpdateOp : Tla_Op<"load_unalign_update", []> {
   let summary = "LoadUnAlign POST_MODE_UPDATE (vldus.post + ureg SSA; HW next_ptr)";
   let description = [{
     Loads one unaligned window. ``post_update_stride`` is an element count
-    (AscendC ``postUpdateStride``). Python default ``0`` uses window
-    ``origin_shape``. A single result accepts an effective stride in
-    ``(0, VL]``. Lowering passes ``stride×sizeof(T)`` as HIVM ``$cceVL`` and
+    (AscendC ``postUpdateStride``). Python default ``None`` uses window
+    ``origin_shape``. A single-register load accepts an effective stride in
+    ``[0, VL]``. Lowering passes ``stride×sizeof(T)`` as HIVM ``$cceVL`` and
     returns the HW ``newPtr``. Python omits ``ureg_in``; ``tla-unalign-ureg``
     inserts ``load_unalign_pre`` and fills ``ureg_in`` from the prior UPDATE's
     ``ureg_out`` when the next window Tensor is that prior ``next_ptr``.
     With a second result, two transfers share one ureg and accept a stride in
-    ``(0, 2 * VL]``.
+    ``[0, 2 * VL]``.
     The results are deinterleaved at the storage width, or at b32 for b64.
   }];
+  // !tla.vector_x2 uses the same UPDATE state with one register-pair value.
   let arguments = (ins Tla_TensorType:$source,
                        Tla_IntegerOrIndexType:$post_update_stride,
                        Optional<Tla_UregType>:$ureg_in);
-  let results = (outs Tla_VectorSSAType:$result,
+  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$result,
                       Optional<Tla_VectorSSAType>:$result2,
                       Tla_PtrType:$next_ptr,
                       Tla_UregType:$ureg_out);
@@ -1199,8 +1207,9 @@ def Tla_StoreUnalignUpdateOp : Tla_Op<"store_unalign_update",
     width (b32 for b64) and stored in two transfers that share one ureg.
     Dual UPDATE accepts a stride in ``[0, 2 * VL]``.
   }];
+  // !tla.vector_x2 uses the same UPDATE state with one register-pair value.
   let arguments = (ins Tla_TensorType:$dest,
-                       AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$source,
+                       AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$source,
                        Tla_IntegerOrIndexType:$post_update_stride,
                        Optional<Tla_UregType>:$ureg_in,
                        Optional<Tla_VectorSSAType>:$source2,

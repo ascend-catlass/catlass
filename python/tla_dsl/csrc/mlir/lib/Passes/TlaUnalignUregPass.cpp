@@ -727,13 +727,18 @@ static bool storeUregReuseCrossesConflict(Value ureg, Operation* consumerStore)
 
 // A dual load stream can refresh the next window's head when each load
 // advances by the total width of its results.
+static bool isTwoRegisterLoad(::tla::LoadUnalignUpdateOp load)
+{
+    return load.getResult2() || isa<::tla::VectorSSAx2Type>(load.getResult().getType());
+}
+
 static bool hasFullLoadAdvance(::tla::LoadUnalignUpdateOp load)
 {
     auto constant = load.getPostUpdateStride().getDefiningOp<arith::ConstantOp>();
     auto stride = constant ? dyn_cast<IntegerAttr>(constant.getValue()) : IntegerAttr();
-    Type element = load.getResult().getType().getElementType();
+    Type element = load.getSource().getType().getPtr().getPointee();
     int64_t elemBytes = elementStorageBytes(element);
-    int64_t bytes = load.getResult2() ? 512 : 256;
+    int64_t bytes = isTwoRegisterLoad(load) ? 512 : 256;
     return stride && elemBytes > 0 && stride.getInt() == bytes / elemBytes;
 }
 
@@ -744,7 +749,12 @@ static bool loadUregReuseCrossesConflict(Value ureg, Operation* consumerLoad, Va
     if (!prevLoad || prevLoad.getUregOut() != ureg)
         return false;
     auto consumer = cast<::tla::LoadUnalignUpdateOp>(consumerLoad);
-    if ((prevLoad.getResult2() || consumer.getResult2()) && !hasFullLoadAdvance(prevLoad))
+    // A b64 pair advances each half by its active byte count, so the state
+    // already belongs to the next window even when the pair was partial.
+    bool sameWideLayout = isa<::tla::VectorSSAx2Type>(prevLoad.getResult().getType()) &&
+                          prevLoad.getResult().getType() == consumer.getResult().getType();
+    if (!sameWideLayout && (isTwoRegisterLoad(prevLoad) || isTwoRegisterLoad(consumer)) &&
+        !hasFullLoadAdvance(prevLoad))
         return true;
     Value loadNext = nextWindowTensorFromUpdate(prevLoad.getOperation());
     return hasConflictingMemOp(

@@ -321,7 +321,7 @@ def test_load_unalign_update_rejects_nonzero_coord(compiler_tlair: Any) -> None:
 def test_load_unalign_update_accepts_explicit_post_stride_in_vl(
     compiler_tlair: Any,
 ) -> None:
-    """UnAlign UPDATE accepts explicit stride in (0, VL]; VL edge covered by default-0 test."""
+    """UnAlign UPDATE accepts an explicit stride. The default stride covers the VL edge."""
 
     @tla.kernel
     def ok_stride(src: tla.Tensor, dst: tla.Tensor) -> None:
@@ -360,14 +360,14 @@ def test_load_unalign_update_rejects_post_stride_gt_vl(
                     )
                 )
 
-    with pytest.raises(TlaLoweringError, match=r"\(0, VL\]"):
+    with pytest.raises(TlaLoweringError, match=r"\[0, VL\]"):
         compiler_tlair(bad_stride, type_args=(_ub_tensor(), _ub_tensor()))
 
 
 def test_load_unalign_update_accepts_default_stride_eq_vl(
     compiler_tlair: Any,
 ) -> None:
-    """Default 0→tile_extent allows tile_extent == VL (same as sample TILE_EXTENT)."""
+    """With an omitted stride, tile_extent can equal VL."""
 
     @tla.kernel
     def ok_default(src: tla.Tensor, dst: tla.Tensor) -> None:

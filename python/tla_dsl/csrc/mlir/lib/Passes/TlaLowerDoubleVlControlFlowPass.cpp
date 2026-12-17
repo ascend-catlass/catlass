@@ -9,6 +9,7 @@
  */
 
 #include "PassesInternal.h"
+#include "TlaDoubleVlAbi.h"
 
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/LLVMIR/LLVMDialect.h"
@@ -44,13 +45,7 @@ static LLVM::AllocaOp getDoubleVlSlot(Value value)
     if (!slot)
         return {};
     auto pairType = dyn_cast<LLVM::LLVMStructType>(slot.getElemType());
-    return pairType && pairType.isIdentified() && pairType.getName() == "vector_2xvl_s64" ? slot : LLVM::AllocaOp{};
-}
-
-static Value registerAddress(OpBuilder& builder, Location loc, Type pairType, Value pair, int32_t index)
-{
-    return builder.create<LLVM::GEPOp>(
-        loc, pair.getType(), pairType, pair, ArrayRef<LLVM::GEPArg>{0, 0, index}, /*inbounds=*/true);
+    return pairType && pairType.isIdentified() && pairType.getName() == kVectorX2StorageName ? slot : LLVM::AllocaOp{};
 }
 
 static llvm::SetVector<BlockArgument> findDoubleVlArguments(ModuleOp module)
@@ -85,10 +80,10 @@ struct BranchEdge {
 };
 
 static LogicalResult collectDoubleVlEdges(
-    ModuleOp module, const llvm::SetVector<BlockArgument>& arguments, Type registerType,
-    SmallVectorImpl<BranchEdge>& edges, LLVM::LLVMStructType& pairType)
+    ModuleOp module, const llvm::SetVector<BlockArgument>& arguments, SmallVectorImpl<BranchEdge>& edges,
+    LLVM::LLVMStructType& pairType)
 {
-    Type registers = LLVM::LLVMArrayType::get(registerType, 2);
+    Type registers = getVectorX2RegisterArrayType(module.getContext());
     Type pointerType = LLVM::LLVMPointerType::get(module.getContext());
     auto status = module.walk([&](BranchOpInterface branch) {
         for (auto [successor, block] : llvm::enumerate(branch->getSuccessors())) {
@@ -127,7 +122,7 @@ static LogicalResult collectDoubleVlEdges(
 
 static void expandDoubleVlEdge(
     IRRewriter& rewriter, const BranchEdge& edge, const DenseMap<Value, RegisterPair>& arguments, Type registerType,
-    Type pairType)
+    LLVM::LLVMStructType pairType)
 {
     BranchOpInterface branch = edge.branch;
     rewriter.setInsertionPoint(branch);
@@ -147,13 +142,14 @@ static void expandDoubleVlEdge(
         }
         Value slot = getDoubleVlSlot(value);
         for (int32_t reg : {0, 1})
-            expanded.push_back(
-                rewriter.create<LLVM::LoadOp>(loc, registerType, registerAddress(rewriter, loc, pairType, slot, reg)));
+            expanded.push_back(rewriter.create<LLVM::LoadOp>(
+                loc, registerType, getVectorX2WordAddress(rewriter, loc, pairType, slot, reg, /*inbounds=*/true)));
     }
     operands.getMutableForwardedOperands().assign(expanded);
 }
 
-static LogicalResult replaceAbiUses(IRRewriter& rewriter, BlockArgument argument, RegisterPair registers, Type pairType)
+static LogicalResult replaceAbiUses(
+    IRRewriter& rewriter, BlockArgument argument, RegisterPair registers, LLVM::LLVMStructType pairType)
 {
     if (argument.use_empty())
         return success();
@@ -181,7 +177,8 @@ static LogicalResult replaceAbiUses(IRRewriter& rewriter, BlockArgument argument
     Value slot = rewriter.create<LLVM::AllocaOp>(loc, pointerType, pairType, one);
     rewriter.setInsertionPointToStart(block);
     for (int32_t reg : {0, 1})
-        rewriter.create<LLVM::StoreOp>(loc, registers[reg], registerAddress(rewriter, loc, pairType, slot, reg));
+        rewriter.create<LLVM::StoreOp>(
+            loc, registers[reg], getVectorX2WordAddress(rewriter, loc, pairType, slot, reg, /*inbounds=*/true));
     for (auto cast : uses)
         rewriter.replaceOp(cast, slot);
     return success();
@@ -190,10 +187,10 @@ static LogicalResult replaceAbiUses(IRRewriter& rewriter, BlockArgument argument
 static LogicalResult lowerDoubleVlControlFlow(ModuleOp module, IRRewriter& rewriter)
 {
     auto arguments = findDoubleVlArguments(module);
-    auto registerType = VectorType::get({64}, rewriter.getI32Type());
+    auto registerType = getVectorX2RegisterType(rewriter.getContext());
     LLVM::LLVMStructType pairType;
     SmallVector<BranchEdge> edges;
-    if (failed(collectDoubleVlEdges(module, arguments, registerType, edges, pairType)))
+    if (failed(collectDoubleVlEdges(module, arguments, edges, pairType)))
         return failure();
 
     DenseMap<Value, RegisterPair> registers;

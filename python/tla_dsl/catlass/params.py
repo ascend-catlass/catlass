@@ -279,16 +279,21 @@ class StoreParams:
 class NormalStoreParams(StoreParams):
     """Default aligned vector store (``post_update_stride`` in elements).
 
-    With ``post_mode=update``, ``post_update_stride=0`` (default) means advance
-    by ``tile_extent`` (``origin_shape``); an explicit value keeps fill /
-    stride-advance decoupling.
+    With ``post_mode=update``, the default ``post_update_stride=None`` advances
+    by ``tile_extent`` (``origin_shape``). An explicit stride controls the
+    address advance. An explicit ``0`` keeps the current address.
+
+    For double-VL ``DIST_NORM`` UPDATE, the second 32-element group starts at
+    ``min(post_update_stride, 32)`` elements from the destination address,
+    using the effective stride. The second group can overwrite elements from
+    the first group when their enabled lanes overlap.
 
     Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
     """
 
     store_dist: str = StoreDist.DIST_NORM
     post_mode: str = PostMode.POST_MODE_NORMAL
-    post_update_stride: Any = 0
+    post_update_stride: Any = None
 
 
 @dataclass
@@ -374,19 +379,20 @@ class LoadParams:
 class NormalLoadParams(LoadParams):
     """Default aligned vector load (``post_update_stride`` in elements).
 
-    With ``post_mode=update``, ``post_update_stride=0`` (default) means advance
-    by ``tile_extent`` (``origin_shape``); an explicit value keeps fill /
-    stride-advance decoupling.
+    With ``post_mode=update``, the default ``post_update_stride=None`` advances
+    by ``tile_extent`` (``origin_shape``). An explicit stride controls the
+    address advance. An explicit ``0`` keeps the current address.
 
     ``length=tla.arch.VLx2`` returns a ``VectorSSA[dtype, 2]`` from a static, contiguous
-    64-element Int64 or UInt64 UB tile. It requires ``DIST_NORM`` and normal
-    post mode. The default, ``None``, selects the single-VL ``VectorSSA``.
+    64-element Int64 or UInt64 UB tile with ``DIST_NORM``. UPDATE mode
+    returns the register pair and the next tile. The default length,
+    ``None``, selects the single-VL ``VectorSSA``.
     Use ``length=None`` with CANN toolkit 9.2.0.
     """
 
     load_dist: str = LoadDist.DIST_NORM
     post_mode: str = PostMode.POST_MODE_NORMAL
-    post_update_stride: Any = 0
+    post_update_stride: Any = None
     length: Any = None
 
 
@@ -394,19 +400,20 @@ class NormalLoadParams(LoadParams):
 class UnalignLoadParams(LoadParams):
     """Unaligned UB vector load (lowers with ``unaligned_ub_access``).
 
-    With ``post_mode=update``, ``post_update_stride=0`` (default) advances by
-    ``tile_extent`` (``origin_shape``). The effective stride (default or
-    explicit) is used as HIVM ``$cceVL`` / pointer advance and must be in
-    ``(0, VL]`` (element count for the dtype); overlapping / dirty lanes are
-    the caller's responsibility.
+    With ``post_mode=update``, the default ``post_update_stride=None`` advances
+    by ``tile_extent`` (``origin_shape``). The effective stride is used as
+    HIVM ``$cceVL`` and as the pointer advance. It must be in ``[0, VL]``
+    elements for the dtype. An explicit ``0`` keeps the current address and
+    yields zero valid lanes.
     Returns ``(vector, next_tile)`` (next tile from the HW post-update pointer).
     `DIST_DINTLV_B8/B16/B32` in UPDATE mode return a vector pair and extend
-    the effective stride range to ``(0, 2 * VL]``.
+    the effective stride range to ``[0, 2 * VL]``.
     """
 
     post_mode: str = PostMode.POST_MODE_NORMAL
-    post_update_stride: Any = 0
+    post_update_stride: Any = None
     load_dist: str = LoadDist.DIST_NORM
+    length: Any = None
 
 
 @dataclass

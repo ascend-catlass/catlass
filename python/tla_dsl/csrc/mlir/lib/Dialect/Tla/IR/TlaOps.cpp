@@ -1771,6 +1771,20 @@ mlir::LogicalResult StoreOp::verify()
     if (destType.getPtr().getAddrspace() != AddressSpace::ub)
         return emitOpError("dest !tla.tensor must be in ub address space");
 
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getSource().getType())) {
+        if (!getUnalignedUbAccess() || getMask() || getSource2() || getBlockStride() ||
+            (getStoreDist() && getStoreDist()->getStoreDist() != ::StoreDist::norm))
+            return emitOpError("double-VL unaligned store requires DIST_NORM and one vector source");
+        if (destType.getPtr().getPointee() != wide.getElementType())
+            return emitOpError("requires matching UB destination and register element types");
+        llvm::SmallVector<int64_t> stride;
+        if (failed(getIndexTreeLeavesForVerify(getOperation(), destType.getLayout().getStride(), stride, "stride")))
+            return mlir::failure();
+        if (stride.size() != 1 || stride.front() != 1)
+            return emitOpError("requires a rank-1 UB tile with unit stride");
+        return mlir::success();
+    }
+
     if (mlir::isa<MaskSSAType>(getSource().getType())) {
         if (getMask())
             return emitOpError("predicate mask is not supported when storing !tla.mask");
@@ -2620,6 +2634,13 @@ mlir::LogicalResult LoadOp::verify()
     if (sourceType.getPtr().getAddrspace() != AddressSpace::ub)
         return emitOpError("source !tla.tensor must be in ub address space");
 
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
+        if (!getUnalignedUbAccess() || getMask() || getBlockStride() || getRepeatStride() || getResult2() ||
+            (getLoadDist() && getLoadDist()->getLoadDist() != ::LoadDist::norm))
+            return emitOpError("double-VL unaligned load requires DIST_NORM and one vector result");
+        return verifyVectorX2Tile(getOperation(), getSource(), wide);
+    }
+
     if (getMask() && !getBlockStride())
         return emitOpError("load predicate requires block_stride");
     if (auto maskResult = mlir::dyn_cast<MaskSSAType>(getResult().getType())) {
@@ -2965,6 +2986,16 @@ static mlir::LogicalResult verifyDualUpdate(
     return mlir::success();
 }
 
+static mlir::LogicalResult verifyVectorX2Update(
+    mlir::Operation* op, mlir::Value window, VectorSSAx2Type type, mlir::Value stride, mlir::Value nextPtr)
+{
+    if (failed(verifyVectorX2Tile(op, window, type)) || failed(verifyUpdateStride(op, stride, /*allowZero=*/true)))
+        return mlir::failure();
+    if (auto advance = getStaticInteger(stride); advance && *advance % (kDataBlockBytes / 8) != 0)
+        return op->emitOpError("dual UPDATE post_update_stride in bytes must be 32-byte aligned");
+    return verifyUpdatePtr(op, nextPtr, type.getElementType());
+}
+
 mlir::LogicalResult LoadUpdateOp::verify()
 {
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))
@@ -2976,6 +3007,11 @@ mlir::LogicalResult LoadUpdateOp::verify()
         return emitOpError("source !tla.tensor must be in ub address space");
     mlir::Type srcElem = sourceType.getPtr().getPointee();
     auto dist = getLoadDist() ? getLoadDist()->getLoadDist() : ::LoadDist::norm;
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
+        if (getResult2() || getBlockStride() || getMask() || dist != ::LoadDist::norm)
+            return emitOpError("double-VL aligned UPDATE load requires DIST_NORM and one register-pair result");
+        return verifyVectorX2Update(getOperation(), getSource(), wide, getPostUpdateStride(), getNextPtr());
+    }
     if (mlir::isa<MaskSSAType>(getResult().getType())) {
         int64_t bytes = elementStorageBytes(srcElem);
         if (getResult2() || getBlockStride() || getMask() || (bytes != 1 && bytes != 2 && bytes != 4 && bytes != 8) ||
@@ -3014,7 +3050,7 @@ mlir::LogicalResult LoadUpdateOp::verify()
     if (getBlockStride()) {
         if (failed(verifyDataBlockUpdateStride(getOperation(), getPostUpdateStride())))
             return mlir::failure();
-    } else if (failed(verifyUpdateStride(getOperation(), getPostUpdateStride()))) {
+    } else if (failed(verifyUpdateStride(getOperation(), getPostUpdateStride(), /*allowZero=*/true))) {
         return mlir::failure();
     }
     return verifyUpdatePtr(getOperation(), getNextPtr(), srcElem);
@@ -3031,6 +3067,13 @@ mlir::LogicalResult StoreUpdateOp::verify()
         return emitOpError("dest !tla.tensor must be in ub address space");
     mlir::Type destElem = destType.getPtr().getPointee();
     auto dist = getStoreDist() ? getStoreDist()->getStoreDist() : ::StoreDist::norm;
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getSource().getType())) {
+        if (getSource2() || getBlockStride() || !getMask() || dist != ::StoreDist::norm)
+            return emitOpError("double-VL aligned UPDATE store requires DIST_NORM, one register pair and a mask");
+        if (failed(verifyVectorX2Mask(getOperation(), getMask())))
+            return mlir::failure();
+        return verifyVectorX2Update(getOperation(), getDest(), wide, getPostUpdateStride(), getNextPtr());
+    }
     if (mlir::isa<MaskSSAType>(getSource().getType())) {
         int64_t bytes = elementStorageBytes(destElem);
         if (getSource2() || getBlockStride() || getMask() || (bytes != 1 && bytes != 2 && bytes != 4 && bytes != 8) ||
@@ -3067,7 +3110,7 @@ mlir::LogicalResult StoreUpdateOp::verify()
     if (getBlockStride()) {
         if (failed(verifyDataBlockUpdateStride(getOperation(), getPostUpdateStride())))
             return mlir::failure();
-    } else if (failed(verifyUpdateStride(getOperation(), getPostUpdateStride()))) {
+    } else if (failed(verifyUpdateStride(getOperation(), getPostUpdateStride(), /*allowZero=*/true))) {
         return mlir::failure();
     }
     if (failed(verifyUpdatePtr(getOperation(), getNextPtr(), destElem)))
@@ -3101,6 +3144,15 @@ mlir::LogicalResult LoadUnalignUpdateOp::verify()
 {
     if (failed(verifyUnalignUbTensor(getOperation(), getSource(), "source")))
         return mlir::failure();
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
+        if (getResult2())
+            return emitOpError("double-VL unaligned load has one vector result");
+        if (failed(verifyVectorX2Tile(getOperation(), getSource(), wide)) ||
+            failed(verifyUnalignUpdateStride(
+                getOperation(), getPostUpdateStride(), wide.getElementType(), /*dual=*/true, /*allowZero=*/true)))
+            return mlir::failure();
+        return verifyUpdatePtr(getOperation(), getNextPtr(), wide.getElementType());
+    }
     auto resultVec = mlir::dyn_cast<VectorSSAType>(getResult().getType());
     if (!resultVec)
         return emitOpError("result must be !tla.vector");
@@ -3111,7 +3163,8 @@ mlir::LogicalResult LoadUnalignUpdateOp::verify()
     // Bool UnAlign Load UPDATE: AscendC casts to int8_t (SupportBytes b8).
     if (getResult2() && failed(verifyUnalignDualVectors(getOperation(), resultVec, getResult2())))
         return mlir::failure();
-    if (failed(verifyUnalignUpdateStride(getOperation(), getPostUpdateStride(), elemType, bool(getResult2()))))
+    if (failed(verifyUnalignUpdateStride(
+            getOperation(), getPostUpdateStride(), elemType, bool(getResult2()), /*allowZero=*/true)))
         return mlir::failure();
     return verifyUpdatePtr(getOperation(), getNextPtr(), elemType);
 }
@@ -3194,6 +3247,22 @@ mlir::LogicalResult StoreUnalignUpdateOp::verify()
         return mlir::failure();
     auto destType = mlir::cast<TlaTensorType>(getDest().getType());
     mlir::Type elemType = destType.getPtr().getPointee();
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getSource().getType())) {
+        if (getSource2() || getCompressed())
+            return emitOpError("double-VL unaligned UPDATE requires one vector source");
+        if (destType.getPtr().getPointee() != wide.getElementType())
+            return emitOpError("requires matching UB destination and register element types");
+        llvm::SmallVector<int64_t> stride;
+        if (failed(getIndexTreeLeavesForVerify(getOperation(), destType.getLayout().getStride(), stride, "stride")))
+            return mlir::failure();
+        if (stride.size() != 1 || stride.front() != 1)
+            return emitOpError("requires a rank-1 UB tile with unit stride");
+        if (failed(verifyUnalignUpdateStride(
+                getOperation(), getPostUpdateStride(), elemType, /*dual=*/true, /*allowZero=*/true)))
+            return mlir::failure();
+        return verifyUpdatePtr(getOperation(), getNextPtr(), elemType);
+    }
+
     if (auto sourceMask = mlir::dyn_cast<MaskSSAType>(getSource().getType())) {
         if (getSource2())
             return emitOpError("unaligned mask store requires a single mask source");

@@ -423,7 +423,6 @@ with tla.cube():
 
 将本 UB tensor tile 载入 vector 或 mask SSA（`tile.load`）。
 `NormalLoadParams(length=tla.arch.VLx2)` 从连续的 64 元素 `Int64` 或 `UInt64` UB tile 得到 `VectorSSA[dtype, 2]`。
-在 CANN toolkit 9.2.0 环境中使用 `NormalLoadParams(length=None)`。
 
 函数原型：
 
@@ -434,13 +433,13 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 参数说明：
 
 - `params`（`LoadParams | None`）：载入模式。可选，默认 `None`。
-    - `NormalLoadParams(length=tla.arch.VLx2)` 返回 `VectorSSA[dtype, 2]`。
+    - `NormalLoadParams(length=tla.arch.VLx2)` 或 `UnalignLoadParams(length=tla.arch.VLx2)` 返回 `VectorSSA[dtype, 2]`。
     - `None` / `NormalLoadParams` / `UnalignLoadParams` /
       `BlockLoadParams` → `VectorSSA`（`DIST_DINTLV_B8` / `DIST_DINTLV_B16` / `DIST_DINTLV_B32` 时为两个向量的二元组）。
     - `MaskLoadParams` → `MaskSSA`。
     - `NormalLoadParams`：
         - `length`（`_Sentinel | None`）：`tla.arch.VLx2` 选择 `VectorSSA[dtype, 2]`，要求
-          `DIST_NORM` 和 `POST_MODE_NORMAL`。默认 `None` 选择单 VL。
+          `DIST_NORM` 搭配 `POST_MODE_NORMAL` 或 `POST_MODE_UPDATE`。默认 `None` 选择单 VL。
         - `load_dist`（`str`）：`tla.params.LoadDist` token。默认 `DIST_NORM`。
 
           | 取值 | 含义 |
@@ -462,16 +461,19 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
           | `DIST_BLK` | 一个 32 字节 DataBlock 广播到全部 8 个 |
 
         - `post_mode`（`str`）：`POST_MODE_NORMAL`（默认）或 `POST_MODE_UPDATE`。
-        - `post_update_stride`（`Any`）：`post_mode=POST_MODE_UPDATE` 时的元素步长；
-          `0` 表示按 `tile_extent`（`origin_shape`）推进。默认 `0`。
+        - `post_update_stride`（`Any`）是 `post_mode=POST_MODE_UPDATE` 时的元素步长。
+          默认 `None` 表示按 `tile_extent`（`origin_shape`）推进。显式传入 `0` 时保持当前地址。
     - `UnalignLoadParams`：
-        - `load_dist`（`str`）默认为 `DIST_NORM`，选择单寄存器搬入。
+        - `length`（`_Sentinel | None`）：`DIST_NORM` 下，`tla.arch.VLx2` 选择一对寄存器，
+          默认 `None` 选择单 VL。
+        - `load_dist`（`str`）默认为 `DIST_NORM`。
           `DIST_DINTLV_B8`、`DIST_DINTLV_B16` 和 `DIST_DINTLV_B32` 选择双路搬入，
           要求使用 `POST_MODE_UPDATE`。
         - `post_mode`（`str`）：`POST_MODE_NORMAL`（默认）或 `POST_MODE_UPDATE`。
-        - `post_update_stride`（`Any`）默认为 `0`。使用 `POST_MODE_UPDATE` 时，
-          `0` 表示按 `origin_shape` 推进。有效步长以元素为单位，单路范围为
-          `(0, VL]`，双路范围为 `(0, 2 * VL]`。`VL` 是一个 256 字节寄存器可容纳的元素数。
+        - `post_update_stride`（`Any`）默认为 `None`。使用 `POST_MODE_UPDATE` 时，
+          `None` 表示按 `origin_shape` 推进。显式传入 `0` 时保持当前地址，结果包含零个有效 lane。
+          有效步长以元素为单位，单路范围为 `[0, VL]`，双路范围为 `[0, 2 * VL]`。
+          `VL` 是一个 256 字节寄存器可容纳的元素数。
     - `BlockLoadParams`：
         - `block_stride`（`int`）：块头间隔，单位为 32B DataBlock；`0` 时将首块
           复制到全部 8 槽。默认 `0`。
@@ -497,6 +499,8 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 
 约束说明：
 
+- 对齐的 `NormalLoadParams` 可使用 `length=tla.arch.VLx2`，以 `DIST_NORM` 从连续的 64 元素 `Int64` 或 `UInt64` UB tile 载入。在 UPDATE 模式下，返回寄存器对和下一块 tile。
+- 对连续 64 元素的 `Int64` 或 `UInt64` UB tile 使用 `UnalignLoadParams(length=tla.arch.VLx2)`，搬运模式为 `DIST_NORM`。`POST_MODE_NORMAL` 返回一个双 VL 向量。`POST_MODE_UPDATE` 的步长范围为 0 到 64 个元素，调用还返回下一块 tile。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func(mode="simd")` 内调用；源 tile 须位于 UB。
 - 实际读取范围须位于可用 UB 地址空间内。
@@ -545,10 +549,10 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
   和 b64 类型。MaskReg UPDATE 返回 `(mask, next_tile)`。
   在 `tla.vec.func` 内须用 `tla.range` 赋回 `next_tile`（`while` 尚不支持嵌在
   `vec.func` 内）。窗口须已是原点窗（`coord=0`）；用 `tile_view`（或等价方式）
-  切出所需 tile，UPDATE 不会自动折非零坐标。`NormalLoadParams`：
-  `post_update_stride=0`（默认）按 `tile_extent`（`origin_shape`）推进；显式值
-  保留填充与 stride 解耦。`UnalignLoadParams` 使用 `DIST_NORM` 时，步长为
-  `0` 表示按 `tile_extent` 推进。有效步长须在 `(0, VL]`。
+  切出所需 tile，UPDATE 不会自动折非零坐标。
+  `NormalLoadParams` 和使用 `DIST_NORM` 的 `UnalignLoadParams` 在省略步长时均按
+  `tile_extent`（`origin_shape`）推进。对齐加载的显式步长控制地址推进，加载宽度由搬运模式决定。
+  非对齐加载的有效步长在 `[0, VL]` 内，同时决定有效 lane 数。
   对满足优化条件的 `tla.range` 循环，`tla-unalign-ureg` 将 Pre/Post 提到循环外。
   循环内包含动态 `if` 时，每轮仍执行两条指令。
 - 对齐 `DIST_DINTLV_B8`、`DIST_DINTLV_B16`、`DIST_DINTLV_B32` UPDATE
@@ -560,7 +564,7 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 - 非对齐 UB 地址使用相同的 DINTLV 分布，参数为
   `UnalignLoadParams` 和 `POST_MODE_UPDATE`，返回 `((even, odd), next_tile)`。
   编译器生成两条共用一个 `ureg` 的非对齐搬入指令。
-  步长默认取 `origin_shape`，有效范围为 `(0, 2 * VL]` 个元素。短步长搬运只保证
+  步长默认取 `origin_shape`，有效范围为 `[0, 2 * VL]` 个元素。短步长搬运只保证
   源有效前缀对应的奇偶 lane。源 UB 须保留两个满宽寄存器所需的空间。
   编译器能证明满步长循环安全时会携带对齐状态，其余情况在访问处初始化状态。
 
@@ -592,7 +596,6 @@ with tla.vec.func(mode="simd"):
 功能说明：
 
 将 vector 或 mask SSA 写回本 UB tensor tile（`tile.store`）。
-在 CANN toolkit 9.2.0 环境中不建议使用双 VL SIMD。
 
 函数原型：
 
@@ -603,7 +606,7 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
 参数说明：
 
 - `value`（`VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA]`）：必填。
-  写入 `VectorSSA[dtype, 2]` 时，须使用同类型的一维连续 64 元素 UB tile、普通对齐模式和显式 64-lane `MaskSSA`。
+  写入 `VectorSSA[dtype, 2]` 时，须使用同类型的连续 UB tile。对齐形式使用显式 64-lane `MaskSSA`。
   `DIST_INTLV_B8`、`DIST_INTLV_B16` 和 `DIST_INTLV_B32` 要求传入两个类型相同的满 VL 向量 `(even, odd)`。
 - `params`（`StoreParams | None`）：写回模式。可选，默认 `None`。
     - `None` / `NormalStoreParams` / `UnalignStoreParams` /
@@ -631,8 +634,8 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
           | `DIST_FIRST_ELEMENT_B32` | 仅写 lane 0（4 字节） |
 
         - `post_mode`（`str`）：`POST_MODE_NORMAL`（默认）或 `POST_MODE_UPDATE`。
-        - `post_update_stride`（`Any`）：`post_mode=POST_MODE_UPDATE` 时的元素步长；
-          `0` 表示按 `tile_extent`（`origin_shape`）推进。默认 `0`。
+        - `post_update_stride`（`Any`）是 `post_mode=POST_MODE_UPDATE` 时的元素步长。
+          默认 `None` 表示按 `tile_extent`（`origin_shape`）推进。显式传入 `0` 时保持当前地址。
     - `UnalignStoreParams`：
         - `store_dist`（`str`）默认为 `DIST_NORM`，选择单寄存器搬出。
           `DIST_INTLV_B8`、`DIST_INTLV_B16` 和 `DIST_INTLV_B32` 选择双路搬出，
@@ -665,6 +668,8 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
 
 约束说明：
 
+- 双 VL `Int64` 或 `UInt64` 源可用 `UnalignStoreParams` 的 `DIST_NORM` 模式写入同类型的连续 UB tile。`POST_MODE_NORMAL` 按目标 tile 的有效长度写回前缀，长度范围为 `[1, 64]` 个元素。`POST_MODE_UPDATE` 的步长范围为 `[0, 64]` 个元素，调用返回下一个 tile。显式传入 `0` 时写回零个元素，地址保持不变。
+- 对齐双 VL 写回需要 64-lane 掩码和连续的 64 元素目标 tile，目标与源的 64 位整数类型须一致。`DIST_NORM` 搭配 `POST_MODE_UPDATE` 时，前 32 个 lane 从目标地址开始写入，后 32 个 lane 从元素偏移 `min(stride, 32)` 开始写入。两组启用的 lane 写入同一位置时，第二组可以覆盖第一组的结果。返回的 tile 按完整的有效步长推进。`DIST_PACK_B64` 搭配 `POST_MODE_NORMAL` 时，将第 0–31 和 32–63 个 lane 中有效元素的低 32 位分两组写入，起始字节偏移分别为 0 和 256。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func(mode="simd")` 内调用；目标 tile 须位于 UB。
 
@@ -715,8 +720,8 @@ with tla.vector():
 - 单向量对齐 `POST_MODE_UPDATE` 支持 NORM、PACK 和 FIRST_ELEMENT 分布，类型约束见上文。
   返回下一个窗口。在
   `tla.vec.func` 内须用 `tla.range` 赋回。与 UPDATE `load` 相同：调用前须为
-  原点窗（`coord=0`）。`NormalStoreParams`：默认 `post_update_stride=0` 按
-  `tile_extent`（`origin_shape`）推进；显式 stride 与填充解耦。
+  原点窗（`coord=0`）。`NormalStoreParams` 在省略步长时按 `tile_extent`（`origin_shape`）推进。
+  使用 `DIST_NORM` 时，显式步长控制地址推进，掩码控制写回范围。
   `UnalignStoreParams` 使用 `DIST_NORM` 时，省略步长则使用 `tile_extent`。
   有效步长须在 `[0, VL]`。编译器可将 Pre/Post 提到循环外。
 - 对齐 `DIST_INTLV_B8`、`DIST_INTLV_B16`、`DIST_INTLV_B32` UPDATE

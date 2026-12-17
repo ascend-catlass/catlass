@@ -224,7 +224,7 @@ def load_post_mode_update_dynamic_stride_kernel(
 def test_load_update_default_stride_uses_origin_shape(
     compiler_tlair: Any,
 ) -> None:
-    """Align UPDATE with default post_update_stride=0 advances by origin_shape."""
+    """Align UPDATE with an omitted stride advances by origin_shape."""
     mlir = compiler_tlair(
         load_post_mode_update_kernel,
         type_args=(_ub_tensor(), _ub_tensor()),

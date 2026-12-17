@@ -15,8 +15,9 @@
   (f8e4m3fn/f8e5m2/f8e8m0/fp4x2); host buffers are uint8 + ``element_type``.
 
 b64 (i64/u64) and ``hif8`` stay frontend UT: no GM↔UB route for those types.
-Default ``post_update_stride=0`` advances by the tile extent (= VL);
-tail uses ``update_mask``. Also ``--dynamic-extent`` / ``--stride-geoms`` (f32).
+Omitting ``post_update_stride`` advances by the tile extent (= VL).
+Passing ``0`` explicitly keeps the current address.
+Tail writes use ``update_mask``. Also ``--dynamic-extent`` / ``--stride-geoms`` (f32).
 """
 
 from __future__ import annotations

@@ -223,32 +223,19 @@ def _unalign_update_stride_value(params: Any, window: _Tensor, *, element_type: 
 
     vl = _vector_lane_count(dtype_size_bytes(str(element_type).strip().lower()))
     stride = params.post_update_stride
-    is_store = isinstance(params, UnalignStoreParams)
-    static_stride = _const_int_value(stride)
+    if stride is None:
+        stride = as_numeric(_tile_origin_extent(window))
 
-    use_extent = stride is None if is_store else static_stride == 0
-    if use_extent:
-        extent = _tile_origin_extent(window)
-        effective = _const_int_value(extent)
-        result = _as_value(as_numeric(extent))
-    elif static_stride is not None:
-        effective = static_stride
-        result = _as_value(stride)
-    else:
-        # Dynamic explicit stride: no static bound check.
-        return _as_value(stride)
-
+    effective = _const_int_value(stride)
     limit = 2 * vl if dual else vl
-    minimum = 0 if is_store else 1
-    if effective is not None and not minimum <= effective <= limit:
-        lower = "[0" if is_store else "(0"
+    if effective is not None and not 0 <= effective <= limit:
         bound = "2 * VL" if dual else "VL"
         raise TlaLoweringError(
             "UnAlign post_mode=update post_update_stride must be in "
-            f"{lower}, {bound}] for the dtype (VL={vl} elements), got "
-            f"{effective!r} (post_update_stride={stride!r})"
+            f"[0, {bound}] for the dtype (VL={vl} elements), got "
+            f"{effective!r} (post_update_stride={params.post_update_stride!r})"
         )
-    return result
+    return _as_value(stride)
 
 
 def _require_update_origin_window(
@@ -484,13 +471,11 @@ def _aligned_update_stride_value(params: Any, window: _Tensor, *, dual_element_t
     from ..types import dtype_size_bytes
 
     stride = params.post_update_stride
-    static_stride = _const_int_value(stride)
-    if static_stride == 0:
+    if stride is None:
         stride = as_numeric(_tile_origin_extent(window))
-        if dual_element_type is not None:
-            static_stride = _const_int_value(stride)
-    if dual_element_type is not None and static_stride is not None:
-        if static_stride * dtype_size_bytes(dual_element_type) % 32:
+    if dual_element_type is not None:
+        static_stride = _const_int_value(stride)
+        if static_stride is not None and static_stride * dtype_size_bytes(dual_element_type) % 32:
             raise TlaLoweringError("dual UPDATE post_update_stride in bytes must be 32-byte aligned")
     return _as_value(stride)
 
@@ -500,7 +485,7 @@ def _require_zero_post_update_stride(params: Any) -> None:
     from ..execution_lowering import TlaLoweringError
 
     stride = params.post_update_stride
-    if isinstance(params, UnalignStoreParams) and stride is None:
+    if stride is None:
         return
     if isinstance(stride, bool) or _const_int_value(stride) != 0:
         raise TlaLoweringError(
@@ -524,6 +509,8 @@ def _validate_post_update_params(params: Any) -> bool:
     # Params without PostMode fields are never UPDATE.
     if not hasattr(params, "post_mode"):
         return False
+    if params.post_mode not in (PostMode.POST_MODE_NORMAL, PostMode.POST_MODE_UPDATE, PostMode.POST_MODE_UPDATE_NBYTES):
+        raise TlaLoweringError(f"unsupported post_mode={params.post_mode!r}")
     if params.post_mode != PostMode.POST_MODE_UPDATE and (
         (isinstance(params, UnalignLoadParams) and params.load_dist != LoadDist.DIST_NORM)
         or (isinstance(params, UnalignStoreParams) and params.store_dist != StoreDist.DIST_NORM)
@@ -826,18 +813,18 @@ class _Tensor(TensorABC):
             Load this UB tensor tile into vector or mask SSA (`tile.load`).
             `NormalLoadParams(length=tla.arch.VLx2)` loads a contiguous
             64-element `Int64` or `UInt64` tile as `VectorSSA[dtype, 2]`.
-            Use `NormalLoadParams(length=None)` with CANN toolkit 9.2.0.
 
             Parameters:
             - `params` (`LoadParams | None`): Load mode. Optional, default `None`.
-                - `NormalLoadParams(length=tla.arch.VLx2)` → `VectorSSA[dtype, 2]`.
+                - `NormalLoadParams(length=tla.arch.VLx2)` or
+                  `UnalignLoadParams(length=tla.arch.VLx2)` → `VectorSSA[dtype, 2]`.
                 - `None` / `NormalLoadParams` / `UnalignLoadParams` /
                   `BlockLoadParams` → `VectorSSA` (or a pair for
                   `DIST_DINTLV_B8` / `DIST_DINTLV_B16` / `DIST_DINTLV_B32`).
                 - `MaskLoadParams` → `MaskSSA`.
                 - `NormalLoadParams`:
                     - `length` (`_Sentinel | None`): `tla.arch.VLx2` selects
-                      `VectorSSA[dtype, 2]` with `DIST_NORM` and `POST_MODE_NORMAL`.
+                      `VectorSSA[dtype, 2]` with `DIST_NORM` in `POST_MODE_NORMAL` or `POST_MODE_UPDATE`.
                       Default `None` selects one VL.
                     - `load_dist` (`str`): `tla.params.LoadDist` token. Default
                       `DIST_NORM`.
@@ -863,18 +850,22 @@ class _Tensor(TensorABC):
                     - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
                       `POST_MODE_UPDATE`.
                     - `post_update_stride` (`Any`): Element stride when
-                      `post_mode=POST_MODE_UPDATE`; `0` advances by `tile_extent`
-                      (`origin_shape`). Default `0`.
+                      `post_mode=POST_MODE_UPDATE`. The default `None` advances
+                      by `tile_extent` (`origin_shape`). An explicit `0` keeps
+                      the current address.
                 - `UnalignLoadParams`:
-                    - `load_dist` (`str`) defaults to `DIST_NORM` for a single-register
-                      load. `DIST_DINTLV_B8`, `DIST_DINTLV_B16` and
+                    - `length` (`_Sentinel | None`): `tla.arch.VLx2` selects a register pair
+                      with `DIST_NORM`. The default `None` selects one VL with `DIST_NORM`.
+                    - `load_dist` (`str`) defaults to `DIST_NORM`. `DIST_DINTLV_B8`, `DIST_DINTLV_B16` and
                       `DIST_DINTLV_B32` select a dual load and require `POST_MODE_UPDATE`.
                     - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
                       `POST_MODE_UPDATE`.
-                    - `post_update_stride` (`Any`) defaults to `0`. With
-                      `POST_MODE_UPDATE`, `0` advances by `origin_shape`.
-                      The effective stride must be in `(0, VL]` elements for a
-                      single-register load or `(0, 2 * VL]` elements for a dual load.
+                    - `post_update_stride` (`Any`) defaults to `None`. With
+                      `POST_MODE_UPDATE`, `None` advances by `origin_shape`.
+                      An explicit `0` keeps the current address and yields zero
+                      valid lanes. The effective stride must be in `[0, VL]`
+                      elements for a single-register load or `[0, 2 * VL]`
+                      elements for a dual load.
                       `VL` is the element count of one 256-byte register.
                 - `BlockLoadParams`:
                     - `block_stride` (`int`): Heads apart in 32B DataBlocks; `0`
@@ -906,6 +897,8 @@ class _Tensor(TensorABC):
               enables all blocks.
 
             Constraints:
+            - An aligned `NormalLoadParams` with `length=tla.arch.VLx2` supports `DIST_NORM` on a contiguous 64-element Int64 or UInt64 UB tile. In UPDATE mode, the call returns the register pair and the next tile.
+            - Use `UnalignLoadParams(length=tla.arch.VLx2)` on a contiguous 64-element `Int64` or `UInt64` UB tile with `DIST_NORM`. With `POST_MODE_NORMAL`, the call returns one double-VL vector. With `POST_MODE_UPDATE`, the stride is an element count in `[0, 64]` and the call also returns the next tile.
             - Must be called inside a `@tla.kernel`-decorated kernel function.
             - Must be called inside `tla.vec.func(mode="simd")`; source tile must be UB.
             - The actual read range must stay within the usable UB address space.
@@ -988,11 +981,12 @@ class _Tensor(TensorABC):
               nested in `vec.func`). The window must already be an origin
               tile (`coord=0`); cut it with `tile_view` (or equivalent).
               UPDATE never automatically folds non-zero coordinates.
-              `NormalLoadParams`: `post_update_stride=0` (default) advances
-              by `tile_extent` (`origin_shape`); an explicit stride keeps
-              fill / stride-advance decoupling. `UnalignLoadParams` with
-              `DIST_NORM` uses `tile_extent` when the stride is `0`.
-              The effective stride must be in `(0, VL]`. On a clean `tla.range`,
+              `NormalLoadParams` and `UnalignLoadParams` with `DIST_NORM`
+              use `tile_extent` (`origin_shape`) when the stride is omitted.
+              For an aligned load, an explicit stride controls the advance and
+              the load width follows the selected distribution. For an unaligned
+              load, the effective stride is in `[0, VL]` and also determines
+              the number of valid lanes. On a clean `tla.range`,
               `tla-unalign-ureg` hoists Pre/Post out of the loop.
               A dynamic `if` inside the loop keeps both
               instructions in each iteration.
@@ -1008,7 +1002,7 @@ class _Tensor(TensorABC):
               `POST_MODE_UPDATE` for unaligned UB addresses. The return value
               is `((even, odd), next_tile)`. The compiler emits two unaligned
               loads that share one `ureg`. The stride defaults to
-              `origin_shape` and must be in `(0, 2 * VL]` elements. Only
+              `origin_shape` and must be in `[0, 2 * VL]` elements. Only
               lanes corresponding to the first `post_update_stride` effective
               source elements are guaranteed for a partial transfer.
               Allocate backing UB space for two full registers. The compiler
@@ -1158,14 +1152,37 @@ class _Tensor(TensorABC):
 
         if isinstance(params, NormalLoadParams) and _is_double_vl(params.length, op_name="load"):
             _runtime._require_kernel_simd_region("load")
-            if params.load_dist != LoadDist.DIST_NORM or params.post_mode != PostMode.POST_MODE_NORMAL:
-                _op_error(
-                    "load",
-                    "VectorSSA[dtype, 2] requires a normal aligned load with DIST_NORM",
-                )
-            _require_zero_post_update_stride(params)
+            if params.load_dist != LoadDist.DIST_NORM:
+                _op_error("load", "VectorSSA[dtype, 2] requires a normal aligned load with DIST_NORM")
             result_type = _vector_x2_tile_type("load", source_desc)
+            if _validate_post_update_params(params):
+                window = _require_update_origin_window(self, loc=loc)
+                stride = _aligned_update_stride_value(params, window, dual_element_type=source_desc.element_type)
+                source = _as_value(window)
+                ptr_type = _tla_type_bridge.tensor_ptr_type_get(source.type)
+                result, next_ptr = _tla_ops_gen.load_update(result_type, None, ptr_type, source, stride, loc=loc)
+                return VectorSSA(result), _make_update_tile_from_ptr(next_ptr, window, loc=loc)
             return VectorSSA(_tla_ops_gen.load_x2(result_type, source, loc=loc))
+
+        if isinstance(params, UnalignLoadParams) and _is_double_vl(params.length, op_name="load"):
+            _runtime._require_kernel_simd_region("load")
+            if params.load_dist != LoadDist.DIST_NORM:
+                _op_error("load", "double-VL unaligned loading requires DIST_NORM")
+            expected = _vector_x2_tile_type("load", source_desc)
+            if params.post_mode == PostMode.POST_MODE_NORMAL:
+                _require_zero_post_update_stride(params)
+                return VectorSSA(_tla_ops_gen.load(expected, None, source, unaligned_ub_access=True, loc=loc))
+            if params.post_mode != PostMode.POST_MODE_UPDATE:
+                _op_error("load", "unsupported post mode for this double-VL unaligned load")
+            window = _require_update_origin_window(self, loc=loc)
+            count = _unalign_update_stride_value(params, window, element_type=source_desc.element_type, dual=True)
+            source = _as_value(window)
+            ptr_type = _tla_type_bridge.tensor_ptr_type_get(source.type)
+            ureg_type = mlir_ir.Type.parse("!tla.ureg", context=source.type.context)
+            result, next_ptr, _ = _tla_ops_gen.load_unalign_update(
+                expected, None, ptr_type, ureg_type, source, count, loc=loc
+            )
+            return VectorSSA(result), _make_update_tile_from_ptr(next_ptr, window, loc=loc)
 
         dual_width = (
             _DINTLV_BYTES.get(params.load_dist) if isinstance(params, (NormalLoadParams, UnalignLoadParams)) else None
@@ -1327,13 +1344,12 @@ class _Tensor(TensorABC):
         """Directory: Data Movement
         Description:
             Store vector or mask SSA into this UB tensor tile (`tile.store`).
-            Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
 
             Parameters:
             - `value` (`VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA]`):
-              Register value to store. A `VectorSSA[dtype, 2]` requires a matching
-              contiguous 64-element UB tile, normal aligned store parameters,
-              and an explicit 64-lane `MaskSSA`. For `DIST_INTLV_B8` /
+              Register value to store. A `VectorSSA[dtype, 2]` requires a contiguous
+              UB tile of the same element type. The aligned form uses an explicit
+              64-lane `MaskSSA`. For `DIST_INTLV_B8` /
               `DIST_INTLV_B16` / `DIST_INTLV_B32`, pass a two-vector tuple
               `(even, odd)` (same types / full VL). Required.
             - `params` (`StoreParams | None`): Store mode. Optional, default
@@ -1366,8 +1382,9 @@ class _Tensor(TensorABC):
                     - `post_mode` (`str`): `POST_MODE_NORMAL` (default) or
                       `POST_MODE_UPDATE`.
                     - `post_update_stride` (`Any`): Element stride when
-                      `post_mode=POST_MODE_UPDATE`; `0` advances by `tile_extent`
-                      (`origin_shape`). Default `0`.
+                      `post_mode=POST_MODE_UPDATE`. The default `None` advances
+                      by `tile_extent` (`origin_shape`). An explicit `0` keeps
+                      the current address.
                 - `UnalignStoreParams`:
                     - `store_dist` (`str`) defaults to `DIST_NORM` for a single-register
                       store. `DIST_INTLV_B8`, `DIST_INTLV_B16` and
@@ -1423,6 +1440,8 @@ class _Tensor(TensorABC):
               length. Masked-out destination elements remain unchanged.
 
             Constraints:
+            - A double-VL `Int64` or `UInt64` source supports `UnalignStoreParams` with `DIST_NORM` and a contiguous UB destination of matching element type. In `POST_MODE_NORMAL`, write the prefix given by the destination's valid length in `[1, 64]`. In `POST_MODE_UPDATE`, the stride is an element count in `[0, 64]` and the call returns the next tile. An explicit `0` writes zero elements and keeps the current address.
+            - An aligned double-VL store requires a 64-lane mask and a contiguous destination of 64 elements of the same 64-bit integer type as the source. In `DIST_NORM` with `POST_MODE_UPDATE`, the first 32 lanes start at the destination address and the second 32 lanes start at `min(stride, 32)` elements from it. The second group can overwrite elements from the first group when their enabled lanes overlap. The returned tile advances by the full effective stride. In `DIST_PACK_B64` with `POST_MODE_NORMAL`, the enabled low 32-bit words from lanes 0–31 and 32–63 are written in two groups starting at byte offsets 0 and 256.
             - Must be called inside a `@tla.kernel`-decorated kernel function.
             - Must be called inside `tla.vec.func(mode="simd")`; destination tile must be UB.
 
@@ -1506,9 +1525,10 @@ class _Tensor(TensorABC):
               FIRST_ELEMENT distributions with the type constraints above. It
               returns the next tile. Inside `tla.vec.func`, assign it back with
               `tla.range`. Same origin window (`coord=0`) contract as UPDATE
-              `load`. `NormalStoreParams`: default `post_update_stride=0`
-              advances by `tile_extent` (`origin_shape`); an explicit stride is
-              decoupled. `UnalignStoreParams` with `DIST_NORM` uses `tile_extent`
+              `load`. `NormalStoreParams` uses `tile_extent` (`origin_shape`)
+              when the stride is omitted. An explicit stride controls the
+              advance and the mask controls the writeback for `DIST_NORM`.
+              `UnalignStoreParams` with `DIST_NORM` uses `tile_extent`
               when the stride is omitted. The effective stride must be in `[0, VL]`.
               The compiler can hoist Pre/Post out of the loop.
             - Aligned `DIST_INTLV_B8`, `DIST_INTLV_B16` and `DIST_INTLV_B32` UPDATE
@@ -1657,29 +1677,64 @@ class _Tensor(TensorABC):
                 f"invalid argument 'dest' (position 0): expected addrspace ub, got {dest_desc.addrspace}",
             )
 
+        if _category(value) == "vector_ssa_x2" and isinstance(params, UnalignStoreParams):
+            from ..types import TlaVectorSSAx2TypeDescriptor
+
+            _runtime._require_kernel_simd_region("store")
+            if params.store_dist != StoreDist.DIST_NORM or dest_desc.element_type not in ("i64", "u64"):
+                _op_error("store", "double-VL unaligned storing requires an Int64 or UInt64 DIST_NORM destination")
+            _require_update_unit_stride(self)
+            source = _as_value(value)
+            expected = TlaVectorSSAx2TypeDescriptor(dest_desc.element_type).to_mlir_type(source.type.context)
+            if source.type != expected:
+                _op_error("store", "double-VL source and destination element types must match")
+            if params.post_mode == PostMode.POST_MODE_UPDATE:
+                window = _require_update_origin_window(self, loc=loc)
+                count = _unalign_update_stride_value(params, window, element_type=dest_desc.element_type, dual=True)
+                ptr_type = _tla_type_bridge.tensor_ptr_type_get(_as_value(window).type)
+                return _emit_store_unalign_update(window, source, count, ptr_type, loc=loc)
+            if params.post_mode != PostMode.POST_MODE_NORMAL:
+                _op_error("store", "unsupported post mode for this double-VL unaligned store")
+            from ..core_api import _const_int_value
+
+            _require_zero_post_update_stride(params)
+            extent = _tile_origin_extent(self)
+            const_extent = _const_int_value(extent)
+            if const_extent is not None and not 0 < const_extent <= 64:
+                _op_error("store", "double-VL unaligned store requires a destination extent in [1, 64]")
+            _tla_ops_gen.store(dest, source, unaligned_ub_access=True, loc=loc)
+            return None
+
         if _category(value) == "vector_ssa_x2":
             _runtime._require_kernel_simd_region("store")
-            if params is not None:
-                if (
-                    not isinstance(params, NormalStoreParams)
-                    or params.store_dist != StoreDist.DIST_NORM
-                    or params.post_mode != PostMode.POST_MODE_NORMAL
-                ):
-                    _op_error(
-                        "store",
-                        "VectorSSA[dtype, 2] requires a normal aligned store with DIST_NORM",
-                    )
-                _require_zero_post_update_stride(params)
-            source = _as_value(value)
-            if source.type != _vector_x2_tile_type("store", dest_desc):
+            if params is None:
+                params = NormalStoreParams()
+            if not isinstance(params, NormalStoreParams) or params.store_dist not in (
+                StoreDist.DIST_NORM,
+                StoreDist.DIST_PACK_B64,
+            ):
                 _op_error(
-                    "store",
-                    "VectorSSA[dtype, 2] and destination element types must match",
+                    "store", "VectorSSA[dtype, 2] requires a normal aligned store with DIST_NORM or DIST_PACK_B64"
                 )
+            update = _validate_post_update_params(params)
+            packed = params.store_dist == StoreDist.DIST_PACK_B64
+            if packed and update:
+                _op_error("store", "double-VL DIST_PACK_B64 requires POST_MODE_NORMAL")
+            source = _as_value(value)
+            expected = _vector_x2_tile_type("store", dest_desc)
+            if source.type != expected:
+                _op_error("store", "VectorSSA[dtype, 2] and destination element types must match")
             if mask is None:
                 _op_error("store", "VectorSSA[dtype, 2] requires an explicit 64-lane MaskSSA")
             mask_value = _vector_x2_mask_value("store", mask)
-            _tla_ops_gen.store_x2(dest, source, mask_value, loc=loc)
+            if update:
+                window = _require_update_origin_window(self, loc=loc)
+                stride = _aligned_update_stride_value(params, window, dual_element_type=dest_desc.element_type)
+                dest = _as_value(window)
+                ptr_type = _tla_type_bridge.tensor_ptr_type_get(dest.type)
+                next_ptr = _tla_ops_gen.store_update(ptr_type, dest, source, stride, mask=mask_value, loc=loc)
+                return _make_update_tile_from_ptr(next_ptr, window, loc=loc)
+            _tla_ops_gen.store_x2(dest, source, mask_value, packed=True if packed else None, loc=loc)
             return None
 
         # Dual-source INTLV: ``tile.store((v0, v1), NormalStoreParams(...))``.

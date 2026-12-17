@@ -30,6 +30,14 @@ template <typename T>
 using RegTensorX2 = RegTensor<T, RegTraitNumTwo>;
 
 template <typename T>
+__simd_callee__ inline void toRegTensorX2(RegTensorX2<T>& reg, const vector_2xvl_s64& bits)
+{
+    using Register = typename RegTensorX2<T>::RegType;
+    reg.reg[0] = reinterpret_cast<const Register&>(bits.val[0]);
+    reg.reg[1] = reinterpret_cast<const Register&>(bits.val[1]);
+}
+
+template <typename T>
 __simd_callee__ inline void fromRegTensorX2(vector_2xvl_s64& bits, const RegTensorX2<T>& reg)
 {
     using PackedRegister = std::remove_reference_t<decltype(bits.val[0])>;
@@ -40,13 +48,9 @@ __simd_callee__ inline void fromRegTensorX2(vector_2xvl_s64& bits, const RegTens
 template <typename T, AscendC::CMPMODE mode>
 __simd_callee__ inline ave_preg compareRegX2(const vector_2xvl_s64& lhs, const vector_2xvl_s64& rhs, ave_preg preg)
 {
-    using Register = typename RegTensorX2<T>::RegType;
-
     RegTensorX2<T> left, right;
-    left.reg[0] = reinterpret_cast<const Register&>(lhs.val[0]);
-    left.reg[1] = reinterpret_cast<const Register&>(lhs.val[1]);
-    right.reg[0] = reinterpret_cast<const Register&>(rhs.val[0]);
-    right.reg[1] = reinterpret_cast<const Register&>(rhs.val[1]);
+    toRegTensorX2(left, lhs);
+    toRegTensorX2(right, rhs);
     MaskReg mask = convertAVEPregToVecBool(preg);
     MaskReg matches;
     Compare<T, mode>(matches, left, right, mask);
@@ -85,6 +89,23 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_masked_store_NORM_B64_i
     vsts(*src, offsetPtr, 0, p);
 }
 
+__aiv__ __attribute__((always_inline)) __ubuf__ int64_t* _mlir_ciface_store_align_update_x2(
+    __ubuf__ int64_t* dest, vector_2xvl_s64* input, int32_t stride, ave_preg preg)
+{
+    using namespace AscendC::Reg;
+    RegTensorX2<int64_t> values;
+    toRegTensorX2(values, *input);
+    MaskReg mask = convertAVEPregToVecBool(preg);
+    StoreAlign<int64_t, PostLiteral::POST_MODE_UPDATE>(dest, values, stride, mask);
+    return dest;
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_load_unalign_normal_x2(
+    vector_2xvl_s64* result, __ubuf__ int64_t* src)
+{
+    vload(*result, src, ADDRESS_UNALIGNED);
+}
+
 __aiv__ __attribute__((always_inline)) void _mlir_ciface_vdintlv_int64_t(
     vector_2xvl_s64* first, vector_2xvl_s64* second, vector_2xvl_s64* lhs, vector_2xvl_s64* rhs)
 {
@@ -95,6 +116,22 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_vintlv_int64_t(
     vector_2xvl_s64* first, vector_2xvl_s64* second, vector_2xvl_s64* lhs, vector_2xvl_s64* rhs)
 {
     vintlv(*first, *second, *lhs, *rhs);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_store_unalign_normal_x2(
+    __ubuf__ int64_t* dest, vector_2xvl_s64* src, uint32_t count)
+{
+    vstore(dest, *src, count < 64 ? count : 64, ADDRESS_UNALIGNED);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_store_x2_pack_b64(
+    __ubuf__ uint32_t* dest, vector_2xvl_s64* input, ave_preg preg)
+{
+    using namespace AscendC::Reg;
+    RegTensorX2<int64_t> values;
+    toRegTensorX2(values, *input);
+    MaskReg mask = convertAVEPregToVecBool(preg);
+    StoreAlign<int64_t, StoreDist::DIST_PACK_B64>(reinterpret_cast<__ubuf__ int64_t*>(dest), values, mask);
 }
 
 #define DEFINE_COMPARE_REG_X2(name, mode, dtype)                                        \

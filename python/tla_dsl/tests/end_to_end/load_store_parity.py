@@ -365,14 +365,170 @@ def expected(case: Case, source: np.ndarray) -> np.ndarray:
     return out
 
 
+@tla.kernel
+def _store_align_update_x2(
+    src: tla.Tensor,
+    dst: tla.Tensor,
+    valid: tla.Int32,
+    stride: tla.Int32,
+    high_half_only: tla.Constexpr,
+):
+    src_ptr = tla.allocate(128, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(160, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    tile_layout = tla.make_layout(tla.make_shape(64), tla.make_stride(1))
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(dst_ub, dst)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            first_src = tla.tile_view(src_ub, tla.make_shape(64), tla.make_coord(0))
+            second_src = tla.tile_view(src_ub, tla.make_shape(64), tla.make_coord(1))
+            wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            active, _ = tla.update_mask(
+                valid, dtype=src.element_type, length=tla.arch.VLx2
+            )
+            if tla.const_expr(high_half_only):
+                low = tla.create_mask(
+                    pattern=tla.mask.VL32, dtype=src.element_type, length=tla.arch.VLx2
+                )
+                active = tla.bitwise_xor(active, low)
+            window = tla.make_tensor(dst_ptr + 4, tile_layout)
+            params = tla.params.NormalStoreParams(
+                post_mode=tla.params.PostMode.POST_MODE_UPDATE, post_update_stride=stride
+            )
+            window = window.store(first_src.load(wide), params, mask=active)
+            _ = window.store(second_src.load(wide), params, mask=active)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+@tla.kernel
+def _store_align_pack_x2(
+    src: tla.Tensor,
+    dst: tla.Tensor,
+    valid: tla.Int32,
+):
+    src_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(dst_ub, dst)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            active, _ = tla.update_mask(
+                valid, dtype=src.element_type, length=tla.arch.VLx2
+            )
+            params = tla.params.NormalStoreParams(
+                store_dist=tla.params.StoreDist.DIST_PACK_B64
+            )
+            dst_ub.store(src_ub.load(wide), params, mask=active)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_store_align_update_x2(device, dtype, valid, stride, high_half_only=False):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(128, dtype=torch.int64)
+    source = (lanes - 64) * ((1 << 37) + 0x100001B) + 13
+    initial = torch.full((160,), -9123456789, dtype=torch.int64)
+    expected = initial.clone()
+    low_count = 0 if high_half_only else min(valid, 32)
+    high_count = max(valid - 32, 0)
+    for i in range(2):
+        base = 4 + i * stride
+        first = i * 64
+        high_base = base + min(stride, 32)
+        expected[base : base + low_count] = source[first : first + low_count]
+        expected[high_base : high_base + high_count] = source[first + 32 : first + 32 + high_count]
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, initial))
+    tensors = tuple(
+        from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        for buffer, dtype in zip(device_buffers, (dtype, dtype), strict=True)
+    )
+    args = (*tensors, tla.Int32(valid), tla.Int32(stride))
+    artifact = tla.compile(_store_align_update_x2, *args, high_half_only, options="--npu-arch 3510")
+    artifact(*args, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def check_store_align_pack_x2(device, dtype, valid):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(64, dtype=torch.int64)
+    source = (lanes - 32) * ((1 << 34) + 7) + 3
+    initial = torch.full((64,), -9123456789, dtype=torch.int64)
+    expected = initial.clone()
+    first_count = min(valid, 32)
+    second_count = max(valid - 32, 0)
+    words = expected.view(torch.int32)
+    words[:first_count] = source[:first_count].to(torch.int32)
+    words[64 : 64 + second_count] = source[32 : 32 + second_count].to(torch.int32)
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, initial))
+    tensors = tuple(
+        from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        for buffer, dtype in zip(device_buffers, (dtype, dtype), strict=True)
+    )
+    args = (*tensors, tla.Int32(valid))
+    artifact = tla.compile(_store_align_pack_x2, *args, options="--npu-arch 3510")
+    artifact(*args, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_store_align_x2(device: int) -> None:
+    for dtype in (tla.Int64, tla.UInt64):
+        for stride, valid, high_half_only in ((72, 43, False), (32, 64, False), (4, 64, True), (0, 64, False)):
+            check_store_align_update_x2(device, dtype, valid, stride, high_half_only)
+            print(f"PASS store_align_update_x2 dtype={dtype} stride={stride} valid={valid} high_half_only={high_half_only}")
+    for dtype in (tla.Int64, tla.UInt64):
+        for valid in (64, 43):
+            check_store_align_pack_x2(device, dtype, valid)
+            print(f"PASS store_align_pack_x2 dtype={dtype} valid={valid}")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--case", action="append", choices=[case.name for case in _CASES]
     )
     parser.add_argument("--device", type=int, default=0)
-    parser.add_argument("--compile-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--compile-only", action="store_true")
+    vlx2_cases = {
+        "store-align": _run_store_align_x2,
+    }
+    mode.add_argument("--vlx2", choices=vlx2_cases, help="Run the selected double-VL case.")
     args = parser.parse_args()
+    if args.vlx2 is not None:
+        vlx2_cases[args.vlx2](args.device)
+        return
     if not args.compile_only:
         import torch
         import torch_npu  # noqa: F401

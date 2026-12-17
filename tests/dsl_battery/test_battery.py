@@ -1337,10 +1337,12 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "vector-load-dintlv-op",
         [["dsl_tutorials/vector_simd_ops/load_dintlv_op.py", "dintlv_b32", "--sweep", "--shapes", "512", *dev]],
     )
+    yield ("simd-x2-load", [["dsl_tutorials/vector_simd_ops/load_store_unalign.py", "--vlx2", "load", *dev]])
     yield (
         "vector-load-us-b8-op",
         [["dsl_tutorials/vector_simd_ops/load_us_b8_op.py", "us_b8", "--sweep", "--shapes", "512", *dev]],
     )
+    yield ("simd-x2-load-align", [["end_to_end/load_align_modes.py", "--vlx2", "load-align", *dev]])
     yield (
         "vector-load-dist-ops",
         [
@@ -1380,10 +1382,12 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "vector-ssa-x2-ub-ordering",
         [["end_to_end/vector_ssa_x2_ub_ordering.py", *dev]],
     )
+    yield ("simd-x2-store-align", [["end_to_end/load_store_parity.py", "--vlx2", "store-align", *dev]])
     yield (
         "vector-store-pack",
         [["dsl_tutorials/vector_simd_ops/store_pack.py", "store_pack", "--all-dtypes", *dev]],
     )
+    yield ("simd-x2-store", [["dsl_tutorials/vector_simd_ops/load_store_unalign.py", "--vlx2", "store", *dev]])
     yield (
         "vector-store-first-element",
         [["dsl_tutorials/vector_simd_ops/store_first_element_op.py", "store_first_element", "--all-dtypes", *dev]],
@@ -1636,6 +1640,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "vector-load-store-block-update",
         [["dsl_tutorials/vector_simd_ops/load_store_block_update.py", "add", "--shape", "400", *dev]],
     )
+    yield ("simd-x2-load-unalign", [["dsl_tutorials/vector_simd_ops/load_store_unalign.py", "--vlx2", "load-unalign", *dev]])
     yield (
         "vector-load-store-unalign",
         [[
@@ -1650,6 +1655,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             *dev,
         ]],
     )
+    yield ("simd-x2-store-unalign", [["dsl_tutorials/vector_simd_ops/load_store_unalign.py", "--vlx2", "store-unalign", *dev]])
     yield (
         "vector-load-store-unalign-once",
         [[
