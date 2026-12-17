@@ -152,11 +152,33 @@ public:
         return 0;
     }
 
+    // Total UB usage of the buffers allocated by the constructor on the AIV side: the L0C output buffer,
+    // the X1/X2 scale buffers, the bias buffer and the double-buffered dequant output buffers.
+    CATLASS_HOST_DEVICE
+    static constexpr int64_t GetUbUsage()
+    {
+        constexpr int64_t mForSingleVec = CeilDiv(l0M, splitTaskRatio);
+        int64_t ubUsage = mForSingleVec * l0N * static_cast<int64_t>(sizeof(ElementIn));
+        if constexpr (x2QuantMode == QuantMode::PERCHANNEL_MODE) {
+            ubUsage += l0N * static_cast<int64_t>(sizeof(ElementX2Scale));
+        }
+        if constexpr (x1QuantMode == QuantMode::PERTOKEN_MODE) {
+            ubUsage += RoundUp(
+                mForSingleVec * static_cast<int64_t>(sizeof(ElementX1Scale)), static_cast<int64_t>(UB_ALIGN_SIZE));
+        }
+        if constexpr (hasBias) {
+            ubUsage += l0N * static_cast<int64_t>(sizeof(ElementBiasStorage));
+        }
+        ubUsage += static_cast<int64_t>(DOUBLE_BUFFER_COUNT) *
+                   CeilDiv(mForSingleVec, static_cast<int64_t>(FP32_OUTPUT_TIMES)) * l0N *
+                   static_cast<int64_t>(sizeof(ElementOut));
+        return ubUsage;
+    }
+
     CATLASS_HOST_DEVICE
     static constexpr Status CanImplement()
     {
-        if (CeilDiv(l0M, splitTaskRatio) * l0N * static_cast<int64_t>(sizeof(ElementIn)) >
-            static_cast<int64_t>(ArchTag::UB_SIZE)) {
+        if (GetUbUsage() > static_cast<int64_t>(ArchTag::UB_SIZE)) {
             return Status::kInvalid;
         }
         return Status::kSuccess;

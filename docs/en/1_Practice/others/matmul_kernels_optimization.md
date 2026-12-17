@@ -171,7 +171,7 @@ In `43_ascend950_basic_matmul`, the usage conditions of `enableL1Resident` are a
 
 When M/N values are large and K is small, and Cube computation is relatively light, C write-out may become the main bottleneck. If the N axis or stride of C is unaligned, the efficiency of Fixpipe writing directly to Global Memory decreases.
 
-The [46_ascend950_matmul_fixpipe_opti](../../../../examples/46_ascend950_matmul_fixpipe_opti/46_ascend950_matmul_fixpipe_opti.md) example demonstrates the optimization idea for unaligned write-out on Ascend 950: splitting the L0C result into the UB of the corresponding Vector, and then having AIV write it back to GM using a data movement method more suitable for unaligned scenarios. This solution is applicable to:
+The [46_ascend950_matmul_fixpipe_opti](../../../../examples/46_ascend950_matmul_fixpipe_opti/matmul_fixpipe_opti_en.md) example demonstrates the optimization idea for unaligned write-out on Ascend 950: splitting the L0C result into the UB of the corresponding Vector, and then having AIV write it back to GM using a data movement method more suitable for unaligned scenarios. This solution is applicable to:
 
 - C matrix write-out is unaligned.
 - K is small and MN is large, so write-out accounts for a high proportion.

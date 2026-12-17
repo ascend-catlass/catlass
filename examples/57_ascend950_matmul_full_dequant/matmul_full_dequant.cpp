@@ -62,6 +62,21 @@ QuantMode StringToQuantMode(const std::string& s)
     }
 }
 
+namespace {
+
+// m/n/k are stored as uint32_t, so a negative command line value would silently wrap into a huge dimension
+// before any validation; parse them as signed 64-bit integers and check the range first.
+uint32_t ParsePositiveDim(const char* text, const char* name)
+{
+    const long long value = std::stoll(text);
+    if (value <= 0 || value > static_cast<long long>(UINT32_MAX)) {
+        throw std::out_of_range(std::string(name) + " must be a positive integer no greater than UINT32_MAX");
+    }
+    return static_cast<uint32_t>(value);
+}
+
+} // namespace
+
 struct DequantGemmOptions : public GemmOptions {
     const std::string HELPER = "m n k x1_quant_mode x2_quant_mode [has_bias]";
 
@@ -73,35 +88,27 @@ struct DequantGemmOptions : public GemmOptions {
 
     int Parse(int argc, const char** argv)
     {
-        constexpr static int32_t minArgs = 5;
-        if (argc < minArgs) {
+        constexpr static int32_t minArgs = 6; // m n k x1_quant_mode x2_quant_mode
+        constexpr static int32_t maxArgs = 7; // m n k x1_quant_mode x2_quant_mode [has_bias]
+        if (argc < minArgs || argc > maxArgs) {
             std::cerr << TOSTRING(CATLASS_EXAMPLE_NAME) << " " << HELPER << std::endl;
             return -1;
         }
 
         try {
-            problemShape.m() = std::stoi(argv[1]);
-            problemShape.n() = std::stoi(argv[2]);
-            problemShape.k() = std::stoi(argv[3]);
-            if (problemShape.m() == 0 || problemShape.n() == 0 || problemShape.k() == 0) {
-                std::cerr << TOSTRING(CATLASS_EXAMPLE_NAME) << ": m, n and k must be greater than 0" << std::endl;
-                return -1;
-            }
+            problemShape.m() = ParsePositiveDim(argv[1], "m");
+            problemShape.n() = ParsePositiveDim(argv[2], "n");
+            problemShape.k() = ParsePositiveDim(argv[3], "k");
 
             x1QuantMode = StringToQuantMode(argv[4]);
-            if (argc == minArgs) {
-                std::cerr << "Missing x2 quant mode" << std::endl;
-                return -1;
-            }
             x2QuantMode = StringToQuantMode(argv[5]);
 
-            if (argc >= 7) {
-                if (std::string(argv[6]) == "has_bias") {
-                    enableBias = true;
-                } else {
+            if (argc == maxArgs) {
+                if (std::string(argv[6]) != "has_bias") {
                     std::cerr << "Invalid argument for bias flag: " << argv[6] << std::endl;
                     return -1;
                 }
+                enableBias = true;
             }
         } catch (const std::exception& e) {
             std::cerr << "Error parsing arguments: " << e.what() << std::endl;
@@ -131,7 +138,7 @@ struct DequantGemmOptions : public GemmOptions {
 using Options = DequantGemmOptions;
 
 template <QuantMode X1_QUANT_MODE, QuantMode X2_QUANT_MODE, class ElementBias>
-static void Run(const Options& options)
+static int Run(const Options& options)
 {
     constexpr bool hasBias = !std::is_void_v<ElementBias>;
     aclrtStream stream{nullptr};
@@ -213,7 +220,7 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtMallocHost((void**)(&hostA), sizeA));
     if (!ReadFile("./input/x1.bin", hostA, sizeA)) {
         cleanupAndFinalize();
-        return;
+        return 1;
     }
     ACL_CHECK(aclrtMalloc(reinterpret_cast<void**>(&deviceA), sizeA, ACL_MEM_MALLOC_HUGE_FIRST));
     ACL_CHECK(aclrtMemcpy(deviceA, sizeA, hostA, sizeA, ACL_MEMCPY_HOST_TO_DEVICE));
@@ -221,7 +228,7 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtMallocHost((void**)(&hostB), sizeB));
     if (!ReadFile("./input/x2.bin", hostB, sizeB)) {
         cleanupAndFinalize();
-        return;
+        return 1;
     }
     ACL_CHECK(aclrtMalloc(reinterpret_cast<void**>(&deviceB), sizeB, ACL_MEM_MALLOC_HUGE_FIRST));
     ACL_CHECK(aclrtMemcpy(deviceB, sizeB, hostB, sizeB, ACL_MEMCPY_HOST_TO_DEVICE));
@@ -239,7 +246,7 @@ static void Run(const Options& options)
         ACL_CHECK(aclrtMalloc((void**)&x1ScaleDevice, x1ScaleFileSize, ACL_MEM_MALLOC_HUGE_FIRST));
         if (!ReadFile("./input/x1_scale.bin", x1ScaleHost, x1ScaleFileSize)) {
             cleanupAndFinalize();
-            return;
+            return 1;
         }
         ACL_CHECK(aclrtMemcpy(x1ScaleDevice, x1ScaleFileSize, x1ScaleHost, x1ScaleFileSize, ACL_MEMCPY_HOST_TO_DEVICE));
     }
@@ -254,7 +261,7 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtMalloc((void**)&x2ScaleDevice, x2ScaleFileSize, ACL_MEM_MALLOC_HUGE_FIRST));
     if (!ReadFile("./input/x2_scale.bin", x2ScaleHost, x2ScaleFileSize)) {
         cleanupAndFinalize();
-        return;
+        return 1;
     }
     ACL_CHECK(aclrtMemcpy(x2ScaleDevice, x2ScaleFileSize, x2ScaleHost, x2ScaleFileSize, ACL_MEMCPY_HOST_TO_DEVICE));
 
@@ -264,7 +271,7 @@ static void Run(const Options& options)
         ACL_CHECK(aclrtMalloc((void**)&quantBiasDevice, quantBiasFileSize, ACL_MEM_MALLOC_HUGE_FIRST));
         if (!ReadFile("./input/bias.bin", quantBiasHost, quantBiasFileSize)) {
             cleanupAndFinalize();
-            return;
+            return 1;
         }
         ACL_CHECK(aclrtMemcpy(
             quantBiasDevice, quantBiasFileSize, quantBiasHost, quantBiasFileSize, ACL_MEMCPY_HOST_TO_DEVICE));
@@ -321,7 +328,7 @@ static void Run(const Options& options)
     if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
         std::cerr << "The arguments are not supported by the kernel." << std::endl;
         cleanupAndFinalize();
-        return;
+        return 1;
     }
     sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
     if (sizeWorkspace > 0) {
@@ -339,7 +346,7 @@ static void Run(const Options& options)
     std::string expected_path = "./output/golden_o.bin";
     if (!ReadFile(expected_path, hostGolden.data(), goldenSize)) {
         cleanupAndFinalize();
-        return;
+        return 1;
     }
 
     std::vector<uint64_t> errorIndices = golden::CompareData(hostC, hostGolden, k);
@@ -350,36 +357,39 @@ static void Run(const Options& options)
     }
 
     cleanupAndFinalize();
+    return errorIndices.empty() ? 0 : 1;
 }
 
-void DispatchRun(const Options& options)
+int DispatchRun(const Options& options)
 {
     const QuantMode x1QuantMode = options.x1QuantMode;
     const QuantMode x2QuantMode = options.x2QuantMode;
     const bool enableBias = options.enableBias;
     if (x1QuantMode == QuantMode::PERTOKEN_MODE && x2QuantMode == QuantMode::PERTENSOR_MODE) {
         if (enableBias) {
-            Run<QuantMode::PERTOKEN_MODE, QuantMode::PERTENSOR_MODE, float>(options);
+            return Run<QuantMode::PERTOKEN_MODE, QuantMode::PERTENSOR_MODE, float>(options);
         } else {
-            Run<QuantMode::PERTOKEN_MODE, QuantMode::PERTENSOR_MODE, void>(options);
+            return Run<QuantMode::PERTOKEN_MODE, QuantMode::PERTENSOR_MODE, void>(options);
         }
     } else if (x1QuantMode == QuantMode::PERTOKEN_MODE && x2QuantMode == QuantMode::PERCHANNEL_MODE) {
         if (enableBias) {
-            Run<QuantMode::PERTOKEN_MODE, QuantMode::PERCHANNEL_MODE, float>(options);
+            return Run<QuantMode::PERTOKEN_MODE, QuantMode::PERCHANNEL_MODE, float>(options);
         } else {
-            Run<QuantMode::PERTOKEN_MODE, QuantMode::PERCHANNEL_MODE, void>(options);
+            return Run<QuantMode::PERTOKEN_MODE, QuantMode::PERCHANNEL_MODE, void>(options);
         }
     } else if (x1QuantMode == QuantMode::PERTENSOR_MODE && x2QuantMode == QuantMode::PERCHANNEL_MODE) {
-        Run<QuantMode::PERTENSOR_MODE, QuantMode::PERCHANNEL_MODE, void>(options);
+        return Run<QuantMode::PERTENSOR_MODE, QuantMode::PERCHANNEL_MODE, void>(options);
     } else if (x1QuantMode == QuantMode::NONE && x2QuantMode == QuantMode::PERTENSOR_MODE) {
-        Run<QuantMode::NONE, QuantMode::PERTENSOR_MODE, float>(options);
+        return Run<QuantMode::NONE, QuantMode::PERTENSOR_MODE, float>(options);
     } else if (x1QuantMode == QuantMode::NONE && x2QuantMode == QuantMode::PERCHANNEL_MODE) {
         if (enableBias) {
-            Run<QuantMode::NONE, QuantMode::PERCHANNEL_MODE, float>(options);
+            return Run<QuantMode::NONE, QuantMode::PERCHANNEL_MODE, float>(options);
         } else {
-            Run<QuantMode::NONE, QuantMode::PERCHANNEL_MODE, void>(options);
+            return Run<QuantMode::NONE, QuantMode::PERCHANNEL_MODE, void>(options);
         }
     }
+    std::cerr << "Unsupported quantization mode combination." << std::endl;
+    return 1;
 }
 
 int main(int argc, const char** argv)
@@ -399,6 +409,5 @@ int main(int argc, const char** argv)
         std::cerr << "Invalid combination of quantization modes and bias flag." << std::endl;
         return -1;
     }
-    DispatchRun(options);
-    return 0;
+    return DispatchRun(options);
 }

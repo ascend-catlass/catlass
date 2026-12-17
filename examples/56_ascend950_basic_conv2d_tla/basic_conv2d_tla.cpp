@@ -15,6 +15,8 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include "catlass/conv/kernel/basic_conv2d_tla.hpp"
 
@@ -33,6 +35,22 @@
 #include "helper.hpp"
 
 using namespace Catlass;
+
+namespace {
+
+// std::atoi returns int and the arguments are stored in uint32_t / uint8_t, so negative or oversized
+// values would silently wrap. Validate every numeric argument as a signed integer before parsing.
+bool IsArgInRange(const char* text, long long minValue, long long maxValue)
+{
+    if (text == nullptr || *text == '\0') {
+        return false;
+    }
+    char* end = nullptr;
+    const long long value = std::strtoll(text, &end, 10);
+    return end != text && *end == '\0' && value >= minValue && value <= maxValue;
+}
+
+} // namespace
 
 struct Options {
     const std::string HELPER =
@@ -76,7 +94,33 @@ struct Options {
         if (argc > static_cast<uint32_t>(ArgsIndex::ARGS_MAX) ||
             argc <= static_cast<uint32_t>(ArgsIndex::DILATIONW_INDEX)) {
             std::cerr << HELPER << std::endl;
-            return 0;
+            return -1;
+        }
+
+        // Dimensions are stored in uint32_t: batch, hi, wi, cin and cout must be positive.
+        const int firstDim = static_cast<int>(ArgsIndex::BATCH_INDEX);
+        const int lastDim = static_cast<int>(ArgsIndex::COUT_INDEX);
+        for (int i = firstDim; i <= lastDim; i++) {
+            if (!IsArgInRange(argv[i], 1, static_cast<long long>(UINT32_MAX))) {
+                std::cerr << "[ERROR]batch, hi, wi, cin and cout must be positive integers no greater than UINT32_MAX."
+                          << std::endl;
+                return -1;
+            }
+        }
+        // Filter, pad, stride and dilation fields are stored in uint8_t: kh/kw, strides and dilations must be
+        // positive, pads may be zero, and none of them may exceed 255.
+        const int firstSmall = static_cast<int>(ArgsIndex::KH_INDEX);
+        const int lastSmall = static_cast<int>(ArgsIndex::DILATIONW_INDEX);
+        const int firstPad = static_cast<int>(ArgsIndex::PADLEFT_INDEX);
+        const int lastPad = static_cast<int>(ArgsIndex::PADBOTTOM_INDEX);
+        for (int i = firstSmall; i <= lastSmall; i++) {
+            const bool allowZero = (i >= firstPad && i <= lastPad);
+            if (!IsArgInRange(argv[i], allowZero ? 0 : 1, 255)) {
+                std::cerr << "[ERROR]kh, kw, strides and dilations must be integers in [1, 255], pads must be "
+                             "integers in [0, 255]."
+                          << std::endl;
+                return -1;
+            }
         }
 
         dataSizes[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::BATCH_INDEX)]);
@@ -104,7 +148,7 @@ struct Options {
     }
 };
 
-static void Run(Options const& options)
+static int Run(Options const& options)
 {
     uint32_t c0 = options.problemParams.C0;
     uint32_t batch = options.problemParams.batch();
@@ -119,20 +163,44 @@ static void Run(Options const& options)
     uint32_t kh = options.problemParams.kh();
     uint32_t kw = options.problemParams.kw();
 
-    uint32_t padTop = options.problemParams.padTop();
-    uint32_t padBottom = options.problemParams.padBottom();
-    uint32_t padLeft = options.problemParams.padLeft();
-    uint32_t padRight = options.problemParams.padRight();
-    uint32_t dilationH = options.problemParams.dilationH();
-    uint32_t dilationW = options.problemParams.dilationW();
-    uint32_t strideH = options.problemParams.strideH();
-    uint32_t strideW = options.problemParams.strideW();
+    using ElementFmap = half;
+    using ElementFilter = half;
+    using ElementOutput = half;
 
-    if (dilationH == 0 || dilationW == 0 || strideH == 0 || strideW == 0 ||
-        (hi + padTop + padBottom <= dilationH * (kh - 1) + 1) ||
-        (wi + padLeft + padRight <= dilationW * (kw - 1) + 1)) {
-        std::cerr << "[ERROR]Invalid input parameters!" << std::endl;
-        return;
+    using ArchTag = Arch::Ascend950;
+    constexpr uint32_t L1A_STAGES = 2;
+    constexpr uint32_t L1B_STAGES = 2;
+    constexpr uint32_t L0A_STAGES = 2;
+    constexpr uint32_t L0B_STAGES = 2;
+    constexpr uint32_t L0C_STAGES = 1;
+    constexpr bool ENABLE_UNIT_FLAG = false;
+    using DispatchPolicy =
+        Conv::ConvPingpong<ArchTag, L1A_STAGES, L1B_STAGES, L0A_STAGES, L0B_STAGES, L0C_STAGES, ENABLE_UNIT_FLAG>;
+    using FmapL1TileShape = Catlass::Conv2dFmapL1Shape<8, 12, 8>;  // (hoBlock, woBlock, cin1BlockSmall)
+    using FilterL1TileShape = Catlass::Conv2dFilterL1Shape<96, 8>; // (coutBlock, cin1BlockBig)
+    using L0TileShape = Catlass::Conv2dL0Shape<16, 96, 16>;        // (mL0, nL0, kL0)
+
+    using BlockConv2d = Conv::Block::BlockConv2dTla<
+        DispatchPolicy, FmapL1TileShape, FilterL1TileShape, L0TileShape, ElementFmap, ElementFilter, ElementOutput>;
+    using BlockEpilogue = void;
+
+    // Swizzle offset is 3 and direction is 0.
+    using BlockScheduler = typename Conv::Block::Conv2dIdentityBlockSwizzle<3, 0>;
+
+    // kernel level
+    using Conv2dKernel = Conv::Kernel::BasicConv2dTla<BlockConv2d, BlockEpilogue, BlockScheduler>;
+
+    using Conv2dAdapter = Conv::Device::DeviceConv<Conv2dKernel>;
+
+    // Conv2dKernel::CanImplement only inspects the problem shape, so validate it before any device resource
+    // is allocated.
+    Conv2dAdapter conv2d_op;
+    Conv2dKernel::Arguments arguments{options.problemParams, nullptr, nullptr, nullptr};
+    if (conv2d_op.CanImplement(arguments) == Status::kInvalid) {
+        std::cerr << "[ERROR] Conv2d cannot be implemented. Check that the padded input covers the effective "
+                     "kernel size and that the shape meets the L1 capacity and L0B kPart limits."
+                  << std::endl;
+        return 1;
     }
 
     aclrtStream stream{nullptr};
@@ -141,12 +209,6 @@ static void Run(Options const& options)
     ACL_CHECK(aclrtSetDevice(options.deviceId));
     ACL_CHECK(aclrtCreateStream(&stream));
 
-    const auto releaseAclEarly = [&]() {
-        ACL_CHECK(aclrtDestroyStream(stream));
-        ACL_CHECK(aclrtResetDevice(options.deviceId));
-        ACL_CHECK(aclFinalize());
-    };
-
     size_t lenFmap = batch * cin1 * hi * wi * c0;
     size_t lenFilter = cin1 * kh * kw * cout * c0;
     size_t lenOutput = batch * ho * wo * coutRound;
@@ -154,10 +216,6 @@ static void Run(Options const& options)
     size_t sizeFmap = lenFmap * sizeof(fp16_t);
     size_t sizeFilter = lenFilter * sizeof(fp16_t);
     size_t sizeOutput = lenOutput * sizeof(fp16_t);
-
-    using ElementFmap = half;
-    using ElementFilter = half;
-    using ElementOutput = half;
 
     using LayoutFmap = layout::NC1HWC0;
     using LayoutFilter = layout::CI1KHKWCOCI0;
@@ -185,41 +243,8 @@ static void Run(Options const& options)
     // Get the number of cube cores of the current hardware
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
 
-    using ArchTag = Arch::Ascend950;
-    constexpr uint32_t L1A_STAGES = 2;
-    constexpr uint32_t L1B_STAGES = 2;
-    constexpr uint32_t L0A_STAGES = 2;
-    constexpr uint32_t L0B_STAGES = 2;
-    constexpr uint32_t L0C_STAGES = 1;
-    constexpr bool ENABLE_UNIT_FLAG = false;
-    using DispatchPolicy =
-        Conv::ConvPingpong<ArchTag, L1A_STAGES, L1B_STAGES, L0A_STAGES, L0B_STAGES, L0C_STAGES, ENABLE_UNIT_FLAG>;
-    using FmapL1TileShape = Catlass::Conv2dFmapL1Shape<8, 12, 8>;  // (hoBlock, woBlock, cin1BlockSmall)
-    using FilterL1TileShape = Catlass::Conv2dFilterL1Shape<96, 8>; // (coutBlock, cin1BlockBig)
-    using L0TileShape = Catlass::Conv2dL0Shape<16, 96, 16>;        // (mL0, nL0, kL0)
+    arguments = Conv2dKernel::Arguments{options.problemParams, deviceFmap, deviceFilter, deviceOutput};
 
-    using BlockConv2d = Conv::Block::BlockConv2dTla<
-        DispatchPolicy, FmapL1TileShape, FilterL1TileShape, L0TileShape, ElementFmap, ElementFilter, ElementOutput>;
-    using BlockEpilogue = void;
-
-    // Swizzle offset is 3 and direction is 0.
-    using BlockScheduler = typename Conv::Block::Conv2dIdentityBlockSwizzle<3, 0>;
-
-    // kernel level
-    using Conv2dKernel = Conv::Kernel::BasicConv2dTla<BlockConv2d, BlockEpilogue, BlockScheduler>;
-
-    using Conv2dAdapter = Conv::Device::DeviceConv<Conv2dKernel>;
-    Conv2dKernel::Arguments arguments{options.problemParams, deviceFmap, deviceFilter, deviceOutput};
-    Conv2dAdapter conv2d_op;
-    if (conv2d_op.CanImplement(arguments) == Status::kInvalid) {
-        std::cerr << "[ERROR]Conv2d op cannot be implemented: L1TileShape exceeds the L1 space!" << std::endl;
-
-        ACL_CHECK(aclrtFree(deviceFmap));
-        ACL_CHECK(aclrtFree(deviceFilter));
-        ACL_CHECK(aclrtFree(deviceOutput));
-        releaseAclEarly();
-        return;
-    }
     size_t sizeWorkspace = conv2d_op.GetWorkspaceSize(arguments);
     uint8_t* deviceWorkspace = nullptr;
     if (sizeWorkspace > 0) {
@@ -254,14 +279,15 @@ static void Run(Options const& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+
+    return errorIndices.empty() ? 0 : 1;
 }
 
 int main(int argc, const char** argv)
 {
     Options options;
     if (options.Parse(argc, argv) != 0) {
-        return -1;
+        return 1;
     }
-    Run(options);
-    return 0;
+    return Run(options);
 }

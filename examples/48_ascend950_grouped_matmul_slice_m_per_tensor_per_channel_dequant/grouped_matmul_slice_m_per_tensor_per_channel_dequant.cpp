@@ -14,10 +14,12 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <cerrno>
 #include <cstdio>
-#include <iostream>
-#include <vector>
 #include <cstdlib>
+#include <iostream>
+#include <limits>
+#include <vector>
 
 #include "catlass/catlass.hpp"
 #include "catlass/arch/arch.hpp"
@@ -36,6 +38,19 @@
 
 using namespace Catlass;
 using namespace tla;
+
+static bool ParsePositiveUint32(const char* value, uint32_t& result)
+{
+    char* end = nullptr;
+    errno = 0;
+    long parsed = std::strtol(value, &end, 10);
+    if (errno != 0 || end == value || *end != '\0' || parsed <= 0 ||
+        static_cast<unsigned long>(parsed) > std::numeric_limits<uint32_t>::max()) {
+        return false;
+    }
+    result = static_cast<uint32_t>(parsed);
+    return true;
+}
 
 struct Options {
     const std::string HELPER =
@@ -62,25 +77,48 @@ struct Options {
         };
 
         if (argc > static_cast<uint32_t>(ArgsIndex::ARGS_MAX) ||
-            argc < static_cast<uint32_t>(ArgsIndex::DEVICE_ID_INDEX)) {
+            argc <= static_cast<uint32_t>(ArgsIndex::QUANT_MODE_INDEX)) {
             std::cerr << HELPER << std::endl;
             return -1;
         }
 
-        groupCount = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::GROUP_COUNT_INDEX)]);
-        problemShape.m() = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::M_INDEX)]);
-        problemShape.n() = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::N_INDEX)]);
-        problemShape.k() = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::K_INDEX)]);
-        quantMode = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::QUANT_MODE_INDEX)]);
+        if (!ParsePositiveUint32(argv[static_cast<uint32_t>(ArgsIndex::GROUP_COUNT_INDEX)], groupCount) ||
+            !ParsePositiveUint32(argv[static_cast<uint32_t>(ArgsIndex::M_INDEX)], problemShape.m()) ||
+            !ParsePositiveUint32(argv[static_cast<uint32_t>(ArgsIndex::N_INDEX)], problemShape.n()) ||
+            !ParsePositiveUint32(argv[static_cast<uint32_t>(ArgsIndex::K_INDEX)], problemShape.k())) {
+            std::cerr << "[ERROR] group_count, m, n and k must be positive integers." << std::endl;
+            return -1;
+        }
+        if (groupCount > problemShape.m()) {
+            std::cerr << "[ERROR] group_count must not be greater than m." << std::endl;
+            return -1;
+        }
+
+        char* end = nullptr;
+        const char* quantModeArg = argv[static_cast<uint32_t>(ArgsIndex::QUANT_MODE_INDEX)];
+        long parsedQuantMode = std::strtol(quantModeArg, &end, 10);
+        if (end == quantModeArg || *end != '\0' || (parsedQuantMode != 0 && parsedQuantMode != 1)) {
+            std::cerr << "[ERROR] quant_mode must be 0 (per-tensor) or 1 (per-channel)." << std::endl;
+            return -1;
+        }
+        quantMode = static_cast<int32_t>(parsedQuantMode);
         if (argc == static_cast<uint32_t>(ArgsIndex::ARGS_MAX)) {
-            deviceId = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DEVICE_ID_INDEX)]);
+            const char* deviceIdArg = argv[static_cast<uint32_t>(ArgsIndex::DEVICE_ID_INDEX)];
+            char* deviceEnd = nullptr;
+            long parsedDeviceId = std::strtol(deviceIdArg, &deviceEnd, 10);
+            if (deviceEnd == deviceIdArg || *deviceEnd != '\0' || parsedDeviceId < 0 ||
+                parsedDeviceId > std::numeric_limits<int32_t>::max()) {
+                std::cerr << "[ERROR] device_id must be a non-negative integer." << std::endl;
+                return -1;
+            }
+            deviceId = static_cast<int32_t>(parsedDeviceId);
         }
         return 0;
     }
 };
 
 template <Gemm::Tile::ScaleGranularity QuantMode>
-void RunTest(Options const& options)
+int RunTest(Options const& options)
 {
     using ElementA = int8_t;
     using ElementB = int8_t;
@@ -128,9 +166,9 @@ void RunTest(Options const& options)
     }
 
     auto groupList = golden::GenerateGroupList<int64_t>(m, problemCount);
-    // 此处采取平均的方式，若需要随机，则注释该段
-    for (int i = 0; i < problemCount; i++) {
-        groupList[i] = (i + 1) * (m / problemCount);
+    // 按比例累加划分 M 轴，末项等于 m，非整除分组也覆盖完整 M 轴
+    for (uint32_t i = 0; i < problemCount; i++) {
+        groupList[i] = static_cast<int64_t>((static_cast<uint64_t>(i + 1) * m) / problemCount);
     }
     printf("m:%u, k:%u ,n:%u, problemCount:%u, quantMode:%d\n", m, k, n, problemCount, options.quantMode);
 
@@ -212,7 +250,18 @@ void RunTest(Options const& options)
     // call a kernel
     MatmulAdapter matmul_op;
     // judge arguments can run
-    matmul_op.CanImplement(arguments);
+    if (matmul_op.CanImplement(arguments) != Status::kSuccess) {
+        std::cerr << "[ERROR] matmul arguments cannot be implemented." << std::endl;
+        ACL_CHECK(aclrtFree(deviceA));
+        ACL_CHECK(aclrtFree(deviceB));
+        ACL_CHECK(aclrtFree(deviceC));
+        ACL_CHECK(aclrtFree(deviceGroupList));
+        ACL_CHECK(aclrtFree(devicePerChannelScale));
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+        return 1;
+    }
     // get workspace
     sizeWorkspace = matmul_op.GetWorkspaceSize(arguments);
     if (sizeWorkspace > 0) {
@@ -233,11 +282,13 @@ void RunTest(Options const& options)
         scalePerTensor, hostPerChannelScale);
 
     std::vector<uint64_t> errorIndices = golden::CompareData(hostC, hostGolden, k, groupList[problemCount - 1] * n);
+    int ret = 0;
     if (errorIndices.empty()) {
         std::cout << "Compare success." << std::endl;
     } else {
         std::cerr << "Compare failed. Error count: " << errorIndices.size() << std::endl;
         std::cerr << "Compare failed. errorIndices[0]: " << errorIndices[0] << std::endl;
+        ret = 1;
     }
 
     ACL_CHECK(aclrtFree(deviceA));
@@ -251,25 +302,25 @@ void RunTest(Options const& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return ret;
 }
 
-static void Run(Options const& options)
+static int Run(Options const& options)
 {
     if (options.quantMode == 0) {
-        RunTest<Gemm::Tile::ScaleGranularity::PER_TENSOR>(options);
+        return RunTest<Gemm::Tile::ScaleGranularity::PER_TENSOR>(options);
     } else if (options.quantMode == 1) {
-        RunTest<Gemm::Tile::ScaleGranularity::PER_CHANNEL>(options);
-    } else {
-        std::cerr << "[ERROR] quantMode must be '0' or '1'." << std::endl;
-        return;
+        return RunTest<Gemm::Tile::ScaleGranularity::PER_CHANNEL>(options);
     }
+    std::cerr << "[ERROR] quantMode must be '0' or '1'." << std::endl;
+    return 1;
 }
 
 int main(int argc, const char** argv)
 {
     Options options;
-    if (options.Parse(argc, argv) == 0) {
-        Run(options);
+    if (options.Parse(argc, argv) != 0) {
+        return 1;
     }
-    return 0;
+    return Run(options);
 }

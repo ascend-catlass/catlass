@@ -171,7 +171,7 @@ L1常驻适合读取重复度高、常驻矩阵能放入L1、且常驻后剩余L
 
 当M/N值较大、K较小，Cube计算相对较轻时，C写出可能成为主要瓶颈。若C的N轴或stride非对齐，Fixpipe直接写出Global Memory的效率会下降。
 
-[46_ascend950_matmul_fixpipe_opti](../../../../examples/46_ascend950_matmul_fixpipe_opti/46_ascend950_matmul_fixpipe_opti.md)样例展示了Ascend 950上针对非对齐搬出的优化思路：将L0C结果拆分到对应Vector的UB，再由AIV使用更适合非对齐场景的搬运方式写回GM。该方案适用于：
+[46_ascend950_matmul_fixpipe_opti](../../../../examples/46_ascend950_matmul_fixpipe_opti/matmul_fixpipe_opti.md)样例展示了Ascend 950上针对非对齐搬出的优化思路：将L0C结果拆分到对应Vector的UB，再由AIV使用更适合非对齐场景的搬运方式写回GM。该方案适用于：
 
 - C矩阵写出非对齐。
 - K较小、MN较大，写出占比高。

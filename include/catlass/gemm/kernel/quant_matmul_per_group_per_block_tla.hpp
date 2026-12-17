@@ -123,7 +123,9 @@ public:
 
     static bool CanImplement(const Arguments& args)
     {
-        return true;
+        // Input shapes must be positive; unaligned M/N/K tail tiles are handled by the block scheduler and epilogue.
+        auto const& shape = args.problemShape;
+        return shape.m() > 0 && shape.n() > 0 && shape.k() > 0;
     }
 
     static size_t GetWorkspaceSize(const Arguments& args)

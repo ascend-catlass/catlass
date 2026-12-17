@@ -15,6 +15,8 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include "catlass/arch/arch.hpp"
 #include "catlass/arch/resource.hpp"
@@ -41,6 +43,22 @@
 using namespace Catlass;
 using namespace Catlass::Conv::Kernel;
 using namespace Catlass::Epilogue;
+
+namespace {
+
+// std::atoi returns int and the arguments are stored in uint32_t / uint8_t, so negative or oversized
+// values would silently wrap. Validate every numeric argument as a signed integer before parsing.
+bool IsArgInRange(const char* text, long long minValue, long long maxValue)
+{
+    if (text == nullptr || *text == '\0') {
+        return false;
+    }
+    char* end = nullptr;
+    const long long value = std::strtoll(text, &end, 10);
+    return end != text && *end == '\0' && value >= minValue && value <= maxValue;
+}
+
+} // namespace
 
 struct Options {
     const std::string HELPER =
@@ -87,6 +105,32 @@ struct Options {
             return -1;
         }
 
+        // Dimensions are stored in uint32_t: batch, hi, wi, cin and cout must be positive.
+        const int firstDim = static_cast<int>(ArgsIndex::BATCH_INDEX);
+        const int lastDim = static_cast<int>(ArgsIndex::COUT_INDEX);
+        for (int i = firstDim; i <= lastDim; i++) {
+            if (!IsArgInRange(argv[i], 1, static_cast<long long>(UINT32_MAX))) {
+                std::cerr << "[ERROR]batch, hi, wi, cin and cout must be positive integers no greater than UINT32_MAX."
+                          << std::endl;
+                return -1;
+            }
+        }
+        // Filter, pad, stride and dilation fields are stored in uint8_t: kh/kw, strides and dilations must be
+        // positive, pads may be zero, and none of them may exceed 255.
+        const int firstSmall = static_cast<int>(ArgsIndex::KH_INDEX);
+        const int lastSmall = static_cast<int>(ArgsIndex::DILATIONW_INDEX);
+        const int firstPad = static_cast<int>(ArgsIndex::PADLEFT_INDEX);
+        const int lastPad = static_cast<int>(ArgsIndex::PADBOTTOM_INDEX);
+        for (int i = firstSmall; i <= lastSmall; i++) {
+            const bool allowZero = (i >= firstPad && i <= lastPad);
+            if (!IsArgInRange(argv[i], allowZero ? 0 : 1, 255)) {
+                std::cerr << "[ERROR]kh, kw, strides and dilations must be integers in [1, 255], pads must be "
+                             "integers in [0, 255]."
+                          << std::endl;
+                return -1;
+            }
+        }
+
         dataSizes[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::BATCH_INDEX)]);
         dataSizes[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::HI_INDEX)]);
         dataSizes[2] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::WI_INDEX)]);
@@ -112,7 +156,7 @@ struct Options {
     }
 };
 
-static void Run(Options const& options)
+static int Run(Options const& options)
 {
     uint32_t c0 = options.problemParams.C0;
     uint32_t batch = options.problemParams.batch();
@@ -127,17 +171,57 @@ static void Run(Options const& options)
     uint32_t kh = options.problemParams.kh();
     uint32_t kw = options.problemParams.kw();
 
+    using ArchTag = Arch::Ascend950;
+    constexpr uint32_t L1A_STAGES = 2;
+    constexpr uint32_t L1B_STAGES = 2;
+    constexpr uint32_t L0A_STAGES = 2;
+    constexpr uint32_t L0B_STAGES = 2;
+    constexpr uint32_t L0C_STAGES = 1;
+    constexpr bool ENABLE_UNIT_FLAG = false;
+    using DispatchPolicy =
+        Conv::ConvPingpong<ArchTag, L1A_STAGES, L1B_STAGES, L0A_STAGES, L0B_STAGES, L0C_STAGES, ENABLE_UNIT_FLAG>;
+    using FmapL1TileShape = Catlass::Conv2dFmapL1Shape<4, 8, 4>;
+    using FilterL1TileShape = Catlass::Conv2dFilterL1Shape<48, 4>;
+    using L0TileShape = Catlass::Conv2dL0Shape<16, 16, 16>;
+
+    using ElementFmap = half;
+    using ElementFilter = half;
+    using ElementOutput = half;
+
+    using BlockConv2d = Conv::Block::BlockConv2dTla<
+        DispatchPolicy, FmapL1TileShape, FilterL1TileShape, L0TileShape, ElementFmap, ElementFilter, ElementOutput>;
+    using BlockScheduler = typename Conv::Block::Conv2dIdentityBlockSwizzle<3, 0>;
+
+    using ComputeType = Gemm::GemmType<half, layout::NC1HWC0>;
+    using OutputType = Gemm::GemmType<half, layout::NC1HWC0>;
+    // 950平台：BiasAdd与SiLU按float计算（内联在BlockEpilogue中），TileElemWiseSilu仅用于提供COMPUTE_LENGTH
+    using TileEpilogue = Epilogue::Tile::TileElemWiseSilu<ArchTag, Gemm::GemmType<float, layout::NC1HWC0>, 256>;
+    using TileCopy = Epilogue::Tile::TileCopy<ArchTag, ComputeType, OutputType>;
+
+    using BlockEpilogue = Epilogue::Block::BlockEpilogue<
+        EpilogueAscend950Conv2dElemWise, ComputeType, OutputType, TileEpilogue, TileCopy,
+        std::integral_constant<uint32_t, FmapL1TileShape::Ho>, std::integral_constant<uint32_t, FmapL1TileShape::Wo>,
+        std::integral_constant<uint32_t, FilterL1TileShape::Cout>>;
+    using Conv2dKernel = Conv2dEpilogue<BlockConv2d, BlockEpilogue, BlockScheduler>;
+
+    using Conv2dAdapter = Conv::Device::DeviceConv<Conv2dKernel>;
+
+    // Conv2dKernel::CanImplement only inspects the problem shape, so validate it before any device resource
+    // is allocated.
+    Conv2dAdapter conv2d_op;
+    Conv2dKernel::Arguments arguments{options.problemParams, nullptr, nullptr, nullptr, nullptr};
+    if (conv2d_op.CanImplement(arguments) == Status::kInvalid) {
+        std::cerr << "[ERROR] Conv2d cannot be implemented. Check that the padded input covers the effective "
+                     "kernel size and that the shape meets the L1 capacity and L0B kPart limits."
+                  << std::endl;
+        return 1;
+    }
+
     aclrtStream stream{nullptr};
 
     ACL_CHECK(aclInit(nullptr));
     ACL_CHECK(aclrtSetDevice(options.deviceId));
     ACL_CHECK(aclrtCreateStream(&stream));
-
-    const auto releaseAclEarly = [&]() {
-        ACL_CHECK(aclrtDestroyStream(stream));
-        ACL_CHECK(aclrtResetDevice(options.deviceId));
-        ACL_CHECK(aclFinalize());
-    };
 
     size_t lenFmap = batch * cin1 * hi * wi * c0;
     size_t lenFilter = cin1 * kh * kw * cout * c0;
@@ -181,53 +265,7 @@ static void Run(Options const& options)
 
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
 
-    using ArchTag = Arch::Ascend950;
-    constexpr uint32_t L1A_STAGES = 2;
-    constexpr uint32_t L1B_STAGES = 2;
-    constexpr uint32_t L0A_STAGES = 2;
-    constexpr uint32_t L0B_STAGES = 2;
-    constexpr uint32_t L0C_STAGES = 1;
-    constexpr bool ENABLE_UNIT_FLAG = false;
-    using DispatchPolicy =
-        Conv::ConvPingpong<ArchTag, L1A_STAGES, L1B_STAGES, L0A_STAGES, L0B_STAGES, L0C_STAGES, ENABLE_UNIT_FLAG>;
-    using FmapL1TileShape = Catlass::Conv2dFmapL1Shape<4, 8, 4>;
-    using FilterL1TileShape = Catlass::Conv2dFilterL1Shape<48, 4>;
-    using L0TileShape = Catlass::Conv2dL0Shape<16, 16, 16>;
-
-    using ElementFmap = half;
-    using ElementFilter = half;
-    using ElementOutput = half;
-
-    using BlockConv2d = Conv::Block::BlockConv2dTla<
-        DispatchPolicy, FmapL1TileShape, FilterL1TileShape, L0TileShape, ElementFmap, ElementFilter, ElementOutput>;
-    using BlockScheduler = typename Conv::Block::Conv2dIdentityBlockSwizzle<3, 0>;
-
-    using ComputeType = Gemm::GemmType<half, layout::NC1HWC0>;
-    using OutputType = Gemm::GemmType<half, layout::NC1HWC0>;
-    // 950平台：BiasAdd与SiLU按float计算（内联在BlockEpilogue中），TileElemWiseSilu仅用于提供COMPUTE_LENGTH
-    using TileEpilogue = Epilogue::Tile::TileElemWiseSilu<ArchTag, Gemm::GemmType<float, layout::NC1HWC0>, 256>;
-    using TileCopy = Epilogue::Tile::TileCopy<ArchTag, ComputeType, OutputType>;
-
-    using BlockEpilogue = Epilogue::Block::BlockEpilogue<
-        EpilogueAscend950Conv2dElemWise, ComputeType, OutputType, TileEpilogue, TileCopy,
-        std::integral_constant<uint32_t, FmapL1TileShape::Ho>, std::integral_constant<uint32_t, FmapL1TileShape::Wo>,
-        std::integral_constant<uint32_t, FilterL1TileShape::Cout>>;
-    using Conv2dKernel = Conv2dEpilogue<BlockConv2d, BlockEpilogue, BlockScheduler>;
-
-    using Conv2dAdapter = Conv::Device::DeviceConv<Conv2dKernel>;
-
-    Conv2dKernel::Arguments arguments{options.problemParams, deviceFmap, deviceFilter, deviceBias, deviceOutput};
-    Conv2dAdapter conv2d_op;
-    if (conv2d_op.CanImplement(arguments) == Status::kInvalid) {
-        std::cerr << "[ERROR]Conv2d op cannot be implemented." << std::endl;
-
-        ACL_CHECK(aclrtFree(deviceFmap));
-        ACL_CHECK(aclrtFree(deviceFilter));
-        ACL_CHECK(aclrtFree(deviceBias));
-        ACL_CHECK(aclrtFree(deviceOutput));
-        releaseAclEarly();
-        return;
-    }
+    arguments = Conv2dKernel::Arguments{options.problemParams, deviceFmap, deviceFilter, deviceBias, deviceOutput};
 
     size_t sizeWorkspace = conv2d_op.GetWorkspaceSize(arguments);
     uint8_t* deviceWorkspace = nullptr;
@@ -296,12 +334,14 @@ static void Run(Options const& options)
         }
     };
 
+    bool compareSuccess = true;
     if (sizeWorkspace > 0) {
         std::vector<uint64_t> wsErrors = golden::CompareData(hostWsCmp, goldenConv, cin1 * kh * kw * c0);
         std::cout << "Workspace(AIC conv) vs golden conv comparison: ";
         if (wsErrors.empty()) {
             std::cout << "Compare success." << std::endl;
         } else {
+            compareSuccess = false;
             std::cerr << "Compare failed. Error count: " << wsErrors.size() << std::endl;
         }
     }
@@ -311,6 +351,7 @@ static void Run(Options const& options)
     if (outErrors.empty()) {
         std::cout << "Compare success." << std::endl;
     } else {
+        compareSuccess = false;
         std::cerr << "Compare failed. Error count: " << outErrors.size() << std::endl;
     }
 
@@ -322,14 +363,15 @@ static void Run(Options const& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+
+    return compareSuccess ? 0 : 1;
 }
 
 int main(int argc, const char** argv)
 {
     Options options;
     if (options.Parse(argc, argv) != 0) {
-        return -1;
+        return 1;
     }
-    Run(options);
-    return 0;
+    return Run(options);
 }

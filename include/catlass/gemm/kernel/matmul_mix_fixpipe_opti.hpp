@@ -205,7 +205,8 @@ public:
     CATLASS_HOST_DEVICE
     static bool CanImplement(Arguments const& args)
     {
-        return true;
+        // Input shapes must be positive; unaligned M/N are padded by the Fixpipe copy and the epilogue.
+        return args.problemShape.m() > 0 && args.problemShape.n() > 0 && args.problemShape.k() > 0;
     }
 
     CATLASS_HOST_DEVICE

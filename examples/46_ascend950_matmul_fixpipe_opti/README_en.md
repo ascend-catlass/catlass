@@ -6,8 +6,8 @@
 ├── 46_ascend950_matmul_fixpipe_opti
 │   ├── CMakeLists.txt # CMake build file
 │   ├── README.md
-│ ├── 46_ascend950_matmul_fixpipe_opti.md # Design document
-│ └── matmul_fixpipe_opti.cpp # Main file
+│   ├── matmul_fixpipe_opti_en.md # Design document
+│   └── matmul_fixpipe_opti.cpp # Main file
 ```
 
 ## Function

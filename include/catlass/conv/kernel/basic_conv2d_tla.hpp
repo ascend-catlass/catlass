@@ -81,11 +81,21 @@ public:
 
     static bool CanImplement(const Arguments& args)
     {
-        if (args.problemShape.strideH() == 0 || args.problemShape.strideW() == 0 ||
-            args.problemShape.dilationH() == 0 || args.problemShape.dilationW() == 0) {
+        const Conv2dParams& shape = args.problemShape;
+        // Every input dimension has to be positive; otherwise the problem has no meaningful output.
+        if (shape.batch() == 0 || shape.hi() == 0 || shape.wi() == 0 || shape.cin1() == 0 || shape.cout() == 0 ||
+            shape.kh() == 0 || shape.kw() == 0) {
             return false;
         }
-        return BlockConv2d::CanImplement(args.problemShape.getFilterParams());
+        if (shape.strideH() == 0 || shape.strideW() == 0 || shape.dilationH() == 0 || shape.dilationW() == 0) {
+            return false;
+        }
+        // The dilated kernel must fit into the padded feature map, otherwise no output position exists.
+        if (shape.hi() + shape.padTop() + shape.padBottom() < shape.dilationH() * (shape.kh() - 1) + 1 ||
+            shape.wi() + shape.padLeft() + shape.padRight() < shape.dilationW() * (shape.kw() - 1) + 1) {
+            return false;
+        }
+        return BlockConv2d::CanImplement(shape.getFilterParams());
     }
 
     static size_t GetWorkspaceSize(const Arguments& args)

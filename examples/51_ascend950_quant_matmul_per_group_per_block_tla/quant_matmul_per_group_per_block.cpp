@@ -14,6 +14,8 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include "catlass/gemm/kernel/quant_matmul_per_group_per_block_tla.hpp"
 
@@ -38,7 +40,23 @@ using namespace tla;
 
 using Options = GemmOptions;
 
-static void Run(const Options& options)
+namespace {
+
+// std::atoi returns int and assigning it to uint32_t wraps negative values into huge numbers,
+// so validate the dimensions as signed integers before parsing.
+bool IsPositiveDim(const char* text)
+{
+    if (text == nullptr || *text == '\0') {
+        return false;
+    }
+    char* end = nullptr;
+    const long long value = std::strtoll(text, &end, 10);
+    return end != text && *end == '\0' && value > 0 && value <= static_cast<long long>(UINT32_MAX);
+}
+
+} // namespace
+
+static int Run(const Options& options)
 {
     aclrtStream stream{nullptr};
 
@@ -195,7 +213,18 @@ static void Run(const Options& options)
          tla::get<2>(L0TileShape{})}};
 
     MatmulAdapter matmulOp;
-    matmulOp.CanImplement(arguments);
+    if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+        std::cerr << "CanImplement check failed: unsupported problem shape." << std::endl;
+        ACL_CHECK(aclrtFree(deviceA));
+        ACL_CHECK(aclrtFree(deviceB));
+        ACL_CHECK(aclrtFree(deviceX1Scale));
+        ACL_CHECK(aclrtFree(deviceX2Scale));
+        ACL_CHECK(aclrtFree(deviceC));
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+        return 1;
+    }
     sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
     if (sizeWorkspace > 0) {
         ACL_CHECK(aclrtMalloc(reinterpret_cast<void**>(&deviceWorkspace), sizeWorkspace, ACL_MEM_MALLOC_HUGE_FIRST));
@@ -235,14 +264,19 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+
+    return errorIndices.empty() ? 0 : 1;
 }
 
 int main(int argc, const char** argv)
 {
+    if (argc >= 4 && (!IsPositiveDim(argv[1]) || !IsPositiveDim(argv[2]) || !IsPositiveDim(argv[3]))) {
+        std::cerr << "m, n and k must be positive integers no greater than UINT32_MAX." << std::endl;
+        return 1;
+    }
     Options options;
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options);
 }

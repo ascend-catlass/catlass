@@ -93,7 +93,10 @@ public:
     };
     static bool CanImplement(const Arguments& args)
     {
-        return true;
+        auto const& shape = args.problemShape;
+        // M 轴分组数不能超过总行数；各维度必须为正
+        return args.problemCount > 0 && shape.m() > 0 && shape.n() > 0 && shape.k() > 0 &&
+               args.problemCount <= shape.m();
     }
     static size_t GetWorkspaceSize(const Arguments& args)
     {
