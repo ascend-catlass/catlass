@@ -1437,6 +1437,11 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "vector-basic-arithmetic-logical",
         [["end_to_end/basic_arithmetic_logical.py", *dev]],
     )
+    for op in ("adds", "sub", "muls", "mul", "div"):
+        yield (
+            f"simd-x2-{op}",
+            [["end_to_end/basic_arithmetic_logical.py", "--vlx2", op, *dev]],
+        )
     # CAST_NONE / CAST_RINT / CAST_ODD: lossy NONE equals RINT, lossless NONE
     # widen drops rnd, f32->f16 ODD. Script under python/tla_dsl/tests/end_to_end/.
     yield (

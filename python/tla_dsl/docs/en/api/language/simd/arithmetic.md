@@ -489,14 +489,16 @@ Parameters:
 
 Two matching `VectorSSA[dtype, 2]` operands produce a result of the same type.
 Their optional mask has 64 lanes.
-Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
+
+Double-VL SIMD is not recommended with CANN toolkit 9.2.0. See [Vector Length](../../language/system.md#vector-length).
 
 Constraints:
 
+- In SIMD mode, a double-VL `Int64` or `UInt64` vector and a matching scalar or an in-range integer literal produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes.
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`; supports vector–vector and vector–scalar.
 - Both forms accept `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
-- A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+- A single-VL 64-bit vector has at most 32 valid lanes.
 - In the vector–scalar form, a typed scalar must match the vector element type.
   Python literals are materialized in the vector element type.
 
@@ -538,10 +540,11 @@ Parameters:
 
 Constraints:
 
+- In SIMD mode, matching double-VL `Int64` or `UInt64` vectors produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes. Results wrap at 64 bits.
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`.
 - Both forms accept `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
-- A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+- A single-VL 64-bit vector has at most 32 valid lanes.
 - In the vector–scalar form, a typed scalar must match the vector element type.
   Python literals are materialized in the vector element type.
 
@@ -624,12 +627,14 @@ Parameters:
 
 Constraints:
 
+- In SIMD mode, matching double-VL `Int64` or `UInt64` vectors produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes. Results wrap at 64 bits.
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`.
 - Both forms accept `f16/bf16/f32` and signed or unsigned 16/32/64-bit integers.
-- A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+- A single-VL 64-bit vector has at most 32 valid lanes.
 - In the vector–scalar form, a typed scalar must match the vector element type.
   Python literals are materialized in the vector element type.
+- In SIMD mode, a double-VL `Int64` or `UInt64` vector and a matching scalar or an in-range integer literal produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes.
 
 Example:
 
@@ -1050,10 +1055,11 @@ Parameters:
 
 Constraints:
 
+- In SIMD mode, matching double-VL `Int64` or `UInt64` vectors produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes. Signed quotients truncate toward zero. Unsigned quotients round down.
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`.
 - Both forms accept `f16/f32` and signed or unsigned 16/32/64-bit integers.
-- A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+- A single-VL 64-bit vector has at most 32 valid lanes.
 - In the vector–scalar form, a typed scalar must match the vector element type.
   Python literals are materialized in the vector element type.
 

@@ -1504,12 +1504,38 @@ mlir::LogicalResult FullOp::verify()
 
 #undef TLA_VERIFY_IN_VEC_FUNC
 
-#define TLA_VERIFY_MASKED_VECTOR_LHS(OpTy)                                             \
-    mlir::LogicalResult OpTy::verify()                                                 \
-    {                                                                                  \
-        if (!hasEnclosingRegion<VecFuncOp>(getOperation()))                            \
-            return emitOpError("must be nested inside a tla.vec.func region");         \
-        return verifyMaskMatchesVector(getOperation(), getMask(), getLhs().getType()); \
+static mlir::LogicalResult verifyVectorX2Mask(mlir::Operation* op, mlir::Value mask)
+{
+    if (mask && mlir::cast<MaskSSAType>(mask.getType()).getPhysicalLanes() != 64)
+        return op->emitOpError("requires a 64-lane mask for vector_x2");
+    return mlir::success();
+}
+
+static mlir::LogicalResult verifyMaskedVectorArithmetic(
+    mlir::Operation* op, mlir::Type lhs, mlir::Type rhs, mlir::Type result, mlir::Value mask)
+{
+    if (!hasEnclosingRegion<VecFuncOp>(op))
+        return op->emitOpError("must be nested inside a tla.vec.func region");
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(lhs)) {
+        if (mlir::isa<VectorSSAType, VectorSSAx2Type>(rhs)) {
+            if (rhs != wide || result != wide)
+                return op->emitOpError("requires matching double-VL register types");
+        } else if (result != wide || !rhs.isSignlessInteger(64)) {
+            return op->emitOpError(
+                "double-VL scalar arithmetic requires a matching double-VL result and a 64-bit scalar carrier");
+        }
+        return verifyVectorX2Mask(op, mask);
+    }
+    if (mlir::isa<VectorSSAx2Type>(rhs) || mlir::isa<VectorSSAx2Type>(result))
+        return op->emitOpError("double-VL operands and results require a double-VL lhs");
+    return verifyMaskMatchesVector(op, mask, mlir::cast<VectorSSAType>(lhs));
+}
+
+#define TLA_VERIFY_MASKED_VECTOR_LHS(OpTy)                                                             \
+    mlir::LogicalResult OpTy::verify()                                                                 \
+    {                                                                                                  \
+        return verifyMaskedVectorArithmetic(                                                           \
+            getOperation(), getLhs().getType(), getRhs().getType(), getResult().getType(), getMask()); \
     }
 
 TLA_VERIFY_MASKED_VECTOR_LHS(AddOp)
@@ -1923,13 +1949,6 @@ static mlir::LogicalResult verifyVectorX2Tile(mlir::Operation* op, mlir::Value t
         return mlir::failure();
     if (origin.size() != 1 || origin.front() != 64 || stride.size() != 1 || stride.front() != 1)
         return op->emitOpError("requires a static 64-element UB tile with unit stride");
-    return mlir::success();
-}
-
-static mlir::LogicalResult verifyVectorX2Mask(mlir::Operation* op, mlir::Value mask)
-{
-    if (mask && mlir::cast<MaskSSAType>(mask.getType()).getPhysicalLanes() != 64)
-        return op->emitOpError("requires a 64-lane mask for vector_x2");
     return mlir::success();
 }
 

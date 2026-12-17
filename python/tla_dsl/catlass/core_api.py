@@ -10996,6 +10996,33 @@ def _emit_vector_scalar_binary(
     return VectorSSA(result)
 
 
+def _emit_vector_x2_scalar(
+    op_name: str,
+    emitter: Any,
+    vector: Any,
+    rhs: Any,
+    scalar: Numeric,
+    *,
+    mask: Any | None = None,
+    loc: mlir_ir.Location | None = None,
+) -> VectorSSA:
+    _require_frontend_state(op_name)
+    _runtime._require_kernel_simd_region(op_name)
+    value = _as_value(vector)
+    context = value.type.context
+    unsigned = value.type == TlaVectorSSAx2TypeDescriptor("u64").to_mlir_type(context)
+    if scalar.dtype != ("u64" if unsigned else "i64") and not isinstance(_resolve_bound_value(rhs), int):
+        _op_error(op_name, "double-VL operation requires a scalar matching the vector element type")
+    element_type = (
+        mlir_ir.IntegerType.get_unsigned(64, context=context)
+        if unsigned
+        else mlir_ir.IntegerType.get_signless(64, context=context)
+    )
+    scalar_value = _numeric_ir_value_for_element_type(op_name, scalar, element_type, normalize_unsigned=True, loc=loc)
+    mask_value = _vector_x2_mask_value(op_name, mask) if mask is not None else None
+    return VectorSSA(emitter(value.type, value, scalar_value, mask=mask_value, loc=loc))
+
+
 def _emit_vector_binary_or_scalar(
     op_name: str,
     vector_emitter: Any,
@@ -11006,9 +11033,28 @@ def _emit_vector_binary_or_scalar(
     mask: Any | None = None,
     loc: mlir_ir.Location | None = None,
     commutative: bool = False,
+    vector_x2_emitter: Any | None = None,
+    double_vl_scalar: bool = False,
 ) -> VectorSSA:
     lhs_category = _category(lhs)
     rhs_category = _category(rhs)
+    if vector_x2_emitter is not None and "vector_ssa_x2" in (lhs_category, rhs_category):
+        if double_vl_scalar and (lhs_category == "vector_ssa_x2" or commutative):
+            vector, scalar_operand = (lhs, rhs) if lhs_category == "vector_ssa_x2" else (rhs, lhs)
+            scalar = _as_vector_scalar_numeric(scalar_operand)
+            if scalar is not None:
+                emitter = getattr(_tla_ops_gen, scalar_op_name)
+                return _emit_vector_x2_scalar(op_name, emitter, vector, scalar_operand, scalar, mask=mask, loc=loc)
+        _require_frontend_state(op_name)
+        _runtime._require_kernel_simd_region(op_name)
+        _require_category(op_name, "lhs", lhs, "vector_ssa_x2", 0)
+        _require_category(op_name, "rhs", rhs, "vector_ssa_x2", 1)
+        lhs_value, rhs_value = _as_value(lhs), _as_value(rhs)
+        if lhs_value.type != rhs_value.type:
+            _op_error(op_name, "double-VL operands must have identical types")
+        mask_value = _vector_x2_mask_value(op_name, mask) if mask is not None else None
+        return VectorSSA(vector_x2_emitter(lhs_value.type, lhs_value, rhs_value, mask=mask_value, loc=loc))
+
     lhs_num = _as_vector_scalar_numeric(lhs)
     rhs_num = _as_vector_scalar_numeric(rhs)
     if lhs_category == "vector_ssa" and rhs_category == "vector_ssa":
@@ -12396,13 +12442,15 @@ def add(
 
         Two matching `VectorSSA[dtype, 2]` operands produce a result of the same type.
         Their optional mask has 64 lanes.
-        Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
+
+        Double-VL SIMD is not recommended with CANN toolkit 9.2.0. See [Vector Length](language/system.md#vector-length).
 
         Constraints:
+        - In SIMD mode, a double-VL `Int64` or `UInt64` vector and a matching scalar or an in-range integer literal produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes.
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`; supports vector–vector and vector–scalar.
         - Both forms accept `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
-        - A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+        - A single-VL 64-bit vector has at most 32 valid lanes.
         - In the vector–scalar form, a typed scalar must match the vector element type.
           Python literals are materialized in the vector element type.
 
@@ -12418,17 +12466,6 @@ def add(
             # After: valid elements hold the sum; other elements stay inactive.
         ```
     """
-    if _category(lhs) == "vector_ssa_x2" or _category(rhs) == "vector_ssa_x2":
-        _require_frontend_state("add")
-        _runtime._require_kernel_simd_region("add")
-        _require_category("add", "lhs", lhs, "vector_ssa_x2", 0)
-        _require_category("add", "rhs", rhs, "vector_ssa_x2", 1)
-        lhs_value, rhs_value = _as_value(lhs), _as_value(rhs)
-        if lhs_value.type != rhs_value.type:
-            _op_error("add", "VectorSSA[dtype, 2] operands must have identical types")
-        mask_value = _vector_x2_mask_value("add", mask) if mask is not None else None
-        result = _tla_ops_gen.add_x2(lhs_value.type, lhs_value, rhs_value, mask=mask_value, loc=loc)
-        return VectorSSA(result)
     return _emit_vector_binary_or_scalar(
         "add",
         _tla_ops_gen.add,
@@ -12438,6 +12475,8 @@ def add(
         mask=mask,
         loc=loc,
         commutative=True,
+        vector_x2_emitter=_tla_ops_gen.add_x2,
+        double_vl_scalar=True,
     )
 
 
@@ -12461,10 +12500,11 @@ def sub(
         - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Optional, default `None`.
 
         Constraints:
+        - In SIMD mode, matching double-VL `Int64` or `UInt64` vectors produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes. Results wrap at 64 bits.
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`.
         - Both forms accept `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
-        - A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+        - A single-VL 64-bit vector has at most 32 valid lanes.
         - In the vector–scalar form, a typed scalar must match the vector element type.
           Python literals are materialized in the vector element type.
 
@@ -12477,7 +12517,9 @@ def sub(
             # After: z holds the difference.
         ```
     """
-    return _emit_vector_binary_or_scalar("sub", _tla_ops_gen.sub, "subs", lhs, rhs, mask=mask, loc=loc)
+    return _emit_vector_binary_or_scalar(
+        "sub", _tla_ops_gen.sub, "subs", lhs, rhs, mask=mask, loc=loc, vector_x2_emitter=_tla_ops_gen.sub
+    )
 
 
 @dsl_user_op
@@ -12566,12 +12608,14 @@ def mul(
         - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Optional, default `None`.
 
         Constraints:
+        - In SIMD mode, matching double-VL `Int64` or `UInt64` vectors produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes. Results wrap at 64 bits.
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`.
         - Both forms accept `f16/bf16/f32` and signed or unsigned 16/32/64-bit integers.
-        - A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+        - A single-VL 64-bit vector has at most 32 valid lanes.
         - In the vector–scalar form, a typed scalar must match the vector element type.
           Python literals are materialized in the vector element type.
+        - In SIMD mode, a double-VL `Int64` or `UInt64` vector and a matching scalar or an in-range integer literal produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes.
 
         Example:
         ```python
@@ -12592,6 +12636,8 @@ def mul(
         mask=mask,
         loc=loc,
         commutative=True,
+        vector_x2_emitter=_tla_ops_gen.mul,
+        double_vl_scalar=True,
     )
 
 
@@ -13116,10 +13162,11 @@ def div(
         - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Optional, default `None`.
 
         Constraints:
+        - In SIMD mode, matching double-VL `Int64` or `UInt64` vectors produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes. Signed quotients truncate toward zero. Unsigned quotients round down.
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`.
         - Both forms accept `f16/f32` and signed or unsigned 16/32/64-bit integers.
-        - A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
+        - A single-VL 64-bit vector has at most 32 valid lanes.
         - In the vector–scalar form, a typed scalar must match the vector element type.
           Python literals are materialized in the vector element type.
 
@@ -13132,7 +13179,9 @@ def div(
             # After: z holds the quotients.
         ```
     """
-    return _emit_vector_binary_or_scalar("div", _tla_ops_gen.div, "divs", lhs, rhs, mask=mask, loc=loc)
+    return _emit_vector_binary_or_scalar(
+        "div", _tla_ops_gen.div, "divs", lhs, rhs, mask=mask, loc=loc, vector_x2_emitter=_tla_ops_gen.div
+    )
 
 
 def _reduction_result_descriptor(

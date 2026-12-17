@@ -1612,6 +1612,8 @@ static Type tlaElementOr(Type tlaType, Type fallback)
 {
     if (auto v = dyn_cast<::tla::VectorSSAType>(tlaType))
         return v.getElementType();
+    if (auto wide = dyn_cast<::tla::VectorSSAx2Type>(tlaType))
+        return wide.getElementType();
     return fallback;
 }
 
@@ -4032,7 +4034,9 @@ static LogicalResult lowerVectorBinary(
         result = createInt64Max(b, loc, module, opVecType, lhs, rhs, mask, static_cast<bool>(operands.mask));
     else if (isShift(info->kind) && opVecType.getElementType().isInteger(64))
         result = lowerShift64(b, loc, module, *info, lhs, rhs, mask);
-    else if (opVecType.getElementType().isInteger(64) && isa<IntegerType>(elementType))
+    else if (
+        !isa<::tla::VectorSSAx2Type>(operands.lhs.getType()) && opVecType.getElementType().isInteger(64) &&
+        isa<IntegerType>(elementType))
         result = callB64Arithmetic(
             b, loc, module, info->mnemonic, elementType, {lhs, rhs}, mask, static_cast<bool>(operands.mask));
     else
@@ -4068,6 +4072,11 @@ static LogicalResult lowerVectorScalarBinary(
     auto opCtx = deriveVecCtxForElement(tlaElementOr(operands.lhs.getType(), lhsTy.getElementType()));
     if (failed(opCtx))
         return failure();
+    const bool isDoubleVL = isa<::tla::VectorSSAx2Type>(operands.lhs.getType());
+    if (isDoubleVL) {
+        opCtx->vecType = lhsTy;
+        opCtx->lanes = lhsTy.getNumElements();
+    }
     auto scalarOr = materializeVectorScalarValue(b, *info, valueMap, *opCtx);
     if (failed(scalarOr))
         return failure();
@@ -4083,7 +4092,7 @@ static LogicalResult lowerVectorScalarBinary(
         valueMap[op.getResult(0)] = lowerShift64(b, loc, module, *info, lhs, *scalarOr, mask);
         return success();
     }
-    if (opCtx->vecType.getElementType().isInteger(64) && isa<IntegerType>(opCtx->elementType) &&
+    if (!isDoubleVL && opCtx->vecType.getElementType().isInteger(64) && isa<IntegerType>(opCtx->elementType) &&
         !(info->kind == VectorBinaryKind::Max && opCtx->elementType.isSignlessInteger(64))) {
         valueMap[op.getResult(0)] = callB64Arithmetic(
             b, loc, module, info->mnemonic, opCtx->elementType, {lhs, *scalarOr}, mask,
@@ -6504,6 +6513,19 @@ static LogicalResult lowerNestedVectorOp(
             if (!mapped)
                 return failure();
             mapper.map(operand, mapped);
+        }
+        // The mapped value may already have the signless AVE scalar type.
+        if (isa<UnrealizedConversionCastOp>(op) && op.getNumOperands() == 1 && op.getNumResults() == 1) {
+            Value input = op.getOperand(0);
+            Value result = op.getResult(0);
+            auto sourceType = dyn_cast<IntegerType>(input.getType());
+            auto resultType = dyn_cast<IntegerType>(result.getType());
+            Value mapped = mapper.lookup(input);
+            if (sourceType && resultType && resultType.isSignless() && sourceType.getWidth() == resultType.getWidth() &&
+                mapped.getType() == resultType) {
+                valueMap[result] = mapped;
+                return success();
+            }
         }
         Operation* cloned = b.clone(op, mapper);
         for (auto [oldResult, newResult] : llvm::zip(op.getResults(), cloned->getResults()))

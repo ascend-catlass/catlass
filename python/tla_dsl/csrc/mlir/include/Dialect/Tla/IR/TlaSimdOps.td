@@ -236,7 +236,8 @@ def Tla_CmpOp : Tla_Op<"cmp", [Pure]> {
   }];
 }
 
-class Tla_VectorBinaryOp<string mnemonic, string opSummary, string opDescription>
+class Tla_VectorBinaryOp<string mnemonic, string opSummary, string opDescription,
+    Type vectorType = Tla_VectorSSAType>
     : Tla_Op<mnemonic, [Pure]> {
   let summary = opSummary;
   let description = opDescription # [{
@@ -244,9 +245,9 @@ class Tla_VectorBinaryOp<string mnemonic, string opSummary, string opDescription
     An optional mask controls which lanes are computed; masked-out lanes are
     undefined/zeroed.
   }];
-  let arguments = (ins Tla_VectorSSAType:$lhs, Tla_VectorSSAType:$rhs,
+  let arguments = (ins vectorType:$lhs, vectorType:$rhs,
                        Optional<Tla_MaskSSAType>:$mask);
-  let results = (outs Tla_VectorSSAType:$result);
+  let results = (outs vectorType:$result);
   let assemblyFormat = [{
     $lhs `,` $rhs (`mask` $mask^)? attr-dict `:`
     qualified(type($lhs)) `,` qualified(type($rhs)) (`mask` qualified(type($mask))^)? `->` qualified(type($result))
@@ -280,7 +281,8 @@ def Tla_AddOp : Tla_VectorBinaryOp<"add",
 
 def Tla_SubOp : Tla_VectorBinaryOp<"sub",
     "Vector subtract on VectorSSA values",
-    "Element-wise subtract on VectorSSA values.">;
+    "Element-wise subtract on VectorSSA values.",
+    AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>>;
 
 def Tla_InplaceMulAddOp : Tla_Op<"inplace_mul_add",
     [Pure, AllTypesMatch<["dst", "multiplier", "addend", "result"]>]> {
@@ -320,7 +322,8 @@ def Tla_ExpSubOp : Tla_Op<"exp_sub", [Pure]> {
 
 def Tla_MulOp : Tla_VectorBinaryOp<"mul",
     "Vector multiply on VectorSSA values",
-    "Element-wise multiply on VectorSSA values.">;
+    "Element-wise multiply on VectorSSA values.",
+    AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>>;
 
 def Tla_AxpyOp : Tla_Op<"axpy", [Pure]> {
   let summary = "Compute alpha * x + y in SIMD registers";
@@ -380,7 +383,8 @@ def Tla_MulInplaceAddOp : Tla_Op<"mul_inplace_add", [Pure]> {
 
 def Tla_DivOp : Tla_VectorBinaryOp<"div",
     "Vector divide on VectorSSA values",
-    "Element-wise divide on VectorSSA values.">;
+    "Element-wise divide on VectorSSA values.",
+    AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>>;
 
 def Tla_MaxOp : Tla_VectorBinaryOp<"max",
     "Vector maximum on VectorSSA values",
@@ -601,7 +605,8 @@ def Tla_WhereOp : Tla_Op<"where", [Pure]> {
   let hasVerifier = 1;
 }
 
-class Tla_VectorScalarBinaryOp<string mnemonic, string opSummary, string opDescription>
+class Tla_VectorScalarBinaryOp<string mnemonic, string opSummary, string opDescription,
+    Type vectorType = Tla_VectorSSAType>
     : Tla_Op<mnemonic, [Pure]> {
   let summary = opSummary;
   let description = opDescription # [{
@@ -609,9 +614,9 @@ class Tla_VectorScalarBinaryOp<string mnemonic, string opSummary, string opDescr
     The right-hand side is a scalar SSA value. An optional mask controls which
     lanes are computed; masked-out lanes are undefined/zeroed.
   }];
-  let arguments = (ins Tla_VectorSSAType:$lhs, Tla_ScalarValueType:$rhs,
+  let arguments = (ins vectorType:$lhs, Tla_ScalarValueType:$rhs,
                        Optional<Tla_MaskSSAType>:$mask);
-  let results = (outs Tla_VectorSSAType:$result);
+  let results = (outs vectorType:$result);
   let assemblyFormat = [{
     $lhs `,` $rhs (`mask` $mask^)? attr-dict `:`
     qualified(type($lhs)) `,` type($rhs) (`mask` qualified(type($mask))^)? `->` qualified(type($result))
@@ -640,7 +645,8 @@ class Tla_VectorScalarShiftOp<string mnemonic, string opSummary, string opDescri
 
 def Tla_AddsOp : Tla_VectorScalarBinaryOp<"adds",
     "Vector-scalar add on VectorSSA values",
-    "Element-wise add of a scalar to VectorSSA values.">;
+    "Element-wise add of a scalar to VectorSSA values.",
+    AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>>;
 
 def Tla_SubsOp : Tla_VectorScalarBinaryOp<"subs",
     "Vector-scalar subtract on VectorSSA values",
@@ -648,7 +654,8 @@ def Tla_SubsOp : Tla_VectorScalarBinaryOp<"subs",
 
 def Tla_MulsOp : Tla_VectorScalarBinaryOp<"muls",
     "Vector-scalar multiply on VectorSSA values",
-    "Element-wise multiply of VectorSSA values by a scalar.">;
+    "Element-wise multiply of VectorSSA values by a scalar.",
+    AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>>;
 
 def Tla_MaxsOp : Tla_VectorScalarBinaryOp<"maxs",
     "Vector-scalar maximum on VectorSSA values",

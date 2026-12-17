@@ -457,14 +457,16 @@ tla.add(lhs: VectorSSA | Numeric | bool | int | float, rhs: VectorSSA | Numeric 
 - `mask`（`MaskSSA | None`）：可选执行掩码；`None` 表示全有效。可选，默认 `None`。
 
 两个相同类型的 `VectorSSA[dtype, 2]` 相加后得到同类型的结果。指定 mask 时须使用 64-lane mask。
-在 CANN toolkit 9.2.0 环境中不建议使用双 VL SIMD。
+
+在 CANN toolkit 9.2.0 环境中不建议使用双 VL SIMD。受影响的控制流见[向量长度](../system.md#向量长度)。
 
 约束说明：
 
+- 在 SIMD 模式下，双 VL `Int64` 或 `UInt64` 向量与同类型标量或取值范围内的整数字面量运算，返回同类型、包含 64 个元素的双 VL 向量。显式执行掩码须包含 64 个 lane。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用；支持 vector–vector 与 vector–scalar。
 - vector–vector 和 vector–scalar 形态均支持 `f16/bf16/f32` 和 8、16、32、64 位有符号或无符号整数。
-- 64 位向量占用一个 256 字节寄存器，最多有 32 个有效通道。
+- 单 VL 的 64 位向量最多包含 32 个有效 lane。
 - 向量–标量形式要求带类型的标量与向量元素类型一致。Python 字面量按向量元素类型生成。
 
 调用示例：
@@ -505,10 +507,11 @@ tla.sub(lhs: VectorSSA | Numeric | bool | int | float, rhs: VectorSSA | Numeric 
 
 约束说明：
 
+- 在 SIMD 模式下，两个同类型的双 VL `Int64` 或 `UInt64` 向量生成同类型、包含 64 个元素的双 VL 结果。显式执行掩码须包含 64 个 lane。计算结果按 64 位回绕。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用。
 - vector–vector 和 vector–scalar 形态均支持 `f16/bf16/f32` 和 8、16、32、64 位有符号或无符号整数。
-- 64 位向量占用一个 256 字节寄存器，最多有 32 个有效通道。
+- 单 VL 的 64 位向量最多包含 32 个有效 lane。
 - 向量–标量形式要求带类型的标量与向量元素类型一致。Python 字面量按向量元素类型生成。
 
 调用示例：
@@ -585,11 +588,13 @@ tla.mul(lhs: VectorSSA | Numeric | bool | int | float, rhs: VectorSSA | Numeric 
 
 约束说明：
 
+- 在 SIMD 模式下，两个同类型的双 VL `Int64` 或 `UInt64` 向量生成同类型、包含 64 个元素的双 VL 结果。显式执行掩码须包含 64 个 lane。计算结果按 64 位回绕。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用。
 - vector–vector 和 vector–scalar 形态均支持 `f16/bf16/f32` 和 16、32、64 位有符号或无符号整数。
-- 64 位向量占用一个 256 字节寄存器，最多有 32 个有效通道。
+- 单 VL 的 64 位向量最多包含 32 个有效 lane。
 - 向量–标量形式要求带类型的标量与向量元素类型一致。Python 字面量按向量元素类型生成。
+- 在 SIMD 模式下，双 VL `Int64` 或 `UInt64` 向量与同类型标量或取值范围内的整数字面量运算，返回同类型、包含 64 个元素的双 VL 向量。显式执行掩码须包含 64 个 lane。
 
 调用示例：
 
@@ -945,10 +950,11 @@ tla.div(lhs: VectorSSA | Numeric | bool | int | float, rhs: VectorSSA | Numeric 
 
 约束说明：
 
+- 在 SIMD 模式下，两个同类型的双 VL `Int64` 或 `UInt64` 向量生成同类型、包含 64 个元素的双 VL 结果。显式执行掩码须包含 64 个 lane。有符号整数商向零截断，无符号整数商向下取整。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用。
 - vector–vector 和 vector–scalar 形态均支持 `f16/f32` 和 16、32、64 位有符号或无符号整数。
-- 64 位向量占用一个 256 字节寄存器，最多有 32 个有效通道。
+- 单 VL 的 64 位向量最多包含 32 个有效 lane。
 - 向量–标量形式要求带类型的标量与向量元素类型一致。Python 字面量按向量元素类型生成。
 
 调用示例：

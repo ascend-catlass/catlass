@@ -45,6 +45,96 @@ __simd_callee__ inline void fromRegTensorX2(vector_2xvl_s64& bits, const RegTens
     bits.val[1] = reinterpret_cast<const PackedRegister&>(reg.reg[1]);
 }
 
+// B128Calc keeps the high 64 bits of an unsigned 64 x 64 product in its second operand.
+__simd_callee__ inline void refineReciprocal(
+    RegTensorX2<uint64_t>& reciprocal, RegTensorX2<int64_t>& divisorMagnitude, RegTensorX2<uint64_t>& zero,
+    RegTensor<uint32_t>& zeroWord, MaskReg& mask)
+{
+    RegTensorX2<uint64_t> error;
+    VmulUsingU32(error, divisorMagnitude, reciprocal, mask);
+    VsubUsingU32(error, zero, error, mask);
+    B128Calc(reciprocal, error, zeroWord, mask);
+    VaddUsingU32(reciprocal, reciprocal, error, mask);
+}
+
+__simd_callee__ inline void divSignedRegX2(
+    RegTensorX2<int64_t>& result, RegTensorX2<int64_t>& lhs, RegTensorX2<int64_t>& rhs, MaskReg active)
+{
+    RegTensorX2<int64_t> lhsMagnitude, rhsMagnitude;
+    AbsUsingS32(lhsMagnitude, lhs, active);
+    AbsUsingS32(rhsMagnitude, rhs, active);
+
+    RegTensorX2<uint64_t> zero, one, divideByZero;
+    VbrUsingU32(zero, 0, 0);
+    VbrUsingU32(one, 1, 0);
+    constexpr uint32_t allBits = UINT32_MAX;
+    VbrUsingU32(divideByZero, allBits, allBits);
+
+    MaskReg zeroDivisor, nonZeroDivisor, unitDivisor, generalDivisor;
+    VcmpEqUsingU32(zeroDivisor, rhs, zero, active);
+    pnot(nonZeroDivisor, zeroDivisor, active);
+    VcmpEqUsingU32(unitDivisor, rhsMagnitude, one, nonZeroDivisor);
+    pnot(generalDivisor, unitDivisor, nonZeroDivisor);
+
+    // CANN 9.2.0 DivS64Impl reads the magnitude bits of INT64_MIN as a negative int64_t.
+    // Clear the sign in f32 before estimating the reciprocal. The integer calculation
+    // below uses the original magnitude bits as unsigned values.
+    RegTensor<float> rhsFloat, reciprocalFloat;
+    RegTensor<uint32_t> biasedReciprocal;
+    RegTensorX2<uint64_t> reciprocal;
+    VcvtS642F32(rhsFloat, rhsMagnitude);
+    vabs(rhsFloat, rhsFloat, generalDivisor, MODE_ZEROING);
+    F32PreProcess(biasedReciprocal, reciprocalFloat, rhsFloat, generalDivisor);
+    VcvtF322S64(reciprocal, biasedReciprocal);
+
+    RegTensor<uint32_t> zeroWord;
+    vbr(zeroWord, 0);
+    refineReciprocal(reciprocal, rhsMagnitude, zero, zeroWord, generalDivisor);
+    refineReciprocal(reciprocal, rhsMagnitude, zero, zeroWord, generalDivisor);
+
+    // Form the quotient estimate and apply the two integer remainder corrections.
+    auto quotient = reciprocal;
+    B128Calc(lhsMagnitude, quotient, zeroWord, generalDivisor);
+    RegTensorX2<uint64_t> remainder, reducedRemainder, incremented;
+    VmulUsingU32(remainder, quotient, rhsMagnitude, generalDivisor);
+    VsubUsingU32(remainder, lhsMagnitude, remainder, generalDivisor);
+    MaskReg canSubtract;
+    VcmpGeUsingU32(canSubtract, remainder, rhsMagnitude, generalDivisor);
+    VsubUsingU32(reducedRemainder, remainder, rhsMagnitude, canSubtract);
+    AddB64Impl(incremented, quotient, one, canSubtract);
+    VselUsingU32(remainder, reducedRemainder, remainder, canSubtract);
+    VselUsingU32(quotient, incremented, quotient, canSubtract);
+    VcmpGeUsingU32(canSubtract, remainder, rhsMagnitude, generalDivisor);
+    AddB64Impl(incremented, quotient, one, canSubtract);
+    VselUsingU32(quotient, incremented, quotient, canSubtract);
+
+    VselUsingU32(quotient, lhsMagnitude, quotient, unitDivisor);
+    MaskReg sameSign;
+    DivSignCal(sameSign, lhs, rhs, zeroWord, nonZeroDivisor);
+    MaskReg allLanes = pset_b32(PAT_ALL);
+    RegTensorX2<uint64_t> negative;
+    VsubUsingU32(negative, zero, quotient, allLanes);
+    VselUsingU32(quotient, quotient, negative, sameSign);
+    VselUsingU32(result, divideByZero, quotient, zeroDivisor);
+}
+
+template <typename T>
+__simd_callee__ inline void divRegX2(
+    vector_2xvl_s64& result, const vector_2xvl_s64& lhs, const vector_2xvl_s64& rhs, ave_preg preg)
+{
+    RegTensorX2<T> left, right;
+    toRegTensorX2(left, lhs);
+    toRegTensorX2(right, rhs);
+    MaskReg mask = convertAVEPregToVecBool(preg);
+    RegTensorX2<T> out;
+    if constexpr (std::is_same_v<T, int64_t>) {
+        divSignedRegX2(out, left, right, mask);
+    } else {
+        Div(out, left, right, mask);
+    }
+    fromRegTensorX2(result, out);
+}
+
 template <typename T, AscendC::CMPMODE mode>
 __simd_callee__ inline ave_preg compareRegX2(const vector_2xvl_s64& lhs, const vector_2xvl_s64& rhs, ave_preg preg)
 {
@@ -78,6 +168,52 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_vadd_int64_t(
 {
     vector_bool p = convertAVEPregToVecBool(preg);
     vadd(*sret, *src0, *src1, p, MODE_ZEROING);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vadds_int64_t(
+    vector_2xvl_s64* res, vector_2xvl_s64* lhs, int64_t rhs, ave_preg preg)
+{
+    RegTensorX2<int64_t> input;
+    toRegTensorX2(input, *lhs);
+    MaskReg mask = convertAVEPregToVecBool(preg);
+    RegTensorX2<int64_t> out;
+    Adds(out, input, rhs, mask);
+    fromRegTensorX2(*res, out);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vsub_int64_t(
+    vector_2xvl_s64* res, vector_2xvl_s64* lhs, vector_2xvl_s64* rhs, ave_preg preg)
+{
+    vsub(*res, *lhs, *rhs, convertAVEPregToVecBool(preg), MODE_ZEROING);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vmul_int64_t(
+    vector_2xvl_s64* res, vector_2xvl_s64* lhs, vector_2xvl_s64* rhs, ave_preg preg)
+{
+    vmul(*res, *lhs, *rhs, convertAVEPregToVecBool(preg), MODE_ZEROING);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vmuls_int64_t(
+    vector_2xvl_s64* res, vector_2xvl_s64* lhs, int64_t rhs, ave_preg preg)
+{
+    RegTensorX2<int64_t> input;
+    toRegTensorX2(input, *lhs);
+    MaskReg mask = convertAVEPregToVecBool(preg);
+    RegTensorX2<int64_t> out;
+    Muls(out, input, rhs, mask);
+    fromRegTensorX2(*res, out);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vdiv_int64_t(
+    vector_2xvl_s64* res, vector_2xvl_s64* lhs, vector_2xvl_s64* rhs, ave_preg preg)
+{
+    divRegX2<int64_t>(*res, *lhs, *rhs, preg);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vdiv_uint64_t(
+    vector_2xvl_s64* res, vector_2xvl_s64* lhs, vector_2xvl_s64* rhs, ave_preg preg)
+{
+    divRegX2<uint64_t>(*res, *lhs, *rhs, preg);
 }
 
 __aiv__ __attribute__((always_inline)) void _mlir_ciface_masked_store_NORM_B64_int64_t_rank1(

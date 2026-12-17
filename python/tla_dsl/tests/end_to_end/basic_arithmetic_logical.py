@@ -8,7 +8,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-"""Check SIMD arithmetic and logical dtype coverage on Ascend 950."""
+"""Check SIMD arithmetic and logical dtype coverage and double-VL arithmetic on Ascend 950."""
 
 import argparse
 import operator
@@ -208,10 +208,129 @@ def run(device):
     print(f"PASS: {passed} SIMD arithmetic and logical cases")
 
 
+_X2_OPS = {
+    "adds": tla.add,
+    "sub": tla.sub,
+    "mul": tla.mul,
+    "muls": tla.mul,
+    "div": tla.div,
+}
+
+
+def make_x2_kernel(op, scalar_rhs):
+    @tla.kernel
+    def compute(src: tla.Tensor, rhs, dst: tla.Tensor, valid: tla.Int32) -> None:
+        src_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 32)
+        src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+        dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 32)
+        dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+        if tla.const_expr(not scalar_rhs):
+            rhs_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 32)
+            rhs_ub = tla.make_tensor_like(rhs_ptr, rhs, tla.arch.RowMajor)
+        loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+        stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+        with tla.vector():
+            tla.copy(src_ub, src)
+            if tla.const_expr(not scalar_rhs):
+                tla.copy(rhs_ub, rhs)
+            tla.copy(dst_ub, dst)
+            tla.set_flag(loaded)
+            tla.wait_flag(loaded)
+            with tla.vec.func(mode="simd"):
+                wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+                active, _ = tla.update_mask(valid, dtype=src.element_type, length=tla.arch.VLx2)
+                left = src_ub.load(wide)
+                if tla.const_expr(scalar_rhs):
+                    result = op(left, rhs, mask=active)
+                else:
+                    result = op(left, rhs_ub.load(wide), mask=active)
+                dst_ub.store(result, mask=active)
+            tla.set_flag(stored)
+            tla.wait_flag(stored)
+            tla.copy(dst, dst_ub)
+            tla.pipe_barrier(tla.pipes.ALL)
+
+    return compute
+
+
+def run_x2(device, case):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+    scalar_rhs = case in ("adds", "muls")
+    kernel = make_x2_kernel(_X2_OPS[case], scalar_rhs)
+    lanes = torch.arange(64, dtype=torch.int64)
+    source = (lanes - 32) * ((1 << 34) + 7) + 3
+    if case == "adds":
+        source[0] = torch.iinfo(torch.int64).max
+        other = (1 << 40) + 29
+    elif case == "muls":
+        other = -(1 << 33) + 11
+    elif case == "sub":
+        other = (31 - lanes) * ((1 << 39) + 13)
+    elif case == "mul":
+        other = (lanes - 30) * ((1 << 33) + 11)
+    else:
+        other = ((lanes % 13) + 1) * torch.where(lanes % 2 == 0, -1, 1)
+        other[::9] *= (1 << 32) + 1
+
+    for dtype in (tla.Int64, tla.UInt64):
+        unsigned = dtype is tla.UInt64
+        lhs = source
+        rhs = -other if scalar_rhs and unsigned else other
+        if case == "div" and unsigned:
+            quotients = [(a % (1 << 64)) // (b % (1 << 64)) for a, b in zip(source.tolist(), rhs.tolist(), strict=True)]
+            result = torch.tensor(
+                [q if q < (1 << 63) else q - (1 << 64) for q in quotients],
+                dtype=torch.int64,
+            )
+        elif case == "div":
+            # Cover INT64_MIN in both VLs and on each side of the tail mask.
+            minimum = torch.iinfo(torch.int64).min
+            edge_lanes = [0, 1, 32, 42, 43, 63]
+            lhs = source.clone()
+            lhs[edge_lanes] = torch.tensor([minimum, 49, -49, minimum, minimum, minimum + 1])
+            rhs = rhs.clone()
+            rhs[edge_lanes] = minimum
+            result = torch.div(lhs, rhs, rounding_mode="trunc")
+        elif case == "sub":
+            result = source - rhs
+        elif case == "adds":
+            result = source + rhs
+        else:
+            result = source * rhs
+
+        def bind(buffer):
+            return from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+
+        for valid in (64, 43):
+            initial = torch.full((64,), -9123456789, dtype=torch.int64)
+            expected = initial.clone()
+            expected[:valid] = result[:valid]
+            src_dev, dst_dev = lhs.npu(), initial.npu()
+            if scalar_rhs:
+                rhs_arg = dtype(rhs % (1 << 64) if unsigned else rhs)
+            else:
+                rhs_dev = rhs.npu()
+                rhs_arg = bind(rhs_dev)
+            args = (bind(src_dev), rhs_arg, bind(dst_dev), tla.Int32(valid))
+            artifact = tla.compile(kernel, *args, options="--npu-arch 3510")
+            artifact(*args, block_num=1)
+            torch.npu.synchronize()
+            torch.testing.assert_close(dst_dev.cpu(), expected, rtol=0, atol=0)
+            print(f"PASS {case}_x2 dtype={dtype.__name__} valid={valid}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", type=int, default=0)
-    run(parser.parse_args().device)
+    parser.add_argument("--vlx2", choices=_X2_OPS, help="Run the selected double-VL case.")
+    args = parser.parse_args()
+    if args.vlx2 is None:
+        run(args.device)
+    else:
+        run_x2(args.device, args.vlx2)
 
 
 if __name__ == "__main__":
