@@ -271,9 +271,11 @@ public:
             auto tensorBlockC = GetTile(
                 tensorC, tla::MakeCoord(mStart + subBlockMOffset, nStart),
                 tla::MakeShape(actualSubBlockM, actualBlockShape.n()));
+            // DataCopyPad rounds each UB row up to a data block, including the last partial tile.
+            constexpr uint32_t elementsPerBlock = BYTE_PER_BLK / sizeof(ElementC);
+            const uint32_t ubRowStride = RoundUp(actualBlockShape.n(), elementsPerBlock);
             auto layoutUbC = tla::MakeLayout(
-                tla::MakeShape(actualSubBlockM, actualBlockShape.n()),
-                tla::MakeStride(actualBlockShape.n(), tla::Int<1>{}));
+                tla::MakeShape(actualSubBlockM, actualBlockShape.n()), tla::MakeStride(ubRowStride, tla::Int<1>{}));
             auto tensorUbC = tla::MakeTensor(ubTensor, layoutUbC, Arch::PositionUB{});
 
             using CopyGmToUbC = Epilogue::Tile::CopyGm2UbTla<ArchTag, decltype(tensorBlockC), decltype(tensorUbC)>;
@@ -287,8 +289,7 @@ public:
             AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
             AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
             AscendC::Muls(
-                tensorUbC.data(), tensorUbC.data(), static_cast<ElementC>(params.alpha),
-                actualSubBlockM * actualBlockShape.n());
+                tensorUbC.data(), tensorUbC.data(), static_cast<ElementC>(params.alpha), actualSubBlockM * ubRowStride);
             AscendC::PipeBarrier<PIPE_V>();
             AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
 

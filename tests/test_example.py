@@ -1551,6 +1551,7 @@ normal_cases_2201 = [
     "52_quant_multi_core_splitk_matmul_tla 256 512 1024 0",
     "75_symm 256 512 256 0 0 0",
     "76_trmm 512 256 0 0 0 0 1.0 0",
+    "76_trmm 128 65 0 0 0 0 0.5 0",
     "77_planar_complex_matmul 256 512 1024 0",
     "102_dynamic_optimized_matmul 256 512 1024 0 0 0",
     "103_dynamic_optimized_quant_matmul_per_token_basic 256 512 1024 0 0 0",
