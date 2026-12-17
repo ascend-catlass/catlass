@@ -139,13 +139,14 @@ def load_binary(*, entrypoint: str, kernel_mode: str, kernel_binary_path: Path) 
     return loaded.binary_handle, loaded.function_handle
 
 
-# ``ACL_RT_LAUNCH_KERNEL_ATTR_DYN_UBUF_SIZE`` from ``acl_rt.h``. PyACL marshals
+# Launch attributes from ``acl_rt.h``. PyACL marshals
 # ``cfg`` as a list of ``{"id", "value"}`` dicts, so both go in as plain ints.
+_ACL_LAUNCH_ATTR_SCHEM_MODE = 1
 _ACL_LAUNCH_ATTR_DYN_UBUF_SIZE = 2
 
 
-def _launch_config(dyn_ubuf_bytes: int) -> list[dict[str, int]]:
-    """Ask the launch for ``dyn_ubuf_bytes`` of UB beyond what the binary declares.
+def _launch_config(dyn_ubuf_bytes: int, *, batch_schedule: bool = False) -> list[dict[str, int]]:
+    """Encode batch scheduling and the requested UB bytes beyond the static footprint.
 
     The size of the launch-sized region, not where it ends: the runtime adds it
     to the static footprint recorded in the binary. An empty list leaves the
@@ -153,9 +154,12 @@ def _launch_config(dyn_ubuf_bytes: int) -> list[dict[str, int]]:
     full wants -- and on SIMT it also leaves the Data Cache its full extent,
     since the cache takes whatever UB goes unclaimed.
     """
-    if dyn_ubuf_bytes <= 0:
-        return []
-    return [{"id": _ACL_LAUNCH_ATTR_DYN_UBUF_SIZE, "value": int(dyn_ubuf_bytes)}]
+    config = []
+    if batch_schedule:
+        config.append({"id": _ACL_LAUNCH_ATTR_SCHEM_MODE, "value": 1})
+    if dyn_ubuf_bytes > 0:
+        config.append({"id": _ACL_LAUNCH_ATTR_DYN_UBUF_SIZE, "value": int(dyn_ubuf_bytes)})
+    return config
 
 
 def launch_kernel(
@@ -165,6 +169,7 @@ def launch_kernel(
     block_num: int,
     payload: bytes,
     dyn_ubuf_bytes: int = 0,
+    batch_schedule: bool = False,
     print_config: _PrintLaunchConfig = _PrintLaunchConfig(),
     device_id: int | None = None,
 ) -> None:
@@ -184,7 +189,7 @@ def launch_kernel(
     import acl
 
     block_num = int(block_num)
-    cfg = _launch_config(dyn_ubuf_bytes)
+    cfg = _launch_config(dyn_ubuf_bytes, batch_schedule=batch_schedule)
 
     def _acl_launch(launch_payload: bytes) -> None:
         # Empty payload still needs a non-null host buffer (8-byte pad).

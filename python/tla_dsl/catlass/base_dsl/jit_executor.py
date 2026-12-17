@@ -368,6 +368,7 @@ class JitExecutor:
         *launch_args: Any,
         block_num: int | None = None,
         args: Sequence[Any] | None = None,
+        batch_schedule: bool = False,
         **launch_kwargs: Any,
     ) -> TlaExecutionResult:
         """Launch using this executor's prepared binary state."""
@@ -390,6 +391,9 @@ class JitExecutor:
             block_num = 1
         if not isinstance(block_num, int):
             raise execution_mod.TlaUnsupportedAbiError("`block_num` must be an int.")
+
+        if type(batch_schedule) is not bool:
+            raise execution_mod.TlaUnsupportedAbiError("`batch_schedule` must be a bool.")
 
         module = self.jit_module
         dyn_ubuf_bytes = _resolved_dyn_ubuf_bytes(module, int(launch_kwargs.get("ub", 0) or 0))
@@ -456,6 +460,7 @@ class JitExecutor:
                     block_num=block_num,
                     payload=payload,
                     dyn_ubuf_bytes=dyn_ubuf_bytes,
+                    **({"batch_schedule": True} if batch_schedule else {}),
                     print_config=print_config,
                     device_id=self.device,
                 )
@@ -607,6 +612,7 @@ class JitCompiledFunction:
         *launch_args: Any,
         block_num: int | None = None,
         args: Sequence[Any] | None = None,
+        batch_schedule: bool = False,
         **launch_kwargs: Any,
     ) -> TlaExecutionResult:
         """Directory: Compile and Launch / Launch
@@ -626,6 +632,10 @@ class JitCompiledFunction:
               `*launch_args`.
             - *`stream`* (`Any`, via `**launch_kwargs`): Optional ACL stream handle.
               When omitted, uses the current stream for the executor's device.
+            - *`batch_schedule`* (`bool`): Optional, default `False` for common
+              scheduling. With `True`, the A5 launch waits until all requested
+              cores are available. Use it for launches that depend on an all-core
+              barrier while competing with other streams.
             - *`ub`* (`int`, via `**launch_kwargs`): Bytes of UB to back the
               kernel's `tla.arch.get_dyn_ub` region with, i.e. the size of the
               dynamic shared memory the launch provides. Optional, default
@@ -640,6 +650,7 @@ class JitCompiledFunction:
             - Launch args must be bound NPU buffers for tensors (`from_dlpack`);
               `make_fake_tensor` samples are for compile only.
             - `block_num` must be an `int` (default `1`).
+            - `batch_schedule` must be a `bool` (default `False`).
 
         Example:
         ```python
@@ -653,6 +664,7 @@ class JitCompiledFunction:
             *launch_args,
             block_num=block_num,
             args=args,
+            batch_schedule=batch_schedule,
             **launch_kwargs,
         )
 

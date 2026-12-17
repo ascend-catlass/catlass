@@ -186,7 +186,7 @@ binary are loaded lazily on the first call and reused thereafter.
 Prototype:
 
 ```python
-tla.JitCompiledFunction.__call__(*launch_args: Any, *, block_num: int | None = None, args: Sequence[Any] | None = None, **launch_kwargs: Any) -> TlaExecutionResult
+tla.JitCompiledFunction.__call__(*launch_args: Any, *, block_num: int | None = None, args: Sequence[Any] | None = None, batch_schedule: bool = False, **launch_kwargs: Any) -> TlaExecutionResult
 ```
 
 Parameters:
@@ -201,6 +201,10 @@ Parameters:
   `*launch_args`.
 - *`stream`* (`Any`, via `**launch_kwargs`): Optional ACL stream handle.
   When omitted, uses the current stream for the executor's device.
+- *`batch_schedule`* (`bool`): Optional, default `False` for common
+  scheduling. With `True`, the A5 launch waits until all requested
+  cores are available. Use it for launches that depend on an all-core
+  barrier while competing with other streams.
 - *`ub`* (`int`, via `**launch_kwargs`): Bytes of UB to back the
   kernel's `tla.arch.get_dyn_ub` region with, i.e. the size of the
   dynamic shared memory the launch provides. Optional, default
@@ -216,6 +220,7 @@ Constraints:
 - Launch args must be bound NPU buffers for tensors (`from_dlpack`);
   `make_fake_tensor` samples are for compile only.
 - `block_num` must be an `int` (default `1`).
+- `batch_schedule` must be a `bool` (default `False`).
 
 Example:
 

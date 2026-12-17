@@ -4576,6 +4576,29 @@ def test_compiled_function_queries_current_stream_for_each_launch(
     assert launches == [41, 42]
 
 
+def test_batch_schedule_reaches_pyacl_for_each_launch(monkeypatch, tmp_path) -> None:
+    _install_fake_launch_context(monkeypatch)
+    monkeypatch.setattr(execution, "load_binary", lambda **_kwargs: (101, 202))
+    configs = []
+
+    def launch_with_host_args(_function, _blocks, _stream, config, *_args):
+        configs.append(config)
+        return 0
+
+    fake_acl = types.ModuleType("acl")
+    fake_acl.rt = types.SimpleNamespace(launch_kernel_with_host_args=launch_with_host_args)
+    monkeypatch.setitem(sys.modules, "acl", fake_acl)
+
+    compiled = _runtime_cached_compiled_function(tmp_path, cache_key="batch-schedule")
+    compiled()
+    compiled(batch_schedule=True)
+    compiled(batch_schedule=False)
+    with pytest.raises(execution.TlaUnsupportedAbiError, match="batch_schedule.*bool"):
+        compiled(batch_schedule=1)
+
+    assert configs == [[], [{"id": 1, "value": 1}], []]
+
+
 def test_compiled_function_rejects_launch_after_device_switch(
     monkeypatch, tmp_path
 ) -> None:
@@ -4618,6 +4641,11 @@ def test_launch_config_declares_dyn_ubuf_size_only_when_needed() -> None:
 
     assert ascend_mod._launch_config(0) == []
     assert ascend_mod._launch_config(221184) == [{"id": 2, "value": 221184}]
+    assert ascend_mod._launch_config(0, batch_schedule=True) == [{"id": 1, "value": 1}]
+    assert ascend_mod._launch_config(221184, batch_schedule=True) == [
+        {"id": 1, "value": 1},
+        {"id": 2, "value": 221184},
+    ]
 
 
 def _ub_module(**overrides):
