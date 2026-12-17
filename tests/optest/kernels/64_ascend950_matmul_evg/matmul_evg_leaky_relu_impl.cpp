@@ -81,10 +81,6 @@ using L0TileShape = typename CatlassKernel::TileShapeScalerTLA<ElementA, half, B
 using BlockScheduler = typename Gemm::Block::GemmIdentityBlockSwizzle<
     (CATLASS_JIT_BLOCK_SCHEDULER / 10), (CATLASS_JIT_BLOCK_SCHEDULER % 10)>;
 
-#ifndef CATLASS_JIT_LEAKY_RELU_SLOPE
-#define CATLASS_JIT_LEAKY_RELU_SLOPE 0.1f
-#endif
-
 extern "C" void run(uint32_t blockNum, aclrtStream stream, const CatlassKernel::MatmulEvgParams* params)
 {
     uint32_t m = params->m;
@@ -119,7 +115,7 @@ extern "C" void run(uint32_t blockNum, aclrtStream stream, const CatlassKernel::
     uint8_t* deviceB = params->inputAddr[1];
     uint8_t* deviceD = params->outputAddr[0];
 
-    const float negativeSlope = CATLASS_JIT_LEAKY_RELU_SLOPE;
+    const float negativeSlope = params->negativeSlope;
 
     typename EVG::Arguments evg_args{
         {{}, {{negativeSlope}}},

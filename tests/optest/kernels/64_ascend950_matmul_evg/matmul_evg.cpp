@@ -55,9 +55,6 @@ extern "C" void MatmulEvg(
     const auto& dispatch = it->second;
     auto macros = JitMacroGenerator<TParams>::generate(dispatch.macroName, tParams);
     macros["CATLASS_JIT_BLOCK_SCHEDULER"] = (params.m > params.n) ? "30" : "31";
-    if (params.evgType == "leaky_relu") {
-        macros["CATLASS_JIT_LEAKY_RELU_SLOPE"] = std::to_string(params.negativeSlope) + "f";
-    }
 
     auto* entry = JitCompiler::instance().getKernel(dispatch.templateFile, macros, JitKernelType::MIX);
     JIT_CHECK(entry != nullptr, std::string("JIT load failed for ") + dispatch.templateFile);
