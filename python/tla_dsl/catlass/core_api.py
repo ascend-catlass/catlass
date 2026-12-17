@@ -32,6 +32,7 @@ from catlass._mlir._mlir_libs._mlir import (  # type: ignore[import-not-found]
     register_value_caster as _register_value_caster,
 )
 from catlass._mlir.dialects import arith as _mlir_arith  # type: ignore[import-not-found]
+from catlass._mlir.dialects import scf as _mlir_scf  # type: ignore[import-not-found]
 
 from . import _tla_type_bridge
 from .params import (
@@ -3079,8 +3080,8 @@ def _validate_ceil_div_operand(value: int | Int32, name: str) -> None:
 
     if isinstance(literal, float):
         raise TypeError(f"ceil_div {name} must be an integer")
-    if not -(1 << 31) <= literal < (1 << 31):
-        raise ValueError(f"ceil_div {name} is outside the Int32 range")
+    if not 0 <= literal < (1 << 31):
+        raise ValueError(f"ceil_div {name} must be in the range [0, 2147483647]")
 
 
 def ceil_div(num1: int | Int32, num2: int | Int32) -> int | Int32:
@@ -3112,19 +3113,34 @@ def ceil_div(num1: int | Int32, num2: int | Int32) -> int | Int32:
     lhs = num1.value if isinstance(num1, Int32) else num1
     rhs = num2.value if isinstance(num2, Int32) else num2
     if not isinstance(lhs, mlir_ir.Value) and not isinstance(rhs, mlir_ir.Value):
-        quotient, remainder = divmod(lhs, rhs) if rhs else (0, 0)
-        result = quotient + int(remainder != 0)
+        result = (lhs + rhs - 1) // rhs if rhs != 0 else 0
         return result if type(num1) is int and type(num2) is int else Int32(result)
+
+    if not isinstance(rhs, mlir_ir.Value):
+        if rhs == 0:
+            return Int32(0)
+        adjusted = (Int32(lhs) + Int32(rhs - 1)).ir_value()
+        quotient = _mlir_arith.DivUIOp(adjusted, Int32(rhs).ir_value()).result
+        # Constant-divisor ceil_div is left as an unsigned division here. The
+        # marker lets tla-lower-scalar-ops choose a target-specific reciprocal
+        # sequence without duplicating magic-number arithmetic in the frontend.
+        quotient.owner.attributes["tla.ceil_div_fast_div"] = mlir_ir.UnitAttr.get()
+        return Int32(quotient)
 
     numerator = Int32(lhs)
     divisor = Int32(rhs)
     zero = Int32(0)
+    one = Int32(1)
     nonzero = (divisor != zero).ir_value()
-    safe_divisor = Int32(_mlir_arith.SelectOp(nonzero, divisor.ir_value(), Int32(1).ir_value()).result)
-    quotient = numerator // safe_divisor
-    remainder = numerator % safe_divisor
-    rounded = quotient + (remainder != zero).to(Int32)
-    return Int32(_mlir_arith.SelectOp(nonzero, rounded.ir_value(), zero.ir_value()).result)
+    branch = _mlir_scf.IfOp(nonzero, [Int32.mlir_type()], hasElse=True)
+    with mlir_ir.InsertionPoint(branch.then_block):
+        # The adjusted numerator fits unsigned i32, including above INT32_MAX.
+        adjusted = (numerator + divisor - one).ir_value()
+        rounded = _mlir_arith.DivUIOp(adjusted, divisor.ir_value()).result
+        _mlir_scf.YieldOp([rounded])
+    with mlir_ir.InsertionPoint(branch.else_block):
+        _mlir_scf.YieldOp([zero.ir_value()])
+    return Int32(branch.result)
 
 
 def _ceil_div(a: int, b: int) -> int:

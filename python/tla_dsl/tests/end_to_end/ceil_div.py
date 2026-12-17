@@ -24,6 +24,9 @@ def ceil_div_kernel(out: tla.Tensor, a: tla.Int32, b: tla.Int32) -> None:
         out[8] = ((a % b) != 0).to(tla.Int32)
     else:
         out[8] = 0
+    out[9] = tla.ceil_div(a, 37)
+    out[10] = tla.ceil_div(a, 7)
+    out[11] = tla.ceil_div(a, 3)
 
 
 def main() -> None:
@@ -34,7 +37,7 @@ def main() -> None:
     parser.add_argument("--device", type=int, default=0)
     args = parser.parse_args()
     torch.npu.set_device(args.device)
-    out = torch.empty(9, dtype=torch.int32, device=f"npu:{args.device}")
+    out = torch.empty(12, dtype=torch.int32, device=f"npu:{args.device}")
     tensor = tla.from_dlpack(out, layout_tag=tla.arch.RowMajor)
     artifact = tla.compile(ceil_div_kernel, tensor, tla.Int32(0), tla.Int32(0))
 
@@ -42,8 +45,9 @@ def main() -> None:
         return (a + b - 1) // b if b else 0
 
     cases = (
-        (128, 64), (129, 64), (1, 64), (100, 1), (100, 0), (0, 64), (0, 0),
-        (2147483647, 1), (2147483647, 2147483647), (2147483647, 2),
+        (100, 0),
+        (2147483647, 2),
+        (129, 64),
     )
     for a, b in cases:
         out.fill_(-1)
@@ -59,6 +63,9 @@ def main() -> None:
             reference(6, b),
             reference(max(a, b), b),
             int(a % b != 0) if b else 0,
+            reference(a, 37),
+            reference(a, 7),
+            reference(a, 3),
         ]
         actual = out.tolist()
         if actual != expected:

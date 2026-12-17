@@ -54,11 +54,11 @@ def test_ceil_div_rejects_float_backed_int32(lhs, rhs, operand):
         ceil_div(lhs, rhs)
 
 
-@pytest.mark.parametrize("invalid", [-(1 << 31) - 1, 1 << 31, tla.Int32(1 << 31)])
+@pytest.mark.parametrize("invalid", [-1, -(1 << 31) - 1, 1 << 31, tla.Int32(1 << 31)])
 def test_ceil_div_rejects_out_of_range_literals(invalid):
-    with pytest.raises(ValueError, match="outside the Int32 range"):
+    with pytest.raises(ValueError, match=r"must be in the range \[0, 2147483647\]"):
         ceil_div(invalid, 0)
-    with pytest.raises(ValueError, match="outside the Int32 range"):
+    with pytest.raises(ValueError, match=r"must be in the range \[0, 2147483647\]"):
         ceil_div(0, invalid)
 
 
@@ -80,6 +80,7 @@ def _dynamic_kernel(out: tla.Tensor, a: tla.Int32, b: tla.Int32) -> None:
     if a < b:
         chosen = b
     out[6] = tla.ceil_div(chosen, b)
+    out[7] = tla.ceil_div(a, 37)
 
 
 def test_ceil_div_folds_constants_during_tracing(compiler_tlair):
@@ -87,11 +88,16 @@ def test_ceil_div_folds_constants_during_tracing(compiler_tlair):
     constant = compiler_tlair(_constant_kernel, type_args=(out,))
     assert "1073741824 : i32" in constant
     assert "3 : i32" in constant
+    assert "arith.divui" not in constant
     assert "arith.divsi" not in constant
     assert "arith.remsi" not in constant
     assert "tla.ceil_div" not in constant
 
 
 def test_ceil_div_traces_dynamic_operands(compiler_tlair):
-    out = tla.make_fake_tensor(tla.Int32, (7,), (1,), layout_tag=tla.arch.RowMajor)
-    compiler_tlair(_dynamic_kernel, type_args=(out, tla.Int32(0), tla.Int32(0)))
+    out = tla.make_fake_tensor(tla.Int32, (8,), (1,), layout_tag=tla.arch.RowMajor)
+    dynamic = compiler_tlair(_dynamic_kernel, type_args=(out, tla.Int32(0), tla.Int32(0)))
+    assert "arith.divui" in dynamic
+    assert "tla.ceil_div_fast_div" in dynamic
+    assert "arith.divsi" not in dynamic
+    assert "arith.remsi" not in dynamic

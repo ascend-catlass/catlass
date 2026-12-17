@@ -51,9 +51,20 @@
 #include "PassesCommon.h"
 #include "PassesInternal.h"
 
+#include "mlir/IR/Matchers.h"
+#include "llvm/Support/DivisionByConstantInfo.h"
+
+#include <cstdint>
+
 namespace tla {
 
 namespace {
+
+// Set by the frontend on the final unsigned division of a constant-divisor
+// ceil_div. The value is (lhs + divisor - 1), which fits unsigned i32, and the
+// divisor is a non-zero signless i32 constant. Only ops carrying this marker
+// are rewritten below, so ordinary arith.divui code generation is unchanged.
+static constexpr StringLiteral kCeilDivFastDivAttrName = "tla.ceil_div_fast_div";
 
 static void lowerCtrlAccess(ModuleOp module)
 {
@@ -226,6 +237,67 @@ static StringRef scalarSimdFastModCallee(mlir::Type dividendType)
     return StringRef();
 }
 
+// A constant-divisor ceil_div arrives as an unsigned i32 division of its
+// already-adjusted numerator, marked by kCeilDivFastDivAttrName. LLVM also
+// expands constant udiv, but on this target its add-correction sequence has
+// extra sub/extend/shift steps. Emit the shorter
+// (x + mulhi(x, magic)) >> shift form for odd divisors that LLVM's
+// full-width unsigned division algorithm flags as needing add correction.
+static std::optional<llvm::UnsignedDivisionByConstantInfo> ceilDivWideMagic(const APInt& divisor)
+{
+    if (divisor.isOne() || !divisor[0])
+        return std::nullopt;
+
+    auto info = llvm::UnsignedDivisionByConstantInfo::get(divisor);
+    if (!info.IsAdd)
+        return std::nullopt;
+    return info;
+}
+
+// Only the marked ceil_div divisions are touched. The marker is consumed here,
+// so an op the target cannot optimize is left as a normal arith.divui.
+static void lowerCeilDivConstantDivisor(ModuleOp module)
+{
+    SmallVector<arith::DivUIOp, 8> divisions;
+    module.walk([&](arith::DivUIOp op) {
+        if (op->hasAttr(kCeilDivFastDivAttrName))
+            divisions.push_back(op);
+    });
+
+    for (arith::DivUIOp op : divisions) {
+        APInt constant;
+        std::optional<llvm::UnsignedDivisionByConstantInfo> magic;
+        if (op.getType().isInteger(32) && matchPattern(op.getRhs(), m_ConstantInt(&constant))) {
+            // The frontend only produces a positive i32 literal here. Guard
+            // hand-written IR: a zero or out-of-range bit pattern is not a
+            // valid ceil_div divisor and stays on the backend path.
+            uint64_t divisor = constant.getZExtValue();
+            if (divisor > 0 && divisor <= INT32_MAX)
+                magic = ceilDivWideMagic(constant);
+        }
+        if (!magic) {
+            op->removeAttr(kCeilDivFastDivAttrName);
+            continue;
+        }
+
+        OpBuilder builder(op);
+        Location loc = op.getLoc();
+        Type i64Type = builder.getI64Type();
+        Value wide = builder.create<arith::ExtUIOp>(loc, i64Type, op.getLhs());
+        Value multiplier = builder.create<arith::ConstantIntOp>(loc, magic->Magic.getZExtValue(), 64);
+        Value product = builder.create<arith::MulIOp>(loc, wide, multiplier);
+        Value high = builder.create<arith::ShRUIOp>(loc, product, builder.create<arith::ConstantIntOp>(loc, 32, 64));
+        // ((wide - high) >> 1) + high equals (wide + high) >> 1. Both terms
+        // fit u32, so their sum fits in 33 bits.
+        Value corrected = builder.create<arith::AddIOp>(loc, wide, high);
+        Value quotient = builder.create<arith::ShRUIOp>(
+            loc, corrected, builder.create<arith::ConstantIntOp>(loc, magic->PostShift + 1, 64));
+        Value truncated = builder.create<arith::TruncIOp>(loc, op.getType(), quotient);
+        op.replaceAllUsesWith(truncated);
+        op.erase();
+    }
+}
+
 // tla.arch.dcci_cachelines target -> HIVM data cache kind. The op's verifier
 // rejects `ub`, so only the three domains the DSL exposes can reach this; HIVM
 // itself has the kind either way, which is why the guard below is a diagnostic
@@ -333,6 +405,7 @@ public:
         if (failed(lowerScalarICacheOps(module)))
             return signalPassFailure();
         lowerCtrlAccess(module);
+        lowerCeilDivConstantDivisor(module);
 
         SmallVector<::tla::ScalarRoundCastOp, 8> roundCasts;
         module.walk([&](::tla::ScalarRoundCastOp op) { roundCasts.push_back(op); });
