@@ -22,7 +22,7 @@ Do not regenerate this file from a glossary.
 
 功能说明：
 
-输入为 `MaskSSA` 时，将源掩码写入结果掩码的所选半区，结果的 lane 数为输入的两倍。输入为整数向量时，截取每个元素的低 8、16 或 32 位，返回位宽减半的无符号整数。单 VL 向量的结果写入目标寄存器的所选半区，双 VL 向量的结果写满目标寄存器并保留元素顺序。
+输入为 `MaskSSA` 时，将源掩码写入结果掩码的所选半区，结果的 lane 数为输入的两倍；`mask<256>` 源的结果仍为 `mask<256>`。输入为整数向量时，截取每个元素的低 8、16 或 32 位，返回位宽减半的无符号整数。单 VL 向量的结果写入目标寄存器的所选半区，双 VL 向量的结果写满目标寄存器并保留元素顺序。
 
 函数原型：
 
@@ -38,7 +38,7 @@ tla.pack(src: VectorSSA | MaskSSA, *, part: RegPart) -> VectorSSA | MaskSSA
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体及 `tla.vec.func(mode="simd")` 内调用。
-- 掩码输入支持 `mask<64> -> mask<128>` 和 `mask<128> -> mask<256>`。
+- 掩码输入支持 `mask<32> -> mask<64>`、`mask<64> -> mask<128>`、`mask<128> -> mask<256>` 和 `mask<256> -> mask<256>`。`mask<256>` 源的结果保持 256 个 lane：结果 lane `i`（`LOW`）或 lane `128 + i`（`HIGH`）取源 lane `2 * i`，另一半区为 0，源的奇数 lane 被丢弃。
 - 单 VL 向量类型对（目标 <- 源）包括 `UInt8 <- Int16/UInt16`、`UInt16 <- Int32/UInt32` 和 `UInt32 <- Int64/UInt64`。输入须填满一个 256 字节寄存器。输入为 64 位元素时，结果的另一半区填零。输入为 16 位或 32 位元素时，结果的另一半区未定义。
 - 双 VL 的 `VectorSSA[tla.Int64, 2]` 或 `VectorSSA[tla.UInt64, 2]` 包含 64 个元素。使用 `part=tla.RegPart.LOW` 时，结果保留每个输入元素的低 32 位，为包含 64 个元素的单 VL `UInt32` 向量。
 - 双 VL 示例中的 `src64_ub` 和 `dst32_ub` 均为包含 64 个元素的连续 UB tile。源 tile 的元素类型为 `Int64` 或 `UInt64`，目标 tile 的元素类型为 `UInt32`。
@@ -79,7 +79,7 @@ tla.unpack(src: VectorSSA | MaskSSA, *, part: RegPart, length: _Sentinel | None 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体及 `tla.vec.func(mode="simd")` 内调用。
-- 掩码输入支持 `mask<256> -> mask<128>` 和 `mask<128> -> mask<64>`。
+- 掩码输入支持 `mask<256> -> mask<128>`、`mask<128> -> mask<64>` 和 `mask<64> -> mask<32>`。
 - 向量类型对（目标 <- 源）包括 `Int16 <- Int8`、`UInt16 <- UInt8`、`Int32 <- Int16`、`UInt32 <- UInt16`、`Int64 <- Int32` 和 `UInt64 <- UInt32`。
 - 向量输入须填满一个 256 字节寄存器。单 VL 结果的 lane 数为源的一半。
 - 设置 `length=tla.arch.VLx2` 时，输入须为完整的 64-lane `tla.Int32` 或 `tla.UInt32` 向量，且 `part=tla.RegPart.LOW`。结果保留 lane 顺序和符号性，分别包含 64 个 `tla.Int64` 或 `tla.UInt64` 元素。

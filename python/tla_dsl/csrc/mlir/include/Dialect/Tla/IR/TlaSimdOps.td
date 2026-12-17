@@ -981,7 +981,9 @@ def Tla_PackOp : Tla_Op<"pack", [Pure]> {
   let description = [{
     For vectors, truncates integer elements to their low half of bits and
     places them in the selected destination half. For masks, compacts the
-    source into the selected half of a wider predicate domain.
+    source into the selected half of a predicate with twice as many lanes.
+    A mask<256> source keeps 256 lanes instead: lane i of the selected half
+    takes source lane 2 * i, and the other half is zero.
     The destination element type is determined by the result type.
   }];
   let arguments = (ins

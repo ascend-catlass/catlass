@@ -1289,7 +1289,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
                 "--part", part,
                 *dev,
             ]
-            for mask_width in ("64", "128")
+            for mask_width in ("32", "64", "128", "256")
             for part in ("low", "high")
         ],
     )

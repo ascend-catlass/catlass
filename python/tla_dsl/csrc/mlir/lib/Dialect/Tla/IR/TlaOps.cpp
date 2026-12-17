@@ -1228,11 +1228,13 @@ mlir::LogicalResult PackOp::verify()
             return emitOpError("requires source and result to both be VectorSSA or both be MaskSSA");
         int64_t srcLanes = src.getPhysicalLanes();
         int64_t resultLanes = dst.getPhysicalLanes();
-        if (srcLanes != 64 && srcLanes != 128)
-            return emitOpError() << "unsupported mask source width " << srcLanes << "; expected 64 or 128 lanes";
-        if (resultLanes != 2 * srcLanes)
+        if (srcLanes == 256) {
+            if (resultLanes != 256)
+                return emitOpError() << "a 256-lane mask source packs to a 256-lane result, got " << resultLanes;
+        } else if (resultLanes != 2 * srcLanes) {
             return emitOpError() << "mask result must have twice the source lane count, got source " << srcLanes
                                  << " and result " << resultLanes;
+        }
         return mlir::success();
     }
     return emitOpError("expects VectorSSA or MaskSSA operands");
@@ -1253,8 +1255,8 @@ mlir::LogicalResult UnpackOp::verify()
             return emitOpError("requires source and result to both be VectorSSA or both be MaskSSA");
         int64_t srcLanes = src.getPhysicalLanes();
         int64_t resultLanes = dst.getPhysicalLanes();
-        if (srcLanes != 128 && srcLanes != 256)
-            return emitOpError() << "unsupported mask source width " << srcLanes << "; expected 128 or 256 lanes";
+        if (srcLanes != 64 && srcLanes != 128 && srcLanes != 256)
+            return emitOpError() << "unsupported mask source width " << srcLanes << "; expected 64, 128 or 256 lanes";
         if (srcLanes != 2 * resultLanes)
             return emitOpError() << "mask result must have half the source lane count, got source " << srcLanes
                                  << " and result " << resultLanes;

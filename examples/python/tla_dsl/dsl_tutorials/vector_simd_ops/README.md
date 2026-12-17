@@ -578,7 +578,7 @@ python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/ub_to_ub_copy.py --
   | `low` | MaskSSA predicate 写入目标寄存器低半 |
   | `high` | MaskSSA predicate 写入目标寄存器高半 |
 
-  支持 mask<64>→mask<128>、mask<128>→mask<256>。未选中的半区由 `ppack.z` 指令置零；`LOW/HIGH` 表示目标寄存器半区。
+  支持 mask<32> -> mask<64>、mask<64> -> mask<128>、mask<128> -> mask<256> 和 mask<256> -> mask<256>。未选中的半区由 `ppack.z` 指令置零；`LOW/HIGH` 表示目标寄存器半区。mask<256> 源的结果保持 256 个 lane：所选半区的 lane `i` 取源 lane `2 * i`，源的奇数 lane 被丢弃。
 
 - 约束说明：
   - 支持的数据类型：
@@ -586,7 +586,7 @@ python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/ub_to_ub_copy.py --
     | 文件 | 支持的数据类型 |
     |------|---------------|
     | `interleave_op.py` | bool, i8, i16, i32, u8, u16, u32, f16, f32, bf16 |
-    | `pack_op.py` | mask: mask<64>, mask<128> |
+    | `pack_op.py` | mask: mask<32>, mask<64>, mask<128>, mask<256> |
 
 - 执行示例：
 

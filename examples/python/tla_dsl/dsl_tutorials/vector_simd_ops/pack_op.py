@@ -13,7 +13,9 @@
 ``--kind mask`` (default) runs predicate ``tla.pack``: each source register
 contributes one half of a destination register. LOW writes the low
 destination half and HIGH writes the high destination half; the other half is
-zeroed by the ``ppack.z`` instruction.
+zeroed by the ``ppack.z`` instruction. A 256-lane byte predicate is the
+exception: its result stays 256 lanes and keeps the even source lanes in the
+selected half.
 
 ``--kind vector`` runs integer vector Pack truncation and UnPack extension.
 Only the half written by Pack is read back by UnPack.
@@ -29,13 +31,14 @@ from typing import Any
 from catlass import tla
 
 _MASK_CONFIGS = {
-    "64": (tla.Int32, tla.Int16, "int16", 64),
-    "128": (tla.Int16, tla.Int8, "int8", 128),
+    "32": (tla.Int64, tla.Int32, "int32"),
+    "64": (tla.Int32, tla.Int16, "int16"),
+    "128": (tla.Int16, tla.Int8, "int8"),
+    "256": (tla.Int8, tla.Int8, "int8"),
 }
 _MASK_DTYPE = tla.Int32
 _MASK_DST_DTYPE = tla.Int16
 _MASK_DST_TORCH_NAME = "int16"
-_MASK_SRC_LANES = 64
 _MASK_DST_LANES = 128
 _MASK_PACK_PART = tla.RegPart.LOW
 
@@ -72,14 +75,15 @@ def mask_pack_op(mem_out: tla.Tensor) -> None:
 
 def _configure_mask(mask_width: str, part_name: str) -> str:
     global _MASK_DTYPE, _MASK_DST_DTYPE, _MASK_DST_TORCH_NAME
-    global _MASK_SRC_LANES, _MASK_DST_LANES, _MASK_PACK_PART
+    global _MASK_DST_LANES, _MASK_PACK_PART
 
-    mask_dtype, dst_dtype, dst_torch_name, src_lanes = _MASK_CONFIGS[mask_width]
+    mask_dtype, dst_dtype, dst_torch_name = _MASK_CONFIGS[mask_width]
     _MASK_DTYPE = mask_dtype
     _MASK_DST_DTYPE = dst_dtype
     _MASK_DST_TORCH_NAME = dst_torch_name
-    _MASK_SRC_LANES = src_lanes
-    _MASK_DST_LANES = src_lanes * 2
+    # One register of the destination type: PPACK doubles the lanes of sources
+    # from two bits per lane, and keeps the 256 lanes of the byte predicate.
+    _MASK_DST_LANES = 2048 // dst_dtype.width
     _MASK_PACK_PART = tla.RegPart.LOW if part_name == "low" else tla.RegPart.HIGH
     return dst_torch_name
 
@@ -89,9 +93,11 @@ def _expected_mask(*, mask_width: str, part_name: str, device: Any) -> Any:
 
     dst_torch_name = _configure_mask(mask_width, part_name)
     dtype = getattr(torch, dst_torch_name)
+    src_lanes = int(mask_width)
     output = torch.zeros((_MASK_DST_LANES,), dtype=dtype, device=device)
-    start = 0 if part_name == "low" else _MASK_SRC_LANES
-    output[start : start + _MASK_SRC_LANES // 2] = 1
+    start = 0 if part_name == "low" else _MASK_DST_LANES // 2
+    kept = src_lanes // 2 if src_lanes < 256 else src_lanes // 4
+    output[start : start + kept] = 1
     return output
 
 

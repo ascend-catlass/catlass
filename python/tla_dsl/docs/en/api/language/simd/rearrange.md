@@ -20,7 +20,7 @@ Interleave / deinterleave and related lane reshuffles.
 
 Description:
 
-For a `MaskSSA` input, place the source mask in the selected half of a mask with twice as many lanes. For integer vectors, keep the low 8, 16, or 32 bits of each element. The result has unsigned elements with half the source bit width. A single-VL vector writes to the selected half of the destination register. A double-VL vector fills the destination register and preserves lane order.
+For a `MaskSSA` input, place the source mask in the selected half of a mask with twice as many lanes, except that a `mask<256>` source packs into a `mask<256>` result. For integer vectors, keep the low 8, 16, or 32 bits of each element. The result has unsigned elements with half the source bit width. A single-VL vector writes to the selected half of the destination register. A double-VL vector fills the destination register and preserves lane order.
 
 Prototype:
 
@@ -36,7 +36,10 @@ Parameters:
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function and `tla.vec.func(mode="simd")`.
-- Mask inputs support `mask<64> -> mask<128>` and `mask<128> -> mask<256>`.
+- Mask inputs support `mask<32> -> mask<64>`, `mask<64> -> mask<128>`, `mask<128> -> mask<256>`,
+  and `mask<256> -> mask<256>`.
+- A `mask<256>` source keeps its lane count: lane `i` (`LOW`) or lane `128 + i` (`HIGH`) takes
+  source lane `2 * i`, the other half is zero, and the odd source lanes are dropped.
 - Single-VL vector pairs (destination <- source): `UInt8 <- Int16/UInt16`, `UInt16 <- Int32/UInt32`, `UInt32 <- Int64/UInt64`. The input must fill a 256-byte register. The unused half of the result is zero for 64-bit inputs and unspecified for 16-bit and 32-bit inputs.
 - A double-VL `VectorSSA[tla.Int64, 2]` or `VectorSSA[tla.UInt64, 2]` contains 64 elements. With `part=tla.RegPart.LOW`, the result contains the low 32 bits of each input as a single-VL `UInt32` vector with 64 lanes.
 - In the double-VL example, `src64_ub` and `dst32_ub` are contiguous UB tiles with 64 elements each. The source tile holds `Int64` or `UInt64` elements and the destination tile holds `UInt32` elements.
@@ -79,7 +82,7 @@ Parameters:
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function and `tla.vec.func(mode="simd")`.
-- Mask inputs support `mask<256> -> mask<128>` and `mask<128> -> mask<64>`.
+- Mask inputs support `mask<256> -> mask<128>`, `mask<128> -> mask<64>`, and `mask<64> -> mask<32>`.
 - Vector pairs (destination <- source): `Int16 <- Int8`, `UInt16 <- UInt8`, `Int32 <- Int16`, `UInt32 <- UInt16`, `Int64 <- Int32`, `UInt64 <- UInt32`.
 - Vector inputs must fill one 256-byte register. A single-VL result has half as many lanes as the source.
 - With `length=tla.arch.VLx2`, pass a full 64-lane `tla.Int32` or `tla.UInt32` vector and `part=tla.RegPart.LOW`.

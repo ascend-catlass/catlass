@@ -1,0 +1,39 @@
+// RUN: sed -n '/^\/\/ BEGIN_OUTSIDE$/,/^\/\/ END_OUTSIDE$/p' %s | sed '1d;$d;s|^// ||' > %t.outside.mlir && not %tla_compile %t.outside.mlir -o %t 2>&1 | %filecheck %s --check-prefix=OUTSIDE
+// RUN: sed -n '/^\/\/ BEGIN_MASK32$/,/^\/\/ END_MASK32$/p' %s | sed '1d;$d;s|^// ||' > %t.mask32.mlir && not %tla_compile %t.mask32.mlir -o %t 2>&1 | %filecheck %s --check-prefix=MASK32
+// RUN: sed -n '/^\/\/ BEGIN_MASK_RESULT$/,/^\/\/ END_MASK_RESULT$/p' %s | sed '1d;$d;s|^// ||' > %t.mask-result.mlir && not %tla_compile %t.mask-result.mlir -o %t 2>&1 | %filecheck %s --check-prefix=MASK-RESULT
+
+// OUTSIDE: 'tla.unpack' op must be nested inside a tla.vec.func region
+// MASK32: 'tla.unpack' op unsupported mask source width 32; expected 64, 128 or 256 lanes
+// MASK-RESULT: 'tla.unpack' op mask result must have half the source lane count
+
+// BEGIN_OUTSIDE
+// module {
+//   tla.func @invalid(%src: !tla.mask<128>) {
+//     %result = tla.unpack %src, <low> : !tla.mask<128> -> !tla.mask<64>
+//     tla.return
+//   }
+// }
+// END_OUTSIDE
+
+// A 32-lane source has no 16-lane result type, so it stays rejected.
+// BEGIN_MASK32
+// module {
+//   func.func @invalid(%src: !tla.mask<32>) {
+//     "tla.vec.func"() ({
+//       %result = tla.unpack %src, <low> : !tla.mask<32> -> !tla.mask<32>
+//     }) {mode = "simd"} : () -> ()
+//     return
+//   }
+// }
+// END_MASK32
+
+// BEGIN_MASK_RESULT
+// module {
+//   func.func @invalid(%src: !tla.mask<128>) {
+//     "tla.vec.func"() ({
+//       %result = tla.unpack %src, <high> : !tla.mask<128> -> !tla.mask<32>
+//     }) {mode = "simd"} : () -> ()
+//     return
+//   }
+// }
+// END_MASK_RESULT
