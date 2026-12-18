@@ -362,6 +362,8 @@ CATLASS_DEVICE auto makeUBTensor(memref_t<__ubuf__ T, 1>* memref, const TensorDe
     } else if constexpr (Tag == LayoutTag::zN || Tag == LayoutTag::zNUnAlign) {
         return tla::MakeTensor(
             tensor, makezNUnAlignTlaLayout<T>(desc), makeTlaTileCoord(desc), Catlass::Arch::PositionUB{});
+    } else if constexpr (Tag == LayoutTag::L0Clayout) {
+        return tla::MakeTensor(tensor, makeL0CTlaLayout<T>(desc), makeTlaTileCoord(desc), Catlass::Arch::PositionUB{});
     } else if constexpr (Tag == LayoutTag::zZMxScale) {
         static_assert(std::is_same_v<T, float8_e8m0_t>, "an MX scale tile is float8_e8m0_t");
         return tla::MakeTensor(
@@ -374,7 +376,8 @@ CATLASS_DEVICE auto makeUBTensor(memref_t<__ubuf__ T, 1>* memref, const TensorDe
         static_assert(
             Tag == LayoutTag::RowMajor || Tag == LayoutTag::ColumnMajor || Tag == LayoutTag::zN ||
                 Tag == LayoutTag::zNUnAlign || Tag == LayoutTag::VectorLayout,
-            "UB tensor supports RowMajor/ColumnMajor/VectorLayout/zN and zZMxScale/nNMxScale for float8_e8m0_t only");
+            "UB tensor supports RowMajor/ColumnMajor/VectorLayout/zN/L0Clayout and zZMxScale/nNMxScale for "
+            "float8_e8m0_t only");
     }
 }
 

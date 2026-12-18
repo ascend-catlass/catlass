@@ -1907,6 +1907,13 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             [["end_to_end/l1_block_copy.py", *dev, "--case", target]],
         )
 
+    for m, n in ((64, 64), (32, 48)):
+        for dtype in ("f32", "i32"):
+            yield (
+                f"fixpipe-split-nz-{m}x{n}-{dtype}",
+                [["end_to_end/fixpipe_split_fp32_nz.py", "--m", str(m), "--n", str(n), "--dtype", dtype, *dev]],
+            )
+
     # --- end_to_end: GM↔UB bool + GM→L1 bool/hif8 (needs L1 debug readback) ---
     yield (
         "gm-ub-bool-copy",

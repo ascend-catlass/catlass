@@ -781,6 +781,23 @@ struct iszN<
          stride<1, 0>(Layout{}) == 1 && stride<0, 1>(Layout{}) == ELE_NUM_PER_FRACTAL);
 };
 
+template <class Layout, class Enable1 = void, class Enable2 = void>
+struct isL0C {
+    static bool const value = false;
+};
+
+template <class Layout>
+struct isL0C<
+    Layout, std::enable_if_t<Layout::depth == 2 && Layout::rank == 2>,
+    std::enable_if_t<
+        rank_v<decltype(shape<0>(Layout{}))> == 2 && rank_v<decltype(shape<1>(Layout{}))> == 2 &&
+        rank_v<decltype(stride<0>(Layout{}))> == 2 && rank_v<decltype(stride<1>(Layout{}))> == 2>> {
+    static constexpr uint32_t FRACTAL_DIM = Catlass::C0_NUM_PER_FRACTAL;
+    static bool const value = shape<0, 0>(Layout{}) == FRACTAL_DIM && shape<1, 0>(Layout{}) == FRACTAL_DIM &&
+                              stride<0, 0>(Layout{}) == FRACTAL_DIM &&
+                              stride<0, 1>(Layout{}) == FRACTAL_DIM * FRACTAL_DIM && stride<1, 0>(Layout{}) == 1;
+};
+
 /*
 For matmul m axis is not c0 Aligned.
 Exp: oriShape(m, k) : (127, 256)

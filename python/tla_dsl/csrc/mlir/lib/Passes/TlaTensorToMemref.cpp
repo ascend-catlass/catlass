@@ -1163,6 +1163,11 @@ std::string getCopyRouteCallee(
             return {};
         return l0cToDstCallee("copy_l0c_to_ub_ColumnMajor_");
     }
+    if (*srcSpace == hivm::AddressSpace::L0C && *dstSpace == hivm::AddressSpace::UB &&
+        srcLayout == LayoutTag::L0Clayout && dstLayout == LayoutTag::L0Clayout && extraDesc == "splitm_" &&
+        srcElementType == dstElem && (srcElementType.isF32() || srcElementType.isSignlessInteger(32))) {
+        return l0cToDstCallee("copy_l0c_to_ub_L0Clayout_");
+    }
     // L0C -> L1 zN: an fp32 acc may narrow to f32 / f16 / bf16 on fixpipe; an i32
     // acc (int8 MMAD) stays i32.
     if (*srcSpace == hivm::AddressSpace::L0C && *dstSpace == hivm::AddressSpace::L1 &&
@@ -1363,9 +1368,10 @@ static bool isAicTemplateRuntimeCall(StringRef name)
            name.starts_with("copy_gm_zN_to_l1_zN_") || name.starts_with("copy_gm_nZ_to_l1_nZ_") ||
            name.starts_with("copy_l1_zN_to_l0a_zN_") || name.starts_with("copy_l1_nZ_to_l0a_zN_") ||
            name.starts_with("copy_l1_zN_to_l0b_nZ_") || name.starts_with("copy_l1_nZ_to_l0b_nZ_") ||
-           name.starts_with("copy_l0c_to_ub_RowMajor_") || name.starts_with("copy_l0c_to_gm_RowMajor_") ||
-           name.starts_with("copy_l0c_to_gm_ColumnMajor_") || name.starts_with("copy_l0c_to_ub_ColumnMajor_") ||
-           name.starts_with("copy_l0c_to_l1_zN_") || name.starts_with("copy_gm_VectorLayout_to_l1_VectorLayout_") ||
+           name.starts_with("copy_l0c_to_ub_RowMajor_") || name.starts_with("copy_l0c_to_ub_L0Clayout_") ||
+           name.starts_with("copy_l0c_to_gm_RowMajor_") || name.starts_with("copy_l0c_to_gm_ColumnMajor_") ||
+           name.starts_with("copy_l0c_to_ub_ColumnMajor_") || name.starts_with("copy_l0c_to_l1_zN_") ||
+           name.starts_with("copy_gm_VectorLayout_to_l1_VectorLayout_") ||
            name.starts_with("copy_l1_VectorLayout_to_biasbuf_VectorLayout_") ||
            name.starts_with("copy_l1_RowMajor_to_biasbuf_RowMajor_") ||
            name.starts_with("copy_l1_VectorLayout_to_l0a_VectorLayout_");

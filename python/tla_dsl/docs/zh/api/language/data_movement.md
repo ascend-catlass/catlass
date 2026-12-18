@@ -265,6 +265,7 @@ fixpipe 支持随路 quant 与 relu；quant 模式支持 `NO_QUANT`、`PER_TENSO
 - 目的为 `(ub, ColumnMajor)` 时仅支持 `nosplit`。
 - UB 的 `split` 模式下禁用任何 quant_mode/relu，也不做纯 cast，仅允许
   `f32`→`f32` 与 `i32`→`i32`。
+- 原生 NZ 写出使用 `SPLIT_M`，L0C 源和 UB 目的均采用 `L0Clayout`。两个拷贝操作数均描述紧凑的静态 `(M, N)` Tile，坐标均为零，元素类型同为 `f32` 或同为 `i32`。两个维度均为正数，且满足 `M % 32 == 0`、`N % 16 == 0`、`M <= 65535` 和 `N <= 4095`。每个 AIV 为 `(M/2, N)` 预留空间，并以 16×16 分形块接收对应的一半行。块内每行连续存放 16 列，列块步长为 `(M/2) * 16` 个元素。FIX 完成后，在本地 UB Tile 上构造紧凑的 `(M/2, N)` `L0Clayout` 视图。使用跨核标志保证 AIV 在 FIX 完成后读取。
 - 目的为 L1 的量化拷贝仅支持 `zN` 布局。
 - L0C→UB 的 1-byte 目的（`i8`/`u8`/`f8e4m3fn`/`hif8`）：Fixpipe **不论**
   `unit_flag` 都会把写出维（RowMajor 的 `N` / ColumnMajor 的 `M`）按块长
@@ -283,6 +284,7 @@ fixpipe 支持随路 quant 与 relu；quant 模式支持 `NO_QUANT`、`PER_TENSO
 |`l1`|`zN`|`-`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`ub`|`RowMajor`|`nosplit`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`ub`|`RowMajor`|`split`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
+|`ub`|`L0Clayout`|`SPLIT_M`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
 |`ub`|`ColumnMajor`|`nosplit`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`gm`|`RowMajor`|`-`|`NO_QUANT`|`True`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`gm`|`ColumnMajor`|`-`|`NO_QUANT`|`True`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|

@@ -129,10 +129,11 @@ Parameters:
   | ColumnMajor 2D `(M, N)` | `(1, M)` | Row step is 1; column step is `M` |
   | `zN` / `nZ` / … | nested `((s00, s01), (s10, s11))` | Same nesting as physical `shape`; values must match the layout tag |
 
-  For `zN` / `nZ` / `L0Clayout` / `zNUnAlign`, C0 is 32 bytes and
-  the M-side block size is 16. Let
-  `elems_per_c0 = 32 // sizeof(dtype)` (f16→16, f32→8) and
-  `elems_per_block = elems_per_c0 * 16`.
+  For `zN` / `nZ` / `zNUnAlign`, C0 is 32 bytes and the M-side block
+  size is 16. Let `elems_per_c0 = 32 // sizeof(dtype)` (f16→16, f32→8)
+  and `elems_per_block = elems_per_c0 * 16`.
+
+  `L0Clayout` uses 16×16 fractals with 256 elements per fractal.
 
 Constraints:
 

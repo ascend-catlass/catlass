@@ -592,6 +592,36 @@ struct CopyL0CToUBTla<
     }
 };
 
+template <class TensorSrc_, class LayoutDst_, class CoordDst_>
+struct CopyL0CToUBTla<
+    Catlass::Arch::Ascend950, TensorSrc_,
+    tla::Tensor<AscendC::LocalTensor<int32_t>, LayoutDst_, CoordDst_, AscendC::TPosition::VECCALC>,
+    CopyL0CToUBMode::SPLIT_M, ScaleGranularity::NO_QUANT, false,
+    std::enable_if_t<tla::detail::isL0C<LayoutDst_>::value>> {
+    template <class TensorDst, class TensorSrc>
+    CATLASS_DEVICE void operator()(TensorDst const& dstTensor, TensorSrc const& srcTensor, uint8_t unitFlag = 0)
+    {
+        static_assert(
+            TensorSrc::position == AscendC::TPosition::CO1 && TensorDst::position == AscendC::TPosition::VECCALC &&
+                tla::detail::isL0C<typename TensorSrc::Layout>::value &&
+                std::is_same_v<typename TensorSrc::Element, int32_t>,
+            "INT32 NZ SPLIT_M requires L0C and UB tensors with L0C packing");
+
+        AscendC::FixpipeParamsArch3510<AscendC::CO2Layout::NZ> params;
+        params.nSize = tla::get<1>(dstTensor.originShape());
+        params.mSize = tla::get<0>(dstTensor.originShape());
+        params.srcStride = tla::get<1, 1>(srcTensor.stride()) / tla::get<0, 0>(srcTensor.stride());
+        // Each UB receives a compact half of the rows in the full destination layout.
+        params.dstStride = tla::get<1, 1>(dstTensor.stride()) / 2;
+        params.unitFlag = unitFlag;
+        params.dualDstCtl = 1;
+
+        auto dstOffset = dstTensor.layout()(dstTensor.coord());
+        auto srcOffset = srcTensor.layout()(srcTensor.coord());
+        AscendC::Fixpipe<int32_t, int32_t, CFG_NZ_UB>(dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], params);
+    }
+};
+
 template <class TensorSrc_, class ElementDst_, class LayoutDst_, class CoordDst_, bool ReluEnable_>
 struct CopyL0CToUBTla<
     Catlass::Arch::Ascend950, TensorSrc_,

@@ -5425,10 +5425,11 @@ def make_stride(
           | ColumnMajor 2D `(M, N)` | `(1, M)` | Row step is 1; column step is `M` |
           | `zN` / `nZ` / … | nested `((s00, s01), (s10, s11))` | Same nesting as physical `shape`; values must match the layout tag |
 
-          For `zN` / `nZ` / `L0Clayout` / `zNUnAlign`, C0 is 32 bytes and
-          the M-side block size is 16. Let
-          `elems_per_c0 = 32 // sizeof(dtype)` (f16→16, f32→8) and
-          `elems_per_block = elems_per_c0 * 16`.
+          For `zN` / `nZ` / `zNUnAlign`, C0 is 32 bytes and the M-side block
+          size is 16. Let `elems_per_c0 = 32 // sizeof(dtype)` (f16→16, f32→8)
+          and `elems_per_block = elems_per_c0 * 16`.
+
+          `L0Clayout` uses 16×16 fractals with 256 elements per fractal.
 
         Constraints:
         - Kernel path: must be inside `@tla.kernel`.
@@ -6908,6 +6909,7 @@ _SUPPORTED_CUBE_FIXPIPE_ROUTES = {
 
     ("ub", "RowMajor", "nosplit", "NO_QUANT", False): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
     ("ub", "RowMajor", "split", "NO_QUANT", False): {"f32": ("f32",), "i32": ("i32",)},
+    ("ub", "L0Clayout", "SPLIT_M", "NO_QUANT", False): {"f32": ("f32",), "i32": ("i32",)},
     ("ub", "ColumnMajor", "nosplit", "NO_QUANT", False): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
 
     # ReLU rides on the fixpipe transfer itself, so it exists only where a
@@ -7115,7 +7117,9 @@ def _validate_supported_fixpipe(
     if dst_addr != "ub" and params.l0c2ub_mode != L0C2UBMode.NO_SPLIT_VEC_0:
         _op_error("copy", "fixpipe to gm/l1 split_mode should be `NO_SPLIT_VEC_0`")
 
-    if dst_addr == "ub":
+    if dst_addr == "ub" and dst_layout == "L0Clayout":
+        split_mode = str(params.l0c2ub_mode)
+    elif dst_addr == "ub":
         is_split = params.l0c2ub_mode in (L0C2UBMode.SPLIT_M, L0C2UBMode.SPLIT_N)
         split_mode = "split" if is_split else "nosplit"
     else:
@@ -7132,6 +7136,28 @@ def _validate_supported_fixpipe(
         if src_dtype in _SUPPORTED_CUBE_FIXPIPE_ROUTES[key]:
             return dst_dtype in _SUPPORTED_CUBE_FIXPIPE_ROUTES[key][src_dtype]
     return False
+
+
+def _check_fixpipe_split_m_nz(src: TlaTensorTypeDescriptor, dst: TlaTensorTypeDescriptor) -> None:
+    m, n = src.origin_shape
+    if m is None or n is None or not 0 < m <= 65535 or not 0 < n <= 4095 or m % 32 or n % 16:
+        _op_error(
+            "copy",
+            "NZ SPLIT_M requires static positive source extents M % 32 == 0 "
+            "and N % 16 == 0 within the FixPipe size fields (M <= 65535, N <= 4095)",
+        )
+    if dst.origin_shape != src.origin_shape:
+        _op_error("copy", "NZ SPLIT_M requires matching full source and destination shapes")
+    for tile in (src, dst):
+        if (
+            tile.coord != (0, 0)
+            or tile.shape != ((16, m // 16), (16, n // 16))
+            or tile.stride != ((16, 256), (1, m * 16))
+        ):
+            _op_error(
+                "copy",
+                "NZ SPLIT_M requires compact, zero-coordinate L0Clayout tiles",
+            )
 
 
 # CopyPad coverage for ``tla.copy(..., params=CopyPadParams(...))`` docs.
@@ -7226,6 +7252,14 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
         "- If the dst is ub, there's an extra `split_mode`, support nosplit(`NO_SPLIT_VEC_0`, `NO_SPLIT_VEC_1`), and split(`SPLIT_M`, `SPLIT_N`)",
         "- If dst is (ub, ColumnMajor), only support `nosplit` mode",
         "- In to ub is `split` mode, any quant_mode/relu is disabled, neither pure cast, so only `f32`->`f32` and `i32`->`i32` is enabled",
+        "- Native NZ export uses `SPLIT_M` with `L0Clayout` on both L0C and UB. "
+        "Both copy operands describe compact static `(M, N)` tiles with zero coordinates and matching "
+        "`f32` or `i32` element types. Positive extents satisfy "
+        "`M % 32 == 0`, `N % 16 == 0`, `M <= 65535` and `N <= 4095`. "
+        "Each AIV reserves space for `(M/2, N)` and receives its half of the rows in 16×16 fractals, "
+        "with 16 contiguous columns per row and a column-block stride of `(M/2) * 16` elements. "
+        "After FIX completion, create a compact `(M/2, N)` `L0Clayout` view over the local UB tile. "
+        "Use a cross-core flag to order reads after FIX.",
         "- A quantized copy to l1 supports only the `zN` layout",
         "- L0C→UB 1-byte destinations (`i8`/`u8`/`f8e4m3fn`/`hif8`): Fixpipe "
         "always RoundUp's the write axis (RowMajor `N` / ColumnMajor `M`) to "
@@ -8384,6 +8418,8 @@ def copy(
                 f"{src_dtype}, params={params}",
             )
         _check_fixpipe_ub_1byte_align(_route[1], dst_layout, dst_dtype, params, dst_desc)
+        if _route[1] == "ub" and dst_layout == "L0Clayout":
+            _check_fixpipe_split_m_nz(src_desc, dst_desc)
 
         ctx = loc.context if loc is not None else mlir_ir.Context.current
         quant_mode_attr = mlir_ir.Attribute.parse(f"#tla.quant_mode<{params.quant_mode}>", context=ctx)

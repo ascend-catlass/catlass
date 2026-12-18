@@ -333,6 +333,7 @@ The fixpipe has these rules:
 - If the dst is ub, there's an extra `split_mode`, support nosplit(`NO_SPLIT_VEC_0`, `NO_SPLIT_VEC_1`), and split(`SPLIT_M`, `SPLIT_N`)
 - If dst is (ub, ColumnMajor), only support `nosplit` mode
 - In to ub is `split` mode, any quant_mode/relu is disabled, neither pure cast, so only `f32`->`f32` and `i32`->`i32` is enabled
+- Native NZ export uses `SPLIT_M` with `L0Clayout` on both L0C and UB. Both copy operands describe compact static `(M, N)` tiles with zero coordinates and matching `f32` or `i32` element types. Positive extents satisfy `M % 32 == 0`, `N % 16 == 0`, `M <= 65535` and `N <= 4095`. Each AIV reserves space for `(M/2, N)` and receives its half of the rows in 16×16 fractals, with 16 contiguous columns per row and a column-block stride of `(M/2) * 16` elements. After FIX completion, create a compact `(M/2, N)` `L0Clayout` view over the local UB tile. Use a cross-core flag to order reads after FIX.
 - A quantized copy to l1 supports only the `zN` layout
 - L0C→UB 1-byte destinations (`i8`/`u8`/`f8e4m3fn`/`hif8`): Fixpipe always RoundUp's the write axis (RowMajor `N` / ColumnMajor `M`) to a 32-element block, independent of `unit_flag`. Static UB pitch must be `>= RoundUp(extent, 32)` (RowMajor `stride0`, ColumnMajor `stride1`), or pad overwrites the next row / goes OOB. Prefer aligning the write-axis extent to 32. With `unit_flag != 0`, mmad counts fractals by 16, so a static unaligned extent also hangs; the frontend then requires `N % 32 == 0` (RowMajor) or `M % 32 == 0` (ColumnMajor). `unit_flag=0` only removes the hang — pitch must still cover the RoundUp write (and mmad must use flag sync). Dynamic extents/pitches skip these checks (caller contract). GM 1-byte destinations are not under this rule.
 
@@ -343,6 +344,7 @@ The fixpipe has these rules:
 |`l1`|`zN`|`-`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`ub`|`RowMajor`|`nosplit`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`ub`|`RowMajor`|`split`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
+|`ub`|`L0Clayout`|`SPLIT_M`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
 |`ub`|`ColumnMajor`|`nosplit`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`gm`|`RowMajor`|`-`|`NO_QUANT`|`True`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`gm`|`ColumnMajor`|`-`|`NO_QUANT`|`True`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|

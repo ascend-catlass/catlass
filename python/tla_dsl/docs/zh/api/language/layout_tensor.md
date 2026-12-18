@@ -127,10 +127,9 @@ tla.make_stride(*components: IndexTree) -> TlaStride
   | ColumnMajor 二维 `(M, N)` | `(1, M)` | 行方向跨 1；列方向每次跨 `M` 个元素 |
   | `zN` / `nZ` / … | 嵌套 `((s00, s01), (s10, s11))` | 与物理 `shape` 同结构；数值须匹配对应 layout |
 
-  对 `zN` / `nZ` / `L0Clayout` / `zNUnAlign`：一块 C0 是 32 字节，
-  M 方向分块大小是 16。记
-  `每块C0元素数 = 32 // sizeof(dtype)`（f16→16，f32→8），
-  `每分块元素数 = 每块C0元素数 * 16`。
+  `zN`、`nZ` 和 `zNUnAlign` 的 C0 为 32 字节，M 方向分块大小为 16。`每块C0元素数 = 32 // sizeof(dtype)`（f16→16，f32→8），`每分块元素数 = 每块C0元素数 * 16`。
+
+  `L0Clayout` 使用 16×16 分形块，每个分形块包含 256 个元素。
 
 约束说明：
 

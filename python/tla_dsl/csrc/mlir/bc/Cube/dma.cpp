@@ -333,6 +333,7 @@ CATLASS_DEVICE void copyL1ToL0BMx(
     Catlass::Gemm::Tile::TileCopyTla<ArchTag, decltype(srcTensor), decltype(dstTensor)>{}(
         dstTensor, srcTensor, scaleTensor);
 }
+
 #endif
 
 template <LayoutTag SrcLayout, LayoutTag DstLayout, typename T>
@@ -356,6 +357,7 @@ CATLASS_DEVICE void copyGMToL1Batch(
 }
 
 extern "C" {
+
 #if ((defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510) || (defined(CATLASS_ARCH) && CATLASS_ARCH == 3510))
 
 #define REGISTER_GM_TO_L1(LayoutSrc, LayoutDst, DType)                                                                \
@@ -920,6 +922,10 @@ REGISTER_L0C_TO_UB_NORELU(RowMajor, splitm, SPLIT_M, float, float)
 REGISTER_L0C_TO_UB_NORELU(RowMajor, splitm, SPLIT_M, int32_t, int32_t)
 REGISTER_L0C_TO_UB_NORELU(RowMajor, splitn, SPLIT_N, float, float)
 REGISTER_L0C_TO_UB_NORELU(RowMajor, splitn, SPLIT_N, int32_t, int32_t)
+
+REGISTER_L0C_TO_UB_NORELU(L0Clayout, splitm, SPLIT_M, float, float)
+REGISTER_L0C_TO_UB_NORELU(L0Clayout, splitm, SPLIT_M, int32_t, int32_t)
+
 // ColumnMajor must be nosplit
 REGISTER_L0C_TO_UB(ColumnMajor, nosplit, NO_SPLIT, float, float)
 REGISTER_L0C_TO_UB(ColumnMajor, nosplit, NO_SPLIT, float, half)

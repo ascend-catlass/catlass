@@ -3990,6 +3990,28 @@ mlir::LogicalResult CopyOp::verify()
                 return emitOpError("batch-matrix copy logical extents must match");
     }
 
+    if (src == AddressSpace::l0c && dst == AddressSpace::ub &&
+        dstTy.getLayout().getLayoutTag() == LayoutTag::L0Clayout) {
+        if (srcOrigin.size() != 2 || srcOrigin[0] <= 0 || srcOrigin[0] > 65535 || srcOrigin[0] % 32 ||
+            srcOrigin[1] <= 0 || srcOrigin[1] > 4095 || srcOrigin[1] % 16)
+            return emitOpError("NZ SPLIT_M requires static aligned source extents within the FixPipe size fields");
+        int64_t m = srcOrigin[0], n = srcOrigin[1];
+        if (dstOrigin != srcOrigin)
+            return emitOpError("NZ SPLIT_M requires matching full source and destination shapes");
+
+        auto isCompact = [m, n](TlaTensorType tensor) {
+            llvm::SmallVector<int64_t, 4> shape, stride, coord;
+            auto layout = tensor.getLayout();
+            return succeeded(getTlaIndexTreeLeaves(layout.getShape().getTree(), shape)) &&
+                   succeeded(getTlaIndexTreeLeaves(layout.getStride().getTree(), stride)) &&
+                   succeeded(getTlaIndexTreeLeaves(tensor.getCoord().getTree(), coord)) &&
+                   shape == llvm::ArrayRef<int64_t>({16, m / 16, 16, n / 16}) &&
+                   stride == llvm::ArrayRef<int64_t>({16, 256, 1, m * 16}) && coord == llvm::ArrayRef<int64_t>({0, 0});
+        };
+        if (!isCompact(srcTy) || !isCompact(dstTy))
+            return emitOpError("NZ SPLIT_M requires compact, zero-coordinate L0Clayout tiles");
+    }
+
     const bool l1ToUb = src == AddressSpace::l1 && dst == AddressSpace::ub;
     const bool l1ToBias = src == AddressSpace::l1 && dst == AddressSpace::biasbuf;
     if (l1ToUb && failed(verifyL12UBCopy(*this, srcTy, dstTy)))
