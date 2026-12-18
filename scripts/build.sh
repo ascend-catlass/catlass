@@ -110,6 +110,11 @@ while [[ $# -gt 0 ]]; do
         -D*)
             CMAKE_OPTIONS+=("$1")
             ;;
+        -*)
+            echo -e "${ERROR}Unknown option: $1${NC}" >&2
+            show_help
+            exit 1
+            ;;
         *)
             if [[ -z "$TARGET" ]]; then
                 TARGET="$1"
@@ -122,6 +127,12 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+
+if [[ -z "$TARGET" ]]; then
+    echo -e "${ERROR}No target specified${NC}" >&2
+    show_help
+    exit 1
+fi
 
 function check_3rdparty() {
     if [[ ! -f "$CMAKE_SOURCE_DIR/3rdparty/googletest/CMakeLists.txt" && "$TARGET" == "catlass_unittest" ]]; then
@@ -143,12 +154,6 @@ if [[ "$CLEAN" == true ]]; then
         rm -rf "$EXAMPLES_DIR/python_extension/build"
     fi
     echo -e "Complete!${NC}"
-fi
-
-if [[ -z "$TARGET" ]]; then
-    echo -e "${ERROR}No target specified${NC}" >&2
-    show_help
-    exit 1
 fi
 
 mkdir -p "$BUILD_DIR" "$OUTPUT_DIR"
