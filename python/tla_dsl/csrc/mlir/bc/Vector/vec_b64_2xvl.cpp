@@ -270,6 +270,18 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_store_x2_pack_b64(
     StoreAlign<int64_t, StoreDist::DIST_PACK_B64>(reinterpret_cast<__ubuf__ int64_t*>(dest), values, mask);
 }
 
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vdups_int64_t(
+    vector_2xvl_s64* result, int64_t src, ave_preg preg)
+{
+    vdup(*result, src, convertAVEPregToVecBool(preg), MODE_ZEROING);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vdup_int64_t(
+    vector_2xvl_s64* result, vector_2xvl_s64* src, ave_preg preg, int32_t)
+{
+    vdup(*result, *src, convertAVEPregToVecBool(preg), POS_LOWEST, MODE_ZEROING);
+}
+
 #define DEFINE_COMPARE_REG_X2(name, mode, dtype)                                        \
     __aiv__ __attribute__((always_inline)) ave_preg _mlir_ciface_vcmp_##name##_##dtype( \
         vector_2xvl_s64* lhs, vector_2xvl_s64* rhs, ave_preg preg)                      \

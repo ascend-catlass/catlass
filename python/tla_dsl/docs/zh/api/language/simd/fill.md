@@ -25,11 +25,12 @@ Do not regenerate this file from a glossary.
 函数原型：
 
 ```python
-tla.full(value: bool | int | float | Numeric | VectorSSA, dtype: type[Numeric], *, mask: Any | None = None) -> VectorSSA
+tla.full(value: bool | int | float | Numeric | VectorSSA, dtype: type[Numeric], *, mask: Any | None = None, length: _Sentinel | None = None) -> VectorSSA
 ```
 
 参数说明：
 
+- `length`（`_Sentinel | None`）：`tla.arch.VLx2` 将值广播到双 VL 向量。可选，默认 `None`。
 - `value`（`bool | int | float | Numeric | VectorSSA`）：填充常量、运行期
   标量 SSA，或待广播的单 lane vector 片段。必填。
 - `dtype`（`type[Numeric]`）：vector 元素类型。必填。支持 Bool、`i8`/`u8`、
@@ -40,6 +41,7 @@ tla.full(value: bool | int | float | Numeric | VectorSSA, dtype: type[Numeric], 
 
 约束说明：
 
+- 使用 `length=tla.arch.VLx2` 时，`dtype` 为 `Int64` 或 `UInt64`。输入可为同类型标量、取值范围内的整数字面量或同类型寄存器对。寄存器源广播第 0 个元素。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func(mode="simd")` 内调用；`value` 须为 Python 标量字面量、
   Host `Numeric`、运行期标量 SSA（如 kernel 标量实参或 tensor `[]` 取值），

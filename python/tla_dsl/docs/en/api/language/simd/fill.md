@@ -21,15 +21,19 @@ Constant fill and lane-index sequence construction.
 Description:
 
 Fill a vector SSA with a scalar, or broadcast a one-lane fragment.
+With `length=tla.arch.VLx2`, broadcast a scalar or lane zero of a
+matching 64-bit integer register pair across all 64 lanes. A supplied
+mask must have 64 lanes.
 
 Prototype:
 
 ```python
-tla.full(value: bool | int | float | Numeric | VectorSSA, dtype: type[Numeric], *, mask: Any | None = None) -> VectorSSA
+tla.full(value: bool | int | float | Numeric | VectorSSA, dtype: type[Numeric], *, mask: Any | None = None, length: _Sentinel | None = None) -> VectorSSA
 ```
 
 Parameters:
 
+- `length` (`_Sentinel | None`): `tla.arch.VLx2` broadcasts into a register pair. Optional, default `None`.
 - `value` (`bool | int | float | Numeric | VectorSSA`): Fill constant, a
   runtime scalar SSA, or a one-lane vector fragment to broadcast. Required.
 - `dtype` (`type[Numeric]`): Vector element type. Required. Supported:
@@ -41,6 +45,7 @@ Parameters:
 
 Constraints:
 
+- With `length=tla.arch.VLx2`, `dtype` is `Int64` or `UInt64`. The input can be a matching scalar, an in-range integer literal, or a matching register pair. A register source broadcasts element 0.
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func(mode="simd")`; `value` must be a
   Python scalar literal, a host `Numeric`, a runtime scalar SSA (e.g. a

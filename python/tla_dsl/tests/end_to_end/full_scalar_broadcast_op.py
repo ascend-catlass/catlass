@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 
 from catlass import tla
+from catlass.tla.runtime import from_dlpack
 
 
 def _flat(ptr, n):
@@ -152,11 +153,103 @@ def run(args: argparse.Namespace) -> int:
     return 0
 
 
+@tla.kernel
+def _duplicate_x2(
+    src: tla.Tensor,
+    dst: tla.Tensor,
+    scalar,
+    valid: tla.Int32,
+    from_register: tla.Constexpr,
+):
+    src_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(dst_ub, dst)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            active, _ = tla.update_mask(
+                valid, dtype=src.element_type, length=tla.arch.VLx2
+            )
+            if tla.const_expr(from_register):
+                wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+                source = src_ub.load(wide)
+                result = tla.full(
+                    source, src.element_type, length=tla.arch.VLx2, mask=active
+                )
+            else:
+                result = tla.full(
+                    scalar, src.element_type, length=tla.arch.VLx2, mask=active
+                )
+            dst_ub.store(result, mask=active)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_duplicate_x2(device, dtype, from_register, valid):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(64, dtype=torch.int64)
+    source = (lanes - 32) * ((1 << 34) + 7) + 3
+    scalar = (1 << 42) + 53
+    if dtype is tla.UInt64:
+        scalar = -scalar
+    initial = torch.full((64,), -9123456789, dtype=torch.int64)
+    expected = initial.clone()
+    expected[:valid] = source[0] if from_register else scalar
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, initial))
+    tensors = tuple(
+        from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        for buffer in device_buffers
+    )
+    args = (
+        *tensors,
+        dtype(scalar if dtype is tla.Int64 else scalar % (1 << 64)),
+        tla.Int32(valid),
+    )
+    artifact = tla.compile(
+        _duplicate_x2, *args, from_register, options="--npu-arch 3510"
+    )
+    artifact(*args, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_duplicate_x2(device: int) -> None:
+    for dtype in (tla.Int64, tla.UInt64):
+        for from_register in (False, True):
+            for valid in (64, 43):
+                check_duplicate_x2(device, dtype, from_register, valid)
+                print(
+                    f"PASS duplicate_x2 dtype={dtype.__name__} from_register={from_register} valid={valid}"
+                )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--block-num", type=int, default=1)
-    return run(parser.parse_args())
+    vlx2_cases = {
+        "duplicate": _run_duplicate_x2,
+    }
+    parser.add_argument("--vlx2", choices=vlx2_cases, help="Run the selected double-VL case.")
+    args = parser.parse_args()
+    if args.vlx2 is not None:
+        vlx2_cases[args.vlx2](args.device)
+        return 0
+    return run(args)
 
 
 if __name__ == "__main__":

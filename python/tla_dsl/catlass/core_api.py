@@ -10340,13 +10340,18 @@ def full(
     dtype: type[Numeric],
     *,
     mask: Any | None = None,
+    length: _Sentinel | None = None,
     loc: mlir_ir.Location | None = None,
 ) -> VectorSSA:
     """Directory: SIMD Vector Compute / Data Fill
     Description:
         Fill a vector SSA with a scalar, or broadcast a one-lane fragment.
+        With `length=tla.arch.VLx2`, broadcast a scalar or lane zero of a
+        matching 64-bit integer register pair across all 64 lanes. A supplied
+        mask must have 64 lanes.
 
         Parameters:
+        - `length` (`_Sentinel | None`): `tla.arch.VLx2` broadcasts into a register pair. Optional, default `None`.
         - `value` (`bool | int | float | Numeric | VectorSSA`): Fill constant, a
           runtime scalar SSA, or a one-lane vector fragment to broadcast. Required.
         - `dtype` (`type[Numeric]`): Vector element type. Required. Supported:
@@ -10357,6 +10362,7 @@ def full(
           defaults to writing every lane.
 
         Constraints:
+        - With `length=tla.arch.VLx2`, `dtype` is `Int64` or `UInt64`. The input can be a matching scalar, an in-range integer literal, or a matching register pair. A register source broadcasts element 0.
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func(mode="simd")`; `value` must be a
           Python scalar literal, a host `Numeric`, a runtime scalar SSA (e.g. a
@@ -10418,6 +10424,33 @@ def full(
             f"unsupported vector element dtype {dtype.dtype}; supported dtypes are "
             f"{', '.join(sorted(_FULL_SUPPORTED_DTYPES))}",
         )
+    if _is_double_vl(length, op_name="full"):
+        _runtime._require_kernel_simd_region("full")
+        if dtype_token not in ("i64", "u64"):
+            _op_error("full", "length=tla.arch.VLx2 requires Int64 or UInt64")
+        context = loc.context if loc is not None else mlir_ir.Context.current
+        result_type = TlaVectorSSAx2TypeDescriptor(dtype_token).to_mlir_type(context)
+        resolved = _resolve_bound_value(value)
+        if isinstance(resolved, Numeric) and resolved.dtype != dtype_token:
+            _op_error("full", "double-VL broadcast requires a scalar matching dtype")
+        if _category(value) == "vector_ssa_x2":
+            source = _as_value(value)
+            if source.type != result_type:
+                _op_error("full", "double-VL broadcast requires a source register pair matching dtype")
+        elif isinstance(resolved, Numeric) and isinstance(resolved.value, mlir_ir.Value):
+            element_type = _full_vector_ssa_descriptor(dtype_token).element_mlir_type(context)
+            source = _numeric_ir_value_for_element_type(
+                "full", resolved, element_type, normalize_unsigned=True, loc=loc
+            )
+        else:
+            scalar = resolved.value if isinstance(resolved, Numeric) else resolved
+            if not isinstance(scalar, int):
+                _op_error("full", "double-VL broadcast requires an integer literal or a matching integer value")
+            source = _full_scalar_literal("full", dtype_token, scalar, context, loc=loc)
+        if mask_value is not None:
+            _require_vector_x2_mask_width("full", mask_value)
+        return VectorSSA(_tla_ops_gen.full(result_type, source, mask=mask_value, loc=loc))
+
     desc = _full_vector_ssa_descriptor(dtype_token)
     if mask_value is not None:
         # Against the result: a 64-lane f32 predicate is not valid for a
@@ -12718,11 +12751,15 @@ def bitwise_not(
     )
 
 
+def _require_vector_x2_mask_width(op_name: str, mask_value: mlir_ir.Value) -> None:
+    if _mask_ssa_type_for_mlir_value(mask_value).physical_lanes != 64:
+        _op_error(op_name, "VectorSSA[dtype, 2] requires a 64-lane MaskSSA")
+
+
 def _vector_x2_mask_value(op_name: str, mask_operand: Any, *, position: int = 2) -> mlir_ir.Value:
     _require_category(op_name, "mask", mask_operand, "mask_ssa", position)
     value = _as_value(mask_operand)
-    if _mask_ssa_type_for_mlir_value(value).physical_lanes != 64:
-        _op_error(op_name, "VectorSSA[dtype, 2] requires a 64-lane MaskSSA")
+    _require_vector_x2_mask_width(op_name, value)
     return value
 
 

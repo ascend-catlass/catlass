@@ -3789,6 +3789,22 @@ static LogicalResult lowerFull(
 {
     Operation& op = *fullOp.getOperation();
     Location loc = op.getLoc();
+    if (isa<::tla::VectorSSAx2Type>(fullOp.getResult().getType())) {
+        const bool vector = isa<::tla::VectorSSAx2Type>(fullOp.getValue().getType());
+        Value source =
+            vector ? valueMap.lookup(fullOp.getValue()) : lookupOrCloneScalarValue(b, fullOp.getValue(), valueMap);
+        Value mask = fullOp.getMask() ? valueMap.lookup(fullOp.getMask()) : fullMasks.get(loc, 64);
+        if (!source || !mask)
+            return fullOp.emitOpError("could not materialize double-VL broadcast inputs");
+        Type result = vectorX2AveType(b.getContext());
+        if (vector)
+            valueMap[fullOp.getResult()] =
+                b.create<hivmave::VFBroadcastVectorOp>(loc, result, source, mask, true).getRes();
+        else
+            valueMap[fullOp.getResult()] =
+                b.create<hivmave::VFBroadcastScalarMaskOp>(loc, result, source, mask).getRes();
+        return success();
+    }
     // No vector operand to key off: the broadcast width comes from the result
     // VectorSSA element type.
     auto resultType = dyn_cast<::tla::VectorSSAType>(fullOp.getResult().getType());

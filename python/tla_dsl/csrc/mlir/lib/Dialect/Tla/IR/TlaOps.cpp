@@ -1523,6 +1523,16 @@ mlir::LogicalResult FullOp::verify()
             if (!mode.getValue().equals_insensitive("simd"))
                 return emitOpError("is only supported in tla.vec.func(mode='simd')");
     auto resultType = mlir::dyn_cast<VectorSSAType>(getResult().getType());
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
+        auto source = getValue().getType();
+        if (!source.isSignlessInteger(64) && source != wide)
+            return emitOpError("double-VL broadcast requires a 64-bit scalar carrier or a matching register pair");
+        if (getMask() && getMask().getType().getPhysicalLanes() != 64)
+            return emitOpError("double-VL broadcast requires a 64-lane mask");
+        return mlir::success();
+    }
+    if (mlir::isa<VectorSSAx2Type>(getValue().getType()))
+        return emitOpError("double-VL input requires double-VL result");
     if (!resultType)
         return emitOpError("expected a !tla.vector result");
     if (!isSupportedFullElementType(resultType.getElementType()))

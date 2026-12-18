@@ -120,9 +120,9 @@ def Tla_FullOp : Tla_Op<"full", [Pure]> {
                                   F8E4M3FN, F8E5M2,
                                   Tla_HiFloat8Type, Tla_Float8E8M0Type,
                                   Tla_Float4E2M1x2Type, Tla_Float4E1M2x2Type,
-                                  Tla_VectorSSAType]>:$value,
+                                  Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$value,
                        Optional<Tla_MaskSSAType>:$mask);
-  let results = (outs Tla_VectorSSAType:$result);
+  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$result);
   let assemblyFormat = [{
     $value (`mask` $mask^)? attr-dict `:` type($value)
     (`mask` qualified(type($mask))^)? `->` qualified(type($result))
