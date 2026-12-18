@@ -48,39 +48,58 @@ graph LR
 
 > The Shared path accumulates the partial O directly in UB through streaming online softmax (controlled by isFirstKv/isLastKv) and writes it out only on the last KV block; each task of the Unshared path completes one full softmax independently (including the variable-length mask), and the partial O is written directly to GM. Each path writes its own copy of O/max/sum to GM, and CombineScale finally merges them according to the LSE mathematics.
 
-## Registration Mechanism: xa_register.hpp
+## Registration Mechanism: In-Repo Implementation
 
-On the engineering side (xllm-ops `common/catlass/include/catlass_patch/xa_register.hpp`), the XA TLA series is registered through the "**empty-shell Policy + conditional include**" approach:
+The 8 XA TLA templates have been merged into the CATLASS main repository, so **no extra registration code is required** to use them:
+
+- **Policy and struct definitions**: the 4 `MmadXA*` Policies live in `include/catlass/gemm/dispatch_policy.hpp` (`MmadXASharedQK` / `MmadXAUnsharedQK` / `MmadXAUnsharedPV` / `MmadXASharedPV`), and the 4 `EpilogueAscend950XA*` structs live in `include/catlass/epilogue/dispatch_policy.hpp` (`EpilogueAscend950XASharedSoftmax` / `EpilogueAscend950XAUnsharedSoftmax` / `EpilogueAscend950XASharedRescaleO` / `EpilogueAscend950XACombineScale`);
+- **Implementation header mounting**: `include/catlass/gemm/block/block_mmad.hpp` and `include/catlass/epilogue/block/block_epilogue.hpp` conditionally include those 8 implementation headers under the source condition `CATLASS_ARCH` equals 3510 / 9201 / 9202. The XA TLA templates themselves target Ascend 950 (`Arch::Ascend950`) and should be compiled with `CATLASS_ARCH == 3510`:
 
 ```cpp
-// Gemm namespace: 4 empty-shell Policies (carrying only ArchTag and STAGES metadata)
-namespace Catlass::Gemm {
-template <typename ArchTag_>
-struct MmadXASharedQK : MmadBase<ArchTag_, false> {
-    static constexpr int32_t STAGES = 2;
-};
-// MmadXAUnsharedQK / MmadXASharedPV / MmadXAUnsharedPV are analogous
-} // namespace Catlass::Gemm
-
-// Epilogue namespace: 4 empty-shell structs
-namespace Catlass::Epilogue {
-template <typename ArchTag_>
-struct EpilogueAscend950XASharedSoftmax { using ArchTag = ArchTag_; };
-// EpilogueAscend950XAUnsharedSoftmax / EpilogueAscend950XASharedRescaleO / EpilogueAscend950XACombineScale are analogous
-} // namespace Catlass::Epilogue
-
-// pull in all 8 block specialization implementations under the 950 architecture
-#if CATLASS_ARCH == 3510
+// include/catlass/gemm/block/block_mmad.hpp
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
 #include "catlass/gemm/block/block_mmad_xa_shared_qk_tla.hpp"
-// ... the remaining 7 headers
+#include "catlass/gemm/block/block_mmad_xa_unshared_qk_tla.hpp"
+#include "catlass/gemm/block/block_mmad_xa_shared_pv_tla.hpp"
+#include "catlass/gemm/block/block_mmad_xa_unshared_pv_tla.hpp"
+#endif
+
+// include/catlass/epilogue/block/block_epilogue.hpp
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#include "catlass/epilogue/block/block_epilogue_xa_shared_softmax_ascend950.hpp"
+#include "catlass/epilogue/block/block_epilogue_xa_shared_rescale_ascend950.hpp"
+#include "catlass/epilogue/block/block_epilogue_xa_unshared_softmax_ascend950.hpp"
+#include "catlass/epilogue/block/block_epilogue_xa_combine_scale_ascend950.hpp"
 #endif
 ```
 
+- **Policy definition excerpts** (`include/catlass/gemm/dispatch_policy.hpp` and `include/catlass/epilogue/dispatch_policy.hpp`):
+
+```cpp
+// include/catlass/gemm/dispatch_policy.hpp
+template <class ArchTag_>
+struct MmadXASharedQK : public MmadBase<ArchTag_, false> {
+    static constexpr uint32_t STAGES = 2;
+};
+// MmadXAUnsharedQK / MmadXAUnsharedPV / MmadXASharedPV are analogous
+
+// include/catlass/epilogue/dispatch_policy.hpp
+struct EpilogueAscend950XASharedSoftmax {
+    using ArchTag = Arch::Ascend950;
+};
+// EpilogueAscend950XAUnsharedSoftmax / EpilogueAscend950XASharedRescaleO / EpilogueAscend950XACombineScale are analogous
+```
+
+The `BlockMmadTla<Policy<...>>` / `BlockEpilogue<Policy>` partial specializations are supplied by the 8 implementation headers above. GEMM Policies remain templates parameterized by `ArchTag`; the 4 Epilogue structs are not templates and should be named directly at instantiation. The 4 GEMM specializations are currently `MmadXA*<Arch::Ascend950>`, so `CATLASS_ARCH` must be defined as 3510 when compiling XA TLA.
+
+### Injecting a Custom Version from the Engineering Side (optional path)
+
+If the engineering side needs an XA implementation that differs from the main repository, reuse the in-repo Policies and override only the implementation headers: provide the 8 headers under the same names in a project-owned include directory, and let that path take precedence over the third-party `catlass/include` through the CMake `-I` search order. The main-repository aggregate headers will include those implementation headers under the architecture condition above.
+
 Usage points:
 
-1. **Must be included after the catlass aggregate headers**: the empty-shell Policy structs only occupy the namespace, and the real `BlockMmadTla<Policy<...>>` / `BlockEpilogue<Policy<...>>` partial specializations are supplied by the 8 headers above;
-2. **Overridden through `-I` search order**: in the project CMake, the `common/catlass/include` path takes precedence over the third-party `catlass/include`, keeping the third-party submodule xa-free and concentrating all XA extensions in the project's own code;
-3. This mechanism is the standard paradigm for landing "extensions not submitted to the CATLASS main repository" as engineering patches.
+1. **Do not redeclare the Policies**: the current main-repository `dispatch_policy.hpp` already defines the same `MmadXA*` and `EpilogueAscend950XA*` names, so declaring them again causes a redefinition error;
+2. **Compatibility with older versions**: only when the project depends on a catlass version that predates these Policies should the historical "**empty-shell Policy + conditional include**" approach still be used (for example xllm-ops `common/catlass/include/catlass_patch/xa_register.hpp`), and the empty-shell definitions must be visible before the templates that depend on them are instantiated.
 
 ## GEMM Template Design
 
@@ -154,7 +173,7 @@ class BlockMmadTla<MmadXASharedQK<ArchTag_>, L1TileShape_, L0TileShape_,
 
 ```cpp
 template <typename Policy_, typename L1TileShape_, typename PType_, typename SType_>
-class BlockEpilogue<EpilogueAscend950XASharedSoftmax<...>, ...> {
+class BlockEpilogue<EpilogueAscend950XASharedSoftmax, ...> {
     BlockEpilogue(Resource *resource, uint32_t &ubBufAddrStart,
                   float scaleValue, int32_t qHeads);
     // operator() has 18 parameters in total
@@ -240,8 +259,8 @@ The three assembled kernels are located in the `x_attention/op_kernel/arch35/` d
 SharedFaInferKernel<BlockMmadQK, BlockMmadPV, EpilogueOnlineSoftmax, EpilogueRescaleO, KVLEN_T>;
 // BlockMmadQK = BlockMmadTla<MmadXASharedQK<...>, Shape<_128,_128,_128>, Shape<_128,_128,_128>, ...>
 // BlockMmadPV = BlockMmadTla<MmadXASharedPV<...>, ...>
-// EpilogueOnlineSoftmax = BlockEpilogue<EpilogueAscend950XASharedSoftmax<...>, ...>
-// EpilogueRescaleO      = BlockEpilogue<EpilogueAscend950XASharedRescaleO<...>, ...>
+// EpilogueOnlineSoftmax = BlockEpilogue<EpilogueAscend950XASharedSoftmax, ...>
+// EpilogueRescaleO      = BlockEpilogue<EpilogueAscend950XASharedRescaleO, ...>
 ```
 
 It uses a **4-level software pipeline** with the `taskArgList[4]` ring queue, and the main loop condition is `qTaskId < taskEndId + 3` (running 3 extra rounds to drain the pipeline):
@@ -273,7 +292,7 @@ graph LR
 UnSharedInferKernel<BlockMmadQK, BlockMmadPV, EpilogueSoftmax, KVLEN_T, TABLE_T>;
 // BlockMmadQK = BlockMmadTla<MmadXAUnsharedQK<...>, ...>
 // BlockMmadPV = BlockMmadTla<MmadXAUnsharedPV<...>, ...>
-// EpilogueSoftmax = BlockEpilogue<EpilogueAscend950XAUnsharedSoftmax<...>, ...>
+// EpilogueSoftmax = BlockEpilogue<EpilogueAscend950XAUnsharedSoftmax, ...>
 ```
 
 A **3-level software pipeline** with the `taskArgList[3]` ring queue, and the main loop condition is `groupTaskId < taskEndId + 2`:
@@ -294,7 +313,7 @@ A **3-level software pipeline** with the `taskArgList[3]` ring queue, and the ma
 
 ```cpp
 CombineScaleKernel<EpilogueCombineScale>;
-// EpilogueCombineScale = BlockEpilogue<EpilogueAscend950XACombineScale<...>, InputType, OutputType>
+// EpilogueCombineScale = BlockEpilogue<EpilogueAscend950XACombineScale, InputType, OutputType>
 ```
 
 - **Pure AIV kernel**: the AIC is specialized to an empty `return`, and all work is done on the Vector core;
@@ -324,9 +343,9 @@ __aicore__ inline void CallSharedInferKernel(const TILING_T &tiling, SharedInfo 
     using BlockMmadPV = Catlass::Gemm::BlockMmadTla<Catlass::Gemm::MmadXASharedPV<Arch::Ascend950>,
             ShapeType, L0ShapeType, ElementS, INPUT_T, ElementOTmp, Catlass::Gemm::Tag, ...>;
     using EpilogueOnlineSoftmax = Catlass::Epilogue::BlockEpilogue<
-            Catlass::Epilogue::EpilogueAscend950XASharedSoftmax<Arch::Ascend950>, ...>;
+            Catlass::Epilogue::EpilogueAscend950XASharedSoftmax, ...>;
     using EpilogueRescaleO = Catlass::Epilogue::BlockEpilogue<
-            Catlass::Epilogue::EpilogueAscend950XASharedRescaleO<Arch::Ascend950>, ...>;
+            Catlass::Epilogue::EpilogueAscend950XASharedRescaleO, ...>;
 
     using Kernel = SharedFaInferKernel<BlockMmadQK, BlockMmadPV,
                                         EpilogueOnlineSoftmax, EpilogueRescaleO, KVLEN_T>;
@@ -342,7 +361,7 @@ using BlockMmadQK = Catlass::Gemm::BlockMmadTla<Catlass::Gemm::MmadXAUnsharedQK<
 using BlockMmadPV = Catlass::Gemm::BlockMmadTla<Catlass::Gemm::MmadXAUnsharedPV<Arch::Ascend950>,
         ShapeType, L0ShapeType, ElementS, INPUT_T, ElementOTmp, Catlass::Gemm::Tag, ...>;
 using EpilogueSoftmax = Catlass::Epilogue::BlockEpilogue<
-        Catlass::Epilogue::EpilogueAscend950XAUnsharedSoftmax<Arch::Ascend950>, ...>;
+        Catlass::Epilogue::EpilogueAscend950XAUnsharedSoftmax, ...>;
 
 using Kernel = UnSharedInferKernel<BlockMmadQK, BlockMmadPV, EpilogueSoftmax, KVLEN_T, TABLE_T>;
 Kernel::Invoke(...);  // blockTableGm page table + unshared K/V
@@ -352,7 +371,7 @@ Kernel::Invoke(...);  // blockTableGm page table + unshared K/V
 
 ```cpp
 using EpilogueCombineScale = Catlass::Epilogue::BlockEpilogue<
-        Catlass::Epilogue::EpilogueAscend950XACombineScale<Arch::Ascend950>, OutputType, InputType>;
+        Catlass::Epilogue::EpilogueAscend950XACombineScale, OutputType, InputType>;
 using Kernel = CombineScaleKernel<EpilogueCombineScale>;
 Kernel::Invoke(sharedMax, sharedSum, sharedAttn, unsharedMax, unsharedSum,
                unsharedAttn, finalOut, totalRowNum, rowNumPerLoop, headDim);
@@ -362,7 +381,7 @@ The three entries are called in order at the operator layer (the `OpKernel` impl
 
 ## Constraints and Notes
 
-1. **Architecture constraint**: only Ascend 950 is supported (`CATLASS_ARCH == 3510`), and the registration header must be placed after the catlass aggregate headers;
+1. **Architecture constraint**: only Ascend 950 is supported (`CATLASS_ARCH == 3510`);
 2. **TileShape constraints**:
    - SharedQK: no coupling constraint between L1/L0 (typically both are 128*128*128);
    - UnsharedQK: the L1 and L0 of the M/K axes are identical, and `L1_TILE_N` must be an integer multiple of `L0_TILE_N`;

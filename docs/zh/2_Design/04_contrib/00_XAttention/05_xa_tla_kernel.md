@@ -48,39 +48,58 @@ graph LR
 
 > Shared 路通过流式 online softmax（isFirstKv/isLastKv 控制）直接在 UB 中累积出 partial O，仅在最后一块 KV 时写出；Unshared 路每个任务独立完成一次完整 softmax（含变长 mask），partial O 直写 GM。两路各写一份 O/max/sum 到 GM，最终由 CombineScale 按 LSE 数学完成合并。
 
-## 注册机制：xa_register.hpp
+## 注册机制：主仓原生实现
 
-XA TLA 系列在工程侧（xllm-ops 的 `common/catlass/include/catlass_patch/xa_register.hpp`）通过"**空壳 Policy + 条件 include**"的方式注册：
+XA TLA 系列的 8 个模板已合入 CATLASS 主仓，使用时**不需要额外的注册代码**：
+
+- **Policy 与结构体定义**：4 个 `MmadXA*` Policy 位于 `include/catlass/gemm/dispatch_policy.hpp`（`MmadXASharedQK` / `MmadXAUnsharedQK` / `MmadXAUnsharedPV` / `MmadXASharedPV`），4 个 `EpilogueAscend950XA*` 结构体位于 `include/catlass/epilogue/dispatch_policy.hpp`（`EpilogueAscend950XASharedSoftmax` / `EpilogueAscend950XAUnsharedSoftmax` / `EpilogueAscend950XASharedRescaleO` / `EpilogueAscend950XACombineScale`）；
+- **实现头挂载**：`include/catlass/gemm/block/block_mmad.hpp` 与 `include/catlass/epilogue/block/block_epilogue.hpp` 按源码条件 include 上述 8 个实现头。聚合头的挂载条件是 `CATLASS_ARCH` 为 3510 / 9201 / 9202；XA TLA 模板本身面向 Ascend 950（`Arch::Ascend950`），使用时按 `CATLASS_ARCH == 3510` 编译：
 
 ```cpp
-// Gemm 命名空间：4 个空壳 Policy（仅携带 ArchTag 与 STAGES 元信息）
-namespace Catlass::Gemm {
-template <typename ArchTag_>
-struct MmadXASharedQK : MmadBase<ArchTag_, false> {
-    static constexpr int32_t STAGES = 2;
-};
-// MmadXAUnsharedQK / MmadXASharedPV / MmadXAUnsharedPV 同理
-} // namespace Catlass::Gemm
-
-// Epilogue 命名空间：4 个空壳结构体
-namespace Catlass::Epilogue {
-template <typename ArchTag_>
-struct EpilogueAscend950XASharedSoftmax { using ArchTag = ArchTag_; };
-// EpilogueAscend950XAUnsharedSoftmax / EpilogueAscend950XASharedRescaleO / EpilogueAscend950XACombineScale 同理
-} // namespace Catlass::Epilogue
-
-// 950 架构下引入全部 8 个 block 特化实现
-#if CATLASS_ARCH == 3510
+// include/catlass/gemm/block/block_mmad.hpp
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
 #include "catlass/gemm/block/block_mmad_xa_shared_qk_tla.hpp"
-// ... 其余 7 个头文件
+#include "catlass/gemm/block/block_mmad_xa_unshared_qk_tla.hpp"
+#include "catlass/gemm/block/block_mmad_xa_shared_pv_tla.hpp"
+#include "catlass/gemm/block/block_mmad_xa_unshared_pv_tla.hpp"
+#endif
+
+// include/catlass/epilogue/block/block_epilogue.hpp
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#include "catlass/epilogue/block/block_epilogue_xa_shared_softmax_ascend950.hpp"
+#include "catlass/epilogue/block/block_epilogue_xa_shared_rescale_ascend950.hpp"
+#include "catlass/epilogue/block/block_epilogue_xa_unshared_softmax_ascend950.hpp"
+#include "catlass/epilogue/block/block_epilogue_xa_combine_scale_ascend950.hpp"
 #endif
 ```
 
+- **Policy 定义摘录**（`include/catlass/gemm/dispatch_policy.hpp` 与 `include/catlass/epilogue/dispatch_policy.hpp`）：
+
+```cpp
+// include/catlass/gemm/dispatch_policy.hpp
+template <class ArchTag_>
+struct MmadXASharedQK : public MmadBase<ArchTag_, false> {
+    static constexpr uint32_t STAGES = 2;
+};
+// MmadXAUnsharedQK / MmadXAUnsharedPV / MmadXASharedPV 同理
+
+// include/catlass/epilogue/dispatch_policy.hpp
+struct EpilogueAscend950XASharedSoftmax {
+    using ArchTag = Arch::Ascend950;
+};
+// EpilogueAscend950XAUnsharedSoftmax / EpilogueAscend950XASharedRescaleO / EpilogueAscend950XACombineScale 同理
+```
+
+`BlockMmadTla<Policy<...>>` / `BlockEpilogue<Policy>` 的偏特化由上述 8 个实现头提供。GEMM Policy 仍是带 `ArchTag` 的模板；Epilogue 侧 4 个结构体不是模板，实例化时直接使用结构体名。当前 4 个 GEMM 特化均为 `MmadXA*<Arch::Ascend950>`，编译 XA TLA 时需定义 `CATLASS_ARCH` 为 3510。
+
+### 工程侧注入自定义版本（可选路径）
+
+若需注入与主仓不同的 XA 实现，应复用主仓已定义的 Policy，仅覆盖实现头：在工程自有 include 目录提供同名的 8 个实现头，并通过 CMake 的 `-I` 搜索顺序让工程路径优先于第三方 `catlass/include`。主仓聚合头会按上述架构条件 include 这些实现头。
+
 使用要点：
 
-1. **必须 include 在 catlass 聚合头之后**：空壳 Policy 结构体只做命名空间占位，真正的 `BlockMmadTla<Policy<...>>` / `BlockEpilogue<Policy<...>>` 偏特化由上述 8 个头文件补齐；
-2. **通过 `-I` 搜索顺序覆盖**：工程 CMake 中 `common/catlass/include` 路径优先于第三方 `catlass/include`，使第三方子模块保持 xa-free 状态，XA 扩展全部收敛在项目自有代码内；
-3. 该机制是把"未提交到 CATLASS 主干的扩展"以工程 patch 形式落地的标准范式。
+1. **不要重复定义 Policy**：当前主仓 `dispatch_policy.hpp` 已定义同名 `MmadXA*` 与 `EpilogueAscend950XA*`，再声明同名结构体会造成重复定义；
+2. **旧版本兼容**：仅当工程依赖的 catlass 尚未合入上述 Policy 时，才需要沿用历史的「空壳 Policy + 条件 include」做法（例如 xllm-ops 的 `common/catlass/include/catlass_patch/xa_register.hpp`），并保证空壳定义在依赖它的模板实例化之前可见。
 
 ## GEMM 模板设计
 
@@ -154,7 +173,7 @@ class BlockMmadTla<MmadXASharedQK<ArchTag_>, L1TileShape_, L0TileShape_,
 
 ```cpp
 template <typename Policy_, typename L1TileShape_, typename PType_, typename SType_>
-class BlockEpilogue<EpilogueAscend950XASharedSoftmax<...>, ...> {
+class BlockEpilogue<EpilogueAscend950XASharedSoftmax, ...> {
     BlockEpilogue(Resource *resource, uint32_t &ubBufAddrStart,
                   float scaleValue, int32_t qHeads);
     // operator() 共 18 参数
@@ -240,8 +259,8 @@ O_final   = (O_shared*exp(sharedMax − finalMax) + O_unshared*exp(unsharedMax �
 SharedFaInferKernel<BlockMmadQK, BlockMmadPV, EpilogueOnlineSoftmax, EpilogueRescaleO, KVLEN_T>;
 // BlockMmadQK = BlockMmadTla<MmadXASharedQK<...>, Shape<_128,_128,_128>, Shape<_128,_128,_128>, ...>
 // BlockMmadPV = BlockMmadTla<MmadXASharedPV<...>, ...>
-// EpilogueOnlineSoftmax = BlockEpilogue<EpilogueAscend950XASharedSoftmax<...>, ...>
-// EpilogueRescaleO      = BlockEpilogue<EpilogueAscend950XASharedRescaleO<...>, ...>
+// EpilogueOnlineSoftmax = BlockEpilogue<EpilogueAscend950XASharedSoftmax, ...>
+// EpilogueRescaleO      = BlockEpilogue<EpilogueAscend950XASharedRescaleO, ...>
 ```
 
 采用 `taskArgList[4]` 环形队列的 **4 级软件流水**，主循环条件为 `qTaskId < taskEndId + 3`（多跑 3 轮排空流水）：
@@ -273,7 +292,7 @@ graph LR
 UnSharedInferKernel<BlockMmadQK, BlockMmadPV, EpilogueSoftmax, KVLEN_T, TABLE_T>;
 // BlockMmadQK = BlockMmadTla<MmadXAUnsharedQK<...>, ...>
 // BlockMmadPV = BlockMmadTla<MmadXAUnsharedPV<...>, ...>
-// EpilogueSoftmax = BlockEpilogue<EpilogueAscend950XAUnsharedSoftmax<...>, ...>
+// EpilogueSoftmax = BlockEpilogue<EpilogueAscend950XAUnsharedSoftmax, ...>
 ```
 
 `taskArgList[3]` 环形队列的 **3 级软件流水**，主循环条件 `groupTaskId < taskEndId + 2`：
@@ -294,7 +313,7 @@ UnSharedInferKernel<BlockMmadQK, BlockMmadPV, EpilogueSoftmax, KVLEN_T, TABLE_T>
 
 ```cpp
 CombineScaleKernel<EpilogueCombineScale>;
-// EpilogueCombineScale = BlockEpilogue<EpilogueAscend950XACombineScale<...>, InputType, OutputType>
+// EpilogueCombineScale = BlockEpilogue<EpilogueAscend950XACombineScale, InputType, OutputType>
 ```
 
 - **纯 AIV kernel**：AIC 特化为空 `return`，全部工作在 Vector 核完成；
@@ -324,9 +343,9 @@ __aicore__ inline void CallSharedInferKernel(const TILING_T &tiling, SharedInfo 
     using BlockMmadPV = Catlass::Gemm::BlockMmadTla<Catlass::Gemm::MmadXASharedPV<Arch::Ascend950>,
             ShapeType, L0ShapeType, ElementS, INPUT_T, ElementOTmp, Catlass::Gemm::Tag, ...>;
     using EpilogueOnlineSoftmax = Catlass::Epilogue::BlockEpilogue<
-            Catlass::Epilogue::EpilogueAscend950XASharedSoftmax<Arch::Ascend950>, ...>;
+            Catlass::Epilogue::EpilogueAscend950XASharedSoftmax, ...>;
     using EpilogueRescaleO = Catlass::Epilogue::BlockEpilogue<
-            Catlass::Epilogue::EpilogueAscend950XASharedRescaleO<Arch::Ascend950>, ...>;
+            Catlass::Epilogue::EpilogueAscend950XASharedRescaleO, ...>;
 
     using Kernel = SharedFaInferKernel<BlockMmadQK, BlockMmadPV,
                                         EpilogueOnlineSoftmax, EpilogueRescaleO, KVLEN_T>;
@@ -342,7 +361,7 @@ using BlockMmadQK = Catlass::Gemm::BlockMmadTla<Catlass::Gemm::MmadXAUnsharedQK<
 using BlockMmadPV = Catlass::Gemm::BlockMmadTla<Catlass::Gemm::MmadXAUnsharedPV<Arch::Ascend950>,
         ShapeType, L0ShapeType, ElementS, INPUT_T, ElementOTmp, Catlass::Gemm::Tag, ...>;
 using EpilogueSoftmax = Catlass::Epilogue::BlockEpilogue<
-        Catlass::Epilogue::EpilogueAscend950XAUnsharedSoftmax<Arch::Ascend950>, ...>;
+        Catlass::Epilogue::EpilogueAscend950XAUnsharedSoftmax, ...>;
 
 using Kernel = UnSharedInferKernel<BlockMmadQK, BlockMmadPV, EpilogueSoftmax, KVLEN_T, TABLE_T>;
 Kernel::Invoke(...);  // blockTableGm 页表 + unshared K/V
@@ -352,7 +371,7 @@ Kernel::Invoke(...);  // blockTableGm 页表 + unshared K/V
 
 ```cpp
 using EpilogueCombineScale = Catlass::Epilogue::BlockEpilogue<
-        Catlass::Epilogue::EpilogueAscend950XACombineScale<Arch::Ascend950>, OutputType, InputType>;
+        Catlass::Epilogue::EpilogueAscend950XACombineScale, OutputType, InputType>;
 using Kernel = CombineScaleKernel<EpilogueCombineScale>;
 Kernel::Invoke(sharedMax, sharedSum, sharedAttn, unsharedMax, unsharedSum,
                unsharedAttn, finalOut, totalRowNum, rowNumPerLoop, headDim);
@@ -362,7 +381,7 @@ Kernel::Invoke(sharedMax, sharedSum, sharedAttn, unsharedMax, unsharedSum,
 
 ## 约束与注意事项
 
-1. **架构约束**：仅支持 Ascend 950（`CATLASS_ARCH == 3510`），注册头需置于 catlass 聚合头之后；
+1. **架构约束**：仅支持 Ascend 950（`CATLASS_ARCH == 3510`）；
 2. **TileShape 约束**：
    - SharedQK：L1/L0 无耦合约束（典型均为 128*128*128）；
    - UnsharedQK：M/K 轴 L1 与 L0 相同，`L1_TILE_N` 必须是 `L0_TILE_N` 整数倍；
