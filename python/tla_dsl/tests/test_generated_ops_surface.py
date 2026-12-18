@@ -48,6 +48,7 @@ def _ops_surface_kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
         tla.cross_core_set_flag(cross, tla.pipes.MTE3)
         tla.cross_core_wait_flag(cross, tla.pipes.SCALAR)
         tla.pipe_barrier(tla.pipes.MTE3)
+        tla.nop()
         mutex_ping = tla.mutex(resource="l0a_ping", id=0)
         mutex_pong = tla.mutex(resource="l0a_pong", id=1)
         block_range = tla.range(0, 10, 1)
@@ -69,6 +70,7 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
         "set_flag",
         "wait_flag",
         "pipe_barrier",
+        "nop",
         "data_sync_barrier",
         "mutex",
         "mutex_lock",
@@ -260,6 +262,7 @@ def test_ops_surface_kernel_lowers_key_op_families() -> None:
         "tla.cross_core_set_flag",
         "tla.cross_core_wait_flag",
         "tla.pipe_barrier",
+        "tla.nop",
         "tla.mutex",
         "tla.mutex_lock",
         "tla.mutex_unlock",

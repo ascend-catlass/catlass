@@ -35,6 +35,7 @@ def fake_build(tmp_path: Path, monkeypatch):
         (stubs / subdir / "dma.cpp").write_text("dma")
         (stubs / subdir / "system_counter.cpp").write_text("counter")
     (stubs / "Scalar").mkdir()
+    (stubs / "Scalar" / "nop.cpp").write_text("nop")
     (stubs / "Scalar" / "store_bypass_dcache.cpp").write_text("store_bypass_dcache")
     (stubs / "Vector" / "basic_arithmetic.cpp").write_text("arithmetic")
     (stubs / "Vector" / "log.cpp").write_text("log")
@@ -368,6 +369,7 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "dma",
         "counter",
         "icache_status",
+        "nop",
         "store_bypass_dcache",
     }
     assert set(aiv.read_text().splitlines()) == {
@@ -381,6 +383,7 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "icache",
         "icache_status",
         "log",
+        "nop",
         "mul_inplace_add",
         "muls_cast",
         "pack_reg",

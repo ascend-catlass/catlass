@@ -42,7 +42,7 @@ def helper_build(tmp_path: Path, monkeypatch):
         ),
         # Shared core-agnostic stubs, compiled once per core type and linked
         # into both meta-op bitcodes (see bc_compile._SHARED_SUBDIRS).
-        "Scalar": ("data_sync_barrier", "store_bypass_dcache"),
+        "Scalar": ("data_sync_barrier", "nop", "store_bypass_dcache"),
     }
     source_root = tmp_path / "stubs"
     for subdir, names in sources.items():
@@ -83,27 +83,27 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
     cache = bc_compile.init()
 
     # Link order follows the combined sorted glob: Cube/ < Scalar/ but
-    # Scalar/ < Vector/, so the shared stub lands last for aic, first for aiv.
+    # Scalar/ < Vector/, so the shared stubs land last for aic, first for aiv.
     assert (cache / "meta_op.aic.c310.bc").read_text() == (
-        "dma\nmmad\nsystem_counter\ndata_sync_barrier\nstore_bypass_dcache\n"
+        "dma\nmmad\nsystem_counter\ndata_sync_barrier\nnop\nstore_bypass_dcache\n"
     )
     assert (cache / "meta_op.aiv.c310.bc").read_text() == (
-        "data_sync_barrier\nstore_bypass_dcache\narange_reg\naxpy\nbasic_arithmetic\n"
+        "data_sync_barrier\nnop\nstore_bypass_dcache\narange_reg\naxpy\nbasic_arithmetic\n"
         "data_sync_barrier_ub\ndma\nlog\nlowp_cast\nmul_inplace_add\nmuls_cast\npack_reg\n"
         "simt_math\nsub_abs\nsystem_counter\nvdiv\nvec_b64_2xvl\n"
     )
     assert (cache / "meta_op.aic.print.c310.bc").read_text() == (
         "debug_tunnel\ndma\nmmad\nprint_tensor\nprintf\nsystem_counter\n"
-        "data_sync_barrier\nstore_bypass_dcache\n"
+        "data_sync_barrier\nnop\nstore_bypass_dcache\n"
     )
     assert (cache / "meta_op.aiv.print.c310.bc").read_text() == (
-        "data_sync_barrier\nstore_bypass_dcache\narange_reg\naxpy\nbasic_arithmetic\n"
+        "data_sync_barrier\nnop\nstore_bypass_dcache\narange_reg\naxpy\nbasic_arithmetic\n"
         "data_sync_barrier_ub\ndma\nlog\nlowp_cast\nmul_inplace_add\nmuls_cast\npack_reg\n"
         "print_tensor\nprintf\nsimt_math\nsub_abs\nsystem_counter\nvdiv\nvec_b64_2xvl\nvf_print\n"
     )
     compiled_once = len(set(compiled))
     assert len(compiled) == compiled_once
-    # The shared scalar stub is compiled once per core type, not per variant;
+    # The shared scalar stubs are compiled once per core type, not per variant;
     # the ub helper is AIV-only (same-name-different-body hazard, see
     # bc/Vector/data_sync_barrier_ub.cpp).
     assert {core for core, stem in compiled if stem == "data_sync_barrier"} == {
@@ -126,6 +126,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
 @pytest.mark.parametrize(
     "relative_path",
     [
+        "Scalar/nop.cpp",
         "Scalar/store_bypass_dcache.cpp",
         "Vector/system_counter.cpp",
         "Vector/simt_math.cpp",
@@ -210,7 +211,7 @@ def test_force_rebuild_replaces_legacy_aggregate_without_removing_kernel_cache(
 
     assert (
         legacy_aggregate.read_text()
-        == "dma\nmmad\nsystem_counter\ndata_sync_barrier\nstore_bypass_dcache\n"
+        == "dma\nmmad\nsystem_counter\ndata_sync_barrier\nnop\nstore_bypass_dcache\n"
     )
     assert (
         (cache / "meta_op.aic.print.c310.bc").read_text().startswith("debug_tunnel\n")

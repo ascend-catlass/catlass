@@ -9169,6 +9169,38 @@ def pipe_barrier(pipe: PipeLike, *, loc: mlir_ir.Location | None = None) -> None
     return _tla_ops_gen.pipe_barrier(pipe_attr, loc=loc)
 
 
+@dsl_user_op
+def nop(count: int = 1, *, loc: mlir_ir.Location | None = None) -> None:
+    """Directory: Sync Control
+
+    Description:
+    Issue ``count`` scalar NOP instructions between two all-pipe barriers.
+
+    Parameters:
+    - `count` (`int`): Compile-time number of NOP instructions. Optional,
+      default `1`. Zero and negative values emit no instructions or barriers.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - Must be called inside `tla.cube()` or `tla.vector()`.
+    - Must not be called inside `tla.vec.func()`; move the call outside the region.
+    - `count` must be a compile-time Python `int`; `bool` is not accepted.
+
+    Example:
+    ```python
+    with tla.vector():
+        tla.nop(4)
+    ```
+    """
+    if isinstance(count, bool) or not isinstance(count, int):
+        _op_error("nop", "count must be a compile-time Python int")
+    _require_frontend_state("nop")
+    _runtime._require_enclosing_cube_or_vector("nop")
+    if _runtime._has_enclosing_region("vec.func"):
+        _op_error("nop", "must not be called inside tla.vec.func(); move the call outside the region")
+    _tla_ops_gen.nop(count, loc=loc)
+
+
 #: Pipes a ``sync_all_aiv`` helper accepts for the trigger and the wait: the
 #: rendezvous signal is carried by a copy pipe or by every pipe at once.
 _SYNC_ALL_AIV_PIPES = ("mte2", "mte3", "all")
@@ -17702,6 +17734,7 @@ _require_generated("set_flag")
 _require_generated("store")
 _require_generated("wait_flag")
 _require_generated("pipe_barrier")
+_require_generated("nop")
 _require_generated("prof_start")
 _require_generated("prof_end")
 _require_generated("trap")
@@ -18353,6 +18386,7 @@ __all__ = [
     "set_flag",
     "wait_flag",
     "pipe_barrier",
+    "nop",
     "sync_all",
     "sync_all_aiv",
     "prof_start",

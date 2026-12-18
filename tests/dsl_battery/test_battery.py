@@ -1049,6 +1049,8 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         [["end_to_end/u64_scalar_ops.py", *dev, "--batch-run"]],
     )
 
+    yield "nop-op", [["end_to_end/nop_op.py", "--count", "4", *dev]]
+
     # --- end_to_end: fast unsigned division (magic/shift) and SIMD // / % ---
     # Action1 precomputes the asc-devkit magic/shift pair; Action2 consumes it
     # through the reflected operators, both per width (32-bit and 64-bit).

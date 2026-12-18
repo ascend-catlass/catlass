@@ -82,6 +82,21 @@ def Tla_PipeBarrierOp : Tla_Op<"pipe_barrier", []> {
   let hasVerifier = 1;
 }
 
+def Tla_NopOp : Tla_Op<"nop", [MemoryEffects<[MemWrite]>]> {
+  let summary = "Issue a compile-time number of scalar NOP instructions";
+  let description = [{
+    Issue ``count`` scalar NOP instructions between two all-pipe barriers.
+    Non-positive counts produce no instructions. The write effect prevents
+    repeated NOP sequences from being merged or removed as dead code.
+
+    Not nested in ``tla.vec.func``: the NOP sequence and its surrounding
+    barriers are supported only in scalar code outside vector-function regions.
+  }];
+  let arguments = (ins I64Attr:$count);
+  let assemblyFormat = "$count attr-dict";
+  let hasVerifier = 1;
+}
+
 def Tla_MutexOp : Tla_Op<"mutex", [Pure]> {
   let summary = "Mutex literal";
   let description = [{

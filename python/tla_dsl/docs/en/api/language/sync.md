@@ -278,6 +278,41 @@ with tla.vector():
 
 ---
 
+## `tla.nop`
+
+**Source:** [`catlass.core_api.nop`](../../../../catlass/core_api.py)
+
+Description:
+
+Issue ``count`` scalar NOP instructions between two all-pipe barriers.
+
+Prototype:
+
+```python
+tla.nop(count: int = 1) -> None
+```
+
+Parameters:
+
+- `count` (`int`): Compile-time number of NOP instructions. Optional,
+  default `1`. Zero and negative values emit no instructions or barriers.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside `tla.cube()` or `tla.vector()`.
+- Must not be called inside `tla.vec.func()`; move the call outside the region.
+- `count` must be a compile-time Python `int`; `bool` is not accepted.
+
+Example:
+
+```python
+with tla.vector():
+    tla.nop(4)
+```
+
+---
+
 ## `tla.sync_all_aiv`
 
 **Source:** [`catlass.core_api.sync_all_aiv`](../../../../catlass/core_api.py)

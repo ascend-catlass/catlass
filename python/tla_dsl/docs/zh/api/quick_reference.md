@@ -107,6 +107,7 @@ nav_order: 5
 | [`tla.flag`](language/sync.md#tlaflag)、[`tla.set_flag`](language/sync.md#tlaset_flag)、[`tla.wait_flag`](language/sync.md#tlawait_flag) | 在核内生产者与消费者流水间同步。 | Kernel / Cube 或 Vector；set 与 wait 须成对作用于同一 flag。 |
 | [`tla.cross_flag`](language/sync.md#tlacross_flag)、[`tla.cross_core_set_flag`](language/sync.md#tlacross_core_set_flag)、[`tla.cross_core_wait_flag`](language/sync.md#tlacross_core_wait_flag) | 跨核同步。 | Kernel / Cube 或 Vector；set 与 wait 须指定 pipe；mode 4 要求编译期 `aiv_id` 为 0 或 1（C1V1 仅 0）；mode 0/1/2 须省略 `aiv_id`。 |
 | [`tla.pipe_barrier`](language/sync.md#tlapipe_barrier) | 在硬件流水上插入 barrier。 | Kernel / Cube 或 Vector；SIMT 内不可用。 |
+| [`tla.nop`](language/sync.md#tlanop) | 在 2 个 `PIPE_ALL` 屏障之间插入编译期确定数量的标量 NOP。 | Kernel / Cube 或 Vector；不在 `tla.vec.func` 内；`count` 须为编译期 Python `int`；非正数不生成操作。 |
 | [`tla.sync_all_aiv`](language/sync.md#tlasync_all_aiv) | 同步全部 AIV。 | Kernel / Vector；须在 `tla.vector()` 内；pipe 仅支持 MTE2 / MTE3 / ALL。 |
 | [`tla.sync_all`](language/sync.md#tlasync_all) | 同步 MIX kernel 的 AIC 与全部 AIV。 | Kernel / Cube 或 Vector；仅 MIX kernel（声明 `core_ratio`）；cube 与 vector 两侧各写一条并配对。 |
 | [`tla.mutex`](language/sync.md#tlamutex)、[`tla.mutex_guard`](language/sync.md#tlamutex_guard)、[`tla.mutex_lock`](language/sync.md#tlamutex_lock)、[`tla.mutex_unlock`](language/sync.md#tlamutex_unlock) | 以显式加锁或作用域 guard 保护命名资源。 | Kernel / Cube 或 Vector；guard 块须产生 `copy` 或 `mmad`，且不得显式加锁或解锁。 |

@@ -391,7 +391,7 @@ public:
     }
     StringRef getDescription() const override
     {
-        return "Lower TLA scalar conversion, cache maintenance, CTRL, AR and trap operations";
+        return "Lower TLA scalar conversion, cache maintenance, CTRL, AR, trap and NOP operations";
     }
 
     void getDependentDialects(DialectRegistry& registry) const override
@@ -418,6 +418,26 @@ public:
             }
             if (failed(replaceWithHelperCall(op, callee)))
                 return signalPassFailure();
+        }
+
+        SmallVector<::tla::NopOp, 8> nops;
+        module.walk([&](::tla::NopOp op) { nops.push_back(op); });
+        for (::tla::NopOp op : nops) {
+            int64_t count = op.getCount();
+            if (count <= 0) {
+                op.erase();
+                continue;
+            }
+            OpBuilder builder(op);
+            Location loc = op.getLoc();
+            auto pipeAll = hivm::PipeAttr::get(builder.getContext(), hivm::PIPE::PIPE_ALL);
+            builder.create<hivm::PipeBarrierOp>(loc, pipeAll);
+            func::FuncOp declaration = getOrCreateHelper(module, "_mlir_ciface_tla_nop", {}, {});
+            for (int64_t i = 0; i < count; ++i) {
+                builder.create<func::CallOp>(loc, declaration, ValueRange{});
+            }
+            builder.create<hivm::PipeBarrierOp>(loc, pipeAll);
+            op.erase();
         }
 
         SmallVector<::tla::DataSyncBarrierOp, 8> dataSyncBarriers;

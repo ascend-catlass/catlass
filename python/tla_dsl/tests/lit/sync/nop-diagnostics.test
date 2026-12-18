@@ -1,0 +1,14 @@
+// RUN: not %tla_compile %s -o - 2>&1 | %filecheck %s
+
+// CHECK: must not be nested inside a tla.vec.func region
+
+module {
+  tla.func @nop_in_vec_func() {
+    "tla.vector"() ({
+      "tla.vec.func"() ({
+        tla.nop 1
+      }) : () -> ()
+    }) : () -> ()
+    tla.return
+  }
+}

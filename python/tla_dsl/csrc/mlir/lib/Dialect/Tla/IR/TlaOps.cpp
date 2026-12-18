@@ -3565,6 +3565,15 @@ TLA_VERIFY_IN_CUBE_OR_VECTOR(PipeBarrierOp)
 
 #undef TLA_VERIFY_IN_CUBE_OR_VECTOR
 
+mlir::LogicalResult NopOp::verify()
+{
+    if (hasEnclosing<VecFuncOp>(getOperation()))
+        return emitOpError("must not be nested inside a tla.vec.func region; move the call outside the region");
+    if (!hasEnclosingRegion<CubeOp>(getOperation()) && !hasEnclosingRegion<VectorOp>(getOperation()))
+        return emitOpError("must be nested inside a tla.cube or tla.vector region");
+    return mlir::success();
+}
+
 // Look up ``tla.core_ratio`` on the enclosing entry func (tla.func / func.func).
 // Returns the AIV half of the ratio when present; otherwise nullopt (legacy
 // default allows aiv_id in {0,1}).

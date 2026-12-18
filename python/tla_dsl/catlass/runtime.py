@@ -405,6 +405,7 @@ _CORE_API_EXPORTS = (
     "set_flag",
     "wait_flag",
     "pipe_barrier",
+    "nop",
     "sync_all",
     "sync_all_aiv",
     "prof_start",

@@ -267,6 +267,40 @@ with tla.vector():
 
 ---
 
+## `tla.nop`
+
+**源码：** [`catlass.core_api.nop`](../../../../catlass/core_api.py)
+
+功能说明：
+
+在 2 个 `PIPE_ALL` 屏障之间发射 `count` 条标量 NOP 指令。
+
+函数原型：
+
+```python
+tla.nop(count: int = 1) -> None
+```
+
+参数说明：
+
+- `count`（`int`）：NOP 指令的编译期数量。可选，默认 `1`。零和负数不生成指令或屏障。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.cube()` 或 `tla.vector()` 内调用。
+- 不得在 `tla.vec.func()` 内调用；请移到该区域外。
+- `count` 必须是编译期 Python `int`；不接受 `bool`。
+
+调用示例：
+
+```python
+with tla.vector():
+    tla.nop(4)
+```
+
+---
+
 ## `tla.sync_all_aiv`
 
 **源码：** [`catlass.core_api.sync_all_aiv`](../../../../catlass/core_api.py)

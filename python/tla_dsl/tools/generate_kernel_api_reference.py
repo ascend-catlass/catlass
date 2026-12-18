@@ -264,7 +264,7 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
         "capture only scalar runtime values and tensor pointers. Stage "
         "data before the region, or "
         "let each thread address global memory directly.\n"
-        "- `tla.local_mem_bar`, `tla.data_sync_barrier` and `tla.pipe_barrier`.\n"
+        "- `tla.local_mem_bar`, `tla.data_sync_barrier`, `tla.pipe_barrier` and `tla.nop`.\n"
         "- `while` loops, in any `tla.vec.func`; carry the iteration through "
         "`tla.range` instead.\n"
         "- A nested `tla.vec.func`.",
