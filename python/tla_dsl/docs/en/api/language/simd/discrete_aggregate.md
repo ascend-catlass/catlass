@@ -101,9 +101,15 @@ with tla.vec.func(mode="simd"):
 
 Description:
 
-Gather vector values by indices from a UB tile or a register.
+Gather elements or 32-byte blocks into a register.
 
-Two forms:
+``GatherMode.BLOCK`` reads eight blocks from a UB tensor. The first
+eight ``UInt32`` entries of ``y`` are byte offsets from the start of
+the source view. Offsets may repeat or appear in any order. The
+result is a full 256-byte register of the source dtype. Disabled
+blocks are zero and retain their positions.
+
+``GatherMode.ELEMENT`` supports two forms:
 
 - **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` contains Int32 or UInt16 indices.
   Optional ``mask``. With Int32 indices, the result's **logical valid lane count** is the
@@ -125,16 +131,18 @@ Two forms:
 Prototype:
 
 ```python
-tla.gather(x: Tensor | VectorSSA, y: VectorSSA, *, mask: MaskSSA | None = None) -> VectorSSA
+tla.gather(x: Tensor | VectorSSA, y: VectorSSA, *, mode: GatherMode = GatherMode.ELEMENT, mask: MaskSSA | None = None) -> VectorSSA
 ```
 
 Parameters:
 
 - `x` (`Tensor | VectorSSA`): Source tile (UB) or source register. Required.
-- `y` (`VectorSSA`): Index vector register. Required.
-- `mask` (`MaskSSA | None`): Optional execution mask for UB→Reg only;
-  `None` means all lanes enabled. Optional, default `None`. An
-  explicit mask is checked against the **physical** mask lane count
+- `y` (`VectorSSA`): Element indices or byte offsets. Required.
+- `mode` (`GatherMode`): Gather granularity. Optional, default `GatherMode.ELEMENT`.
+- `mask` (`MaskSSA | None`): UB reads only. Optional, default `None`
+  enables all elements or blocks. In block mode the first eight
+  predicates of ``mask<64>`` control one block each. In element mode
+  the mask is checked against the **physical** mask lane count
   for the result element type (for example ``f32`` → 64 lanes), not
   against ``origin_shape`` product. Use
   ``tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)`` to
@@ -146,14 +154,22 @@ Constraints:
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`.
 - Tensor source must reside in UB.
-- UB→Reg: the logical valid lane count comes from ``x.origin_shape``.
-  When that product is static it must lie in
-  ``1 .. 256 / sizeof(element)`` (register capacity for the result
-  dtype); use ``tla.tile_view`` on a larger UB buffer to stay within
-  the limit. An omitted mask does not clip the gather to that logical
-  width (lowering uses an all-true mask). ``tla.tile_view`` alone sets
-  the logical window and does not replace an explicit prefix mask when
-  you need fewer active mask lanes.
+- Block mode requires SIMD and a UB source of type i8/u8, i16/u16,
+  i32/u32, i64/u64, f16, bf16 or f32. The number of valid UInt32
+  offsets must be known at compile time and be at least 8. Offset
+  values may be computed at runtime. The view base and each active
+  offset must be 32-byte aligned. Each active block must fit in the
+  source buffer.
+- Block mode requires a 1D or 2D source view. A 3D view is invalid
+  even when the batch size is 1. Supported layouts are ``RowMajor``,
+  ``ColumnMajor``, ``VectorLayout``, ``zN`` and ``zNUnAlign``.
+  ``nZ`` and ``L0Clayout`` are unsupported.
+- In element mode (UB→Reg), the product of ``x.origin_shape``, when
+  static, must be in ``1 .. 256 / sizeof(source element)`` for both
+  Int32 and UInt16 indices. Use ``tla.tile_view`` to limit the source
+  view of a larger UB buffer. With Int32 indices, this product gives
+  the logical result width. Omitting the mask enables all physical
+  lanes. Use an explicit prefix mask to activate fewer lanes.
 - For Reg→Reg, the index vector must have at least as many valid lanes
   as ``x``; a wider index is allowed and its extra lanes are ignored.
 
@@ -166,6 +182,8 @@ with tla.vec.func(mode="simd"):
     m16 = tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)
     vals = tla.gather(x16, idx_i32, mask=m16)
     w_brc = tla.gather(w, idx_u16)  # Reg→Reg
+    m4 = tla.create_mask(pattern=tla.mask.VL4, dtype=tla.UInt32)
+    blocks = tla.gather(ub_f32, offsets_u32, mode=tla.GatherMode.BLOCK, mask=m4)
 ```
 
 ---

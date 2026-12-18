@@ -129,6 +129,7 @@ _PARENT_EXPORTS = (
     "types",
     "core",
     "ReductionOp",
+    "GatherMode",
     "ReduceMode",
     "PASSES",
     "__version__",
@@ -231,6 +232,10 @@ def __getattr__(name: str) -> Any:
         from ..core_api import ReductionOp
 
         value = ReductionOp
+    elif name == "GatherMode":
+        from ..params import GatherMode
+
+        value = GatherMode
     elif name == "ReduceMode":
         from ..params import ReduceMode
 

@@ -1198,23 +1198,19 @@ static func::FuncOp getOrCreateInlineAivLibraryCall(
     return callee;
 }
 
-static std::string getGatherRegLibraryCallName(Type elementType)
+static std::string getGatherLibraryCallName(Type element, bool block)
 {
-    if (elementType.isF32())
-        return "gather_reg_float";
-    if (elementType.isF16())
-        return "gather_reg_half";
-    if (elementType.isBF16())
-        return "gather_reg_bfloat16_t";
-    if (auto intType = dyn_cast<IntegerType>(elementType)) {
-        const unsigned w = intType.getWidth();
-        const bool uns = intType.isUnsigned();
-        if (w == 8)
-            return uns ? "gather_reg_uint8_t" : "gather_reg_int8_t";
-        if (w == 16)
-            return uns ? "gather_reg_uint16_t" : "gather_reg_int16_t";
-        if (w == 32)
-            return uns ? "gather_reg_uint32_t" : "gather_reg_int32_t";
+    const std::string prefix = block ? "gather_block_" : "gather_reg_";
+    if (element.isF32())
+        return prefix + "float";
+    if (element.isF16())
+        return prefix + "half";
+    if (element.isBF16())
+        return prefix + "bfloat16_t";
+    if (auto integer = dyn_cast<IntegerType>(element)) {
+        unsigned bits = integer.getWidth();
+        if (bits == 8 || bits == 16 || bits == 32 || (block && bits == 64))
+            return prefix + (integer.isUnsigned() ? "uint" : "int") + std::to_string(bits) + "_t";
     }
     return {};
 }
@@ -4604,7 +4600,48 @@ static LogicalResult lowerDeInterleave(
     return success();
 }
 
-/// tla.gather: per-lane indexed load from a UB tile.
+static LogicalResult lowerBlockGather(
+    ::tla::GatherOp op, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap,
+    AutoFullPredicateCache& fullMasks, Value src, Value offsets)
+{
+    Location loc = op.getLoc();
+    auto element = op.getResult().getType().getElementType();
+    auto ctx = deriveVecCtxForElement(element);
+    if (failed(ctx))
+        return failure();
+
+    // A single helper signature covers all sizes and offsets of a given element type.
+    auto type = cast<MemRefType>(src.getType());
+    auto layout = StridedLayoutAttr::get(b.getContext(), ShapedType::kDynamic, {ShapedType::kDynamic});
+    auto abiType = MemRefType::get({ShapedType::kDynamic}, type.getElementType(), layout, type.getMemorySpace());
+    if (type != abiType)
+        src = b.create<mlir::memref::CastOp>(loc, abiType, src);
+
+    // The physical predicate always uses b32 spacing, including b8 and b64 data.
+    Value mask = op.getMask() ? valueMap.lookup(op.getMask()) : fullMasks.get(loc, 64);
+    if (!mask)
+        return failure();
+    auto pregType = fullPregVecType(b.getContext());
+    mask = castMaskToPregType(b, loc, mask, pregType);
+    auto indexType = VectorType::get({64}, b.getI32Type());
+    if (offsets.getType() != indexType)
+        offsets = b.create<UnrealizedConversionCastOp>(loc, indexType, offsets).getResult(0);
+
+    std::string name = getGatherLibraryCallName(element, /*block=*/true);
+    if (name.empty())
+        return op.emitOpError("unsupported block gather element type: ") << element;
+    auto callee = module.lookupSymbol<func::FuncOp>(name);
+    if (!callee) {
+        OpBuilder moduleBuilder(module.getBodyRegion());
+        auto fnType = FunctionType::get(b.getContext(), {abiType, indexType, pregType}, {ctx->vecType});
+        callee = moduleBuilder.create<func::FuncOp>(loc, name, fnType);
+        annotateAivLibraryCall(callee);
+    }
+    valueMap[op.getResult()] = b.create<func::CallOp>(loc, callee, ValueRange{src, offsets, mask}).getResult(0);
+    return success();
+}
+
+/// tla.gather: indexed load from a UB tile or permutation within a register.
 /// x (tile_view → rank-1 memref) → VFGatherOp base
 /// y (loaded index vector)        → index_vec
 /// mask (optional)                → mask (all-true if absent)
@@ -4626,7 +4663,7 @@ static LogicalResult lowerGather(
         auto opCtx = deriveVecCtxForElement(srcTy.getElementType());
         if (failed(opCtx))
             return failure();
-        std::string calleeName = getGatherRegLibraryCallName(srcTy.getElementType());
+        std::string calleeName = getGatherLibraryCallName(srcTy.getElementType(), /*block=*/false);
         if (calleeName.empty())
             return gatherOp.emitError("unsupported element type for Reg→Reg gather: ") << srcTy.getElementType(),
                    failure();
@@ -4646,6 +4683,9 @@ static LogicalResult lowerGather(
     auto baseType = dyn_cast<MemRefType>(src.getType());
     if (!baseType || baseType.getRank() != 1)
         return failure();
+    if (gatherOp.getBlock().value_or(false))
+        return lowerBlockGather(gatherOp, b, module, valueMap, fullMasks, src, indexVec);
+
     // Bool is move-only load/store; gather has no i8-carrier path and fails
     // LLVM translation for i1 AVE vgather.
     if (isBoolVectorElement(baseType.getElementType()) ||

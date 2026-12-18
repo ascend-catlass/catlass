@@ -2178,6 +2178,53 @@ mlir::LogicalResult WhereOp::verify()
         getOperation(), getMask().getType(), getX().getType(), getY().getType(), getResult().getType());
 }
 
+void GatherOp::getEffects(llvm::SmallVectorImpl<mlir::MemoryEffects::EffectInstance>& effects)
+{
+    if (mlir::isa<TlaTensorType>(getX().getType()))
+        effects.emplace_back(
+            mlir::MemoryEffects::Read::get(), &getOperation()->getOpOperand(0),
+            mlir::SideEffects::DefaultResource::get());
+}
+
+mlir::Speculation::Speculatability GatherOp::getSpeculatability()
+{
+    return mlir::isa<TlaTensorType>(getX().getType()) ? mlir::Speculation::NotSpeculatable :
+                                                        mlir::Speculation::Speculatable;
+}
+
+static std::optional<int64_t> getTensorBlockResidue(mlir::Value tensor, mlir::Value relativeTo = {});
+
+static mlir::LogicalResult verifyBlockGather(GatherOp op)
+{
+    auto vf = op->getParentOfType<VecFuncOp>();
+    if (!vf || !hasSimdMode(vf))
+        return op.emitOpError("block gather requires a SIMD tla.vec.func region");
+    auto src = mlir::dyn_cast<TlaTensorType>(op.getX().getType());
+    if (!src || src.getPtr().getAddrspace() != ::AddressSpace::ub)
+        return op.emitOpError("block gather requires a UB tensor source");
+    if (mlir::failed(requireMatrixTiles(op.getOperation())))
+        return mlir::failure();
+    auto tag = src.getLayout().getLayoutTag();
+    if (!isLinearLayout(tag) && tag != LayoutTag::zN && tag != LayoutTag::zNUnAlign)
+        return op.emitOpError("block gather does not support source layout ") << stringifyLayoutTag(tag);
+    auto elem = src.getPtr().getPointee();
+    auto integer = mlir::dyn_cast<mlir::IntegerType>(elem);
+    bool supportedInt = integer && !integer.isSigned() &&
+                        (elem.isInteger(8) || elem.isInteger(16) || elem.isInteger(32) || elem.isInteger(64));
+    if (!supportedInt && !elem.isF16() && !elem.isBF16() && !elem.isF32())
+        return op.emitOpError("unsupported block gather element type: ") << elem;
+    if (auto address = getTensorBlockResidue(op.getX()); address && *address != 0)
+        return op.emitOpError("block gather requires a 32-byte aligned UB address");
+    auto result = op.getResult().getType();
+    auto lanes = getPhysicalVectorLanes(result);
+    if (result.getElementType() != elem || failed(lanes) || result.getValidLanes() != *lanes)
+        return op.emitOpError("block gather requires a full 256-byte result of the source element type");
+    auto index = op.getY().getType();
+    if (!index.getElementType().isUnsignedInteger(32) || index.getValidLanes() < 8)
+        return op.emitOpError("block gather requires at least 8 valid u32 byte offsets");
+    return verifyMaskMatchesVector(op.getOperation(), op.getMask(), index);
+}
+
 mlir::LogicalResult GatherOp::verify()
 {
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))
@@ -2189,6 +2236,9 @@ mlir::LogicalResult GatherOp::verify()
     auto resultTy = mlir::dyn_cast<VectorSSAType>(getResult().getType());
     if (!resultTy)
         return emitOpError("gather result must be !tla.vector");
+
+    if (getBlock().value_or(false))
+        return verifyBlockGather(*this);
 
     // Reg→Reg: x is VectorSSA; lowers via bc vselr. No mask.
     if (auto srcTy = mlir::dyn_cast<VectorSSAType>(getX().getType())) {
@@ -2950,8 +3000,6 @@ static std::optional<int64_t> getStaticInteger(mlir::Value value)
     return std::nullopt;
 }
 
-static std::optional<int64_t> getDualUpdateTensorResidue(mlir::Value tensor, mlir::Value relativeTo = {});
-
 static std::optional<int64_t> getPointerBlockResidue(mlir::Value pointer, mlir::Value relativeTo = {})
 {
     auto pointerType = mlir::dyn_cast<PtrType>(pointer.getType());
@@ -2988,7 +3036,7 @@ static std::optional<int64_t> getPointerBlockResidue(mlir::Value pointer, mlir::
         } else {
             return std::nullopt;
         }
-        auto base = getDualUpdateTensorResidue(window, relativeTo);
+        auto base = getTensorBlockResidue(window, relativeTo);
         auto advance = getStaticInteger(stride);
         auto elemBytes = elementStorageBytes(pointerType.getPointee());
         if (base && advance && elemBytes > 0)
@@ -3008,7 +3056,7 @@ static std::optional<int64_t> getPointerBlockResidue(mlir::Value pointer, mlir::
     return std::nullopt;
 }
 
-static std::optional<int64_t> getDualUpdateTensorResidue(mlir::Value tensor, mlir::Value relativeTo)
+static std::optional<int64_t> getTensorBlockResidue(mlir::Value tensor, mlir::Value relativeTo)
 {
     if (tensor == relativeTo)
         return 0;
@@ -3023,10 +3071,10 @@ static std::optional<int64_t> getDualUpdateTensorResidue(mlir::Value tensor, mli
             return std::nullopt;
         unsigned index = argument.getArgNumber() - 1;
         auto yield = mlir::cast<mlir::scf::YieldOp>(loop.getBody()->getTerminator());
-        auto delta = getDualUpdateTensorResidue(yield.getOperand(index), argument);
+        auto delta = getTensorBlockResidue(yield.getOperand(index), argument);
         if (!delta || *delta != 0)
             return std::nullopt;
-        return getDualUpdateTensorResidue(loop.getInitArgs()[index]);
+        return getTensorBlockResidue(loop.getInitArgs()[index]);
     }
     mlir::Value pointer;
     llvm::SmallVector<int64_t, 2> coord, stride;
@@ -3039,12 +3087,11 @@ static std::optional<int64_t> getDualUpdateTensorResidue(mlir::Value tensor, mli
             getStaticInteger(desc.getStride0()).value_or(mlir::ShapedType::kDynamic),
             getStaticInteger(desc.getStride1()).value_or(mlir::ShapedType::kDynamic)};
     } else {
-        if (auto make = tensor.getDefiningOp<MakeTensorOp>())
-            pointer = make.getPtr();
-        else if (auto make = tensor.getDefiningOp<MakeTensorLikeOp>())
-            pointer = make.getPtr();
-        else
+        // A tile view already includes the accumulated element coordinates.
+        auto backing = resolveTensorBacking(tensor);
+        if (failed(backing))
             return std::nullopt;
+        pointer = *backing;
         if (failed(getTlaIndexTreeLeaves(type.getCoord().getTree(), coord)) ||
             failed(getTlaIndexTreeLeaves(type.getLayout().getStride().getTree(), stride)))
             return std::nullopt;
@@ -3074,7 +3121,7 @@ static mlir::LogicalResult verifyDualUpdate(
         return op->emitOpError("dual UPDATE distribution does not match the element width");
     if (!second || second.getType() != first || first.getValidLanes() != 256 / elemBytes)
         return op->emitOpError("dual UPDATE requires two identical full VL vectors");
-    if (auto address = getDualUpdateTensorResidue(window); address && *address != 0)
+    if (auto address = getTensorBlockResidue(window); address && *address != 0)
         return op->emitOpError("dual UPDATE effective UB address must be 32-byte aligned");
     if (auto advance = getStaticInteger(stride); advance && *advance % (kDataBlockBytes / elemBytes) != 0)
         return op->emitOpError("dual UPDATE post_update_stride in bytes must be 32-byte aligned");

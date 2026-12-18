@@ -406,7 +406,8 @@ def Tla_ShiftRightOp : Tla_VectorShiftOp<"shift_right",
     "Vector-vector right shift on VectorSSA values",
     "Element-wise right shift by the signed amounts in the rhs VectorSSA value.">;
 
-def Tla_GatherOp : Tla_Op<"gather", [Pure]> {
+def Tla_GatherOp : Tla_Op<"gather", [DeclareOpInterfaceMethods<MemoryEffectsOpInterface>,
+    DeclareOpInterfaceMethods<ConditionallySpeculatable>]> {
   let summary = "Vector gather from UB tile or register";
   let description = [{
     Gathers elements from ``x`` into ``result`` according to the indices in ``y``.
@@ -414,7 +415,9 @@ def Tla_GatherOp : Tla_Op<"gather", [Pure]> {
     Two source forms are supported:
 
     * **UB→Reg** (``x`` is a UB ``!tla.tensor``): per-lane indexed load.
-      ``y`` must be ``i32``. Optional ``mask`` predicates lanes.
+      ``y`` contains i32 or u16 element indices. With ``block``, the first
+      eight u32 byte offsets each select 32 bytes. The first eight b32
+      predicates enable the corresponding blocks. Disabled blocks are zero.
     * **Reg→Reg** (``x`` is ``!tla.vector``): register permute
       ``result[i] = x[y[i] % VL]``. ``y`` must be an integer with the same
       element bit-width as ``x`` (``i8``/``u8``, ``i16``/``u16``, or
@@ -425,7 +428,8 @@ def Tla_GatherOp : Tla_Op<"gather", [Pure]> {
   let arguments = (ins
     AnyTypeOf<[Tla_TensorType, Tla_VectorSSAType]>:$x,
     Tla_VectorSSAType:$y,
-    Optional<Tla_MaskSSAType>:$mask
+    Optional<Tla_MaskSSAType>:$mask,
+    OptionalAttr<UnitAttr>:$block
   );
   let results = (outs Tla_VectorSSAType:$result);
   let assemblyFormat = [{

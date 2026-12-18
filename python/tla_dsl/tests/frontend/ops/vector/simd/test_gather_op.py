@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from catlass.execution_lowering import UnsupportedExecutionLowering
 from catlass.tla.runtime import make_fake_tensor
 
 
@@ -144,3 +145,175 @@ def test_gather_u16_rejects_short_indices() -> None:
 
     with pytest.raises(tla.TlaCoreAPIError, match="exactly 128 valid index lanes, got 64"):
         gather_vector_kernel.dump_mlir(type_args=(src, indices, dst))
+
+
+def _tensor(dtype, count):
+    return make_fake_tensor(
+        dtype, (count,), (1,), addrspace=tla.AddressSpace.ub,
+        origin_shape=(count,), layout_tag=tla.arch.RowMajor,
+    )
+
+
+@pytest.mark.parametrize("dtype, capacity", [(tla.UInt8, 256), (tla.UInt16, 128)])
+def test_gather_u16_offsets_preserve_source_capacity(dtype, capacity):
+    dst = _tensor(tla.UInt16, 128)
+    ir = gather_u16_offsets.dump_mlir(type_args=(_tensor(dtype, capacity), dst))
+    gather = next(line for line in ir.splitlines() if " = tla.gather " in line)
+    assert gather.endswith("-> !tla.vector<128xui16>")
+
+    with pytest.raises(UnsupportedExecutionLowering, match=f"valid_lanes must be <= {capacity}"):
+        gather_u16_offsets.dump_mlir(type_args=(_tensor(dtype, capacity + 1), dst))
+
+
+@tla.kernel
+def gather_blocks(src: tla.Tensor, offsets: tla.Tensor, dst: tla.Tensor) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            mask = tla.create_mask(pattern=tla.mask.VL4, dtype=tla.UInt32)
+            dst.store(tla.gather(x=src, y=offsets.load(), mode=tla.GatherMode.BLOCK, mask=mask))
+
+
+@pytest.mark.parametrize(
+    "dtype, token, lanes",
+    [
+        (tla.Int8, "i8", 256), (tla.UInt8, "ui8", 256),
+        (tla.Int16, "i16", 128), (tla.UInt16, "ui16", 128),
+        (tla.Float16, "f16", 128), (tla.BFloat16, "bf16", 128),
+        (tla.Int32, "i32", 64), (tla.UInt32, "ui32", 64),
+        (tla.Float32, "f32", 64), (tla.Int64, "i64", 32), (tla.UInt64, "ui64", 32),
+    ],
+)
+def test_gather_block_returns_one_register(dtype, token, lanes):
+    ir = gather_blocks.dump_mlir(
+        type_args=(_tensor(dtype, 2 * lanes), _tensor(tla.UInt32, 8), _tensor(dtype, lanes))
+    )
+    line = next(line for line in ir.splitlines() if " = tla.gather " in line)
+    assert "{block}" in line
+    assert f"!tla.vector<8xui32> mask !tla.mask<64> -> !tla.vector<{lanes}x{token}>" in line
+
+
+def test_gather_block_rejects_single_batch_view():
+    @tla.kernel
+    def invalid():
+        ptr = tla.allocate(256, tla.Float32, tla.AddressSpace.ub, 256)
+        src = tla.make_tensor(ptr, tla.make_layout(tla.make_shape(4, 8, 8), tla.make_stride(64, 8, 1)))
+        view = tla.get_tile(src, tla.make_coord(1, 0, 0), tla.make_shape(1, 8, 8))
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                offsets = (tla.arange(0, dtype=tla.Int32) * 32).bitcast(tla.UInt32)
+                tla.gather(view, offsets, mode=tla.GatherMode.BLOCK)
+
+    with pytest.raises(tla.TlaCoreAPIError, match="block gather does not support batched source views"):
+        invalid.dump_mlir(type_args=())
+
+
+def _gather_block_matrix(layout):
+    @tla.kernel
+    def kernel():
+        ptr = tla.allocate(1024, tla.Float16, tla.AddressSpace.ub, 256)
+        src = tla.make_tensor(ptr, tla.make_layout_with_tag((32, 32), tla.Float16, layout))
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                offsets = (tla.arange(0, dtype=tla.Int32) * 32).bitcast(tla.UInt32)
+                tla.gather(src, offsets, mode=tla.GatherMode.BLOCK)
+
+    return kernel
+
+
+@pytest.mark.parametrize("layout", [tla.arch.RowMajor, tla.arch.ColumnMajor, tla.arch.zN, tla.arch.zNUnAlign])
+def test_gather_block_accepts_matrix_layout(layout):
+    assert "tla.gather " in _gather_block_matrix(layout).dump_mlir(type_args=())
+
+
+def test_gather_block_accepts_vector_layout():
+    src = make_fake_tensor(
+        tla.Float32, (64,), (1,), addrspace=tla.AddressSpace.ub,
+        origin_shape=(64,), layout_tag=tla.arch.VectorLayout,
+    )
+    ir = gather_blocks.dump_mlir(type_args=(src, _tensor(tla.UInt32, 8), _ub_tensor()))
+    assert "tla.gather " in ir
+
+
+@pytest.mark.parametrize("layout", [tla.arch.nZ, tla.arch.L0Clayout])
+def test_gather_block_rejects_unsupported_layout(layout):
+    with pytest.raises(tla.TlaCoreAPIError, match="block gather does not support source layout"):
+        _gather_block_matrix(layout).dump_mlir(type_args=())
+
+
+@pytest.mark.parametrize("dtype, count", [(tla.Int32, 64), (tla.UInt16, 128), (tla.UInt32, 7)])
+def test_gather_block_rejects_invalid_offsets(dtype, count):
+    with pytest.raises(tla.TlaCoreAPIError, match="at least 8 valid u32 byte offsets"):
+        gather_blocks.dump_mlir(type_args=(_ub_tensor(), _tensor(dtype, count), _ub_tensor()))
+
+
+def test_gather_block_rejects_dynamic_offset_count():
+    offsets = _tensor(tla.UInt32, 64).mark_layout_dynamic()
+    with pytest.raises(tla.TlaCoreAPIError, match="statically known number of valid u32 byte offsets"):
+        gather_blocks.dump_mlir(type_args=(_ub_tensor(), offsets, _ub_tensor()))
+
+
+def test_gather_block_rejects_register_source():
+    @tla.kernel
+    def invalid(src: tla.Tensor, offsets: tla.Tensor):
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                tla.gather(src.load(), offsets.load(), mode=tla.GatherMode.BLOCK)
+
+    with pytest.raises(tla.TlaCoreAPIError, match="tensor|Tensor"):
+        invalid.dump_mlir(type_args=(_ub_tensor(), _ub_tensor(tla.UInt32)))
+
+
+def test_gather_block_rejects_element_mask():
+    @tla.kernel
+    def invalid(src: tla.Tensor, offsets: tla.Tensor):
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Float16)
+                tla.gather(src, offsets.load(), mode=tla.GatherMode.BLOCK, mask=mask)
+
+    with pytest.raises(tla.TlaCoreAPIError, match="expected 64"):
+        invalid.dump_mlir(type_args=(_ub_tensor(tla.Float16), _ub_tensor(tla.UInt32)))
+
+
+def test_gather_mode_requires_enum():
+    @tla.kernel
+    def invalid(src: tla.Tensor, index: tla.Tensor):
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                tla.gather(src, index.load(), mode="block")
+
+    with pytest.raises(tla.TlaCoreAPIError, match="expected GatherMode"):
+        invalid.dump_mlir(type_args=(_ub_tensor(), _ub_tensor(tla.UInt32)))
+
+
+def test_gather_element_preserves_default_and_keywords():
+    @tla.kernel
+    def elements(src: tla.Tensor, index: tla.Tensor):
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                idx = index.load()
+                tla.gather(src, idx)
+                tla.gather(x=src, y=idx, mode=tla.GatherMode.ELEMENT)
+                tla.gather(src.load(), idx, mode=tla.GatherMode.ELEMENT)
+
+    ir = elements.dump_mlir(type_args=(_ub_tensor(), _ub_tensor(tla.Int32)))
+    calls = [line.split(" = ")[-1] for line in ir.splitlines() if " = tla.gather " in line]
+    assert len(calls) == 3
+    assert calls[0] == calls[1]
+    assert all("block" not in line for line in calls)
+
+
+def test_gather_block_rejects_bool_source():
+    with pytest.raises(tla.TlaCoreAPIError, match="Bool VectorSSA is move-only"):
+        gather_blocks.dump_mlir(type_args=(_ub_tensor(tla.Bool), _ub_tensor(tla.UInt32), _ub_tensor()))
+
+
+def test_gather_block_rejects_non_ub_source():
+    gm = make_fake_tensor(tla.Float32, (128,), (1,), layout_tag=tla.arch.RowMajor)
+    with pytest.raises(tla.TlaCoreAPIError, match="expected addrspace ub"):
+        gather_blocks.dump_mlir(type_args=(gm, _ub_tensor(tla.UInt32), _ub_tensor()))
+
+
+def test_gather_block_requires_explicit_mode_for_u32_offsets():
+    with pytest.raises(tla.TlaCoreAPIError, match="gather indices must be i32"):
+        gather_vector_kernel.dump_mlir(type_args=(_ub_tensor(), _ub_tensor(tla.UInt32), _ub_tensor()))

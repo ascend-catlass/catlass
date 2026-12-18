@@ -95,15 +95,13 @@ with tla.vec.func(mode="simd"):
 
 功能说明：
 
-按索引从 UB tile 或寄存器 gather 元素。
+按元素或按 32 字节数据块收集数据到寄存器。
 
-两种形态：
+`GatherMode.BLOCK` 从 UB Tensor 读取 8 个数据块。`y` 的前 8 个 `UInt32` 值是相对源视图起点的字节偏移，可重复、可乱序。结果占满一个 256 字节的寄存器，元素类型与源相同。禁用块在原位置置零。
 
-- **UB→Reg**：`x` 为 UB 上的 `Tensor`；`y` 为 `i32` 索引；可选 `mask`。
-  结果的**逻辑有效 lane 数**取自 `x` 的 `origin_shape` 乘积（源 tile 视图），
-  **不是**索引向量长度。该计数不是可从 Python 读取的 `VectorSSA` 属性。
-  动态 `origin_shape` 对应动态有效宽。若只需更大分配的前缀作逻辑窗口，
-  请用逻辑 `tla.tile_view`。
+`GatherMode.ELEMENT` 支持两种形态。
+
+- **UB→Reg**：`x` 为 UB 上的 `Tensor`，`y` 为 `Int32` 或 `UInt16` 索引，`mask` 可选。使用 `Int32` 索引时，结果的**逻辑有效 lane 数**取自源视图 `x.origin_shape` 的乘积，与索引向量长度无关。Python 无法通过 `VectorSSA` 属性读取该计数。动态 `origin_shape` 对应动态有效宽。可用 `tla.tile_view` 将较大分配的前缀设为逻辑窗口。`UInt8` 或 `UInt16` 源配合 `UInt16` 索引时返回 128 个 `UInt16` 元素，`UInt8` 源元素零扩展。
 - **Reg→Reg**：`x` 为 `VectorSSA`；`y` 为与 `x` 元素位宽相同的整数索引
   （`i8`/`u8`、`i16`/`u16` 或 `i32`/`u32`）；`result[i] = x[y[i] % VL]`。
   `y` 的有效 lane 数可以多于 `x`，多出的索引不参与结果，结果保留 `x` 的
@@ -113,21 +111,24 @@ with tla.vec.func(mode="simd"):
 函数原型：
 
 ```python
-tla.gather(x: Tensor | VectorSSA, y: VectorSSA, *, mask: MaskSSA | None = None) -> VectorSSA
+tla.gather(x: Tensor | VectorSSA, y: VectorSSA, *, mode: GatherMode = GatherMode.ELEMENT, mask: MaskSSA | None = None) -> VectorSSA
 ```
 
 参数说明：
 
 - `x`（`Tensor | VectorSSA`）：源 tile（UB）或源寄存器。必填。
-- `y`（`VectorSSA`）：索引 vector 寄存器。必填。
-- `mask`（`MaskSSA | None`）：仅 UB→Reg 可选执行掩码；`None` 表示全有效。可选，默认 `None`。显式 mask 按结果元素类型的**物理** mask lane 数校验（例如 `f32` → 64 lane），**不是**按 `origin_shape` 乘积。当 `origin_shape=(16,)` 时，可用 `tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)` 打开这 64 个物理 lane 中的前 16 个。
+- `y`（`VectorSSA`）：元素索引或字节偏移。必填。
+- `mode`（`GatherMode`）：收集粒度。可选，默认 `GatherMode.ELEMENT`。
+- `mask`（`MaskSSA | None`）：仅适用于 UB 读取。可选，默认 `None` 启用所有元素或数据块。按块时，`mask<64>` 的前 8 个谓词各控制一个数据块。按元素时，掩码按结果元素类型的**物理**掩码 lane 数校验（例如 `f32` 对应 64 个 lane），与 `origin_shape` 的乘积无关。当 `origin_shape=(16,)` 时，可用 `tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)` 启用这 64 个物理 lane 中的前 16 个。
 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用。
 - Tensor 源须位于 UB。
-- UB→Reg：逻辑有效宽来自 `x.origin_shape`。该乘积为静态时须落在 `1 .. 256 / sizeof(元素)`（结果 dtype 的寄存器容量）；更大 UB 缓冲请用 `tla.tile_view` 裁到上限内。省略 mask 不会把 gather 裁到该逻辑宽（lowering 使用全有效 mask）。仅用 `tla.tile_view` 缩小只设定逻辑窗口，若还需要更少的有效 mask lane，仍须显式前缀 mask。
+- 按块读取须在 SIMD 区域中调用。UB 源类型支持 `i8/u8`、`i16/u16`、`i32/u32`、`i64/u64`、`f16`、`bf16` 和 `f32`。有效的 `UInt32` 偏移数量须在编译期确定且至少为 8，偏移值可在运行时计算。视图基址和每个启用块的偏移须按 32 字节对齐，每个启用块须完整落在源缓冲区内。
+- 按块读取要求源视图为一维或二维。即使批次大小为 1，也不支持三维视图。支持的布局为 `RowMajor`、`ColumnMajor`、`VectorLayout`、`zN` 和 `zNUnAlign`，不支持 `nZ` 和 `L0Clayout`。
+- 按元素读取（UB→Reg）时，使用 `Int32` 或 `UInt16` 索引均要求 `x.origin_shape` 的静态乘积在 `1 .. 256 / sizeof(源元素)` 范围内。可用 `tla.tile_view` 限制较大 UB 缓冲区的源视图大小。使用 `Int32` 索引时，该乘积决定结果的逻辑有效宽度。省略掩码会启用全部物理 lane。若只需启用前几个 lane，须显式指定前缀掩码。
 - Reg→Reg：`y` 的有效 lane 数须不少于 `x`；更宽的索引允许，多余 lane 被忽略。
 
 调用示例：
@@ -139,6 +140,8 @@ with tla.vec.func(mode="simd"):
     m16 = tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)
     vals = tla.gather(x16, idx_i32, mask=m16)
     w_brc = tla.gather(w, idx_u16)  # Reg→Reg
+    m4 = tla.create_mask(pattern=tla.mask.VL4, dtype=tla.UInt32)
+    blocks = tla.gather(ub_f32, offsets_u32, mode=tla.GatherMode.BLOCK, mask=m4)
 ```
 
 ---

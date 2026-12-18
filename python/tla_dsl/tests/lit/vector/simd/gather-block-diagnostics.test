@@ -1,0 +1,36 @@
+// RUN: sed -n '/^\/\/ BEGIN$/,/^\/\/ END$/p' %s | sed '1d;$d;s|^// ||' > %t.mlir
+// RUN: sed 's/8xui32/7xui32/g' %t.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=SHORT
+// RUN: sed 's/8xui32/8xi32/g' %t.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=SHORT
+// RUN: sed 's/128xf16/64xf16/g' %t.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=RESULT
+// RUN: sed 's/mask<64>/mask<128>/g' %t.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=MASK
+// RUN: sed 's/f16, ub/f16, gm/g' %t.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=GM
+// RUN: sed 's/!tile,/!batch,/g' %t.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=BATCH
+// RUN: sed 's/!tile,/!nz,/g' %t.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=LAYOUT
+
+// RUN: sed '/"tla.vec.func"/d;/}) {mode/d' %t.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=REGION
+// RUN: sed 's/"simd"/"simt", thread_block_dim = array<i64: 32, 1, 1>/g' %t.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=REGION
+// RUN: sed 's/128xf16/128xi16/g' %t.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=RESULT
+// RUN: sed 's/coord<0>/coord<1>/g' %S/vector-gather-block-lowering.mlir | not %tla_compile - -o %t 2>&1 | %filecheck %s --check-prefix=ALIGN
+
+// ALIGN: block gather requires a 32-byte aligned UB address
+// REGION: 'tla.gather' op block gather requires a SIMD tla.vec.func region
+// SHORT: block gather requires at least 8 valid u32 byte offsets
+// RESULT: block gather requires a full 256-byte result of the source element type
+// MASK: mask has 128 predicate lanes, expected 64
+// GM: block gather requires a UB tensor source
+// BATCH: 'tla.gather' op currently requires individual matrix tiles
+// LAYOUT: 'tla.gather' op block gather does not support source layout nZ
+
+// BEGIN
+// !tile = !tla.tensor<!tla.layout<!tla.shape<256>, !tla.stride<1>, !tla.shape<256>, RowMajor>, !tla.coord<0>, !tla.ptr<f16, ub, 32>>
+// !batch = !tla.tensor<!tla.layout<!tla.shape<1,8,16>, !tla.stride<128,16,1>, !tla.shape<1,8,16>, RowMajor>, !tla.coord<1,0,0>, !tla.ptr<f16, ub, 32>>
+// !nz = !tla.tensor<!tla.layout<!tla.shape<(16,2),(16,2)>, !tla.stride<(1,512),(16,256)>, !tla.shape<32,32>, nZ>, !tla.coord<0,0>, !tla.ptr<f16, ub, 32>>
+// module {
+//   func.func @invalid(%x: !tile, %y: !tla.vector<8xui32>, %m: !tla.mask<64>) {
+//     "tla.vec.func"() ({
+//       %v = tla.gather %x, %y mask %m {block} : !tile, !tla.vector<8xui32> mask !tla.mask<64> -> !tla.vector<128xf16>
+//     }) {mode = "simd"} : () -> ()
+//     return
+//   }
+// }
+// END

@@ -237,6 +237,7 @@ _CACHE_SOURCE_FILES = (
     "Vector/arange_reg.cpp",
     "Vector/axpy.cpp",
     "Vector/basic_arithmetic.cpp",
+    "Vector/gather_block.cpp",
     "Vector/log.cpp",
     "Vector/log_bases.cpp",
     "Vector/lowp_cast.cpp",

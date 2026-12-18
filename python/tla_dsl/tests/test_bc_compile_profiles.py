@@ -22,6 +22,7 @@ def helper_sources():
         ),
         "Vector": (
             "arange_reg",
+            "gather_block",
             "vdiv",
             "printf",
             "dma",
@@ -137,6 +138,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
         "Vector/simt_math.cpp",
         "Vector/sub_abs.cpp",
         "Vector/axpy.cpp",
+        "Vector/gather_block.cpp",
         "Vector/mul_inplace_add.cpp",
         "Vector/muls_cast.cpp",
         "Vector/basic_arithmetic.cpp",

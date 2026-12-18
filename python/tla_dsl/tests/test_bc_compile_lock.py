@@ -38,6 +38,7 @@ def fake_build(tmp_path: Path, monkeypatch):
     (stubs / "Scalar" / "nop.cpp").write_text("nop")
     (stubs / "Scalar" / "store_bypass_dcache.cpp").write_text("store_bypass_dcache")
     (stubs / "Vector" / "basic_arithmetic.cpp").write_text("arithmetic")
+    (stubs / "Vector" / "gather_block.cpp").write_text("gather_block")
     (stubs / "Vector" / "log.cpp").write_text("log")
     (stubs / "Vector" / "log_bases.cpp").write_text("log_bases")
     (stubs / "Vector" / "simt_log_bases.cpp").write_text("simt_log_bases")
@@ -376,6 +377,7 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
     }
     assert set(aiv.read_text().splitlines()) == {
         "arange_reg",
+        "gather_block",
         "sub_abs",
         "arithmetic",
         "axpy",

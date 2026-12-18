@@ -126,6 +126,7 @@ from .params import (
     LogAlgo,
     MemType,
     QuantMode,
+    GatherMode,
     ReduceMode,
 )
 
@@ -14483,14 +14484,21 @@ def gather(
     x: Tensor | VectorSSA,
     y: VectorSSA,
     *,
+    mode: GatherMode = GatherMode.ELEMENT,
     mask: MaskSSA | None = None,
     loc: mlir_ir.Location | None = None,
 ) -> VectorSSA:
     """Directory: SIMD Vector Compute / Discrete and Aggregate
     Description:
-        Gather vector values by indices from a UB tile or a register.
+        Gather elements or 32-byte blocks into a register.
 
-        Two forms:
+        ``GatherMode.BLOCK`` reads eight blocks from a UB tensor. The first
+        eight ``UInt32`` entries of ``y`` are byte offsets from the start of
+        the source view. Offsets may repeat or appear in any order. The
+        result is a full 256-byte register of the source dtype. Disabled
+        blocks are zero and retain their positions.
+
+        ``GatherMode.ELEMENT`` supports two forms:
 
         - **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` contains Int32 or UInt16 indices.
           Optional ``mask``. With Int32 indices, the result's **logical valid lane count** is the
@@ -14511,10 +14519,12 @@ def gather(
 
         Parameters:
         - `x` (`Tensor | VectorSSA`): Source tile (UB) or source register. Required.
-        - `y` (`VectorSSA`): Index vector register. Required.
-        - `mask` (`MaskSSA | None`): Optional execution mask for UB→Reg only;
-          `None` means all lanes enabled. Optional, default `None`. An
-          explicit mask is checked against the **physical** mask lane count
+        - `y` (`VectorSSA`): Element indices or byte offsets. Required.
+        - `mode` (`GatherMode`): Gather granularity. Optional, default `GatherMode.ELEMENT`.
+        - `mask` (`MaskSSA | None`): UB reads only. Optional, default `None`
+          enables all elements or blocks. In block mode the first eight
+          predicates of ``mask<64>`` control one block each. In element mode
+          the mask is checked against the **physical** mask lane count
           for the result element type (for example ``f32`` → 64 lanes), not
           against ``origin_shape`` product. Use
           ``tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)`` to
@@ -14525,14 +14535,22 @@ def gather(
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`.
         - Tensor source must reside in UB.
-        - UB→Reg: the logical valid lane count comes from ``x.origin_shape``.
-          When that product is static it must lie in
-          ``1 .. 256 / sizeof(element)`` (register capacity for the result
-          dtype); use ``tla.tile_view`` on a larger UB buffer to stay within
-          the limit. An omitted mask does not clip the gather to that logical
-          width (lowering uses an all-true mask). ``tla.tile_view`` alone sets
-          the logical window and does not replace an explicit prefix mask when
-          you need fewer active mask lanes.
+        - Block mode requires SIMD and a UB source of type i8/u8, i16/u16,
+          i32/u32, i64/u64, f16, bf16 or f32. The number of valid UInt32
+          offsets must be known at compile time and be at least 8. Offset
+          values may be computed at runtime. The view base and each active
+          offset must be 32-byte aligned. Each active block must fit in the
+          source buffer.
+        - Block mode requires a 1D or 2D source view. A 3D view is invalid
+          even when the batch size is 1. Supported layouts are ``RowMajor``,
+          ``ColumnMajor``, ``VectorLayout``, ``zN`` and ``zNUnAlign``.
+          ``nZ`` and ``L0Clayout`` are unsupported.
+        - In element mode (UB→Reg), the product of ``x.origin_shape``, when
+          static, must be in ``1 .. 256 / sizeof(source element)`` for both
+          Int32 and UInt16 indices. Use ``tla.tile_view`` to limit the source
+          view of a larger UB buffer. With Int32 indices, this product gives
+          the logical result width. Omitting the mask enables all physical
+          lanes. Use an explicit prefix mask to activate fewer lanes.
         - For Reg→Reg, the index vector must have at least as many valid lanes
           as ``x``; a wider index is allowed and its extra lanes are ignored.
 
@@ -14544,12 +14562,21 @@ def gather(
             m16 = tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)
             vals = tla.gather(x16, idx_i32, mask=m16)
             w_brc = tla.gather(w, idx_u16)  # Reg→Reg
+            m4 = tla.create_mask(pattern=tla.mask.VL4, dtype=tla.UInt32)
+            blocks = tla.gather(ub_f32, offsets_u32, mode=tla.GatherMode.BLOCK, mask=m4)
         ```
     """
-    _require_categories("gather", "x", x, ("tensor", "vector_ssa"), 0)
+    if not isinstance(mode, GatherMode):
+        _op_error("gather", f"invalid argument 'mode': expected GatherMode, got {_type_name(mode)}")
+    block = mode is GatherMode.BLOCK
+    if block:
+        _require_category("gather", "x", x, "tensor", 0)
+        _runtime._require_kernel_simd_region("gather")
+    else:
+        _require_categories("gather", "x", x, ("tensor", "vector_ssa"), 0)
+        _require_frontend_state("gather")
+        _runtime._require_enclosing_region("gather", "vec.func")
     _require_category("gather", "y", y, "vector_ssa", 1)
-    _require_frontend_state("gather")
-    _runtime._require_enclosing_region("gather", "vec.func")
     x_value = _as_value(x)
     y_value = _as_value(y)
     y_desc = _vector_ssa_type_for_mlir_value(y_value)
@@ -14557,7 +14584,7 @@ def gather(
         _op_error("gather", "invalid argument 'y' (position 1)")
 
     # Reg→Reg: x is VectorSSA → bc vselr.
-    if _category(x) == "vector_ssa":
+    if not block and _category(x) == "vector_ssa":
         if mask is not None:
             _op_error("gather", "Reg→Reg gather does not support mask")
         x_desc = _vector_ssa_type_for_mlir_value(x_value)
@@ -14619,7 +14646,7 @@ def gather(
         )
         return VectorSSA(result)
 
-    # UB→Reg: x is a UB tensor → HIVMAVE vgather.
+    # Both UB modes accept the same source element types.
     x_desc = _tla_tensor_descriptor_from_type_or_value(x_value)
     if x_desc is None:
         _op_error("gather", "invalid argument 'x' (position 0)")
@@ -14662,39 +14689,53 @@ def gather(
         )
 
     index_type = y_desc.element_type.lower()
-    gather_u16 = index_type == "u16" and x_desc.element_type.lower() in {"u8", "u16"}
-    if index_type != "i32" and not gather_u16:
-        _op_error(
-            "gather",
-            f"invalid argument 'y' (position 1): gather indices must be i32, got {y_desc.element_type}",
-        )
+    if block:
+        if len(x_desc.origin_shape) == 3:
+            _op_error("gather", "block gather does not support batched source views")
+        if x_desc.layout_tag not in _LINEAR_LAYOUT_TOKENS and x_desc.layout_tag not in {"zN", "zNUnAlign"}:
+            _op_error("gather", f"block gather does not support source layout {x_desc.layout_tag}")
+        if y_desc.valid_lanes is None:
+            _op_error("gather", "block gather requires a statically known number of valid u32 byte offsets")
+        if index_type != "u32" or y_desc.valid_lanes < 8:
+            _op_error("gather", "block gather requires at least 8 valid u32 byte offsets")
+        result_desc = _full_vector_ssa_descriptor(x_desc.element_type)
+    else:
+        gather_u16 = index_type == "u16" and x_desc.element_type.lower() in {"u8", "u16"}
+        if index_type != "i32" and not gather_u16:
+            _op_error(
+                "gather",
+                f"invalid argument 'y' (position 1): gather indices must be i32, got {y_desc.element_type}",
+            )
+        # Validate the source window before selecting the fixed-width UInt16 result.
+        result_desc = _vector_ssa_type_from_tensor_descriptor(x_desc)
+        if gather_u16:
+            lanes = _vector_lane_count(2)
+            if y_desc.valid_lanes != lanes:
+                _op_error(
+                    "gather",
+                    f"invalid argument 'y' (position 1): u16-offset gather needs exactly "
+                    f"{lanes} valid index lanes, got {y_desc.valid_lanes}",
+                )
+            result_desc = TlaVectorSSATypeDescriptor(lanes, "u16")
     if mask is not None:
         _require_category("gather", "mask", mask, "mask_ssa", 2)
     mask_value = _as_value(mask) if mask is not None else None
-    result_desc = _vector_ssa_type_from_tensor_descriptor(x_desc)
-    if gather_u16:
-        lanes = _vector_lane_count(2)
-        if y_desc.valid_lanes != lanes:
-            _op_error(
-                "gather",
-                f"invalid argument 'y' (position 1): u16-offset gather needs exactly "
-                f"{lanes} valid index lanes, got {y_desc.valid_lanes}",
-            )
-        result_desc = TlaVectorSSATypeDescriptor(lanes, "u16")
     if mask_value is not None:
-        expected_mask = _mask_ssa_type_for_element_type(result_desc.element_type)
+        mask_dtype = "u32" if block else result_desc.element_type
+        expected_mask = _mask_ssa_type_for_element_type(mask_dtype)
         actual_mask = _mask_ssa_type_for_mlir_value(mask_value)
         if actual_mask.physical_lanes != expected_mask.physical_lanes:
             _op_error(
                 "gather",
                 f"mask has {actual_mask.physical_lanes} predicate lanes, expected "
-                f"{expected_mask.physical_lanes} for {result_desc.element_type} VectorSSA",
+                f"{expected_mask.physical_lanes} for {mask_dtype} VectorSSA",
             )
     result = _tla_ops_gen.gather(
         result_desc.to_mlir_type(x_value.type.context),
         x_value,
         y_value,
         mask=mask_value,
+        block=block,
         loc=loc,
     )
     return VectorSSA(result)

@@ -159,6 +159,16 @@ class RegPart(enum.Enum):
         return self.value
 
 
+class GatherMode(enum.Enum):
+    """Gather individual elements or 32-byte blocks from UB."""
+
+    ELEMENT = "element"
+    BLOCK = "block"
+
+    def __str__(self) -> str:
+        return self.value
+
+
 class ReduceMode(enum.Enum):
     """Vector reduction scope selection.
 
