@@ -96,6 +96,42 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
     gm_out[tid] = tla.sqrt(tla.exp(x) + tla.abs(x))
 ```
 
+### `tla.arch.mul_hi`
+
+**Source:** [`catlass.core_api.arch_mul_hi`](../../../../catlass/core_api.py)
+
+Description:
+
+Return the high half of the full product of two per-thread integers in the input type. The result contains bits [63:32] for 32-bit inputs and bits [127:64] for 64-bit inputs.
+
+Prototype:
+
+```python
+tla.arch.mul_hi(lhs: Int32 | UInt32 | Int64 | UInt64, rhs: Int32 | UInt32 | Int64 | UInt64) -> Int32 | UInt32 | Int64 | UInt64
+```
+
+Parameters:
+
+- `lhs` (`Int32 | UInt32 | Int64 | UInt64`): Left operand. Required.
+- `rhs` (`Int32 | UInt32 | Int64 | UInt64`): Right operand. Required.
+
+Constraints:
+
+- Call inside a SIMT vector function on Ascend 950PR or Ascend 950DT.
+- Both operands must have the same supported integer type. That type determines whether the product is signed.
+- Construct literals explicitly with the matching integer type.
+
+Example:
+
+```python
+with tla.vector():
+    with tla.vec.func(mode="simt", thread_block_dim=128):
+        tid, _, _ = tla.arch.thread_idx()
+        dst[tid] = tla.arch.mul_hi(lhs[tid], rhs[tid])
+```
+
+---
+
 ## Compare and Select
 
 The comparisons emit `tla.simt_cmp` and produce a `Bool`, not a `MaskSSA`; `tla.where` on a `Bool` condition emits the per-thread `tla.simt_where`. The entries are shared with **SIMD Vector Compute / Compare and Select**.

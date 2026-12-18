@@ -11403,6 +11403,48 @@ def _emit_simt_binary(mnemonic: str, lhs: Any, rhs: Any, *, loc: mlir_ir.Locatio
     return type(left)(result)
 
 
+@dsl_user_op
+def arch_mul_hi(
+    lhs: Int32 | UInt32 | Int64 | UInt64,
+    rhs: Int32 | UInt32 | Int64 | UInt64,
+    *,
+    loc: mlir_ir.Location | None = None,
+) -> Int32 | UInt32 | Int64 | UInt64:
+    """Directory: SIMT Vector Compute / Basic Arithmetic
+
+    Description:
+    Return the high half of the full product of two per-thread integers in the input type. The result contains bits [63:32] for 32-bit inputs and bits [127:64] for 64-bit inputs.
+
+    Parameters:
+    - `lhs` (`Int32 | UInt32 | Int64 | UInt64`): Left operand. Required.
+    - `rhs` (`Int32 | UInt32 | Int64 | UInt64`): Right operand. Required.
+
+    Constraints:
+    - Call inside a SIMT vector function on Ascend 950PR or Ascend 950DT.
+    - Both operands must have the same supported integer type. That type determines whether the product is signed.
+    - Construct literals explicitly with the matching integer type.
+
+    Example:
+    ```python
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=128):
+            tid, _, _ = tla.arch.thread_idx()
+            dst[tid] = tla.arch.mul_hi(lhs[tid], rhs[tid])
+    ```
+    """
+    op_name = "arch.mul_hi"
+    _require_frontend_state(op_name)
+    if not _runtime._in_simt_vec_func():
+        _op_error(op_name, "requires a tla.vec.func with mode='simt'")
+    dtype = type(lhs)
+    if dtype is not type(rhs) or dtype not in (Int32, UInt32, Int64, UInt64):
+        _op_error(op_name, "requires two scalar operands of the same Int32, UInt32, Int64, or UInt64 type")
+    left = lhs.ir_value(loc=loc)
+    right = rhs.ir_value(loc=loc)
+    result = _tla_ops_gen.simt_mul_hi(left.type, left, right, is_unsigned=not dtype.signed, loc=loc)
+    return dtype(result)
+
+
 def _make_scalar_aware_binary_op(mnemonic: str, vector_form: Callable[..., Any]):
     # dsl_user_op captures the caller's frame, so it has to sit on the public
     # name: without it the location recorded for tla.max/tla.min would point at
@@ -17804,6 +17846,7 @@ _require_generated("simt_fast_mod")
 _require_generated("simt_add")
 _require_generated("simt_sub")
 _require_generated("simt_mul")
+_require_generated("simt_mul_hi")
 _require_generated("simt_div")
 _require_generated("simt_abs")
 _require_generated("simt_exp")
@@ -17831,6 +17874,7 @@ _require_generated("recast_ptr")
 
 arch = _Namespace()
 arch._set("sub_exp", arch_sub_exp)
+arch._set("mul_hi", arch_mul_hi)
 arch._set("VLx2", _Sentinel("tla.arch.VLx2"))
 arch._set("dcache_prefetch", arch_dcache_prefetch)
 arch._set("dcci_cacheline", arch_dcci_cacheline)

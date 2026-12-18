@@ -1046,6 +1046,11 @@ static mlir::LogicalResult requireSimtVecFunc(mlir::Operation* op)
     return mlir::success();
 }
 
+mlir::LogicalResult SimtMulHiOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
 mlir::LogicalResult ArchLaneIdxOp::verify()
 {
     return requireSimtVecFunc(getOperation());

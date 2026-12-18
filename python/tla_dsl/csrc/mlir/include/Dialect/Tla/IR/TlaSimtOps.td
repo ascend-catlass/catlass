@@ -45,6 +45,14 @@ def Tla_SimtDivOp : Tla_SimtBinaryOp<"simt_div", "Per-thread scalar divide",
 def Tla_SimtPowOp : Tla_SimtBinaryOp<"simt_pow", "Per-thread scalar power",
     "``math.powf``">;
 
+def Tla_SimtMulHiOp : Tla_Op<"simt_mul_hi", [Pure, AllTypesMatch<["lhs", "rhs", "result"]>]> {
+  let summary = "High half of a per-thread integer product";
+  let arguments = (ins AnyTypeOf<[I32, I64]>:$lhs, AnyTypeOf<[I32, I64]>:$rhs, UnitAttr:$isUnsigned);
+  let results = (outs AnyTypeOf<[I32, I64]>:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = "$lhs `,` $rhs attr-dict `:` type($result)";
+}
+
 // Per-thread minimum/maximum. These are the NaN-ignoring fmin/fmax forms: given
 // one NaN operand they return the other, and only both-NaN yields NaN. The
 // NaN-propagating IEEE-754-2019 minimum/maximum are not available -- the

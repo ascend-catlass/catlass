@@ -139,6 +139,45 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
     gm_out[tid] = tla.sqrt(tla.exp(x) + tla.abs(x))
 ```
 
+### `tla.arch.mul_hi`
+
+**源码** [`catlass.core_api.arch_mul_hi`](../../../../catlass/core_api.py)
+
+说明
+
+返回两个线程内整数标量完整乘积的高半部分，结果类型与操作数相同。32 位输入返回第 63～32 位，64 位输入返回第 127～64 位。
+
+原型
+
+```python
+tla.arch.mul_hi(
+    lhs: Int32 | UInt32 | Int64 | UInt64,
+    rhs: Int32 | UInt32 | Int64 | UInt64,
+) -> Int32 | UInt32 | Int64 | UInt64
+```
+
+参数
+
+- `lhs`（`Int32 | UInt32 | Int64 | UInt64`）为左操作数，必填。
+- `rhs`（`Int32 | UInt32 | Int64 | UInt64`）为右操作数，必填。
+
+约束
+
+- 仅在 Ascend 950PR&950DT系列产品的 SIMT 向量函数内调用。
+- 两个操作数须是同一种受支持的整数类型。操作数类型决定乘积的有符号性。
+- 字面量使用对应的整数类型显式构造。
+
+示例
+
+```python
+with tla.vector():
+    with tla.vec.func(mode="simt", thread_block_dim=128):
+        tid, _, _ = tla.arch.thread_idx()
+        dst[tid] = tla.arch.mul_hi(lhs[tid], rhs[tid])
+```
+
+---
+
 ## 比较与选择
 
 比较生成 `tla.simt_cmp`，结果为 `Bool` 而非 `MaskSSA`；对 `Bool` 条件的

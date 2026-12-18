@@ -596,6 +596,24 @@ static func::FuncOp getOrCreateSimtCallee(ModuleOp module, StringRef name, TypeR
     return func;
 }
 
+static void lowerSimtMulHiIn(func::FuncOp vf)
+{
+    SmallVector<::tla::SimtMulHiOp, 4> ops;
+    vf.walk([&](::tla::SimtMulHiOp op) { ops.push_back(op); });
+    ModuleOp module = vf->getParentOfType<ModuleOp>();
+    for (::tla::SimtMulHiOp op : ops) {
+        Type type = op.getResult().getType();
+        StringRef suffix =
+            type.isInteger(32) ? (op.getIsUnsigned() ? "u32" : "s32") : (op.getIsUnsigned() ? "u64" : "s64");
+        std::string name = ("_mlir_ciface_tla_simt_mul_hi_" + suffix).str();
+        auto callee = getOrCreateSimtCallee(module, name, TypeRange{type, type}, TypeRange{type});
+        OpBuilder builder(op);
+        auto call = builder.create<func::CallOp>(op.getLoc(), callee, op->getOperands());
+        op.getResult().replaceAllUsesWith(call.getResult(0));
+        op.erase();
+    }
+}
+
 // Lower the per-thread fast unsigned division/remainder pair to the bitcode
 // helpers that use __umulhi / __umul64hi.
 static void lowerSimtFastDivIn(func::FuncOp vf)
@@ -1310,6 +1328,7 @@ public:
             hivm_regbaseintrins::BlockDimZOp>(vf);
         if (failed(lowerSimtArithmeticIn(vf)))
             return failure();
+        lowerSimtMulHiIn(vf);
         lowerSimtFastDivIn(vf);
         lowerSimtTrigIn<::tla::SimtSinOp>(vf, "_mlir_ciface_tla_simt_sin");
         lowerSimtTrigIn<::tla::SimtCosOp>(vf, "_mlir_ciface_tla_simt_cos");
