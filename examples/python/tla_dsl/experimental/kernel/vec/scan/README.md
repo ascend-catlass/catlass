@@ -43,8 +43,8 @@ y = run(x, head=None)
 | UB 占用 | `BUFS` 块 `N_PAD` FP32 行缓冲（`N_PAD = ceil(N/64) * 64`），分段模式下再各配一块 `N_PAD` 掩码；受 256 KiB UB 限制，普通模式 `N` 上限约 62K，分段模式约 31K。 |
 | 流水深度 | `BUFS` 由 UB 预算在 host 侧选择：`max(1, min(4, (UB_BYTES - 8192) / (4 * N_PAD * [2])))`，行越宽流水越浅。 |
 | 数值行为 | 设备侧全程 FP32；行内扫描用 64-lane 树形结构，跨 chunk 只折叠一次进位，误差随 `N` 线性累积（见使用示例）。 |
-| 编译 | 按 `(M, N, 是否分段)` 缓存编译产物，形状或模式变化会重编译。 |
-| 启动缓存 | host 侧按张量地址缓存绑定张量与 launch payload；切换 `torch.npu.stream` 后需调用 `reset_stream_cache()`。 |
+| 编译 | 由 `_ScanKernel` 实例按 `dispatch()` 键 `(M, N, 是否分段, 设备)` 缓存编译产物，形状或模式变化会重编译。 |
+| 启动缓存 | host 侧按张量地址 + 形状 + 设备 + stream 缓存绑定张量与 launch payload；切换 `torch.npu.stream` 后需调用 `reset_stream_cache()`。 |
 | 执行 | 纯 AIV；block 数取 `vector_core_num` 并缓存，每个块认领一段连续行。 |
 | 硬件 | 编译选项固定 `--npu-arch 3510`。 |
 

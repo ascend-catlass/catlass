@@ -32,6 +32,7 @@ split_qkv_rmsnorm_rope/split_qkv_rmsnorm_rope.py --device 0
 from __future__ import annotations
 
 import argparse
+import functools
 import inspect
 import os
 import sys
@@ -67,6 +68,8 @@ _CAST_WIDEN_EVEN = tla.params.CastParams()
 _CAST_WIDEN_ODD = tla.params.CastParams(reg_slot=tla.params.RegSlot.ONE)
 _LOAD_UNPACK16 = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_UNPACK_B16)
 _STORE_PACK32 = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
+# Lane width of one half-head tile (one NeoX pair of a 128-lane head).
+_HALF_HEAD_LANES = 64
 
 # Total staging budget shared by the pingpong slots.
 _DEFAULT_GROUP_UB_BUDGET = 236 * 1024
@@ -163,7 +166,7 @@ def _norm_rope_full(
     lane permutation is needed.  The normalized values are rounded to bf16
     before rotation to preserve the benchmark's rounding point.
     """
-    lanes = 64
+    lanes = _HALF_HEAD_LANES
     in_tile = in_head * (head_dim // lanes)
     out_tile = out_head * (head_dim // lanes)
     x0 = (
@@ -431,7 +434,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                 fqw0 = (
                                     tla.tile_view(
                                         ub_q_weight,
-                                        tla.make_shape(64),
+                                        tla.make_shape(_HALF_HEAD_LANES),
                                         tla.make_coord(0),
                                     )
                                     .load(_LOAD_UNPACK16)
@@ -440,7 +443,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                 fqw1 = (
                                     tla.tile_view(
                                         ub_q_weight,
-                                        tla.make_shape(64),
+                                        tla.make_shape(_HALF_HEAD_LANES),
                                         tla.make_coord(1),
                                     )
                                     .load(_LOAD_UNPACK16)
@@ -449,7 +452,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                 fkw0 = (
                                     tla.tile_view(
                                         ub_k_weight,
-                                        tla.make_shape(64),
+                                        tla.make_shape(_HALF_HEAD_LANES),
                                         tla.make_coord(0),
                                     )
                                     .load(_LOAD_UNPACK16)
@@ -458,7 +461,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                 fkw1 = (
                                     tla.tile_view(
                                         ub_k_weight,
-                                        tla.make_shape(64),
+                                        tla.make_shape(_HALF_HEAD_LANES),
                                         tla.make_coord(1),
                                     )
                                     .load(_LOAD_UNPACK16)
@@ -472,7 +475,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                     fqb0 = (
                                         tla.tile_view(
                                             ub_q_bias,
-                                            tla.make_shape(64),
+                                            tla.make_shape(_HALF_HEAD_LANES),
                                             tla.make_coord(0),
                                         )
                                         .load(_LOAD_UNPACK16)
@@ -481,7 +484,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                     fqb1 = (
                                         tla.tile_view(
                                             ub_q_bias,
-                                            tla.make_shape(64),
+                                            tla.make_shape(_HALF_HEAD_LANES),
                                             tla.make_coord(1),
                                         )
                                         .load(_LOAD_UNPACK16)
@@ -490,7 +493,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                     fkb0 = (
                                         tla.tile_view(
                                             ub_k_bias,
-                                            tla.make_shape(64),
+                                            tla.make_shape(_HALF_HEAD_LANES),
                                             tla.make_coord(0),
                                         )
                                         .load(_LOAD_UNPACK16)
@@ -499,7 +502,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                     fkb1 = (
                                         tla.tile_view(
                                             ub_k_bias,
-                                            tla.make_shape(64),
+                                            tla.make_shape(_HALF_HEAD_LANES),
                                             tla.make_coord(1),
                                         )
                                         .load(_LOAD_UNPACK16)
@@ -508,7 +511,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                 fcos = (
                                     tla.tile_view(
                                         cs_ub,
-                                        tla.make_shape(64),
+                                        tla.make_shape(_HALF_HEAD_LANES),
                                         tla.make_coord(proc_row * 2),
                                     )
                                     .load(_LOAD_UNPACK16)
@@ -517,7 +520,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                 fsin = (
                                     tla.tile_view(
                                         cs_ub,
-                                        tla.make_shape(64),
+                                        tla.make_shape(_HALF_HEAD_LANES),
                                         tla.make_coord(proc_row * 2 + 1),
                                     )
                                     .load(_LOAD_UNPACK16)
@@ -672,22 +675,22 @@ def split_qkv_rmsnorm_rope_kernel(
                         t_cos_even, t_cos_odd, t_sin_even, t_sin_odd = _cos_sin_parity(cs_bufs[0], 0, half_shape)
                         if tla.const_expr(fuse_rope):
                             tfqw0 = (
-                                tla.tile_view(ub_q_weight, tla.make_shape(64), tla.make_coord(0))
+                                tla.tile_view(ub_q_weight, tla.make_shape(_HALF_HEAD_LANES), tla.make_coord(0))
                                 .load(_LOAD_UNPACK16)
                                 .to(tla.Float32, _CAST_WIDEN_EVEN)
                             )
                             tfqw1 = (
-                                tla.tile_view(ub_q_weight, tla.make_shape(64), tla.make_coord(1))
+                                tla.tile_view(ub_q_weight, tla.make_shape(_HALF_HEAD_LANES), tla.make_coord(1))
                                 .load(_LOAD_UNPACK16)
                                 .to(tla.Float32, _CAST_WIDEN_EVEN)
                             )
                             tfkw0 = (
-                                tla.tile_view(ub_k_weight, tla.make_shape(64), tla.make_coord(0))
+                                tla.tile_view(ub_k_weight, tla.make_shape(_HALF_HEAD_LANES), tla.make_coord(0))
                                 .load(_LOAD_UNPACK16)
                                 .to(tla.Float32, _CAST_WIDEN_EVEN)
                             )
                             tfkw1 = (
-                                tla.tile_view(ub_k_weight, tla.make_shape(64), tla.make_coord(1))
+                                tla.tile_view(ub_k_weight, tla.make_shape(_HALF_HEAD_LANES), tla.make_coord(1))
                                 .load(_LOAD_UNPACK16)
                                 .to(tla.Float32, _CAST_WIDEN_EVEN)
                             )
@@ -699,7 +702,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                 tfqb0 = (
                                     tla.tile_view(
                                         ub_q_bias,
-                                        tla.make_shape(64),
+                                        tla.make_shape(_HALF_HEAD_LANES),
                                         tla.make_coord(0),
                                     )
                                     .load(_LOAD_UNPACK16)
@@ -708,7 +711,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                 tfqb1 = (
                                     tla.tile_view(
                                         ub_q_bias,
-                                        tla.make_shape(64),
+                                        tla.make_shape(_HALF_HEAD_LANES),
                                         tla.make_coord(1),
                                     )
                                     .load(_LOAD_UNPACK16)
@@ -717,7 +720,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                 tfkb0 = (
                                     tla.tile_view(
                                         ub_k_bias,
-                                        tla.make_shape(64),
+                                        tla.make_shape(_HALF_HEAD_LANES),
                                         tla.make_coord(0),
                                     )
                                     .load(_LOAD_UNPACK16)
@@ -726,7 +729,7 @@ def split_qkv_rmsnorm_rope_kernel(
                                 tfkb1 = (
                                     tla.tile_view(
                                         ub_k_bias,
-                                        tla.make_shape(64),
+                                        tla.make_shape(_HALF_HEAD_LANES),
                                         tla.make_coord(1),
                                     )
                                     .load(_LOAD_UNPACK16)
@@ -735,7 +738,7 @@ def split_qkv_rmsnorm_rope_kernel(
                             tfcos = (
                                 tla.tile_view(
                                     cs_bufs[0],
-                                    tla.make_shape(64),
+                                    tla.make_shape(_HALF_HEAD_LANES),
                                     tla.make_coord(0),
                                 )
                                 .load(_LOAD_UNPACK16)
@@ -744,7 +747,7 @@ def split_qkv_rmsnorm_rope_kernel(
                             tfsin = (
                                 tla.tile_view(
                                     cs_bufs[0],
-                                    tla.make_shape(64),
+                                    tla.make_shape(_HALF_HEAD_LANES),
                                     tla.make_coord(1),
                                 )
                                 .load(_LOAD_UNPACK16)
@@ -869,7 +872,6 @@ def split_qkv_rmsnorm_rope_kernel(
 # ---------------------------------------------------------------------------
 
 _NPU_ARCH = "--npu-arch 3510"
-_ARTIFACTS = {}
 
 _TLA_DTYPE = {
     torch.bfloat16: tla.BFloat16,
@@ -1015,7 +1017,7 @@ def _launch(artifact, tensors, sigs, block_num, stream):
     if key is not None:
         plumbing = _resolve_launcher(artifact)
         if plumbing is not None:
-            execution_mod, executor, execution_args, dyn_ub, function_handle, module = plumbing
+            execution_mod, _executor, execution_args, dyn_ub, function_handle, module = plumbing
             try:
                 payload = execution_args.generate_launch_payload(tensors)
             except Exception:
@@ -1105,47 +1107,60 @@ def _zero_bias(head_dim, dtype, device):
     return bias
 
 
-def _get_artifact(
-    q_hidden,
-    kv_hidden,
-    head_dim,
-    rope_dim,
-    eps,
-    has_bias,
-    rows_per_group,
-    slots,
-    fuse_rope,
-    tensors,
-):
-    key = (
-        q_hidden,
-        kv_hidden,
-        head_dim,
-        rope_dim,
-        float(eps),
-        bool(has_bias),
-        int(rows_per_group),
-        int(slots),
-        bool(fuse_rope),
-    )
-    artifact = _ARTIFACTS.get(key)
-    if artifact is None:
-        artifact = tla.compile(
-            split_qkv_rmsnorm_rope_kernel,
-            *tensors,
-            q_hidden,
-            kv_hidden,
-            head_dim,
-            rope_dim,
-            float(eps),
-            bool(has_bias),
-            int(rows_per_group),
-            int(slots),
-            bool(fuse_rope),
-            options=_NPU_ARCH,
-        )
-        _ARTIFACTS[key] = artifact
-    return artifact
+class _SplitQkvRmsnormRopeKernel:
+    """Dispatch / compile cache for one model configuration of the fused kernel.
+
+    The per-model constants (hidden sizes, head/rope width, eps, bias presence)
+    select the instance through ``_get_kernel``; the per-call extent, buffer
+    dtypes and device form the dispatch key of the compile cache.
+    """
+
+    def __init__(self, q_hidden, kv_hidden, head_dim, rope_dim, eps, has_bias):
+        self.q_hidden = q_hidden
+        self.kv_hidden = kv_hidden
+        self.head_dim = head_dim
+        self.rope_dim = rope_dim
+        self.eps = float(eps)
+        self.has_bias = bool(has_bias)
+        self._compiled = {}
+
+    def dispatch(self, rows_per_group, slots, fuse_rope, dtypes, device_index):
+        return (int(rows_per_group), int(slots), bool(fuse_rope), dtypes, device_index)
+
+    def compile(self, key, tensors):
+        """Return the compiled kernel for ``key``, compiling it on first use.
+
+        The key covers the per-call constants, the dtypes of all bound host
+        tensors (they decide the compiled tensor types) and the device (the
+        runtime binds a compiled function to the device of its first launch).
+        """
+        artifact = self._compiled.get(key)
+        if artifact is None:
+            rows_per_group, slots, fuse_rope, _dtypes, _device = key
+            artifact = tla.compile(
+                split_qkv_rmsnorm_rope_kernel,
+                *tensors,
+                self.q_hidden,
+                self.kv_hidden,
+                self.head_dim,
+                self.rope_dim,
+                self.eps,
+                self.has_bias,
+                rows_per_group,
+                slots,
+                fuse_rope,
+                options=_NPU_ARCH,
+            )
+            self._compiled[key] = artifact
+        return artifact
+
+    def __call__(self, *args, **kwargs):
+        return _run_impl(self, *args, **kwargs)
+
+
+@functools.lru_cache(maxsize=None)
+def _get_kernel(q_hidden, kv_hidden, head_dim, rope_dim, eps, has_bias):
+    return _SplitQkvRmsnormRopeKernel(q_hidden, kv_hidden, head_dim, rope_dim, eps, has_bias)
 
 
 def split_qkv_rmsnorm_rope(
@@ -1162,6 +1177,44 @@ def split_qkv_rmsnorm_rope(
     k_bias: torch.Tensor | None = None,
     block_num: int | None = None,
 ) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor]:
+    kernel = _get_kernel(
+        int(q_hidden_size),
+        int(kv_hidden_size),
+        int(head_dim),
+        int(cos_sin_cache.shape[-1]),
+        float(eps),
+        q_bias is not None,
+    )
+    return kernel(
+        input,
+        cos_sin_cache,
+        positions,
+        q_weight,
+        k_weight,
+        q_hidden_size,
+        kv_hidden_size,
+        head_dim,
+        q_bias,
+        k_bias,
+        block_num,
+    )
+
+
+def _run_impl(
+    kernel,
+    input,
+    cos_sin_cache,
+    positions,
+    q_weight,
+    k_weight,
+    q_hidden_size,
+    kv_hidden_size,
+    head_dim,
+    q_bias=None,
+    k_bias=None,
+    block_num=None,
+):
+    """Validate, dispatch, compile and launch the fused kernel."""
     total_hidden = q_hidden_size + 2 * kv_hidden_size
     rope_dim = cos_sin_cache.shape[-1]
 
@@ -1230,18 +1283,14 @@ def split_qkv_rmsnorm_rope(
     slots = default_slots(q_hidden_size, kv_hidden_size)
     rows_per_group = default_rows_per_group(q_hidden_size, kv_hidden_size, slots)
     fuse_rope = rope_dim == head_dim and num_rows >= _FUSED_ROPE_MIN_ROWS
-    artifact = _get_artifact(
-        q_hidden_size,
-        kv_hidden_size,
-        head_dim,
-        rope_dim,
-        eps,
-        has_bias,
+    compile_key = kernel.dispatch(
         rows_per_group,
         slots,
         fuse_rope,
-        tensors,
+        tuple(t.dtype for t in buffers),
+        input.device.index,
     )
+    artifact = kernel.compile(compile_key, tensors)
     stream = _launch_stream(input.device)
     cores = _vector_core_num(input.device) if block_num is None else int(block_num)
     _launch(

@@ -58,6 +58,7 @@ split_qkv_rmsnorm_rope(
 | 位置 | `positions` 的每个元素须落在 `[0, cos_sin_cache.shape[0])` 内。 |
 | dtype | 仅支持 `bfloat16` 输入；`input`、`cos_sin_cache`、`positions`、权重与偏置须位于同一 NPU 且连续。 |
 | 偏置 | `q_bias`、`k_bias` 必须同时提供或同时省略，否则入口抛 `ValueError`。 |
+| 编译缓存 | `_SplitQkvRmsnormRopeKernel` 按模型常量（`q_hidden_size` / `kv_hidden_size` / `head_dim` / `rope_dim` / `eps` / 是否有 bias）分实例；实例内再按 `(rows_per_group, slots, fuse_rope, 张量 dtype, 设备)` 缓存编译产物，命中时跳过 `tla.compile`。 |
 | 数值行为 | 设备侧在 FP32 下完成 RMSNorm 与 RoPE 乘加，归一化结果与旋转结果各做一次 bfloat16 舍入。 |
 
 ## 使用示例

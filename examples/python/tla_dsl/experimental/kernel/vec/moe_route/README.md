@@ -58,8 +58,8 @@ y, w, idx = run(logits, experts, k=2, renorm=True)
 | dtype | `logits`、`experts`、`y`、`w` 均为 `float32`，`idx` 为 `int32`。 |
 | UB 占用 | 每个在飞 token 槽位 `4 * (E_PAD + K * D_PAD + 128)` 字节（`E_PAD`/`D_PAD` 为 64 对齐），需 `E_PAD + K * D_PAD <= 63360`；`BUFS` 取 `max(1, min(4, (UB_BYTES - 8192) // per_slot))`，即 `K * D_PAD` 越大流水越浅，最少单缓冲。 |
 | 数值行为 | 设备侧全程 FP32；softmax 用「行 max + exp 求和」两遍，top-k 权重误差约 `1e-6`，`idx` 精确匹配。概率完全并列时取专家 id 最小者优先（等价于稳定降序排序），`torch.topk` 的并列顺序由后端实现决定，可能与本算子不同。 |
-| 编译 | 按 `(B, E, K, D, renorm)` 缓存编译产物，形状或参数变化会重编译。 |
-| 启动缓存 | host 侧按 5 个张量地址 + 形状缓存绑定张量与 launch payload；切换 `torch.npu.stream` 后需调用 `reset_stream_cache()`。 |
+| 编译 | 由 `_MoeRouteKernel` 实例按 `dispatch()` 键 `(B, E, K, D, H, renorm, 设备)` 缓存编译产物，形状或参数变化会重编译。 |
+| 启动缓存 | host 侧按 5 个张量地址 + 形状 + 设备 + stream 缓存绑定张量与 launch payload；切换 `torch.npu.stream` 后需调用 `reset_stream_cache()`。 |
 | 执行 | 纯 AIV；block 数取 `vector_core_num` 并缓存，每个块认领一段连续 token。 |
 | 硬件 | 编译选项固定 `--npu-arch 3510`。 |
 

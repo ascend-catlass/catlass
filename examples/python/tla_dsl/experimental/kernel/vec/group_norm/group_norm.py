@@ -70,11 +70,16 @@ import torch
 import catlass.tla as tla
 from catlass.tla.runtime import _Tensor
 
-VL_ELE = 64  # fp32 vector length (256 B / 4 B)
-UB_BYTES = 262144  # per-AIV UB capacity, used to size the row pipeline
+VL_ELE = 64  # fp32 向量长度（256 B / 4 B）
+UB_BYTES = 262144  # 单个 AIV 的 UB 容量，用于确定行流水缓冲数
+UB_ALIGN_BYTES = 256  # UB 分配的对齐字节数
+UB_RESERVED_BYTES = 8192  # 行缓冲之外预留的 UB 字节数
+MAX_BUFS = 6  # 行流水缓冲数上限
+WB_MUTEX_ID = 31  # w/b 常驻表所用 mutex 的 id
+NPU_ARCH = "3510"  # 编译目标的 NPU 架构
 
-# 16-bit -> fp32 unpack on load, fp32 -> 16-bit pack on store (values are
-# already in range after 64-lane rounding, so no saturation).
+# 载入时 16-bit -> fp32 解包，落盘时 fp32 -> 16-bit 打包（64-lane 舍入后数值
+# 已在范围内，因此无需饱和处理）。
 _CAST_NONE = tla.params.CastParams()
 _CAST_EVEN = tla.params.CastParams(
     reg_slot=tla.params.RegSlot.ZERO,
@@ -82,10 +87,9 @@ _CAST_EVEN = tla.params.CastParams(
     round_mode=tla.params.RoundMode.CAST_ROUND,
 )
 _LOAD_UNPACK16 = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_UNPACK_B16)
-# One f32 scalar from UB broadcast into a full 64-lane register. Used for the
-# per-channel affine weight/bias: it is a *vector* load (pipelined with the
-# rest of the chunk loop) instead of a scalar load, which would otherwise put
-# a dependent ~20-cycle stall in front of every chunk.
+# 从 UB 取一个 f32 标量并广播到整个 64-lane 寄存器。用于按 channel 的仿射
+# weight/bias：这是 *向量* load（与 chunk 循环的其余部分流水），而不是标量
+# load——后者会在每个 chunk 前插入约 20 个周期的依赖停顿。
 _LOAD_BRC32 = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_BRC_B32)
 _STORE_PACK32 = tla.params.NormalStoreParams(store_dist=tla.params.StoreDist.DIST_PACK_B32)
 
@@ -225,54 +229,50 @@ def group_norm_kernel(
     inv_l = 1.0 / float(CPG * S)
     n_full = S // VL_ELE
     spad_chunks = S_PAD // VL_ELE
-    n_chunk = CPG * n_full  # dense 64-lane chunks in one row
-    n_chunk_pad = CPG * spad_chunks  # same, counting the padded tail chunk
+    n_chunk = CPG * n_full  # 一行的稠密 64-lane chunk 数
+    n_chunk_pad = CPG * spad_chunks  # 同上，但计入补齐后的尾 chunk
     swish_on = tla.const_expr(SWISH == 1)
-    # UB element type, folded at trace time. Keeping it a kernel argument rather
-    # than a module global makes the traced kernel a pure function of its
-    # arguments; the two 16-bit branches are compile-time distinct.
+    # UB 元素类型，在 trace 期确定。把它做成 kernel 形参而不是模块全局量，可让被
+    # trace 的 kernel 成为其参数的纯函数；两条 16-bit 分支在编译期分属不同
+    # specialization。
     elem_dtype = tla.Float32
     if tla.const_expr(ELEM == 1):
         elem_dtype = tla.Float16
     if tla.const_expr(ELEM == 2):
         elem_dtype = tla.BFloat16
 
-    # Unroll cap for the walks that must step channel by channel (``TAIL != 0``
-    # in passes 1/2, and the affine pass). Such a walk is emitted as a dynamic
-    # loop of ``CPG`` trips with the channel's chunks unrolled at trace time --
-    # that is what avoids a dynamic loop per short channel. But the unroll does
-    # not scale: from ~16 chunks per basic block on, the scheduler runs out of
-    # 256 B vector registers, the block spills, and the affine pass was measured
-    # 3x slower at ``S = 2048`` (32 chunks) than at ``S = 1024`` (16). So a long
-    # channel is strip-mined: ``n_grp`` dynamic iterations of ``k_unroll``
-    # unrolled chunks, plus ``n_rem`` leftover chunks; a short channel stays
-    # fully unrolled with no dynamic loop at all.
+    # 必须逐 channel 步进（``TAIL != 0`` 的 pass1/pass2 与仿射 pass）的遍历，
+    # 其展开上限。这类遍历被发射为 ``CPG`` 次动态循环、channel 内的 chunk 在
+    # trace 期展开——正是这一点避免了每个短 channel 一条动态循环。但展开无法
+    # 无限扩张：从每个基本块约 16 个 chunk 起，调度器就耗尽 256 B 向量寄存器、
+    # 基本块溢出，仿射 pass 在 ``S = 2048``（32 个 chunk）时实测比 ``S = 1024``
+    # （16 个）慢 3 倍。因此长 channel 采用 strip-mine：``n_grp`` 次动态迭代 ×
+    # ``k_unroll`` 个展开 chunk，外加 ``n_rem`` 个剩余 chunk；短 channel 仍完全
+    # 展开、无动态循环。
     K_UNROLL = 16
     k_unroll = K_UNROLL if n_full > K_UNROLL else max(n_full, 1)
     n_grp = n_full // k_unroll
     n_rem = n_full % k_unroll
 
-    # One mutex per row buffer: MTE2 unlocks it when the GM->UB copy retires,
-    # VECTOR owns the buffer next, and MTE3 takes it over once the store lands.
+    # 每个行缓冲挂一个 mutex：GM->UB 拷贝退休时由 MTE2 解锁，随后 VECTOR 占有
+    # 该缓冲，待写回落地后由 MTE3 接手。
     x_ptr = [None] * BUFS
     row_mutex = [None] * BUFS
     for bi in tla.range_constexpr(BUFS):
-        x_ptr[bi] = tla.allocate(CPG * S_PAD, elem_dtype, tla.AddressSpace.ub, 256)
+        x_ptr[bi] = tla.allocate(CPG * S_PAD, elem_dtype, tla.AddressSpace.ub, UB_ALIGN_BYTES)
         row_mutex[bi] = tla.mutex(resource="gn_row", id=bi)
 
-    # Two views of every row buffer:
+    # 每个行缓冲的两份视图：
     #
-    # * ``ub_row`` is the DMA view. With ``TAIL == 0`` (``S % 64 == 0``) the row
-    #   is one dense run of ``L`` elements on both sides, so it is described as
-    #   ``(1, L)`` and the copy lowers to a SINGLE contiguous descriptor.
-    #   Describing it as ``(CPG, S)`` instead makes ``tla.copy`` emit one
-    #   descriptor per channel; for many small channels (``CPG = 16, S = 128``)
-    #   those 256-byte transfers cap the kernel at ~0.5 TB/s, while the same
-    #   bytes as one 4 KB transfer reach ~1.3 TB/s.
-    #   With ``TAIL != 0`` UB keeps ``S_PAD`` per channel so the partial chunk is
-    #   still a full 64-lane vector, and the copy is 2-D strided.
-    # * ``row_map`` is a flat ``(1, CPG * S_PAD)`` view that the vector passes
-    #   address channels/chunks through; it is the same memory either way.
+    # * ``ub_row`` 是 DMA 视图。``TAIL == 0``（``S % 64 == 0``）时，行在两侧都是
+    #   连续的 ``L`` 个元素，因此描述为 ``(1, L)``，拷贝降为单条连续描述符。
+    #   若改成 ``(CPG, S)``，``tla.copy`` 会为每个 channel 发一条描述符；对很多
+    #   小 channel（``CPG = 16, S = 128``）这些 256 字节传输把 kernel 限制在
+    #   ~0.5 TB/s，而同样字节数作为一条 4 KB 传输可达 ~1.3 TB/s。
+    #   ``TAIL != 0`` 时 UB 每个 channel 保留 ``S_PAD``，使部分 chunk 仍是完整的
+    #   64-lane 向量，拷贝为 2-D 跨步。
+    # * ``row_map`` 是扁平的 ``(1, CPG * S_PAD)`` 视图，向量 pass 通过它访问
+    #   channel/chunk；两种情况下都是同一块内存。
     seg_layout = tla.make_layout(
         tla.make_shape(CPG, S),
         tla.make_stride(S_PAD, 1),
@@ -295,27 +295,25 @@ def group_norm_kernel(
     )
     ub_row = [None] * BUFS
     row_map = [None] * BUFS
-    for bj in tla.range_constexpr(BUFS):
+    for bi in tla.range_constexpr(BUFS):
         if tla.const_expr(TAIL == 0):
-            ub_row[bj] = tla.make_tensor(x_ptr[bj], flat_layout)
+            ub_row[bi] = tla.make_tensor(x_ptr[bi], flat_layout)
         else:
-            ub_row[bj] = tla.make_tensor(x_ptr[bj], seg_layout)
-        row_map[bj] = _RowView(tla.make_tensor(x_ptr[bj], map_layout), elem_dtype)
+            ub_row[bi] = tla.make_tensor(x_ptr[bi], seg_layout)
+        row_map[bi] = _RowView(tla.make_tensor(x_ptr[bi], map_layout), elem_dtype)
 
-    # ``w`` / ``b`` are resident in UB for the whole block: both are only ``C``
-    # floats, and pass 3 reads one scalar per channel per row. Reading those
-    # scalars straight from GM costs a full memory round trip each (``2 * CPG``
-    # per row, all dependent on the row loop); from UB they are register loads.
-    # This is what keeps many-channel groups (large ``CPG``, small ``S``) from
-    # being scalar-load bound.
-    wb_mutex = tla.mutex(resource="gn_wb", id=31)
+    # ``w`` / ``b`` 在整个 block 期间常驻 UB：两者都只有 ``C`` 个 float，而 pass 3
+    # 每行每 channel 读一个标量。直接读 GM 的标量每次都要一整次内存往返
+    # （每行 ``2 * CPG`` 次，且全部依赖行循环）；从 UB 读则是寄存器 load。
+    # 这正是让多 channel 组（大 ``CPG``、小 ``S``）不成为标量 load 瓶颈的原因。
+    wb_mutex = tla.mutex(resource="gn_wb", id=WB_MUTEX_ID)
     # ``HAS_AFFINE == 0`` folds the whole affine path away, so the two tables are
     # only allocated -- and ``_pipeline`` only reserves UB for them -- when they
     # are actually copied in and read back.
     wb_views = None
     if tla.const_expr(HAS_AFFINE == 1):
-        w_ptr = tla.allocate(C_PAD, tla.Float32, tla.AddressSpace.ub, 256)
-        b_ptr = tla.allocate(C_PAD, tla.Float32, tla.AddressSpace.ub, 256)
+        w_ptr = tla.allocate(C_PAD, tla.Float32, tla.AddressSpace.ub, UB_ALIGN_BYTES)
+        b_ptr = tla.allocate(C_PAD, tla.Float32, tla.AddressSpace.ub, UB_ALIGN_BYTES)
         affine_layout = tla.make_layout(
             tla.make_shape(1, C),
             tla.make_stride(C, 1),
@@ -358,9 +356,9 @@ def group_norm_kernel(
             tla.copy(ub_b, gm_b)
             wb_mutex.unlock(pipe=tla.pipes.MTE2)
 
-        # Software pipeline: the three stages are issued back to back for every
-        # buffer and the mutexes (not program order) decide when a stage runs, so
-        # MTE2 for buffer bi+1 overlaps VECTOR for bi and MTE3 for bi-1.
+        # 软件流水：三个阶段对每个 buffer 背靠背发射，由 mutex（而非程序序）
+        # 决定各阶段何时执行，于是 buffer bi+1 的 MTE2 与 bi 的 VECTOR、
+        # bi-1 的 MTE3 重叠。
         for grp in tla.range((rows_per_block + BUFS - 1) // BUFS):
             for bi in tla.range_constexpr(BUFS):
                 r = gid + (grp * BUFS + bi) * row_stride
@@ -592,19 +590,18 @@ def group_norm_kernel(
 
 
 # ======================================================================================
-# HOST side: shape checks, compile and launch.
+# HOST 侧：形状校验、编译与启动。
 # ======================================================================================
 # 性能设计要点：小 shape 的耗时由 host 侧启动开销决定（from_dlpack / stream 解析 /
 # payload 打包各占几微秒到几十微秒），所以这里做三级缓存：
 #
-#   _COMPILED  按 (rows, CPG, S, eps, 仿射, swish) 缓存编译产物与 BUFS；
+#   kernel._compiled  按 (rows, CPG, C, S, 仿射, swish, eps, dtype, 设备) 缓存编译产物；
 #   _BINDINGS  按 (data_ptr, rows, cols, dtype) 直接构造 host 张量，绕开 from_dlpack；
-#   _FAST      按 (张量地址, 形状参数) 缓存「绑定张量 + 预打包 payload + 启动器」。
+#   _FAST      按 (张量地址, 形状参数, 设备, stream) 缓存「绑定张量 + 预打包 payload + 启动器」。
 #
 # 设备索引、stream、vector core 数同样缓存；切换 stream 后需要调用
-# reset_stream_cache()。
+# reset_stream_cache()（它同时清掉缓存的 stream 与绑定到旧 stream 的 plan）。
 
-_COMPILED = {}
 _VECTOR_CORES = {}
 _BINDINGS = {}
 _DUMMY = {}
@@ -676,8 +673,9 @@ def _bind(buf, rows, cols, elem):
             layout_tag=tla.arch.RowMajor,
             data_ptr=buf.data_ptr(),
         )
-    if len(_BINDINGS) < _MAX_BINDINGS:
-        _BINDINGS[sig] = view
+    if len(_BINDINGS) >= _MAX_BINDINGS:
+        _BINDINGS.clear()
+    _BINDINGS[sig] = view
     return view
 
 
@@ -817,14 +815,16 @@ def _pipeline(cpg, s_pad, elem_bytes, c_pad, has_affine):
     single buffer.
     """
     row_bytes = cpg * s_pad * elem_bytes
-    slack = 8192 + (2 * c_pad * 4 if has_affine else 0)
+    slack = UB_RESERVED_BYTES + (2 * c_pad * 4 if has_affine else 0)
     bufs = (UB_BYTES - slack) // row_bytes if row_bytes else 1
-    return max(1, min(6, int(bufs)))
+    return max(1, min(MAX_BUFS, int(bufs)))
 
 
-def run(x, num_groups, weight=None, bias=None, eps=1e-5, swish=False):
+def _run_impl(kernel, x, num_groups, weight=None, bias=None, eps=1e-5, swish=False):
     """GroupNorm over ``x`` ``[N, C, S...]``; ``swish=True`` fuses ``silu``."""
     device = x.device
+    if device.type != "npu":
+        raise ValueError("x must be an Ascend (npu) tensor, got {}".format(device))
     if x.dim() < 3:
         raise ValueError("x must be at least 3-D [N, C, S...]")
     if type(num_groups) is not int:
@@ -872,19 +872,24 @@ def run(x, num_groups, weight=None, bias=None, eps=1e-5, swish=False):
     c_pad = (c + VL_ELE - 1) // VL_ELE * VL_ELE
     tail = spatial - (spatial // VL_ELE) * VL_ELE
 
-    # One dictionary lookup for the whole hot path: the key pins the buffers
-    # (which also keeps temporaries alive) plus every compile-time parameter.
-    # ``C`` is listed explicitly even though ``num_groups * cpg`` already implies
-    # it, so the key matches the compile tuple and the README one for one. The
-    # device index is part of the key because addresses are only unique per
-    # device.
+    # One dictionary lookup for the whole hot path: the key is a pure address /
+    # parameter tuple that only locates a plan -- it holds no torch tensor, so it
+    # neither pins buffers nor keeps temporaries alive. ``C`` is listed explicitly
+    # even though ``num_groups * cpg`` already implies it, so the key matches the
+    # compile tuple and the README one for one. The device index and the launch
+    # stream are part of the key because addresses are only unique per device and
+    # the cached plan freezes the stream (and core count) it was built with.
+    device_index = device.index
+    cores = _vector_cores(device_index)
+    stream = _launch_stream(device_index)
     key = (
         x.data_ptr(),
         w.data_ptr(),
         b.data_ptr(),
         cb.data_ptr(),
         out.data_ptr(),
-        device.index,
+        device_index,
+        stream,
         rows,
         c,
         num_groups,
@@ -905,11 +910,9 @@ def run(x, num_groups, weight=None, bias=None, eps=1e-5, swish=False):
         return out
 
     # Building the plan is the only place that turns these tensors into raw GM
-    # addresses, so the device checks live here rather than on every call: a
-    # ``_FAST`` hit replays a plan that keeps the very tensors its key was
-    # computed from alive, hence a hit cannot carry a tensor of another device.
-    if device.type != "npu":
-        raise ValueError("x must be an Ascend (npu) tensor, got {}".format(device))
+    # addresses, so the affine device check lives here rather than on every call:
+    # a ``_FAST`` hit cannot carry a tensor of another device because the device
+    # index and stream are part of the key.
     if has_affine and (weight.device != device or bias.device != device):
         raise ValueError("weight/bias must be on the same device as x")
 
@@ -917,46 +920,33 @@ def run(x, num_groups, weight=None, bias=None, eps=1e-5, swish=False):
     # ``C_PAD`` constants (affine table size and copy length) and into ``BUFS``
     # through ``c_pad``. E.g. ``(N=2, C=100, G=1)`` and ``(N=1, C=200, G=2)``
     # share ``rows = 2`` and ``cpg = 100`` but need different affine buffers.
-    meta = (
-        rows,
+    compile_key = kernel.dispatch(rows, cpg, c, spatial, has_affine, swish, eps, x.dtype, device_index)
+    bufs = _pipeline(cpg, s_pad, x.element_size(), c_pad, has_affine)
+    consts = (
         cpg,
-        c,
         spatial,
+        s_pad,
+        c,
+        c_pad,
+        tail,
+        float(eps),
         has_affine,
         int(swish),
-        float(eps),
-        str(x.dtype),
+        bufs,
+        elem_code,
     )
-    entry = _COMPILED.get(meta)
-    if entry is None:
-        bufs = _pipeline(cpg, s_pad, x.element_size(), c_pad, has_affine)
-        artifact = tla.compile(
-            group_norm_kernel,
+    artifact = kernel.compile(
+        compile_key,
+        lambda: (
             _bind(x, rows, row_len, elem),
             _bind(w, 1, c if has_affine else 1, tla.Float32),
             _bind(b, 1, c if has_affine else 1, tla.Float32),
             _bind(cb, rows if has_affine else 1, None, tla.Int32),
             _bind(out, rows, row_len, elem),
-            cpg,
-            spatial,
-            s_pad,
-            c,
-            c_pad,
-            tail,
-            float(eps),
-            has_affine,
-            int(swish),
-            bufs,
-            elem_code,
-            options="--npu-arch 3510",
-        )
-        entry = (artifact, bufs)
-        _COMPILED[meta] = entry
-    artifact = entry[0]
+        ),
+        consts,
+    )
 
-    device_index = device.index
-    cores = _vector_cores(device_index)
-    stream = _launch_stream(device_index)
     tensors = (
         _bind(x, rows, row_len, elem),
         _bind(w, c if has_affine else 1, None, tla.Float32),
@@ -981,6 +971,57 @@ def run(x, num_groups, weight=None, bias=None, eps=1e-5, swish=False):
     else:
         artifact(*tensors, block_num=cores, stream=stream)
     return out
+
+
+class _GroupNormKernel:
+    """Dispatch / compile cache for the pure-AIV GroupNorm kernel."""
+
+    _COMPILED_LIMIT = 64
+
+    def __init__(self):
+        self._compiled = {}
+
+    def dispatch(self, rows, cpg, c, spatial, has_affine, swish, eps, dtype, device_index):
+        """Compile key: every current kernel constexpr plus the device."""
+        return (
+            rows,
+            cpg,
+            c,
+            spatial,
+            has_affine,
+            int(swish),
+            float(eps),
+            str(dtype),
+            device_index,
+        )
+
+    def compile(self, key, make_tensors, consts):
+        """Return the compiled kernel for ``key``, compiling it on first use."""
+        artifact = self._compiled.get(key)
+        if artifact is None:
+            artifact = tla.compile(
+                group_norm_kernel,
+                *make_tensors(),
+                *consts,
+                options=f"--npu-arch {NPU_ARCH}",
+            )
+            if len(self._compiled) >= self._COMPILED_LIMIT:
+                self._compiled.clear()
+            self._compiled[key] = artifact
+        return artifact
+
+    def __call__(self, x, num_groups, weight=None, bias=None, eps=1e-5, swish=False):
+        return _run_impl(self, x, num_groups, weight, bias, eps, swish)
+
+
+@functools.lru_cache(maxsize=None)
+def _get_kernel():
+    return _GroupNormKernel()
+
+
+def run(x, num_groups, weight=None, bias=None, eps=1e-5, swish=False):
+    """GroupNorm over ``x`` ``[N, C, S...]``; see ``_run_impl``."""
+    return _get_kernel()(x, num_groups, weight, bias, eps, swish)
 
 
 if __name__ == "__main__":

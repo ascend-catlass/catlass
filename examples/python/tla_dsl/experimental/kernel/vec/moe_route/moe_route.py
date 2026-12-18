@@ -67,6 +67,9 @@ _CAST_NONE = tla.params.CastParams()
 _CAST_TO_INT32 = tla.params.CastParams(sat_mode=tla.params.SatMode.NOSAT)
 UB_BYTES = 262144
 MAX_K = VL_ELE
+UB_ALIGN_BYTES = 256
+UB_RESERVED_BYTES = 8192
+NPU_ARCH = "--npu-arch 3510"
 
 
 @tla.kernel
@@ -96,12 +99,12 @@ def moe_route_kernel(
     r_ptr = [None] * BUFS
     tok_mutex = [None] * BUFS
     for bi in tla.range_constexpr(BUFS):
-        x_ptr[bi] = tla.allocate(E_PAD, tla.Float32, tla.AddressSpace.ub, 256)
-        v_ptr[bi] = tla.allocate(VL_ELE, tla.Float32, tla.AddressSpace.ub, 256)
-        i_ptr[bi] = tla.allocate(VL_ELE, tla.Int32, tla.AddressSpace.ub, 256)
+        x_ptr[bi] = tla.allocate(E_PAD, tla.Float32, tla.AddressSpace.ub, UB_ALIGN_BYTES)
+        v_ptr[bi] = tla.allocate(VL_ELE, tla.Float32, tla.AddressSpace.ub, UB_ALIGN_BYTES)
+        i_ptr[bi] = tla.allocate(VL_ELE, tla.Int32, tla.AddressSpace.ub, UB_ALIGN_BYTES)
         rows = [None] * K
         for j in tla.range_constexpr(K):
-            rows[j] = tla.allocate(D_PAD, tla.Float32, tla.AddressSpace.ub, 256)
+            rows[j] = tla.allocate(D_PAD, tla.Float32, tla.AddressSpace.ub, UB_ALIGN_BYTES)
         r_ptr[bi] = rows
         tok_mutex[bi] = tla.mutex(resource="moe_tok", id=bi)
 
@@ -148,16 +151,16 @@ def moe_route_kernel(
     ub_pvf = [None] * BUFS
     ub_pif = [None] * BUFS
     ub_r = [None] * BUFS
-    for bj in tla.range_constexpr(BUFS):
-        ub_x[bj] = tla.make_tensor(x_ptr[bj], row_ub)
-        ub_pv[bj] = tla.make_tensor(v_ptr[bj], pack_ub)
-        ub_pi[bj] = tla.make_tensor(i_ptr[bj], pack_ub)
-        ub_pvf[bj] = tla.make_tensor(v_ptr[bj], packfull_ub)
-        ub_pif[bj] = tla.make_tensor(i_ptr[bj], packfull_ub)
+    for bi in tla.range_constexpr(BUFS):
+        ub_x[bi] = tla.make_tensor(x_ptr[bi], row_ub)
+        ub_pv[bi] = tla.make_tensor(v_ptr[bi], pack_ub)
+        ub_pi[bi] = tla.make_tensor(i_ptr[bi], pack_ub)
+        ub_pvf[bi] = tla.make_tensor(v_ptr[bi], packfull_ub)
+        ub_pif[bi] = tla.make_tensor(i_ptr[bi], packfull_ub)
         rows = [None] * K
         for j in tla.range_constexpr(K):
-            rows[j] = tla.make_tensor(r_ptr[bj][j], erow_ub)
-        ub_r[bj] = rows
+            rows[j] = tla.make_tensor(r_ptr[bi][j], erow_ub)
+        ub_r[bi] = rows
 
     n_chunks = E // VL_ELE
     d_chunks = D // VL_ELE
@@ -533,20 +536,17 @@ def moe_route_kernel(
 
 
 # ======================================================================================
-# HOST side: shape checks, compile and launch.
+# HOST 侧：shape 校验、编译与启动。
 # ======================================================================================
 # 与 scan 相同的三级缓存（编译产物 / host 张量绑定 / 预打包 payload），小 shape 的
 # 端到端耗时因此由一次字典查找 + 一次 launch 组成，而不是每次重新 from_dlpack 和
 # 打包参数。
 
-_COMPILED = {}
 _VECTOR_CORES = {}
 _BINDINGS = {}
 _FAST = {}
 _MAX_BINDINGS = 4096
 _MAX_FAST = 512
-
-_TORCH_DTYPES = {}
 
 
 def _vector_cores(index):
@@ -649,7 +649,7 @@ def _make_launcher(artifact, tensors, block_num, stream):
 
 def _pipeline(row_elems, extra_elems=0):
     per_buf = 4 * row_elems + 4 * extra_elems
-    return max(1, min(4, (UB_BYTES - 8192) // per_buf))
+    return max(1, min(4, (UB_BYTES - UB_RESERVED_BYTES) // per_buf))
 
 
 def _lazy_fast(key, launch, artifact, tensors, cores, stream):
@@ -669,7 +669,7 @@ def _call_plan(plan):
         plan[1](*plan[2], block_num=plan[3], stream=plan[4])
 
 
-def run(logits, experts, k=2, renorm=True):
+def _run_impl(kernel, logits, experts, k=2, renorm=True):
     """Fused gate + combine, one kernel launch: returns ``(y, w, idx)``.
 
     ``w / idx`` are the top-``k`` softmax weights (fp32) and expert ids (int32) of
@@ -714,6 +714,10 @@ def run(logits, experts, k=2, renorm=True):
     # 每个 token 槽位 = logits 行 + K 条专家行 + 打包权重 / id。
     bufs = _pipeline(e_pad, k * d_pad + 2 * VL_ELE)
 
+    device_index = device.index
+    cores = _vector_cores(device_index)
+    stream = _launch_stream(device_index)
+
     key = (
         "moe",
         logits.data_ptr(),
@@ -725,40 +729,19 @@ def run(logits, experts, k=2, renorm=True):
         e,
         k,
         d,
+        h,
         renorm_flag,
+        # 缓存的 plan 固化了创建时的 stream / core 数，而 device 间的虚拟地址
+        # 空间相互独立、可能重复，所以设备与 stream 必须一起进键，避免跨设备
+        # 或换流后错误复用。
+        device_index,
+        stream,
     )
     plan = _FAST.get(key)
     if plan is not None:
         _call_plan(plan)
         return y, w, idx
 
-    compile_key = (b, e, k, d, renorm_flag)
-    artifact = _COMPILED.get(compile_key)
-    if artifact is None:
-        artifact = tla.compile(
-            moe_route_kernel,
-            _bind(logits, b, e, "f32"),
-            _bind(w, b, k, "f32"),
-            _bind(idx, b, k, "i32"),
-            _bind(e2, h * b, d, "f32"),
-            _bind(y, b, d, "f32"),
-            b,
-            e,
-            e_pad,
-            e_tail,
-            d,
-            d_pad,
-            d_tail,
-            k,
-            renorm_flag,
-            bufs,
-            options="--npu-arch 3510",
-        )
-        _COMPILED[compile_key] = artifact
-
-    index = device.index
-    cores = _vector_cores(index)
-    stream = _launch_stream(index)
     tensors = (
         _bind(logits, b, e, "f32"),
         _bind(w, b, k, "f32"),
@@ -766,6 +749,12 @@ def run(logits, experts, k=2, renorm=True):
         _bind(e2, h * b, d, "f32"),
         _bind(y, b, d, "f32"),
     )
+    # 编译产物由 kernel 实例按 dispatch 键缓存（键含 h 与设备：h 参与 gm_e 的
+    # 静态行数，设备决定 JitCompiledFunction 首次执行时绑定的 function handle）。
+    compile_key = kernel.dispatch(b, e, k, d, h, renorm_flag, device_index)
+    consts = (b, e, e_pad, e_tail, d, d_pad, d_tail, k, renorm_flag, bufs)
+    artifact = kernel.compile(compile_key, tensors, consts)
+
     plan = _lazy_fast(
         key,
         _make_launcher(artifact, tensors, cores, stream),
@@ -776,6 +765,43 @@ def run(logits, experts, k=2, renorm=True):
     )
     _call_plan(plan)
     return y, w, idx
+
+
+class _MoeRouteKernel:
+    """Dispatch / compile cache for the fused MoE gate+combine kernel."""
+
+    def __init__(self):
+        self._compiled = {}
+
+    def dispatch(self, b, e, k, d, h, renorm_flag, device_index):
+        """Compile key: all shape/flag constants that specialize the kernel."""
+        return (b, e, k, d, h, renorm_flag, device_index)
+
+    def compile(self, key, tensors, consts):
+        """Return the compiled kernel for ``key``, compiling it on first use."""
+        artifact = self._compiled.get(key)
+        if artifact is None:
+            artifact = tla.compile(
+                moe_route_kernel,
+                *tensors,
+                *consts,
+                options=NPU_ARCH,
+            )
+            self._compiled[key] = artifact
+        return artifact
+
+    def __call__(self, logits, experts, k=2, renorm=True):
+        return _run_impl(self, logits, experts, k, renorm)
+
+
+@functools.lru_cache(maxsize=None)
+def _get_kernel():
+    return _MoeRouteKernel()
+
+
+def run(logits, experts, k=2, renorm=True):
+    """Fused gate + combine, one kernel launch; see ``_run_impl``."""
+    return _get_kernel()(logits, experts, k, renorm)
 
 
 if __name__ == "__main__":

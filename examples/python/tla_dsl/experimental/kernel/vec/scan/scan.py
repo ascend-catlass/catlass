@@ -51,6 +51,9 @@ from catlass.tla.runtime import _Tensor, from_dlpack
 
 VL_ELE = 64  # fp32 vector length (256 B / 4 B)
 UB_BYTES = 262144  # per-AIV UB capacity, used to size the row pipeline
+UB_ALIGN_BYTES = 256
+UB_RESERVED_BYTES = 8192
+NPU_ARCH = "--npu-arch 3510"
 _CAST_NONE = tla.params.CastParams(
     round_mode=tla.params.RoundMode.CAST_ROUND,
 )
@@ -149,21 +152,20 @@ def scan_kernel(
 ) -> None:
     m = gm_x.origin_shape[0]
 
-    # One mutex per row buffer guards a whole (load -> scan -> store) round trip:
-    # MTE2 unlocks it when the GM->UB copy retires, VECTOR then owns the buffer,
-    # and MTE3 takes it over once the store retires. Because the three stages of
-    # consecutive buffers are issued back to back, the pipes overlap.
+    # 每个行缓冲挂一个 mutex，守护完整的 (load -> scan -> store) 往返：GM->UB 拷贝
+    # 完成后由 MTE2 解锁，随后 VECTOR 独占该缓冲，store 完成后交给 MTE3。由于相邻
+    # 缓冲的三段是背靠背下发的，因此各 pipe 可以重叠执行。
     x_ptr = [None] * BUFS
     h_ptr = [None] * BUFS
     row_mutex = [None] * BUFS
     for bi in tla.range_constexpr(BUFS):
-        x_ptr[bi] = tla.allocate(N_PAD, tla.Float32, tla.AddressSpace.ub, 256)
+        x_ptr[bi] = tla.allocate(N_PAD, tla.Float32, tla.AddressSpace.ub, UB_ALIGN_BYTES)
         if tla.const_expr(HAS_HEAD == 1):
-            h_ptr[bi] = tla.allocate(N_PAD, tla.Float32, tla.AddressSpace.ub, 256)
+            h_ptr[bi] = tla.allocate(N_PAD, tla.Float32, tla.AddressSpace.ub, UB_ALIGN_BYTES)
         row_mutex[bi] = tla.mutex(resource="sc_row", id=bi)
 
-    # UB rows are padded to a whole 64-lane vector; the GM side stays dense (N),
-    # so a row can start at any byte offset (N need not be 32 B aligned).
+    # UB 行按完整的 64 lane 向量补齐；GM 侧保持稠密（N），因此一行可以从任意
+    # 字节偏移开始（N 不要求按 32 B 对齐）。
     row_ub = tla.make_layout(
         tla.make_shape(1, N),
         tla.make_stride(N_PAD, 1),
@@ -176,16 +178,16 @@ def scan_kernel(
     )
     ub_x = [None] * BUFS
     ub_h = [None] * BUFS
-    for bj in tla.range_constexpr(BUFS):
-        ub_x[bj] = tla.make_tensor(x_ptr[bj], row_ub)
+    for bi in tla.range_constexpr(BUFS):
+        ub_x[bi] = tla.make_tensor(x_ptr[bi], row_ub)
         if tla.const_expr(HAS_HEAD == 1):
-            ub_h[bj] = tla.make_tensor(h_ptr[bj], row_ub)
+            ub_h[bi] = tla.make_tensor(h_ptr[bi], row_ub)
 
     n_chunks = N // VL_ELE
     gid = tla.arch.block_idx()
     aiv_num = tla.arch.block_num()
-    # Each block owns a contiguous span of rows, so its GM accesses walk forward
-    # and every row is a single contiguous DMA in and out.
+    # 每个块认领一段连续的行，因此它的 GM 访问单调前进，每一行都是一次连续的
+    # DMA 搬入 / 搬出。
     rows_per_block = (m + aiv_num - 1) // aiv_num
     row_begin = gid * rows_per_block
 
@@ -319,20 +321,19 @@ def scan_kernel(
 
 
 # ======================================================================================
-# HOST side: shape checks, compile and launch.
+# HOST 侧：shape 校验、编译与启动。
 # ======================================================================================
 # 性能设计要点：小 shape 的端到端耗时基本由 host 侧启动开销决定（from_dlpack 约
 # 47 us/张量、get_device_properties 约 285 us、current_stream 约 11 us、payload 打包
 # 约 10 us，而 kernel 本身只有几微秒），因此这里做三级缓存：
 #
-#   _COMPILED  按 (M, N, 是否分段) 缓存编译产物（含 BUFS 选择）；
+#   kernel._compiled  按 dispatch 键 (M, N, 是否分段, 设备) 缓存编译产物（含 BUFS 选择）；
 #   _BINDINGS  按 (data_ptr, rows, cols) 直接构造 host 张量，绕开 from_dlpack；
-#   _FAST      按 (张量地址, M, N, 是否分段) 缓存「绑定张量 + 预打包 payload +
-#              partial 启动器」，命中时只剩一次字典查找 + 一次函数调用。
+#   _FAST      按 (张量地址, M, N, 是否分段, 设备, stream) 缓存「绑定张量 + 预打包
+#              payload + partial 启动器」，命中时只剩一次字典查找 + 一次函数调用。
 #
 # 设备索引、stream、vector core 数同样缓存（键用 int，不用 str(device)）。
 
-_COMPILED = {}
 _VECTOR_CORES = {}
 _BINDINGS = {}
 _DUMMY = {}
@@ -456,10 +457,10 @@ def _pipeline(n_pad, has_head):
     the full four buffers.
     """
     per_buf = 4 * n_pad * (2 if has_head else 1)
-    return max(1, min(4, (UB_BYTES - 8192) // per_buf))
+    return max(1, min(4, (UB_BYTES - UB_RESERVED_BYTES) // per_buf))
 
 
-def run(x, head=None):
+def _run_impl(kernel, x, head=None):
     """Return the inclusive prefix sum of ``x`` along the last axis (fp32).
 
     ``head`` is an optional ``[M, N]`` tensor/mask whose non-zero entries start a
@@ -491,7 +492,23 @@ def run(x, head=None):
     if m == 0:
         return out
 
-    key = (x.data_ptr(), hbuf.data_ptr(), out.data_ptr(), m, n, has_head)
+    device_index = device.index
+    cores = _vector_cores(device_index)
+    stream = _launch_stream(device_index)
+
+    # 缓存的 plan 固化了创建时的 stream / core 数，而 device 间的虚拟地址空间
+    # 相互独立、可能重复，所以设备与 stream 必须一起进键，避免跨设备或换流后
+    # 错误复用；输出地址仍在键内，保证 payload 与本次输出绑定一致。
+    key = (
+        x.data_ptr(),
+        hbuf.data_ptr(),
+        out.data_ptr(),
+        m,
+        n,
+        has_head,
+        device_index,
+        stream,
+    )
     plan = _FAST.get(key)
     if plan is not None:
         launch = plan[0]
@@ -502,33 +519,16 @@ def run(x, head=None):
         return out
 
     bufs = _pipeline(n_pad, has_head)
-    compile_key = (m, n, has_head)
-    entry = _COMPILED.get(compile_key)
-    if entry is None:
-        artifact = tla.compile(
-            scan_kernel,
-            _bind(x, m, n),
-            _bind(hbuf, m, n) if has_head else _bind(hbuf, 1, 1),
-            _bind(out, m, n),
-            n,
-            n_pad,
-            tail,
-            has_head,
-            bufs,
-            options="--npu-arch 3510",
-        )
-        entry = artifact
-        _COMPILED[compile_key] = entry
-    artifact = entry
-
-    device_index = device.index
-    cores = _vector_cores(device_index)
-    stream = _launch_stream(device_index)
     tensors = (
         _bind(x, m, n),
         _bind(hbuf, m, n) if has_head else _bind(hbuf, 1, 1),
         _bind(out, m, n),
     )
+    # 编译产物由 kernel 实例按 dispatch 键缓存（含设备：JitCompiledFunction 首次
+    # 执行时会绑定当时的设备，跨设备复用同一 artifact 会跳过设备校验）。
+    compile_key = kernel.dispatch(m, n, has_head, device_index)
+    artifact = kernel.compile(compile_key, tensors, n, n_pad, tail, has_head, bufs)
+
     plan = (
         _make_launcher(artifact, tensors, cores, stream),
         artifact,
@@ -546,6 +546,47 @@ def run(x, head=None):
     else:
         artifact(*tensors, block_num=cores, stream=stream)
     return out
+
+
+class _ScanKernel:
+    """Dispatch / compile cache for the row-wise inclusive scan kernel."""
+
+    def __init__(self):
+        self._compiled = {}
+
+    def dispatch(self, m, n, has_head, device_index):
+        """Compile key: row count, width, segmented flag and device."""
+        return (m, n, has_head, device_index)
+
+    def compile(self, key, tensors, n, n_pad, tail, has_head, bufs):
+        """Return the compiled kernel for ``key``, compiling it on first use."""
+        artifact = self._compiled.get(key)
+        if artifact is None:
+            artifact = tla.compile(
+                scan_kernel,
+                *tensors,
+                n,
+                n_pad,
+                tail,
+                has_head,
+                bufs,
+                options=NPU_ARCH,
+            )
+            self._compiled[key] = artifact
+        return artifact
+
+    def __call__(self, x, head=None):
+        return _run_impl(self, x, head)
+
+
+@functools.lru_cache(maxsize=None)
+def _get_kernel():
+    return _ScanKernel()
+
+
+def run(x, head=None):
+    """Inclusive prefix sum along the last axis; see ``_run_impl``."""
+    return _get_kernel()(x, head)
 
 
 if __name__ == "__main__":

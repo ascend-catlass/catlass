@@ -54,13 +54,13 @@ y = run(x, num_groups, weight=None, bias=None, eps=1e-5, swish=False)
 | 分组 | 必须 `C % G == 0`，且 `1 <= G <= C`；`CPG = C / G >= 1`。 |
 | 仿射 | `weight` 与 `bias` 必须同时给或同时不给，且 `numel() == C`；只给 `weight`、只给 `bias` 均直接报错，避免把缺失的 `weight` 静默当作 1。 |
 | dtype | `x` 为 `float32` / `float16` / `bfloat16`；`weight` / `bias` 可为同 dtype 或 `float32`（内部统一成 fp32）；`y` 与 `x` 同 dtype。设备侧全程 FP32。 |
-| 设备 | `x` 必须是 `npu` 张量，`weight` / `bias` 必须与 `x` 同设备。校验放在首次调用（缓存 miss 建 plan）路径：命中启动缓存时张量已在 key 中被 pin 住，热路径不付任何校验开销。 |
+| 设备 | `x` 必须是 `npu` 张量，`weight` / `bias` 必须与 `x` 同设备。`x` 的设备校验在入口处执行；仿射参数的设备校验放在首次调用（缓存 miss 建 plan）路径，命中启动缓存时设备与 stream 已参与 key，不会跨设备错误复用，热路径不付额外校验开销。 |
 | 尾块 | `S % 64 != 0` 时走尾块路径：UB 内每 channel 补到 `S_PAD`，尾块用 `update_mask(TAIL)` 只放行前 `S % 64` 个 lane，不产生跨行越界访问；不使用 `UnalignStoreParams`。`S` 不要求 32 B 对齐（示例里 `S = 100` / `S = 65` 都可执行）。 |
 | UB 占用 | 每个在飞行缓冲 `CPG * S_PAD * sizeof(dtype)` 字节，另加两张常驻仿射表 `2 * C_PAD * 4` 字节（`C_PAD` 为 `C` 的 64 对齐，**仅 `has_affine` 时分配**）；`slack = 8192 + (2 * C_PAD * 4 if has_affine else 0)`，`BUFS = max(1, min(6, (262144 - slack) // row_bytes))`。**单行必须能放进一个 UB 缓冲**，即 `CPG * S_PAD * sizeof(dtype) <= 262144 - slack`，否则编译期越界。宽行会自动退化成单缓冲（流水变浅）。 |
 | 任务划分 | `rows = N * G` 行按 `r = block_idx + k * vector_core_num` 跨步分配，块数取 `vector_core_num`；每块内 `BUFS` 行为一组做三段流水。 |
 | 数值行为 | 归约在 fp32 下两遍完成（均值、去均值平方和）：fp32 输出误差约 `1e-6`，fp16 / bf16 受输出量化限制（约半个 ulp）。 |
-| 编译 | 按 `(rows, CPG, C, S, has_affine, swish, eps, dtype)` 缓存编译产物，形状或参数变化会重编译（编译选项固定 `--npu-arch 3510`）。`C` 必须参与缓存键：它决定仿射表大小与搬运长度，并影响 `BUFS`。 |
-| 启动缓存 | host 侧按「5 个张量地址 + 形状 + 参数」缓存绑定张量与 launch payload；仿射 fp32 副本、channel 基址表、block 数均按形状缓存。切换 `torch.npu.stream` 后需调用 `reset_stream_cache()`。 |
+| 编译 | 由 `_GroupNormKernel` 实例按 `dispatch()` 键 `(rows, CPG, C, S, has_affine, swish, eps, dtype, 设备)` 缓存编译产物，形状或参数变化会重编译（编译选项固定 `--npu-arch 3510`）。`C` 必须参与缓存键：它决定仿射表大小与搬运长度，并影响 `BUFS`。 |
+| 启动缓存 | host 侧按「5 个张量地址 + 形状 + 参数 + 设备 + stream」缓存绑定张量与 launch payload；仿射 fp32 副本、channel 基址表、block 数均按形状缓存。切换 `torch.npu.stream` 后需调用 `reset_stream_cache()`。 |
 | 执行 | 纯 AIV，无 AIC / 无跨核同步；`weight` / `bias` 视为每次 launch 不变的常量表（常规 in-place 修改由 `_version` 感知并重建 fp32 副本；绕过版本计数的写入不会被感知）。 |
 
 ## 使用示例
