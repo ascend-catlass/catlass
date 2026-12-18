@@ -15,17 +15,20 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 
 from setuptools import setup, Extension
 from setuptools.command.build_ext import build_ext
 
-logging.basicConfig(
-    level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
-)
+logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
 
-cmake_extra_args = [
-    arg.strip() for arg in os.environ.get("CATLASS_CMAKE_OPTIONS", "").split(" ") if arg
-]
+# Consume the build script's CMake arguments before setuptools parses its options.
+if "--catlass-cmake-args" in sys.argv:
+    separator = sys.argv.index("--catlass-cmake-args")
+    cmake_extra_args = sys.argv[separator + 1 :]
+    del sys.argv[separator:]
+else:
+    cmake_extra_args = [arg.strip() for arg in os.environ.get("CATLASS_CMAKE_OPTIONS", "").split(" ") if arg]
 
 
 class CMakeExtension(Extension):
@@ -80,10 +83,7 @@ class CMakeBuild(build_ext):
 
 
 version = f"0.1.0.{time.strftime('%Y%m%d%H%M%S')}"
-if (
-    "-DCMAKE_BUILD_TYPE=Debug" in cmake_extra_args
-    and "-DASCEND_ENABLE_MSDEBUG=True" in cmake_extra_args
-):
+if "-DCMAKE_BUILD_TYPE=Debug" in cmake_extra_args and "-DASCEND_ENABLE_MSDEBUG=True" in cmake_extra_args:
     version += "+debug"
 
 if "-DENABLE_MSSANITIZER=True" in cmake_extra_args:
@@ -94,7 +94,7 @@ setup(
     version=version,
     author="Huawei Technologies Co., Ltd.",
     description="A PyTorch extension for CATLASS with pybind11 bindings",
-    long_description=open("README.md").read(),
+    long_description=Path("README.md").read_text(encoding="utf-8"),
     long_description_content_type="text/markdown",
     packages=["torch_catlass"],
     ext_modules=[CMakeExtension("torch_catlass")],

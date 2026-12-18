@@ -160,11 +160,10 @@ mkdir -p "$BUILD_DIR" "$OUTPUT_DIR"
 
 function build_python_extension() {
     echo -e "${INFO}Building Python extension...${NC}"
-    export CATLASS_CMAKE_OPTIONS="${CMAKE_OPTIONS[@]}"
     cd "$CMAKE_SOURCE_DIR/examples/python_extension" || exit 1
     rm -rf build dist ./*.egg-info
-    python3 setup.py bdist_wheel --dist-dir "$OUTPUT_DIR/python_extension"
-    unset CATLASS_CMAKE_OPTIONS
+    python3 setup.py bdist_wheel --dist-dir "$OUTPUT_DIR/python_extension" \
+        --catlass-cmake-args "${CMAKE_OPTIONS[@]}"
     echo -e "${INFO}Python extension built successfully${NC}"
 }
 
