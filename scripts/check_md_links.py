@@ -128,13 +128,21 @@ def extract_links(masked: str) -> list[tuple[int, str]]:
         if dest:
             found.append((m.end(), dest))
 
-    # reference definitions: [label]: dest
-    for m in re.finditer(r"^ {0,3}\[[^\]]+\]:\s*(\S+)", masked, re.MULTILINE):
-        found.append((m.start(1), m.group(1)))
+    # reference definitions: [label]: dest or [label]: <dest with spaces>
+    for m in re.finditer(
+        r"^ {0,3}\[[^\]\n]+\]:[ \t]*(?:\r?\n[ \t]*)?(?:<([^<>\r\n]*)>|([^\s<>]+))",
+        masked,
+        re.MULTILINE,
+    ):
+        group = 1 if m.group(1) is not None else 2
+        found.append((m.start(group), m.group(group)))
+        spans.append((m.start(), m.end()))
 
     # autolinks: <https://...>
     for m in AUTOLINK_RE.finditer(masked):
-        found.append((m.start(1), m.group(1)))
+        pos = m.start(1)
+        if not any(start <= pos < end for start, end in spans):
+            found.append((pos, m.group(1)))
 
     # bare URLs that are not already part of another link
     for m in BARE_URL_RE.finditer(masked):
