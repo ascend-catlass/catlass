@@ -114,12 +114,8 @@ def compare(max_rel_err, save_path):
 
     result_real = np.fromfile(result_real_path, dtype=np.float32)
     result_imag = np.fromfile(result_imag_path, dtype=np.float32)
-    golden_real = np.fromfile(
-        os.path.join(golden_dir, "goldenC_real.dat"), dtype=np.float32
-    )
-    golden_imag = np.fromfile(
-        os.path.join(golden_dir, "goldenC_imag.dat"), dtype=np.float32
-    )
+    golden_real = np.fromfile(os.path.join(golden_dir, "goldenC_real.dat"), dtype=np.float32)
+    golden_imag = np.fromfile(os.path.join(golden_dir, "goldenC_imag.dat"), dtype=np.float32)
 
     if result_real.shape != golden_real.shape or result_imag.shape != golden_imag.shape:
         print(
@@ -129,7 +125,7 @@ def compare(max_rel_err, save_path):
 
     real_max_rel, real_mean_rel, real_max_abs = compute_errors(result_real, golden_real)
     imag_max_rel, imag_mean_rel, imag_max_abs = compute_errors(result_imag, golden_imag)
-    precision_metric = max(real_max_rel, imag_max_rel)
+    precision_metric = np.maximum(real_max_rel, imag_max_rel)
 
     print("------ 计算相对误差 -----")
     print(
