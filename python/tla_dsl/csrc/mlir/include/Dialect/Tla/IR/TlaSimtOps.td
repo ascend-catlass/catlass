@@ -181,6 +181,14 @@ def Tla_SimtAbsOp   : Tla_SimtUnaryOp<"simt_abs",   "Per-thread scalar absolute 
 def Tla_SimtLogOp   : Tla_SimtUnaryOp<"simt_log",   "Per-thread scalar natural logarithm",
     "``llvm.intr.log``">;
 
+class Tla_SimtBasedLogOp<string mnemonic, string summary>
+    : Tla_SimtUnaryOp<mnemonic, summary, "a linked SIMT bitcode helper"> {
+  let hasVerifier = 1;
+}
+
+def Tla_SimtLog2Op : Tla_SimtBasedLogOp<"simt_log2", "Per-thread scalar base-2 logarithm">;
+def Tla_SimtLog10Op : Tla_SimtBasedLogOp<"simt_log10", "Per-thread scalar base-10 logarithm">;
+
 // Keep the scalar unary assembly format, but restrict types to the helper ABI.
 // Lowering promotes bf16 to f32 and uses native half helpers for f16 sin/cos.
 class Tla_SimtHelperUnaryOp<string mnemonic, string opSummary, Type valueType>

@@ -39,6 +39,8 @@ def fake_build(tmp_path: Path, monkeypatch):
     (stubs / "Scalar" / "store_bypass_dcache.cpp").write_text("store_bypass_dcache")
     (stubs / "Vector" / "basic_arithmetic.cpp").write_text("arithmetic")
     (stubs / "Vector" / "log.cpp").write_text("log")
+    (stubs / "Vector" / "log_bases.cpp").write_text("log_bases")
+    (stubs / "Vector" / "simt_log_bases.cpp").write_text("simt_log_bases")
     (stubs / "Vector" / "simt_math.cpp").write_text("simt_math")
     for op in ("arange_reg", "sub_abs", "axpy", "mul_inplace_add", "muls_cast", "vec_b64_2xvl"):
         (stubs / "Vector" / f"{op}.cpp").write_text(op)
@@ -383,6 +385,8 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "icache",
         "icache_status",
         "log",
+        "log_bases",
+        "simt_log_bases",
         "nop",
         "mul_inplace_add",
         "muls_cast",

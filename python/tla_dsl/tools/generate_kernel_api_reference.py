@@ -348,6 +348,12 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
         "`tla.vec.func(mode=\"simt\")`. "
         "`tla.math.sin`, `tla.math.cos`, and `tla.math.tan` also require a SIMT region.\n"
         "\n"
+        "The scalar forms of [`tla.math.log2`](language/simd/arithmetic.md#tlamathlog2) and "
+        "[`tla.math.log10`](language/simd/arithmetic.md#tlamathlog10) require a SIMT region. "
+        "They accept f16, bf16 or f32 and return the same type. "
+        "Omit `mask` and use the default `mode`. "
+        "The compatibility aliases are `tla.log2` and `tla.log10`, respectively.\n"
+        "\n"
         "```python\n"
         'with tla.vec.func(mode="simt", thread_block_dim=256):\n'
         "    tid, _, _ = tla.arch.thread_idx()\n"

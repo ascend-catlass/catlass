@@ -89,6 +89,8 @@ Arithmetic and unary math on `Numeric` values keep their SIMD spelling inside a 
 
 `tla.exp`, `tla.log`, and scalar `tla.math.floor` (`tla.floor` is the same function) are only supported inside `tla.vec.func(mode="simt")`. `tla.math.sin`, `tla.math.cos`, and `tla.math.tan` also require a SIMT region.
 
+The scalar forms of [`tla.math.log2`](../language/simd/arithmetic.md#tlamathlog2) and [`tla.math.log10`](../language/simd/arithmetic.md#tlamathlog10) require a SIMT region. They accept f16, bf16 or f32 and return the same type. Omit `mask` and use the default `mode`. The compatibility aliases are `tla.log2` and `tla.log10`, respectively.
+
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
     tid, _, _ = tla.arch.thread_idx()

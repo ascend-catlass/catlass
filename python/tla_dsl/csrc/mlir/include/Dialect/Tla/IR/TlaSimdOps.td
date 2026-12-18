@@ -832,6 +832,17 @@ def Tla_LogOp : Tla_VectorUnaryOp<"log",
   }];
 }
 
+class Tla_BasedLogOp<string mnemonic, string summary>
+    : Tla_VectorUnaryOp<mnemonic, summary,
+                       "Computes the logarithm with an optional execution mask."> {
+  let arguments = (ins Tla_VectorSSAType:$operand,
+                       Optional<Tla_MaskSSAType>:$mask,
+                       OptionalAttr<Tla_LogAlgoAttr>:$log_algo);
+}
+
+def Tla_Log2Op : Tla_BasedLogOp<"log2", "Vector base-2 logarithm">;
+def Tla_Log10Op : Tla_BasedLogOp<"log10", "Vector base-10 logarithm">;
+
 def Tla_SqrtOp : Tla_VectorUnaryOp<"sqrt",
     "Vector square root on VectorSSA values",
     "Element-wise square root on VectorSSA values.">;

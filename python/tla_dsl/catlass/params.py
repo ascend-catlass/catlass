@@ -178,18 +178,21 @@ class ReduceMode(enum.Enum):
 
 
 class LogAlgo(enum.Enum):
-    """Subnormal handling of ``tla.log``.
+    """SIMD subnormal handling for ``tla.log``, ``tla.math.log2`` and ``tla.math.log10``.
 
-    ``FLUSH_TO_ZERO`` (default) reuses the AVE ``vln`` intrinsic: on Ascend 950
+    For ``tla.log``, ``FLUSH_TO_ZERO`` (default) reuses the AVE ``vln`` intrinsic: on Ascend 950
     it flushes positive f32 subnormal inputs (``0 < x < 2^-126``) to zero,
     while the f16 ``vln`` path already computes positive subnormal inputs.
     ``SUBNORMAL`` keeps positive subnormal inputs by running a software
     sequence around ``vln``, so the result no longer depends on the dtype's
     ``vln`` behavior.
+
+    For base-2 and base-10 logs, both modes use vector library functions.
+    See the corresponding API entries for dtype and SDK limitations.
     """
 
-    FLUSH_TO_ZERO = "flush_to_zero"  # reuse the existing AVE vln path
-    SUBNORMAL = "subnormal"  # keep subnormal inputs via the software sequence
+    FLUSH_TO_ZERO = "flush_to_zero"
+    SUBNORMAL = "subnormal"
 
     def __str__(self) -> str:
         return self.value

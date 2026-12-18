@@ -228,14 +228,19 @@ def test_scalar_aware_aliases_have_public_signatures() -> None:
     assert unary["neg"].params[0].annotation == "VectorSSA"
     assert unary["neg"].returns == "VectorSSA"
 
-    # tla.log is a documented function with its own mode parameter, not a
-    # scalar-aware alias.
-    log_entry = generator.parse_core_api(package_root / "catlass" / "core_api.py")[
-        "tla.log"
-    ]
-    assert [param.name for param in log_entry.params] == ["operand", "mask", "mode"]
-    assert log_entry.params[0].annotation == "VectorSSA | Numeric"
-    assert log_entry.returns == "VectorSSA | Numeric"
+    # Logarithms have a mode parameter in addition to the unary arguments.
+    entries = generator.parse_core_api(package_root / "catlass" / "core_api.py")
+    for name in ("tla.log", "tla.math.log2", "tla.math.log10"):
+        log_entry = entries[name]
+        assert [param.name for param in log_entry.params] == ["operand", "mask", "mode"]
+        assert log_entry.params[0].annotation == "VectorSSA | Numeric"
+        assert log_entry.returns == "VectorSSA | Numeric"
+
+    for name in ("log2", "log10"):
+        entry = entries[f"tla.math.{name}"]
+        assert entry.qualified_name == f"catlass.core_api.{name}"
+        assert f"tla.{name}" not in entries
+        assert f"`tla.{name}`" in entry.docstring
 
     binary = generator._collect_scalar_aware_binary_aliases(tree, {"max", "min"})
     assert set(binary) == {"max", "min"}

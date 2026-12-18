@@ -811,6 +811,10 @@ static std::optional<VectorUnaryInfo> getVectorUnaryInfo(Operation* op)
         return VectorUnaryInfo{VectorUnaryKind::Exp, "exp", getTlaUnaryOperands(o)};
     if (auto o = dyn_cast<::tla::LogOp>(op))
         return VectorUnaryInfo{VectorUnaryKind::Log, "log", getTlaUnaryOperands(o)};
+    if (auto o = dyn_cast<::tla::Log2Op>(op))
+        return VectorUnaryInfo{VectorUnaryKind::Log, "log2", getTlaUnaryOperands(o)};
+    if (auto o = dyn_cast<::tla::Log10Op>(op))
+        return VectorUnaryInfo{VectorUnaryKind::Log, "log10", getTlaUnaryOperands(o)};
     if (auto o = dyn_cast<::tla::SqrtOp>(op))
         return VectorUnaryInfo{VectorUnaryKind::Sqrt, "sqrt", getTlaUnaryOperands(o)};
     if (auto o = dyn_cast<::tla::FloorOp>(op))
@@ -4803,6 +4807,19 @@ static LogicalResult lowerVectorUnary(
     if (auto logOp = dyn_cast<::tla::LogOp>(op)) {
         if (auto algo = logOp.getLogAlgoAttr(); algo && algo.getValue() == LogAlgo::subnormal)
             return lowerVectorLogSubnormal(logOp, operand, operandVecType, mask, b, module, valueMap);
+    }
+    auto log2 = dyn_cast<::tla::Log2Op>(op);
+    auto log10 = dyn_cast<::tla::Log10Op>(op);
+    if (log2 || log10) {
+        auto algo = log2 ? log2.getLogAlgoAttr() : log10.getLogAlgoAttr();
+        std::string name = (info->name + (algo && algo.getValue() == LogAlgo::subnormal ? "_subnormal" : "_ftz") +
+                            (operandVecType.getElementType().isF16() ? "_f16" : "_f32"))
+                               .str();
+        VectorType pregType = fullPregVecType(b.getContext());
+        Value preg = castMaskToPregType(b, loc, mask, pregType);
+        auto callee = getOrCreateInlineAivLibraryCall(module, loc, {operandVecType, pregType}, operandVecType, name);
+        valueMap[op.getResult(0)] = b.create<func::CallOp>(loc, callee, ValueRange{operand, preg}).getResult(0);
+        return success();
     }
     Type elementType = tlaElementOr(tlaOperandType, operandVecType.getElementType());
     if (operandVecType.getElementType().isInteger(64) && isa<IntegerType>(elementType) &&

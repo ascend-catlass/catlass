@@ -445,6 +445,8 @@ _CORE_API_EXPORTS = (
     "bitwise_xor",
     "exp",
     "log",
+    "log2",
+    "log10",
     "sqrt",
     "floor",
     "abs",

@@ -105,6 +105,92 @@ with tla.vec.func(mode="simd"):
 
 ---
 
+## `tla.math.log2`
+
+**源码：** [`catlass.core_api.log2`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+计算向量或逐线程标量以 2 为底的对数。
+
+`tla.math.log2` 为正式名，`tla.log2` 为兼容别名。两者指向同一个函数。
+
+函数原型：
+
+```python
+tla.math.log2(operand: VectorSSA | Numeric, *, mask: MaskSSA | None = None, mode: LogAlgo = LogAlgo.FLUSH_TO_ZERO) -> VectorSSA | Numeric
+```
+
+参数说明：
+
+- `operand`（`VectorSSA | Numeric`）：必填。SIMD 向量支持 f16、f32，SIMT 标量支持 f16、bf16、f32。
+- `mask`（`MaskSSA | None`）：可选的向量执行掩码。被屏蔽的 lane 置零。
+- `mode`（`tla.params.LogAlgo`）：SIMD 次正规数处理模式，可选 `FLUSH_TO_ZERO`（默认）或 `SUBNORMAL`。
+
+约束说明：
+
+- 在 SIMD 区域内传入向量，在 SIMT 区域内传入标量。
+- 标量调用不接受执行掩码和 `SUBNORMAL` 模式。
+- 结果保持输入类型。向量结果还保持有效 lane 数。
+- 在 Ascend 950 上使用 CANN 9.3.0 weekly（20261014）时，SIMD 的 `SUBNORMAL` 模式对最大的 f32 正次正规数（位模式 `0x007fffff`）仍返回 `-inf`。
+- SIMD f16 的 `FLUSH_TO_ZERO` 采用默认重载和 `--cce-ftz=true`。在 CANN 9.2.1 和 9.3.0 weekly（20261014、20261104）中，底层显式指定 `PRECISION_1ULP_FTZ_TRUE` 会编译失败。包含[修复提交 ff208ccd](https://gitcode.com/cann/asc-devkit/commit/ff208ccd0168087c54bb88740b0e01f6d9b8f040) 的 SDK 已修正此问题。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simd"):
+    y = tla.math.log2(x_reg, mask=mask)
+
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.log2(gm_in[tid])
+```
+
+---
+
+## `tla.math.log10`
+
+**源码：** [`catlass.core_api.log10`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+计算向量或逐线程标量以 10 为底的对数。
+
+`tla.math.log10` 为正式名，`tla.log10` 为兼容别名。两者指向同一个函数。
+
+函数原型：
+
+```python
+tla.math.log10(operand: VectorSSA | Numeric, *, mask: MaskSSA | None = None, mode: LogAlgo = LogAlgo.FLUSH_TO_ZERO) -> VectorSSA | Numeric
+```
+
+参数说明：
+
+- `operand`（`VectorSSA | Numeric`）：必填。SIMD 向量支持 f16、f32，SIMT 标量支持 f16、bf16、f32。
+- `mask`（`MaskSSA | None`）：可选的向量执行掩码。被屏蔽的 lane 置零。
+- `mode`（`tla.params.LogAlgo`）：SIMD 次正规数处理模式，可选 `FLUSH_TO_ZERO`（默认）或 `SUBNORMAL`。
+
+约束说明：
+
+- 在 SIMD 区域内传入向量，在 SIMT 区域内传入标量。
+- 标量调用不接受执行掩码和 `SUBNORMAL` 模式。
+- 结果保持输入类型。向量结果还保持有效 lane 数。
+- 在 Ascend 950 上使用 CANN 9.3.0 weekly（20261014）时，SIMD 的 `SUBNORMAL` 模式对最大的 f32 正次正规数（位模式 `0x007fffff`）仍返回 `-inf`。
+- SIMD f16 的 `FLUSH_TO_ZERO` 采用默认重载和 `--cce-ftz=true`。在 CANN 9.2.1 和 9.3.0 weekly（20261014、20261104）中，底层显式指定 `PRECISION_1ULP_FTZ_TRUE` 会编译失败。包含[修复提交 ff208ccd](https://gitcode.com/cann/asc-devkit/commit/ff208ccd0168087c54bb88740b0e01f6d9b8f040) 的 SDK 已修正此问题。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simd"):
+    y = tla.math.log10(x_reg, mask=mask)
+
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.log10(gm_in[tid])
+```
+
+---
+
 ## `tla.log`
 
 **源码：** [`catlass.core_api.log`](../../../../../catlass/core_api.py)

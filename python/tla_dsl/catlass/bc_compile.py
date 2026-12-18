@@ -238,10 +238,12 @@ _CACHE_SOURCE_FILES = (
     "Vector/axpy.cpp",
     "Vector/basic_arithmetic.cpp",
     "Vector/log.cpp",
+    "Vector/log_bases.cpp",
     "Vector/lowp_cast.cpp",
     "Vector/mul_inplace_add.cpp",
     "Vector/muls_cast.cpp",
     "Vector/pack_reg.cpp",
+    "Vector/simt_log_bases.cpp",
     "Vector/simt_math.cpp",
     "Vector/sub_abs.cpp",
     "Vector/system_counter.cpp",
@@ -313,6 +315,13 @@ def compile_stub(cpp: Path, out_bc: Path, core_type: str, cfg: BCConfig) -> None
     if cpp.name in {"vf_print.cpp", "simt_print.cpp"}:
         asc = cfg.toolchain.ascend_home / "asc"
         if (asc / "include" / "utils" / "debug" / "asc_printf.h").is_file():
+            args.extend([f"-I{asc / 'include'}", f"-I{asc}"])
+    if cpp.name == "log_bases.cpp":
+        # The half FTZ wrapper uses the default SDK mode in this translation unit.
+        args.append("--cce-ftz=true")
+    if cpp.name == "simt_log_bases.cpp":
+        asc = cfg.toolchain.ascend_home / "asc"
+        if (asc / "include" / "simt_api" / "asc_fp16.h").is_file():
             args.extend([f"-I{asc / 'include'}", f"-I{asc}"])
     # Defer CANN's UB address lowering until these helpers are linked into
     # their vector function. This lets the final O2 pipeline promote the carry

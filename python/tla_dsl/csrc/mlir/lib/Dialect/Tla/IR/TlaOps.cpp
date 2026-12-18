@@ -1086,6 +1086,27 @@ mlir::LogicalResult ArchLanemaskOp::verify()
     return mlir::success();
 }
 
+template <typename OpTy>
+static mlir::LogicalResult verifySimtBasedLog(OpTy op)
+{
+    if (failed(requireSimtVecFunc(op.getOperation())))
+        return mlir::failure();
+    auto type = op.getOperand().getType();
+    if (!type.isF16() && !type.isBF16() && !type.isF32())
+        return op.emitOpError("requires an f16, bf16 or f32 scalar");
+    return mlir::success();
+}
+
+mlir::LogicalResult SimtLog2Op::verify()
+{
+    return verifySimtBasedLog(*this);
+}
+
+mlir::LogicalResult SimtLog10Op::verify()
+{
+    return verifySimtBasedLog(*this);
+}
+
 mlir::LogicalResult SimtFastDivOp::verify()
 {
     return requireSimtVecFunc(getOperation());
@@ -1786,6 +1807,31 @@ TLA_VERIFY_MASKED_VECTOR_OPERAND(AbsOp)
 TLA_VERIFY_MASKED_VECTOR_OPERAND(NegOp)
 
 #undef TLA_VERIFY_MASKED_VECTOR_OPERAND
+
+template <typename OpTy>
+static mlir::LogicalResult verifyVectorBasedLog(OpTy op)
+{
+    auto region = op->template getParentOfType<VecFuncOp>();
+    auto mode = region ? region->template getAttrOfType<mlir::StringAttr>("mode") : mlir::StringAttr{};
+    if (!region || (mode && mode.getValue().equals_insensitive("simt")))
+        return op.emitOpError("must be nested inside a SIMD tla.vec.func");
+    auto type = mlir::cast<VectorSSAType>(op.getOperand().getType()).getElementType();
+    if (!type.isF16() && !type.isF32())
+        return op.emitOpError("requires f16 or f32 elements");
+    if (op.getOperand().getType() != op.getResult().getType())
+        return op.emitOpError("requires matching operand and result types");
+    return verifyMaskMatchesVector(op.getOperation(), op.getMask(), op.getOperand().getType());
+}
+
+mlir::LogicalResult Log2Op::verify()
+{
+    return verifyVectorBasedLog(*this);
+}
+
+mlir::LogicalResult Log10Op::verify()
+{
+    return verifyVectorBasedLog(*this);
+}
 
 static int64_t getIntlvWidth(::StoreDist dist)
 {

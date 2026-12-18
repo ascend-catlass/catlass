@@ -118,6 +118,98 @@ with tla.vec.func(mode="simd"):
 
 ---
 
+## `tla.math.log2`
+
+**Source:** [`catlass.core_api.log2`](../../../../../catlass/core_api.py)
+
+Description:
+
+Compute the base-2 logarithm of a vector or per-thread scalar.
+
+`tla.math.log2` is the preferred name. The compatibility alias `tla.log2` refers to the same function.
+
+Prototype:
+
+```python
+tla.math.log2(operand: VectorSSA | Numeric, *, mask: MaskSSA | None = None, mode: LogAlgo = LogAlgo.FLUSH_TO_ZERO) -> VectorSSA | Numeric
+```
+
+Parameters:
+
+- `operand` (`VectorSSA | Numeric`): An f16/f32 SIMD vector or an f16/bf16/f32 SIMT scalar. Required.
+- `mask` (`MaskSSA | None`): Optional vector execution mask. Masked lanes are zero.
+- `mode` (`tla.params.LogAlgo`): SIMD subnormal handling. Use `FLUSH_TO_ZERO` (default) or `SUBNORMAL`.
+
+Constraints:
+
+- Use a vector in a SIMD region or a scalar in a SIMT region.
+- Scalars accept neither an execution mask nor the `SUBNORMAL` mode.
+- The result preserves the input type and, for vectors, the valid lane count.
+- On Ascend 950 with CANN 9.3.0 weekly (20261014), SIMD `SUBNORMAL` still returns
+  `-inf` for the largest positive f32 subnormal (bit pattern `0x007fffff`).
+- For SIMD f16, `FLUSH_TO_ZERO` uses the default overload with `--cce-ftz=true`.
+  Explicit `PRECISION_1ULP_FTZ_TRUE` fails to compile with CANN 9.2.1 and 9.3.0 weekly
+  (20261014 and 20261104). SDKs containing [fix ff208ccd](https://gitcode.com/cann/asc-devkit/commit/ff208ccd0168087c54bb88740b0e01f6d9b8f040) correct this error.
+
+Example:
+
+```python
+with tla.vec.func(mode="simd"):
+    y = tla.math.log2(x_reg, mask=mask)
+
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.log2(gm_in[tid])
+```
+
+---
+
+## `tla.math.log10`
+
+**Source:** [`catlass.core_api.log10`](../../../../../catlass/core_api.py)
+
+Description:
+
+Compute the base-10 logarithm of a vector or per-thread scalar.
+
+`tla.math.log10` is the preferred name. The compatibility alias `tla.log10` refers to the same function.
+
+Prototype:
+
+```python
+tla.math.log10(operand: VectorSSA | Numeric, *, mask: MaskSSA | None = None, mode: LogAlgo = LogAlgo.FLUSH_TO_ZERO) -> VectorSSA | Numeric
+```
+
+Parameters:
+
+- `operand` (`VectorSSA | Numeric`): An f16/f32 SIMD vector or an f16/bf16/f32 SIMT scalar. Required.
+- `mask` (`MaskSSA | None`): Optional vector execution mask. Masked lanes are zero.
+- `mode` (`tla.params.LogAlgo`): SIMD subnormal handling. Use `FLUSH_TO_ZERO` (default) or `SUBNORMAL`.
+
+Constraints:
+
+- Use a vector in a SIMD region or a scalar in a SIMT region.
+- Scalars accept neither an execution mask nor the `SUBNORMAL` mode.
+- The result preserves the input type and, for vectors, the valid lane count.
+- On Ascend 950 with CANN 9.3.0 weekly (20261014), SIMD `SUBNORMAL` still returns
+  `-inf` for the largest positive f32 subnormal (bit pattern `0x007fffff`).
+- For SIMD f16, `FLUSH_TO_ZERO` uses the default overload with `--cce-ftz=true`.
+  Explicit `PRECISION_1ULP_FTZ_TRUE` fails to compile with CANN 9.2.1 and 9.3.0 weekly
+  (20261014 and 20261104). SDKs containing [fix ff208ccd](https://gitcode.com/cann/asc-devkit/commit/ff208ccd0168087c54bb88740b0e01f6d9b8f040) correct this error.
+
+Example:
+
+```python
+with tla.vec.func(mode="simd"):
+    y = tla.math.log10(x_reg, mask=mask)
+
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.log10(gm_in[tid])
+```
+
+---
+
 ## `tla.log`
 
 **Source:** [`catlass.core_api.log`](../../../../../catlass/core_api.py)

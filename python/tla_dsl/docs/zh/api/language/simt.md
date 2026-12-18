@@ -132,6 +132,8 @@ SIMT 形态。
 
 `tla.exp`、`tla.log` 与标量 `tla.math.floor`（`tla.floor` 是同一个函数）仅支持在 `tla.vec.func(mode="simt")` 内调用。`tla.math.sin`、`tla.math.cos` 和 `tla.math.tan` 也仅支持在 SIMT 区域内调用。
 
+[`tla.math.log2`](simd/arithmetic.md#tlamathlog2) 和 [`tla.math.log10`](simd/arithmetic.md#tlamathlog10) 的标量形态仅在 SIMT 区域内可用。输入支持 f16、bf16、f32，返回值与输入同类型。标量调用省略 `mask` 并使用默认的 `mode`。对应的兼容别名分别为 `tla.log2` 和 `tla.log10`。
+
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
     tid, _, _ = tla.arch.thread_idx()

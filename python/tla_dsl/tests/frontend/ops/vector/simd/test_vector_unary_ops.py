@@ -9,7 +9,7 @@ import pytest
 
 import catlass.tla as tla
 from catlass.execution_lowering import UnsupportedExecutionLowering
-import catlass.runtime as runtime_mod  # noqa: F401
+import catlass.runtime as runtime_mod
 
 
 def _vector_tensor(dtype: type[tla.Numeric] = tla.Float32) -> tla.Tensor:
@@ -155,6 +155,15 @@ def vector_floor_kernel(src: tla.Tensor) -> None:
 def test_vector_unary_public_exports_exist() -> None:
     for name in ("exp", "log", "sqrt", "floor", "abs", "neg"):
         assert callable(getattr(tla, name))
+
+
+def test_vector_unary_math_namespace() -> None:
+    from catlass.tla import math
+
+    assert "math" in dir(tla)
+    assert math is tla.math is runtime_mod.math
+    assert tla.math.log2 is tla.log2
+    assert tla.math.log10 is tla.log10
 
 
 def test_vector_math_namespace_is_the_formal_floor_entry() -> None:

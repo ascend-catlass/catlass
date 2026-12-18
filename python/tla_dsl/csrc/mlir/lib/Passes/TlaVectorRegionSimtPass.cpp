@@ -668,6 +668,24 @@ static void lowerSimtTrigIn(func::FuncOp vf, StringRef stem)
     }
 }
 
+template <typename OpTy>
+static void lowerSimtBasedLogIn(func::FuncOp vf, StringRef stem)
+{
+    auto module = vf->getParentOfType<ModuleOp>();
+    SmallVector<OpTy, 4> ops;
+    vf.walk([&](OpTy op) { ops.push_back(op); });
+    for (OpTy op : ops) {
+        auto type = op.getOperand().getType();
+        StringRef suffix = type.isBF16() ? "_bf16" : type.isF16() ? "_f16" : "_f32";
+        auto name = (stem + suffix).str();
+        auto callee = getOrCreateSimtCallee(module, name, TypeRange{type}, TypeRange{type});
+        OpBuilder builder(op);
+        auto call = builder.create<func::CallOp>(op.getLoc(), callee, ValueRange{op.getOperand()});
+        op.getResult().replaceAllUsesWith(call.getResult(0));
+        op.erase();
+    }
+}
+
 // Raw device pointer for a memref, the three steps the SIMT ABI expects.
 static Value memrefToRawPointer(OpBuilder& builder, Location loc, Value memref, int addressSpace)
 {
@@ -1333,6 +1351,8 @@ public:
         lowerSimtTrigIn<::tla::SimtSinOp>(vf, "_mlir_ciface_tla_simt_sin");
         lowerSimtTrigIn<::tla::SimtCosOp>(vf, "_mlir_ciface_tla_simt_cos");
         lowerSimtTrigIn<::tla::SimtTanOp>(vf, "_mlir_ciface_tla_simt_tan");
+        lowerSimtBasedLogIn<::tla::SimtLog2Op>(vf, "_mlir_ciface_tla_simt_log2");
+        lowerSimtBasedLogIn<::tla::SimtLog10Op>(vf, "_mlir_ciface_tla_simt_log10");
         if (failed(lowerSimtWarpOpsIn(vf, blockDimX, blockDimY, blockDimZ)))
             return failure();
         lowerSimtSyncThreadsIn(vf);

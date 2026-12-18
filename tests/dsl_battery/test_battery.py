@@ -1229,6 +1229,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "vector-log-algo",
         [["end_to_end/log_algo.py", "--batch-run", *dev]],
     )
+    yield "log-bases", [["end_to_end/log_bases.py", *dev]]
     yield (
         "vector-load-store-scalar-after-reduction",
         [["dsl_tutorials/vector_simd_ops/load_and_store_scalar_after_reduction.py", *dev]],

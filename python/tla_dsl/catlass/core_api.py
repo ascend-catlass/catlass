@@ -11235,7 +11235,7 @@ def _emit_vector_unary(
             op_name,
             "Bool VectorSSA is move-only (load/store); arithmetic is not supported",
         )
-    if op_name in {"exp", "log", "sqrt"}:
+    if op_name in {"exp", "log", "math.log2", "math.log10", "sqrt"}:
         if element_type not in _FLOAT_UNARY_ELEMENT_TYPES:
             _op_error(
                 op_name,
@@ -11300,6 +11300,8 @@ _SIMT_UNARY_OPS = {
     "abs": "tla.simt_abs",
     "log": "tla.simt_log",
     "floor": "tla.simt_floor",
+    "math.log2": "tla.simt_log2",
+    "math.log10": "tla.simt_log10",
 }
 
 
@@ -11339,6 +11341,8 @@ def _emit_simt_unary(mnemonic: str, operand: Any, *, loc: mlir_ir.Location | Non
             mnemonic,
             f"requires f16, f32, or bf16 element type, got {type(num).dtype}",
         )
+    if mnemonic in {"math.log2", "math.log10"} and type(num) not in (Float16, BFloat16, Float32):
+        _op_error(mnemonic, f"requires a Float16, BFloat16 or Float32 scalar, got {type(num).__name__}")
     if not in_simt and type(num) is not _SCALAR_UNARY_ELEMENT_TYPE:
         _op_error(
             mnemonic,
@@ -11593,6 +11597,92 @@ def arch_sub_exp(
 
 
 @dsl_user_op
+def log2(
+    operand: VectorSSA | Numeric,
+    *,
+    mask: MaskSSA | None = None,
+    mode: LogAlgo = LogAlgo.FLUSH_TO_ZERO,
+    loc: mlir_ir.Location | None = None,
+) -> VectorSSA | Numeric:
+    """Directory: SIMD Vector Compute / Basic Arithmetic
+
+    Description:
+        Compute the base-2 logarithm of a vector or per-thread scalar.
+
+        `tla.math.log2` is the preferred name. The compatibility alias `tla.log2` refers to the same function.
+
+    Parameters:
+        - `operand` (`VectorSSA | Numeric`): An f16/f32 SIMD vector or an f16/bf16/f32 SIMT scalar. Required.
+        - `mask` (`MaskSSA | None`): Optional vector execution mask. Masked lanes are zero.
+        - `mode` (`tla.params.LogAlgo`): SIMD subnormal handling. Use `FLUSH_TO_ZERO` (default) or `SUBNORMAL`.
+
+    Constraints:
+        - Use a vector in a SIMD region or a scalar in a SIMT region.
+        - Scalars accept neither an execution mask nor the `SUBNORMAL` mode.
+        - The result preserves the input type and, for vectors, the valid lane count.
+        - On Ascend 950 with CANN 9.3.0 weekly (20261014), SIMD `SUBNORMAL` still returns
+          `-inf` for the largest positive f32 subnormal (bit pattern `0x007fffff`).
+        - For SIMD f16, `FLUSH_TO_ZERO` uses the default overload with `--cce-ftz=true`.
+          Explicit `PRECISION_1ULP_FTZ_TRUE` fails to compile with CANN 9.2.1 and 9.3.0 weekly
+          (20261014 and 20261104). SDKs containing [fix ff208ccd](https://gitcode.com/cann/asc-devkit/commit/ff208ccd0168087c54bb88740b0e01f6d9b8f040) correct this error.
+
+    Example:
+        ```python
+        with tla.vec.func(mode="simd"):
+            y = tla.math.log2(x_reg, mask=mask)
+
+        with tla.vec.func(mode="simt", thread_block_dim=256):
+            tid, _, _ = tla.arch.thread_idx()
+            gm_out[tid] = tla.math.log2(gm_in[tid])
+        ```
+    """
+    return _emit_log("math.log2", _tla_ops_gen.log2, operand, mask, mode, loc)
+
+
+@dsl_user_op
+def log10(
+    operand: VectorSSA | Numeric,
+    *,
+    mask: MaskSSA | None = None,
+    mode: LogAlgo = LogAlgo.FLUSH_TO_ZERO,
+    loc: mlir_ir.Location | None = None,
+) -> VectorSSA | Numeric:
+    """Directory: SIMD Vector Compute / Basic Arithmetic
+
+    Description:
+        Compute the base-10 logarithm of a vector or per-thread scalar.
+
+        `tla.math.log10` is the preferred name. The compatibility alias `tla.log10` refers to the same function.
+
+    Parameters:
+        - `operand` (`VectorSSA | Numeric`): An f16/f32 SIMD vector or an f16/bf16/f32 SIMT scalar. Required.
+        - `mask` (`MaskSSA | None`): Optional vector execution mask. Masked lanes are zero.
+        - `mode` (`tla.params.LogAlgo`): SIMD subnormal handling. Use `FLUSH_TO_ZERO` (default) or `SUBNORMAL`.
+
+    Constraints:
+        - Use a vector in a SIMD region or a scalar in a SIMT region.
+        - Scalars accept neither an execution mask nor the `SUBNORMAL` mode.
+        - The result preserves the input type and, for vectors, the valid lane count.
+        - On Ascend 950 with CANN 9.3.0 weekly (20261014), SIMD `SUBNORMAL` still returns
+          `-inf` for the largest positive f32 subnormal (bit pattern `0x007fffff`).
+        - For SIMD f16, `FLUSH_TO_ZERO` uses the default overload with `--cce-ftz=true`.
+          Explicit `PRECISION_1ULP_FTZ_TRUE` fails to compile with CANN 9.2.1 and 9.3.0 weekly
+          (20261014 and 20261104). SDKs containing [fix ff208ccd](https://gitcode.com/cann/asc-devkit/commit/ff208ccd0168087c54bb88740b0e01f6d9b8f040) correct this error.
+
+    Example:
+        ```python
+        with tla.vec.func(mode="simd"):
+            y = tla.math.log10(x_reg, mask=mask)
+
+        with tla.vec.func(mode="simt", thread_block_dim=256):
+            tid, _, _ = tla.arch.thread_idx()
+            gm_out[tid] = tla.math.log10(gm_in[tid])
+        ```
+    """
+    return _emit_log("math.log10", _tla_ops_gen.log10, operand, mask, mode, loc)
+
+
+@dsl_user_op
 def log(
     operand: VectorSSA | Numeric,
     *,
@@ -11636,32 +11726,45 @@ def log(
             z = tla.log(x_reg, mode=tla.params.LogAlgo.SUBNORMAL)
         ```
     """
+    return _emit_log("log", _tla_ops_gen.log, operand, mask, mode, loc)
+
+
+def _emit_log(
+    op_name: str,
+    op_ctor: Callable[..., mlir_ir.Value],
+    operand: VectorSSA | Numeric,
+    mask: MaskSSA | None,
+    mode: LogAlgo,
+    loc: mlir_ir.Location | None,
+) -> VectorSSA | Numeric:
     if not isinstance(mode, LogAlgo):
         _op_error(
-            "log",
+            op_name,
             f"invalid argument 'mode': expected LogAlgo, got {_type_name(mode)}",
         )
     if not isinstance(operand, VectorSSA):
         if mask is not None:
-            _op_error("log", "mask is not supported for the per-thread scalar form")
+            _op_error(op_name, "mask is not supported for the per-thread scalar form")
         if mode is not LogAlgo.FLUSH_TO_ZERO:
             _op_error(
-                "log",
+                op_name,
                 "mode=LogAlgo.SUBNORMAL is only supported for the SIMD vector form",
             )
-        return _emit_simt_unary("log", operand, loc=loc)
+        return _emit_simt_unary(op_name, operand, loc=loc)
     if mode is LogAlgo.SUBNORMAL and _runtime._in_simt_vec_func():
         _op_error(
-            "log",
+            op_name,
             "mode=LogAlgo.SUBNORMAL is only supported in tla.vec.func(mode='simd')",
         )
+    if op_name in {"math.log2", "math.log10"} and _runtime._in_simt_vec_func():
+        _op_error(op_name, "vector form requires tla.vec.func(mode='simd')")
     extra_attrs = None
     if mode is LogAlgo.SUBNORMAL:
         ctx = loc.context if loc is not None else mlir_ir.Context.current
         extra_attrs = {"log_algo": mlir_ir.Attribute.parse("#tla.log_algo<subnormal>", context=ctx)}
     return _emit_vector_unary(
-        "log",
-        _tla_ops_gen.log,
+        op_name,
+        op_ctor,
         operand,
         mask=mask,
         extra_attrs=extra_attrs,
@@ -17820,7 +17923,7 @@ _require_generated("mull")
 _require_generated("deinterleave")
 _require_generated("pack")
 _require_generated("unpack")
-for _unary_op_name in ("exp", "log", "sqrt", "floor", "abs", "neg"):
+for _unary_op_name in ("exp", "log", "log2", "log10", "sqrt", "floor", "abs", "neg"):
     _require_generated(_unary_op_name)
 _require_generated("cmp")
 _require_generated("arch_block_idx")
@@ -17850,6 +17953,8 @@ _require_generated("simt_mul_hi")
 _require_generated("simt_div")
 _require_generated("simt_abs")
 _require_generated("simt_exp")
+_require_generated("simt_log2")
+_require_generated("simt_log10")
 _require_generated("simt_sqrt")
 _require_generated("simt_floor")
 _require_generated("simt_sin")
@@ -18472,6 +18577,8 @@ __all__ = [
     "bitwise_xor",
     "exp",
     "log",
+    "log2",
+    "log10",
     "sqrt",
     "floor",
     "abs",
@@ -18560,6 +18667,8 @@ _tla_ast_decorators._register_trusted_dsl_types(
 # Keep it under a private name -- this module already imports the stdlib
 # ``math`` module and must not shadow it.
 _math_namespace = _Namespace()
+_math_namespace._set("log2", log2)
+_math_namespace._set("log10", log10)
 _math_namespace._set("floor", floor)
 _math_namespace._set("sin", sin)
 _math_namespace._set("cos", cos)
