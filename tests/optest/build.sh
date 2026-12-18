@@ -41,6 +41,16 @@ DISABLE_ASCEND950=false
 while [[ $# -gt 0 ]]; do
     case $1 in
         --build-type)
+            if [ $# -lt 2 ] || [ -z "$2" ] || [[ "$2" == -* ]]; then
+                echo "Error: --build-type requires a value (Release or Debug)" >&2
+                usage >&2
+                exit 1
+            fi
+            if [[ "$2" != "Release" && "$2" != "Debug" ]]; then
+                echo "Error: invalid --build-type '$2' (expected Release or Debug)" >&2
+                usage >&2
+                exit 1
+            fi
             BUILD_TYPE="$2"
             shift 2
             ;;
