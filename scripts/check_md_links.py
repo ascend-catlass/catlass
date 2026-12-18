@@ -48,7 +48,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 SCHEMES = ("http://", "https://")
-SKIP_SCHEMES = ("mailto:", "tel:", "data:", "javascript:", "#")
+SKIP_SCHEMES = ("mailto:", "tel:", "data:", "javascript:")
 USER_AGENT = "catlass-md-link-check/1.0"
 
 FENCE_RE = re.compile(r"^\s*(```|~~~)")
@@ -215,7 +215,7 @@ def check_anchor(target: Path, anchor: str, cache: dict) -> tuple[bool, str]:
         return True, ""
     if re.sub(r"[^0-9a-z\u4e00-\u9fff]+", "", want) in loose:
         return True, ""
-    return False, f"anchor '#{anchor}' not found in {target.relative_to(REPO_ROOT)}"
+    return False, f"anchor '#{anchor}' not found in {target.relative_to(REPO_ROOT) if target.is_absolute() else target}"
 
 
 # --------------------------------------------------------------------------- external
