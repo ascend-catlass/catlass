@@ -1426,6 +1426,10 @@ def test_33_conv2d_bias_silu(build_env):
     case_cpp.append(DEVICE_ID)
     run_case(build_env, "33_conv2d_bias_silu", case_cpp)
 
+    # The 25 x 25 output leaves a single point in the last 8 x 12 tile.
+    case_cpp = [2, 48, 48, 128, 1, 2, 3, 2, 2, 2, 0, 2, 2, 1, 1, DEVICE_ID]
+    run_case(build_env, "33_conv2d_bias_silu", case_cpp)
+
 
 @only_on_3510
 @pytest.mark.parametrize("dtype", ["fp16", "bf16"])
