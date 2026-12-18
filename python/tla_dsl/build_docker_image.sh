@@ -74,6 +74,17 @@ PYTHON_TAG="${IMAGE_TAG_SUFFIX##*-}"
 PYTHON_TAG_CP="cp${PYTHON_TAG#py}"
 PYTHON_TAG_CP="${PYTHON_TAG_CP/./}"
 
+require_option_value() {
+  local opt="$1"
+  local argc="$2"
+  local val="${3:-}"
+  if [[ "$argc" -lt 2 || -z "$val" || "$val" == -* ]]; then
+    echo "Error: $opt requires a non-empty value" >&2
+    usage >&2
+    exit 1
+  fi
+}
+
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --default-mirror)
@@ -85,35 +96,51 @@ while [[ $# -gt 0 ]]; do
       shift
       ;;
     --apt-mirror)
-      APT_MIRROR="${2:-}"
+      require_option_value "$1" "$#" "${2:-}"
+      APT_MIRROR="$2"
       shift 2
       ;;
     --apt-ports-mirror)
-      APT_PORTS_MIRROR="${2:-}"
+      require_option_value "$1" "$#" "${2:-}"
+      APT_PORTS_MIRROR="$2"
       shift 2
       ;;
     --apt-llvm-mirror)
-      APT_LLVM_MIRROR="${2:-}"
+      require_option_value "$1" "$#" "${2:-}"
+      APT_LLVM_MIRROR="$2"
       shift 2
       ;;
     --pip-mirror)
-      PIP_MIRROR="${2:-}"
+      require_option_value "$1" "$#" "${2:-}"
+      PIP_MIRROR="$2"
       shift 2
       ;;
     --torch-wheel-mirror)
-      TORCH_WHEEL_MIRROR="${2:-}"
+      require_option_value "$1" "$#" "${2:-}"
+      TORCH_WHEEL_MIRROR="$2"
       shift 2
       ;;
     --llvm-version)
-      LLVM_VERSION="${2:-}"
+      require_option_value "$1" "$#" "${2:-}"
+      if [[ ! "$2" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Error: $1 must be a positive integer: $2" >&2
+        exit 1
+      fi
+      LLVM_VERSION="$2"
       shift 2
       ;;
     --build-jobs)
-      BUILD_JOBS="${2:-}"
+      require_option_value "$1" "$#" "${2:-}"
+      if [[ ! "$2" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Error: $1 must be a positive integer: $2" >&2
+        exit 1
+      fi
+      BUILD_JOBS="$2"
       shift 2
       ;;
     --platform)
-      PLATFORM="${2:-}"
+      require_option_value "$1" "$#" "${2:-}"
+      PLATFORM="$2"
       shift 2
       ;;
     -h|--help)
