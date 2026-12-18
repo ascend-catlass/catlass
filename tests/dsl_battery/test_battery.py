@@ -967,6 +967,15 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             f"flash-attention-score-grad-batch-consistent-{suffix}",
             [[fa_grad, "--batch", "2", *options, *dev]],
         )
+    bsa = "tla/kernel/attention/block_sparse_attention/block_sparse_attention.py"
+    yield ("block-sparse-attention-bnsd", [[bsa, *dev]])
+    yield (
+        "block-sparse-attention-bnsd-varlen",
+        [[
+            bsa, "--varlen", "--batch", "2", "--dtype", "bf16",
+            "--qseqlen", "257", "--effective-x", "114", "--effective-y", "97", "--lse", *dev,
+        ]],
+    )
     yield (
         "lazy-conditions",
         [["dsl_tutorials/lazy_conditions/lazy_conditions.py", *dev]],

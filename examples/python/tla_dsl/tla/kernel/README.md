@@ -24,6 +24,7 @@
 |------|------|
 | [`flash_attention_infer/`](attention/flash_attention_infer/README.md) | FlashAttention 推理样例，覆盖 KV 分页寻址、causal mask、GQA 与尾块场景。 |
 | [`flash_attention_score_grad_batch_invariant/`](attention/flash_attention_score_grad_batch_invariant/README.md) | FlashAttention 训练反向样例，支持无掩码和右下因果掩码。同一样本整批运行与单独运行的 dQ、dK、dV 逐位一致。 |
+| [`block_sparse_attention/`](attention/block_sparse_attention/README.md) | 块稀疏注意力推理样例，当前仅支持 BNSD 布局的 MXFP8 输入，覆盖 GQA 和独立的 Q/KV 块内有效前缀。 |
 | [`block_mean_attention_score/`](attention/block_mean_attention_score/README.md) | 按 16-token Query/Key 块计算平均注意力概率，支持动态有效长度与尾块。 |
 | [`flash_attention_score_batch_invariant/`](attention/flash_attention_score_batch_invariant/README.md) | 训练前向 FlashAttentionScore 样例，输出 `softmax_max` / `softmax_sum`，覆盖 BNSD/BSH/TND/BSND 与 sparse_mode 0/1/2/3，保证 batch 一致性。 |
 | [`mixed_quant_sparse_flash_mla/`](attention/mixed_quant_sparse_flash_mla/README.md) | 使用量化 KV 记录的混合量化稀疏 MLA 前向样例。 |
