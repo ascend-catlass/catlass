@@ -87,33 +87,56 @@ void EpCastFp32ToFp16(
 
 Cast accumulated results from float to half in the epilogue stage. Only RowMajor is supported.
 
+### Synchronization events
+
+The constructor does not prime the double-buffering events. On first use of each buffer slot, the component waits for both `V_MTE2` and `MTE3_V`. The first call can hang if the caller has not set these events.
+
+- `operator()` uses `EVENT_ID0` and `EVENT_ID1`. Initialize `bufferIndex` to 0 before the first call and reuse its updated value across calls.
+- `EpCastFp32ToFp16()` uses `EVENT_ID2` and `EVENT_ID3` and maintains its own buffer index.
+
+For each interface you use, call `SetFlag` for both event types on both IDs before the first call. Issue the matching `WaitFlag` calls after the last call. The component sets the events again in each iteration, so consecutive calls need no additional initialization. If the enclosing Block already manages these events, leave both initialization and final waits to that Block.
+
 ## Examples
 
+The standalone kernel below uses one AIV to process the entire matrix. Launch it with `blockDim` set to 1 and pass GM addresses for 256 × 4096 FP8 input elements and the same number of FP16 output elements.
+
 ```cpp
+#include "catlass/catlass.hpp"
+#include "catlass/arch/arch.hpp"
+#include "catlass/gemm/gemm_type.hpp"
+#include "catlass/layout/layout.hpp"
 #include "catlass/gemm/tile/cast_fp8_to_fp16.hpp"
 
-using namespace Catlass::Gemm::Tile;
+CATLASS_GLOBAL void CastFp8(GM_ADDR src, GM_ADDR dst)
+{
+    using namespace Catlass;
+    using Src = Gemm::GemmType<int8_t, layout::RowMajor>;
+    using Dst = Gemm::GemmType<half, layout::RowMajor>;
+    using Cast = Gemm::Tile::TileCastFp8ToFp16Dequant<Arch::AtlasA2, Src, Dst, 16 * 1024>;
 
-using ElementSrc = int8_t;
-using ElementDst = half;
-using SrcType = Gemm::GemmType<ElementSrc, layout::RowMajor>;
-using DstType = Gemm::GemmType<ElementDst, layout::RowMajor>;
+    constexpr uint32_t M = 256;
+    constexpr uint32_t K = 4096;
+    AscendC::GlobalTensor<int8_t> gmSrc;
+    AscendC::GlobalTensor<half> gmDst;
+    gmSrc.SetGlobalBuffer(reinterpret_cast<__gm__ int8_t*>(src), M * K);
+    gmDst.SetGlobalBuffer(reinterpret_cast<__gm__ half*>(dst), M * K);
+    auto layoutSrc = layout::RowMajor::MakeLayout<int8_t>(M, K);
+    auto layoutDst = layout::RowMajor::MakeLayout<half>(M, K);
 
-constexpr uint32_t COMPUTE_LENGTH = 16 * 1024;
+    Arch::Resource<Arch::AtlasA2> resource;
+    Cast::Params params(0.5f, 0.0f);
+    Cast castOp(resource, params);
+    uint32_t bufferIndex = 0;
+    for (uint32_t id = EVENT_ID0; id <= EVENT_ID1; ++id) {
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(id);
+        AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(id);
+    }
 
-const int M = 256;
-const int K = 4096;
-auto layoutSrc = layout::RowMajor::MakeLayout<ElementSrc>(M, K);
-auto layoutDst = layout::RowMajor::MakeLayout<ElementDst>(M, K);
+    castOp(gmDst, layoutDst, gmSrc, layoutSrc, bufferIndex);
 
-AscendC::GlobalTensor<ElementSrc> gmSrc;
-AscendC::GlobalTensor<ElementDst> gmDst;
-
-Arch::Resource<Arch::AtlasA2> resource;
-TileCastFp8ToFp16Dequant<Arch::AtlasA2, SrcType, DstType, COMPUTE_LENGTH>::Params params(0.5, 0.0);
-
-TileCastFp8ToFp16Dequant<Arch::AtlasA2, SrcType, DstType, COMPUTE_LENGTH> castOp(resource, params);
-
-uint32_t bufferIndex = 0;
-castOp(gmDst, layoutDst, gmSrc, layoutSrc, bufferIndex);
+    for (uint32_t id = EVENT_ID0; id <= EVENT_ID1; ++id) {
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(id);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(id);
+    }
+}
 ```

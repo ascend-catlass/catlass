@@ -87,33 +87,56 @@ void EpCastFp32ToFp16(
 
 用于 Epilogue 阶段将 float 累加结果 cast 为 half，仅支持 RowMajor。
 
+### 同步事件
+
+构造函数不预置双缓冲的同步事件。首次使用每个缓冲槽时，组件会先等待 `V_MTE2` 和 `MTE3_V` 事件。调用方若未预置这两类事件，第一次调用就可能挂起。
+
+- `operator()` 使用 `EVENT_ID0` 和 `EVENT_ID1`。首次调用前将 `bufferIndex` 设为 0，连续调用时沿用更新后的值。
+- `EpCastFp32ToFp16()` 使用 `EVENT_ID2` 和 `EVENT_ID3`，由组件内部维护缓冲索引。
+
+对使用的每个接口，调用方应在首次调用前为两个事件 ID 分别执行两类事件的 `SetFlag`，在最后一次调用后用对应的 `WaitFlag` 收尾。组件在每轮处理后重新置位，连续调用之间无需重复初始化。如果外层 Block 已管理这些事件，初始化和收尾均由该层负责。
+
 ## 调用示例
 
+以下独立内核使用一个 AIV 处理整个矩阵。启动时将 `blockDim` 设为 1，传入分别容纳 256 × 4096 个 FP8 和 FP16 元素的 GM 地址。
+
 ```cpp
+#include "catlass/catlass.hpp"
+#include "catlass/arch/arch.hpp"
+#include "catlass/gemm/gemm_type.hpp"
+#include "catlass/layout/layout.hpp"
 #include "catlass/gemm/tile/cast_fp8_to_fp16.hpp"
 
-using namespace Catlass::Gemm::Tile;
+CATLASS_GLOBAL void CastFp8(GM_ADDR src, GM_ADDR dst)
+{
+    using namespace Catlass;
+    using Src = Gemm::GemmType<int8_t, layout::RowMajor>;
+    using Dst = Gemm::GemmType<half, layout::RowMajor>;
+    using Cast = Gemm::Tile::TileCastFp8ToFp16Dequant<Arch::AtlasA2, Src, Dst, 16 * 1024>;
 
-using ElementSrc = int8_t;
-using ElementDst = half;
-using SrcType = Gemm::GemmType<ElementSrc, layout::RowMajor>;
-using DstType = Gemm::GemmType<ElementDst, layout::RowMajor>;
+    constexpr uint32_t M = 256;
+    constexpr uint32_t K = 4096;
+    AscendC::GlobalTensor<int8_t> gmSrc;
+    AscendC::GlobalTensor<half> gmDst;
+    gmSrc.SetGlobalBuffer(reinterpret_cast<__gm__ int8_t*>(src), M * K);
+    gmDst.SetGlobalBuffer(reinterpret_cast<__gm__ half*>(dst), M * K);
+    auto layoutSrc = layout::RowMajor::MakeLayout<int8_t>(M, K);
+    auto layoutDst = layout::RowMajor::MakeLayout<half>(M, K);
 
-constexpr uint32_t COMPUTE_LENGTH = 16 * 1024;
+    Arch::Resource<Arch::AtlasA2> resource;
+    Cast::Params params(0.5f, 0.0f);
+    Cast castOp(resource, params);
+    uint32_t bufferIndex = 0;
+    for (uint32_t id = EVENT_ID0; id <= EVENT_ID1; ++id) {
+        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(id);
+        AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(id);
+    }
 
-const int M = 256;
-const int K = 4096;
-auto layoutSrc = layout::RowMajor::MakeLayout<ElementSrc>(M, K);
-auto layoutDst = layout::RowMajor::MakeLayout<ElementDst>(M, K);
+    castOp(gmDst, layoutDst, gmSrc, layoutSrc, bufferIndex);
 
-AscendC::GlobalTensor<ElementSrc> gmSrc;
-AscendC::GlobalTensor<ElementDst> gmDst;
-
-Arch::Resource<Arch::AtlasA2> resource;
-TileCastFp8ToFp16Dequant<Arch::AtlasA2, SrcType, DstType, COMPUTE_LENGTH>::Params params(0.5, 0.0);
-
-TileCastFp8ToFp16Dequant<Arch::AtlasA2, SrcType, DstType, COMPUTE_LENGTH> castOp(resource, params);
-
-uint32_t bufferIndex = 0;
-castOp(gmDst, layoutDst, gmSrc, layoutSrc, bufferIndex);
+    for (uint32_t id = EVENT_ID0; id <= EVENT_ID1; ++id) {
+        AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(id);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(id);
+    }
+}
 ```
