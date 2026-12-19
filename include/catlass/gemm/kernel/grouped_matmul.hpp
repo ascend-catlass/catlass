@@ -93,10 +93,7 @@ public:
     };
     static bool CanImplement(const Arguments& args)
     {
-        if (args.problemCount > MAX_TENSOR_COUNT) {
-            return false;
-        }
-        return true;
+        return args.problemCount >= 1 && args.problemCount <= MAX_TENSOR_COUNT;
     }
     static size_t GetWorkspaceSize(const Arguments& args)
     {

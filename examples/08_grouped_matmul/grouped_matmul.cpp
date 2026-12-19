@@ -33,27 +33,58 @@
 using namespace Catlass;
 
 using Options = GroupedGemmOptions;
-static constexpr uint32_t MAX_TENSOR_COUNT = 256;
 
-static void Run(const Options& options)
+static int Run(const Options& options)
 {
-    aclrtStream stream{nullptr};
-    ACL_CHECK(aclInit(nullptr));
-    ACL_CHECK(aclrtSetDevice(options.deviceId));
-    ACL_CHECK(aclrtCreateStream(&stream));
-
     uint32_t problemCount = options.problemCount;
     uint32_t m = options.problemShape.m();
     uint32_t n = options.problemShape.n();
     uint32_t k = options.problemShape.k();
 
-    if (problemCount > MAX_TENSOR_COUNT) {
-        std::cout << "[ERROR] Do not support group count greater than 256." << std::endl;
-        ACL_CHECK(aclrtDestroyStream(stream));
-        ACL_CHECK(aclrtResetDevice(options.deviceId));
-        ACL_CHECK(aclFinalize());
-        return;
+    using LayoutA = layout::ColumnMajor;
+    using LayoutB = layout::RowMajor;
+    using LayoutC = layout::RowMajor;
+
+    constexpr uint32_t preloadStages = 1;
+    constexpr uint32_t l1Stages = 2;
+    constexpr uint32_t l0AStages = 4;
+    constexpr uint32_t l0BStages = 2;
+    constexpr uint32_t l0CStages = 1;
+    constexpr bool enableUnitFlag = true;
+    constexpr bool enableShuffleK = true;
+
+    using ArchTag = Arch::AtlasA2;
+    using DispatchPolicy = Gemm::MmadAtlasA2PreloadAsync<
+        preloadStages, l1Stages, l0AStages, l0BStages, l0CStages, enableUnitFlag, enableShuffleK>;
+    using L1TileShape = GemmShape<128, 256, 256>;
+    using L0TileShape = GemmShape<128, 256, 64>;
+
+    using AType = Gemm::GemmType<half, LayoutA>;
+    using BType = Gemm::GemmType<half, LayoutB>;
+    using CType = Gemm::GemmType<half, LayoutC>;
+
+    using BlockMmad = Gemm::Block::BlockMmad<DispatchPolicy, L1TileShape, L0TileShape, AType, BType, CType>;
+    using BlockEpilogue = void;
+    using BlockScheduler = typename Gemm::Block::GemmIdentityBlockSwizzle<3, 1>;
+
+    // kernel level
+    using MatmulKernel = Gemm::Kernel::GroupedMatmul<BlockMmad, BlockEpilogue, BlockScheduler>;
+
+    using MatmulAdapter = Gemm::Device::DeviceGemm<MatmulKernel>;
+
+    // 分组数量的约束须在分配显存前校验
+    typename MatmulKernel::Arguments capabilityArguments{};
+    capabilityArguments.problemCount = problemCount;
+    if (MatmulAdapter::CanImplement(capabilityArguments) != Status::kSuccess) {
+        std::cerr << "Unsupported group count: require 1 <= problem_count <= " << MatmulKernel::MAX_TENSOR_COUNT << "."
+                  << std::endl;
+        return -1;
     }
+
+    aclrtStream stream{nullptr};
+    ACL_CHECK(aclInit(nullptr));
+    ACL_CHECK(aclrtSetDevice(options.deviceId));
+    ACL_CHECK(aclrtCreateStream(&stream));
 
     size_t lenA = static_cast<size_t>(m) * k;
     size_t lenB = static_cast<size_t>(k) * n;
@@ -62,10 +93,6 @@ static void Run(const Options& options)
     size_t sizeA = lenA * sizeof(fp16_t);
     size_t sizeB = lenB * sizeof(fp16_t);
     size_t sizeC = lenC * sizeof(fp16_t);
-
-    using LayoutA = layout::ColumnMajor;
-    using LayoutB = layout::RowMajor;
-    using LayoutC = layout::RowMajor;
 
     const fp16_t fp16_tLower = -5.0;
     const fp16_t fp16_tUpper = 5.0;
@@ -128,36 +155,9 @@ static void Run(const Options& options)
     // Get the number of cube cores of the current hardware
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
 
-    constexpr uint32_t preloadStages = 1;
-    constexpr uint32_t l1Stages = 2;
-    constexpr uint32_t l0AStages = 4;
-    constexpr uint32_t l0BStages = 2;
-    constexpr uint32_t l0CStages = 1;
-    constexpr bool enableUnitFlag = true;
-    constexpr bool enableShuffleK = true;
-
-    using ArchTag = Arch::AtlasA2;
-    using DispatchPolicy = Gemm::MmadAtlasA2PreloadAsync<
-        preloadStages, l1Stages, l0AStages, l0BStages, l0CStages, enableUnitFlag, enableShuffleK>;
-    using L1TileShape = GemmShape<128, 256, 256>;
-    using L0TileShape = GemmShape<128, 256, 64>;
-
-    using AType = Gemm::GemmType<half, LayoutA>;
-    using BType = Gemm::GemmType<half, LayoutB>;
-    using CType = Gemm::GemmType<half, LayoutC>;
-
-    using BlockMmad = Gemm::Block::BlockMmad<DispatchPolicy, L1TileShape, L0TileShape, AType, BType, CType>;
-    using BlockEpilogue = void;
-    using BlockScheduler = typename Gemm::Block::GemmIdentityBlockSwizzle<3, 1>;
-
-    // kernel level
-    using MatmulKernel = Gemm::Kernel::GroupedMatmul<BlockMmad, BlockEpilogue, BlockScheduler>;
-
-    using MatmulAdapter = Gemm::Device::DeviceGemm<MatmulKernel>;
     typename MatmulKernel::Arguments arguments{problemCount, problemShapeListDevice, deviceA, layoutAListDevice,
                                                deviceB,      layoutBListDevice,      deviceC, layoutCListDevice};
     MatmulAdapter matmulOp;
-    matmulOp.CanImplement(arguments);
     // get workspace
     size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
     uint8_t* deviceWorkspace{nullptr};
@@ -197,13 +197,24 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty() ? 0 : -1;
 }
 
 int main(int argc, const char** argv)
 {
     Options options;
-    if (options.Parse(argc, argv) == 0) {
-        Run(options);
+    if (options.Parse(argc, argv) != 0) {
+        return -1;
     }
-    return 0;
+
+    static const char* const POSITIVE_ARG_NAMES[]{"problem_count", "m", "n", "k"};
+    for (uint32_t i = 0; i < sizeof(POSITIVE_ARG_NAMES) / sizeof(POSITIVE_ARG_NAMES[0]); ++i) {
+        if (std::atoi(argv[i + 1]) <= 0) {
+            std::cerr << "Invalid argument: require " << POSITIVE_ARG_NAMES[i] << " > 0, got \"" << argv[i + 1] << "\"."
+                      << std::endl;
+            return -1;
+        }
+    }
+
+    return Run(options);
 }

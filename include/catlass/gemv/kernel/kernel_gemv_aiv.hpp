@@ -86,7 +86,7 @@ public:
 
     static bool CanImplement(const Arguments& args)
     {
-        return true;
+        return args.problemShape.m() > 0 && args.problemShape.n() > 0;
     }
 
     static size_t GetWorkspaceSize(const Arguments& args)

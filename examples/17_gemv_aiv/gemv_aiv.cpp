@@ -78,8 +78,35 @@ void FillRandomScalarData(ElementRandom& scalarData, ElementRandom low, ElementR
         low + (static_cast<ElementRandom>(rand()) / static_cast<ElementRandom>(RAND_MAX)) * (high - low));
 }
 
-static void Run(Options options)
+static int Run(Options options)
 {
+    using LayoutA = layout::RowMajor;
+    using LayoutX = layout::VectorLayout;
+    using LayoutY = layout::VectorLayout;
+    using UBTileShape = GemvShape<32, 512>;
+    using ArchTag = Arch::AtlasA2;
+    using DispatchPolicy = Gemm::GemvAtlasA2;
+    using AType = Gemm::GemmType<float, LayoutA>;
+    using XType = Gemm::GemmType<float, LayoutX>;
+    using YType = Gemm::GemmType<float, LayoutY>;
+    using BiasType = void;
+    using TileCopy = Gemv::Tile::TileCopyGemvAiv<typename DispatchPolicy::ArchTag, AType, XType, YType, BiasType>;
+    using TileVmad = Gemv::Tile::TileVmad<typename DispatchPolicy::ArchTag, AType, XType, YType, BiasType>;
+    using TileVmuls = Gemv::Tile::TileVmuls<typename DispatchPolicy::ArchTag, XType>;
+    using GemvBlock = Gemv::Block::BlockGemv<
+        DispatchPolicy, UBTileShape, AType, XType, YType, BiasType, TileCopy, TileVmad, TileVmuls>;
+    using BlockEpilogue = void;
+    using GemvKernel = Gemv::Kernel::KernelGemvAiv<GemvBlock, BlockEpilogue>;
+    using GemvAdapter = Gemv::Device::DeviceGemv<GemvKernel>;
+
+    typename GemvKernel::Arguments capabilityArguments{};
+    capabilityArguments.problemShape = options.problemShape;
+    if (GemvAdapter::CanImplement(capabilityArguments) != Status::kSuccess) {
+        std::cerr << "Unsupported problem shape: require m > 0 and n > 0, got m = " << options.problemShape.m()
+                  << ", n = " << options.problemShape.n() << "." << std::endl;
+        return -1;
+    }
+
     aclrtStream stream{nullptr};
     ACL_CHECK(aclInit(nullptr));
     ACL_CHECK(aclrtSetDevice(options.deviceId));
@@ -87,7 +114,6 @@ static void Run(Options options)
 
     uint32_t m = options.problemShape.m();
     uint32_t n = options.problemShape.n();
-    using UBTileShape = GemvShape<32, 512>;
 
     uint32_t maxSplict = 20;
     uint32_t const split = getSplictNum(false, m, n, UBTileShape::M, UBTileShape::N, maxSplict);
@@ -100,10 +126,6 @@ static void Run(Options options)
     size_t sizeA = lenA * sizeof(float);
     size_t sizeX = lenX * sizeof(float);
     size_t sizeY = lenY * sizeof(float);
-
-    using LayoutA = layout::RowMajor;
-    using LayoutX = layout::VectorLayout;
-    using LayoutY = layout::VectorLayout;
 
     LayoutA layoutA{m, n};
     LayoutX layoutX{n};
@@ -138,29 +160,11 @@ static void Run(Options options)
     ACL_CHECK(aclrtMemcpy(deviceZ, sizeY, hostY.data(), sizeY, ACL_MEMCPY_HOST_TO_DEVICE));
 
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAiv();
-    using ArchTag = Arch::AtlasA2;
-    using DispatchPolicy = Gemm::GemvAtlasA2;
 
-    using AType = Gemm::GemmType<float, LayoutA>;
-    using XType = Gemm::GemmType<float, LayoutX>;
-    using YType = Gemm::GemmType<float, LayoutY>;
-    using BiasType = void;
-    using TileCopy = Gemv::Tile::TileCopyGemvAiv<typename DispatchPolicy::ArchTag, AType, XType, YType, BiasType>;
-    using TileVmad = Gemv::Tile::TileVmad<typename DispatchPolicy::ArchTag, AType, XType, YType, BiasType>;
-    using TileVmuls = Gemv::Tile::TileVmuls<typename DispatchPolicy::ArchTag, XType>;
-
-    using GemvBlock = Gemv::Block::BlockGemv<
-        DispatchPolicy, UBTileShape, AType, XType, YType, BiasType, TileCopy, TileVmad, TileVmuls>;
-    using BlockEpilogue = void;
-
-    // kernel level
-    using GemvKernel = Gemv::Kernel::KernelGemvAiv<GemvBlock, BlockEpilogue>;
     typename GemvKernel::Arguments arguments{
         options.problemShape, deviceA, deviceX, deviceY, deviceZ, alpha, beta, split};
 
-    using GemvAdapter = Gemv::Device::DeviceGemv<GemvKernel>;
     GemvAdapter gemv_op;
-    gemv_op.CanImplement(arguments);
     RunAdapter(gemv_op, arguments, stream, aicCoreNum);
 
     std::vector<float> hostRes(lenY);
@@ -184,6 +188,7 @@ static void Run(Options options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return 0;
 }
 
 int main(int argc, const char** argv)
@@ -192,6 +197,15 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+
+    static const char* const POSITIVE_ARG_NAMES[]{"m", "n"};
+    for (uint32_t i = 0; i < sizeof(POSITIVE_ARG_NAMES) / sizeof(POSITIVE_ARG_NAMES[0]); ++i) {
+        if (std::atoi(argv[i + 1]) <= 0) {
+            std::cerr << "Invalid argument: require " << POSITIVE_ARG_NAMES[i] << " > 0, got \"" << argv[i + 1] << "\"."
+                      << std::endl;
+            return -1;
+        }
+    }
+
+    return Run(options);
 }
