@@ -83,12 +83,16 @@ public:
                 if (targetInner < S2_ && groupCount > 0) {
                     uint32_t srcStrideBlocks =
                         (S1_ * srcStrideM - blockShapeN) * sizeof(ElementIn) / Catlass::BYTE_PER_BLK;
-                    uint32_t dstStrideBytes = (S2_ * S1_ * nOuter - blockShapeN) * sizeof(ElementOut);
+                    int64_t dstStrideBytes =
+                        (static_cast<int64_t>(S2_) * S1_ * nOuter - static_cast<int64_t>(blockShapeN)) *
+                        static_cast<int64_t>(sizeof(ElementOut));
                     AscendC::DataCopyExtParams copyParams(
                         groupCount, blockShapeN * sizeof(ElementIn), srcStrideBlocks, dstStrideBytes, 0);
-                    uint32_t dstBase = ((mOuter * S2_ + targetInner) * S1_) * nOuter + nOuterIdx;
+                    uint64_t dstBase = ((static_cast<uint64_t>(mOuter) * S2_ + targetInner) * S1_) * nOuter + nOuterIdx;
                     for (uint32_t rr = 0; rr < S1_; ++rr) {
-                        AscendC::DataCopyPad(outputGm[dstBase + rr * nOuter], inputUb[rr * srcStrideM], copyParams);
+                        AscendC::DataCopyPad(
+                            outputGm[dstBase + static_cast<uint64_t>(rr) * nOuter], inputUb[rr * srcStrideM],
+                            copyParams);
                     }
                     return;
                 }
@@ -99,7 +103,7 @@ public:
             for (uint32_t row = 0; row < blockShapeM; row += S1_) {
                 for (uint32_t targetInner = 0; targetInner < S2_; ++targetInner) {
                     for (uint32_t rr = 0; rr < S1_; ++rr) {
-                        uint32_t dstOffset = (((mOuter * S2_ + targetInner) * S1_ + rr) * nOuter);
+                        uint64_t dstOffset = ((static_cast<uint64_t>(mOuter) * S2_ + targetInner) * S1_ + rr) * nOuter;
                         uint32_t srcOffset = (row + rr) * srcStrideM + targetInner * nOuter;
                         if (srcOffset % elementsPerBlock == 0) {
                             AscendC::DataCopyExtParams copyParams(1, nOuter * sizeof(ElementIn), 0, 0, 0);
@@ -144,21 +148,22 @@ public:
                 uint32_t remainColsInOuter = nOuter - nOuterIdx;
                 uint32_t remainColsInBlock = blockShapeN - colStart;
                 uint32_t segmentLen = remainColsInOuter < remainColsInBlock ? remainColsInOuter : remainColsInBlock;
-                uint32_t dstOffset = (((mOuter * S2_ + targetInner) * S1_ + mInner) * nOuter + nOuterIdx);
+                uint64_t dstOffset =
+                    ((static_cast<uint64_t>(mOuter) * S2_ + targetInner) * S1_ + mInner) * nOuter + nOuterIdx;
                 for (uint32_t rr = 0; rr < groupRows; ++rr) {
+                    uint64_t rowDstOffset = dstOffset + static_cast<uint64_t>(rr) * nOuter;
                     uint32_t rowSrcBase = (row + rr) * srcStrideM;
                     constexpr uint32_t elementsPerBlock = Catlass::BYTE_PER_BLK / sizeof(ElementIn);
                     uint32_t srcOffset = rowSrcBase + colStart;
                     if (srcOffset % elementsPerBlock == 0) {
                         AscendC::DataCopyExtParams copyParams(1, segmentLen * sizeof(ElementIn), 0, 0, 0);
                         AscendC::DataCopyPad<ElementIn, AscendC::PaddingMode::Compact>(
-                            outputGm[dstOffset + rr * nOuter], inputUb[srcOffset], copyParams);
+                            outputGm[rowDstOffset], inputUb[srcOffset], copyParams);
                     } else {
                         if (colStart == 0 || workspace == nullptr) {
                             for (uint32_t nn = 0; nn < segmentLen; ++nn) {
                                 outputGm.SetValue(
-                                    dstOffset + rr * nOuter + nn,
-                                    static_cast<ElementOut>(inputUb.GetValue(srcOffset + nn)));
+                                    rowDstOffset + nn, static_cast<ElementOut>(inputUb.GetValue(srcOffset + nn)));
                             }
                         } else {
                             uint32_t prefix = srcOffset % elementsPerBlock;
@@ -173,7 +178,7 @@ public:
                                 scratchUb, workspaceGm[prefix], cleanCopyParams, noPadding);
                             AscendC::PipeBarrier<PIPE_ALL>();
                             AscendC::DataCopyPad<ElementIn, AscendC::PaddingMode::Compact>(
-                                outputGm[dstOffset + rr * nOuter], scratchUb, cleanCopyParams);
+                                outputGm[rowDstOffset], scratchUb, cleanCopyParams);
                         }
                     }
                 }
