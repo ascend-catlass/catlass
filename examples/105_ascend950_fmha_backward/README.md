@@ -93,7 +93,7 @@
 | --- | --- | --- |
 | `<data_dir>` | 无 | 输入数据目录，包含 `shape_info.json` 与输入 / golden bin |
 | `--device` | `0` | 指定运行设备 ID |
-| `--core-num` | `0` | 使用的核数，取值须为正整数；默认 `0` 表示使用平台 AIC 核数，显式传入 `0` 会被拒绝 |
+| `--core-num` | 自动 | 省略时请求设备的 AIC 核数。显式指定时须传入正整数，传入 `0` 会报错。传给 tiling 的核数取请求核数、设备 AIC 核数和 `FAB_MAX_CORE_NUM`（64）中的最小值。 |
 | `--no-verify` | 关 | 跳过 golden 比对 |
 | `--cases-file` | 空 | 批量运行；每行一个 `<data_dir>`，空行与 `#` 开头的行跳过 |
 | `--deterministic` | 关 | 确定性 tiling，dQ/dK/dV 逐位可复现 |

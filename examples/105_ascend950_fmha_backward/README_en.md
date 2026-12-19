@@ -104,7 +104,7 @@ The command line parameters are described as follows:
 | --- | --- | --- |
 | `<data_dir>` | Required | Input data directory containing `shape_info.json` and the input / golden bins |
 | `--device N` | `0` | Device ID |
-| `--core-num N` | `0` | Number of cores; `0` uses the platform AIC core count |
+| `--core-num N` | Automatic | If omitted, the sample requests the device AIC core count. Specify a positive integer. Passing `0` causes an error. The core count passed to tiling is the minimum of the requested count, the device AIC core count, and `FAB_MAX_CORE_NUM` (64). |
 | `--no-verify` | Off | Skips the golden comparison |
 | `--cases-file LIST` | Empty | Batch mode; one `<data_dir>` per line, with blank lines and lines starting with `#` skipped |
 | `--deterministic` | Off | Deterministic tiling; dQ/dK/dV are bitwise reproducible |
