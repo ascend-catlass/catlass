@@ -464,10 +464,10 @@ public:
                     (rowLoopIdx == (rowLoop - 1U)) ? inRowActualThisSubBlock - rowLoopIdx * rowNumTile : rowNumTile;
 
                 int64_t offsetOutput =
-                    static_cast<int64_t>(rowLoopIdx * rowNumTile / qSThisSubBlock * embed) + outOffsetSubBlock;
+                    static_cast<int64_t>(rowLoopIdx) * rowNumTile / qSThisSubBlock * embed + outOffsetSubBlock;
 
                 int64_t gmloffset =
-                    static_cast<int64_t>(rowLoopIdx * rowNumTile / qSThisSubBlock * embed) + gmlooutOffsetSubBlock;
+                    static_cast<int64_t>(rowLoopIdx) * rowNumTile / qSThisSubBlock * embed + gmlooutOffsetSubBlock;
 
                 auto gCombineoSubBlock = gCombineo[gmloffset];
 
