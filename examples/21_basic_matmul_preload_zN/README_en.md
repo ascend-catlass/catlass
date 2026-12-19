@@ -37,7 +37,7 @@ These parameters describe the current example configuration. Recompile and updat
 ```bash
 # Compile a specified case
 bash scripts/build.sh 21_basic_matmul_preload_zN
-cd /output/bin
+cd output/bin
 # Executable file | Matrix m-axis | n-axis | k-axis | Device ID
 # Device ID is optional and defaults to 0.
 ./21_basic_matmul_preload_zN 256 512 1024 0
