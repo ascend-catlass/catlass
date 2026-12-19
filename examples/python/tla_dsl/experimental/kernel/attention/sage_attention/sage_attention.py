@@ -18,9 +18,27 @@ register-level SIMD. The example requires CATLASS Python, PyTorch,
 and torch_npu.
 """
 
+from dataclasses import dataclass
+from typing import Any
+
 import catlass.tla as tla
 
-_EXECUTORS = {}
+
+@dataclass(frozen=True)
+class CompileKey:
+    """Everything that changes the sage_attention compiled artifact."""
+
+    device: str
+    v_dtype: str
+    output_dtype: str
+    dim: int
+    packed: bool
+    tensor_layout: str
+    return_lse: bool
+    prefix_dtypes: tuple
+
+
+_EXECUTORS: dict[CompileKey, Any] = {}
 
 
 def _sage_score_row(s_src, s_scr, kss, qpos, colsvec, key_start, row, neg, mask32, cast):
@@ -162,8 +180,6 @@ def sage_attention_kernel(
     k1 = tla.make_tensor_like(k1p, k1ref, tla.arch.zN)
     v1ref = tla.make_tensor(v1p, tla.make_layout(tla.make_shape(bn, dim), tla.make_stride(dim, 1)))
     v1 = tla.make_tensor_like(v1p, v1ref, tla.arch.zN)
-    p1ref = tla.make_tensor(p1p, tla.make_layout(tla.make_shape(bn, bm), tla.make_stride(bm, 1)))
-    tla.make_tensor_like(p1p, p1ref, tla.arch.zN)
     p1t_ref = tla.make_tensor(
         p1p,
         tla.make_layout(
@@ -222,7 +238,6 @@ def sage_attention_kernel(
     yu = tla.make_tensor(yp, tla.make_layout(tla.make_shape(half, dim), tla.make_stride(dim, 1)))
     maxima = tla.make_tensor(mp, tla.make_layout(tla.make_shape(half), tla.make_stride(1)))
     sums = tla.make_tensor(lp, tla.make_layout(tla.make_shape(half), tla.make_stride(1)))
-    tla.make_tensor(rp, tla.make_layout(tla.make_shape(half), tla.make_stride(1)))
     elu = tla.make_tensor(ep, tla.make_layout(tla.make_shape(half), tla.make_stride(1)))
     # INT32 QK scores, their FP32 in-place rescale, and the two 32-lane FP8
     # probability planes consumed by the UB to L1 copy.
@@ -852,7 +867,7 @@ def run(
         for x in tensors
     )
     scalars = tuple(tla.Int32(x) for x in (batch, hq, hk, nq, nk))
-    key = (
+    key = CompileKey(
         str(q.device),
         str(v.dtype),
         str(output_dtype),

@@ -52,6 +52,9 @@ cache 写入都是幂等的（同值重写），不需要尾块特判。
 kernel（``rope_kv_cache_scalar_kernel``）。
 """
 
+from dataclasses import dataclass
+from typing import Any
+
 import catlass.tla as tla
 
 THREADS = 128  # 标量回退路径的 SIMT 线程数
@@ -326,7 +329,21 @@ def rope_kv_cache_scalar_kernel(
 # HOST side: shape checks, compile and launch.
 # ======================================================================================
 
-_COMPILED = {}
+
+@dataclass(frozen=True)
+class CompileKey:
+    """Everything that changes the compiled artifact of the rope kernels."""
+
+    mode: str
+    t: int
+    d: int
+    hq: int
+    hk: int
+    rows: int
+    device: int
+
+
+_COMPILED: dict[CompileKey, Any] = {}
 _CORES = {}
 
 
@@ -428,7 +445,7 @@ def run(
     # token 行 >= 32 Byte 时走 DMA+SIMD 主路径；否则回退标量 SIMT。
     if d % 16 == 0:
         rows = _group_rows(t, d, hq, hk)
-        key = ("fast", t, d, hq, hk, rows)
+        key = CompileKey("fast", t, d, hq, hk, rows, device_index)
         artifact = _COMPILED.get(key)
         if artifact is None:
             artifact = tla.compile(
@@ -447,7 +464,7 @@ def run(
         blocks = min(vector_cores, groups)
         artifact(*tensors, block_num=blocks)
     else:
-        key = ("scalar", t, d, hq, hk)
+        key = CompileKey("scalar", t, d, hq, hk, 0, device_index)
         artifact = _COMPILED.get(key)
         if artifact is None:
             artifact = tla.compile(

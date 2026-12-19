@@ -51,6 +51,9 @@ High-performance design points
    modes share the same kernel body.
 """
 
+from dataclasses import dataclass
+from typing import Any
+
 import catlass.tla as tla
 
 VL_ELE = 64  # fp32 vector length (256 B / 4 B)
@@ -206,17 +209,36 @@ def row_gather_kernel(
 # HOST side: shape checks, compile and launch.
 # ======================================================================================
 
-_COMPILED = {}
 
-_CORES = []
+@dataclass(frozen=True)
+class CompileKey:
+    """Everything that changes the compiled artifact of ``row_gather_kernel``."""
+
+    accumulate: bool
+    rows: int
+    n_idx: int
+    d: int
+    dtype: Any
+    device: int
+
+
+_COMPILED: dict[CompileKey, Any] = {}
+
+_CORES: dict[int, int] = {}
+
+
+def _device_index(device):
+    return device.index if device.index is not None else 0
 
 
 def _vector_cores(index):
     import torch
 
-    if not _CORES:
-        _CORES.append(int(torch.npu.get_device_properties(index).vector_core_num))
-    return _CORES[0]
+    count = _CORES.get(index)
+    if count is None:
+        count = int(torch.npu.get_device_properties(index).vector_core_num)
+        _CORES[index] = count
+    return count
 
 
 def _pipeline(n_pad):
@@ -233,13 +255,12 @@ def _pipeline(n_pad):
     return n_pad, bufs
 
 
-def _launch(acc, table, sel, out, d, n_pad, n_idx, bufs, cores):
-    """Compile (once per shape/mode) and launch ``row_gather_kernel``."""
+def _launch(key, table, sel, out, n_pad, bufs):
+    """Compile (once per key) and launch ``row_gather_kernel``."""
     from catlass.tla.runtime import from_dlpack
 
-    key = ("rg", acc, sel.shape[0], n_idx, d)
-    plan = _COMPILED.get(key)
-    if plan is None:
+    artifact = _COMPILED.get(key)
+    if artifact is None:
         w_t = from_dlpack(table, layout_tag=tla.arch.RowMajor)
         i_t = from_dlpack(sel, layout_tag=tla.arch.RowMajor)
         o_t = from_dlpack(out, layout_tag=tla.arch.RowMajor)
@@ -248,22 +269,21 @@ def _launch(acc, table, sel, out, d, n_pad, n_idx, bufs, cores):
             w_t,
             i_t,
             o_t,
-            d,
+            key.d,
             n_pad,
-            d - (d // VL_ELE) * VL_ELE,
-            n_idx,
+            key.d - (key.d // VL_ELE) * VL_ELE,
+            key.n_idx,
             bufs,
-            acc,
+            key.accumulate,
             options="--npu-arch 3510",
         )
-        plan = {"artifact": artifact, "cores": cores, "key": key}
-        _COMPILED[key] = plan
+        _COMPILED[key] = artifact
 
-    plan["artifact"](
+    artifact(
         from_dlpack(table, layout_tag=tla.arch.RowMajor),
         from_dlpack(sel, layout_tag=tla.arch.RowMajor),
         from_dlpack(out, layout_tag=tla.arch.RowMajor),
-        block_num=plan["cores"],
+        block_num=_vector_cores(key.device),
     )
 
 
@@ -279,6 +299,7 @@ def run_index_select(x, idx):
     r, d = x.shape
     m = idx.shape[0]
     device = x.device
+    device_index = _device_index(device)
     sel = idx.to(torch.int32).contiguous().view(m, 1)
 
     out = torch.empty((m, d), dtype=torch.float32, device=device)
@@ -286,13 +307,14 @@ def run_index_select(x, idx):
         return out
 
     xc = x.contiguous()
-    if ("rg", False, m, 1, d) not in _COMPILED:
+    key = CompileKey(False, m, 1, d, xc.dtype, device_index)
+    if key not in _COMPILED:
         # Validated once per shape: the reduction below synchronises the device,
         # which would otherwise cost more than the gather itself.
         if int(sel.min()) < 0 or int(sel.max()) >= r:
             raise ValueError("idx out of range [0, {})".format(r))
     n_pad, bufs = _pipeline((d + VL_ELE - 1) // VL_ELE * VL_ELE)
-    _launch(False, xc, sel, out, d, n_pad, 1, bufs, _vector_cores(0))
+    _launch(key, xc, sel, out, n_pad, bufs)
     return out
 
 
@@ -308,6 +330,7 @@ def run_embedding_bag(weight, indices):
     r, d = weight.shape
     b, seq_len = indices.shape
     device = weight.device
+    device_index = _device_index(device)
     sel = indices.to(torch.int32).contiguous()
 
     out = torch.empty((b, d), dtype=torch.float32, device=device)
@@ -318,7 +341,8 @@ def run_embedding_bag(weight, indices):
         return out
 
     wc = weight.contiguous()
-    if ("rg", True, b, seq_len, d) not in _COMPILED:
+    key = CompileKey(True, b, seq_len, d, wc.dtype, device_index)
+    if key not in _COMPILED:
         # Validated once per shape: the reduction below synchronises the device.
         if int(sel.min()) < 0 or int(sel.max()) >= r:
             raise ValueError("indices out of range [0, {})".format(r))
@@ -327,7 +351,7 @@ def run_embedding_bag(weight, indices):
     if 2 * 4 * n_pad > UB_BYTES - 8192:
         raise ValueError("D is too large: a padded row does not fit in UB")
     bufs = max(1, min(8, (UB_BYTES - 8192 - 4 * n_pad) // (4 * n_pad)))
-    _launch(True, wc, sel, out, d, n_pad, seq_len, bufs, _vector_cores(0))
+    _launch(key, wc, sel, out, n_pad, bufs)
     return out
 
 

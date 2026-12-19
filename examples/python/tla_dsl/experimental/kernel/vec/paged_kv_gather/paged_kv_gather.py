@@ -55,6 +55,9 @@ High-performance design points
    unrolls ``BUFS`` slots; empty blocks skip through the ``task < total`` guard.
 """
 
+from dataclasses import dataclass
+from typing import Any
+
 import catlass.tla as tla
 
 VL_ELE = 64  # fp32 vector length (256 B / 4 B)
@@ -268,13 +271,34 @@ def paged_kv_gather_kernel(
 # HOST side: shape checks, compile and launch.
 # ======================================================================================
 
-_COMPILED = {}
+
+@dataclass(frozen=True)
+class CompileKey:
+    """Everything that changes the compiled artifact of the gather kernel."""
+
+    nb: int
+    bs: int
+    hd: int
+    bsz: int
+    mb: int
+    max_seq: int
+    dtype: Any
+    device: int
+
+
+_COMPILED: dict[CompileKey, Any] = {}
+
+_CORES: dict[int, int] = {}
 
 
 def _vector_cores(index):
     import torch
 
-    return int(torch.npu.get_device_properties(index).vector_core_num)
+    count = _CORES.get(index)
+    if count is None:
+        count = int(torch.npu.get_device_properties(index).vector_core_num)
+        _CORES[index] = count
+    return count
 
 
 def _pick_tile(bs, max_seq, hd):
@@ -320,7 +344,7 @@ def run(cache_k, cache_v, block_table, seq_lens, max_seq):
     device = cache_k.device
     out_k = torch.empty((bsz * max_seq, hd), dtype=torch.float32, device=device)
     out_v = torch.empty((bsz * max_seq, hd), dtype=torch.float32, device=device)
-    if bsz == 0 or max_seq == 0:
+    if bsz == 0:
         return out_k.view(bsz, max_seq, hd), out_v.view(bsz, max_seq, hd)
 
     device_index = int(str(device).split(":")[-1]) if ":" in str(device) else 0
@@ -330,10 +354,9 @@ def run(cache_k, cache_v, block_table, seq_lens, max_seq):
     bt_i32 = block_table if block_table.dtype == torch.int32 else block_table.to(torch.int32)
     ln_i32 = seq_lens if seq_lens.dtype == torch.int32 else seq_lens.to(torch.int32)
 
-    key = (nb * bs, hd, bsz, mb, max_seq)
-    plan = _COMPILED.get(key)
-    if plan is None:
-        vector_cores = _vector_cores(device_index)
+    key = CompileKey(nb, bs, hd, bsz, mb, max_seq, cache_k.dtype, device_index)
+    artifact = _COMPILED.get(key)
+    if artifact is None:
         n_pad, tr, bufs = _pick_tile(bs, max_seq, hd)
         ck_t = from_dlpack(ck.contiguous(), layout_tag=tla.arch.RowMajor)
         cv_t = from_dlpack(cv.contiguous(), layout_tag=tla.arch.RowMajor)
@@ -357,21 +380,16 @@ def run(cache_k, cache_v, block_table, seq_lens, max_seq):
             bufs,
             options="--npu-arch 3510",
         )
-        plan = {
-            "artifact": artifact,
-            "cores": vector_cores,
-            "key": key,
-        }
-        _COMPILED[key] = plan
+        _COMPILED[key] = artifact
 
-    plan["artifact"](
+    artifact(
         from_dlpack(ck.contiguous(), layout_tag=tla.arch.RowMajor),
         from_dlpack(cv.contiguous(), layout_tag=tla.arch.RowMajor),
         from_dlpack(bt_i32.contiguous(), layout_tag=tla.arch.RowMajor),
         from_dlpack(ln_i32.contiguous(), layout_tag=tla.arch.RowMajor),
         from_dlpack(out_k, layout_tag=tla.arch.RowMajor),
         from_dlpack(out_v, layout_tag=tla.arch.RowMajor),
-        block_num=plan["cores"],
+        block_num=_vector_cores(device_index),
     )
     return out_k.view(bsz, max_seq, hd), out_v.view(bsz, max_seq, hd)
 

@@ -8,6 +8,9 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
+from dataclasses import dataclass
+from typing import Any
+
 import torch
 import catlass.tla as tla
 from catlass.tla.runtime import from_dlpack
@@ -218,7 +221,7 @@ def matmul_add_chain_kernel(
                             unit_flag = 0b11
                         else:
                             unit_flag = 0b10
-                        init_c = True if k_l1 == 0 and k_l0 == 0 else False
+                        init_c = k_l1 == 0 and k_l0 == 0
                         tla.mmad(l0_c, l0_a, l0_b, init_c=init_c, unit_flag=unit_flag)
                         if l0_buf_idx == c0:
                             mutex_l0a0.unlock(pipe=tla.pipes.CUBE)
@@ -353,7 +356,7 @@ def matmul_add_chain_kernel(
                             unit_flag2 = 0b11
                         else:
                             unit_flag2 = 0b10
-                        init_c2 = True if k2_l1 == 0 and k2_l0 == 0 else False
+                        init_c2 = k2_l1 == 0 and k2_l0 == 0
                         tla.mmad(l0_c2, l0_a2, l0_b2, init_c=init_c2, unit_flag=unit_flag2)
                         if l0_buf_idx == c0:
                             mutex_l0a0.unlock(pipe=tla.pipes.CUBE)
@@ -618,18 +621,36 @@ def matmul_add_chain_kernel(
         tla.pipe_barrier(tla.pipes.ALL)
 
 
-_COMPILE_CACHE = {}
+@dataclass(frozen=True)
+class CompileKey:
+    """Everything that changes the compiled artifact of the chain kernel."""
+
+    m: int
+    k: int
+    n1: int
+    n2: int
+    q_dtype: Any
+    k_dtype: Any
+    v_dtype: Any
+    x1_dtype: Any
+    x2_dtype: Any
+    device: Any
+
+
+_COMPILE_CACHE: dict[CompileKey, Any] = {}
 _TENSOR_CACHE = {}
 _PROPS_CACHE = {}
 
 
 def _make_tla_tensor(buf):
-    key = (buf.data_ptr(), tuple(buf.shape), buf.dtype)
+    if not buf.is_contiguous():
+        return from_dlpack(buf.contiguous(), layout_tag=tla.arch.RowMajor).mark_layout_dynamic()
+    key = (buf.data_ptr(), tuple(buf.shape), tuple(buf.stride()), buf.dtype, buf.device)
     wrapped = _TENSOR_CACHE.get(key)
     if wrapped is None:
         if len(_TENSOR_CACHE) > 4096:
             _TENSOR_CACHE.clear()
-        wrapped = from_dlpack(buf.contiguous(), layout_tag=tla.arch.RowMajor).mark_layout_dynamic()
+        wrapped = from_dlpack(buf, layout_tag=tla.arch.RowMajor).mark_layout_dynamic()
         _TENSOR_CACHE[key] = wrapped
     return wrapped
 
@@ -656,7 +677,18 @@ def run(q, k, v, x1, x2):
     device = q.device
     elem_bytes = q.element_size()
 
-    key = (int(m), int(k1), int(n1), int(n2), q.dtype)
+    key = CompileKey(
+        int(m),
+        int(k1),
+        int(n1),
+        int(n2),
+        q.dtype,
+        k.dtype,
+        v.dtype,
+        x1.dtype,
+        x2.dtype,
+        device,
+    )
     entry = _COMPILE_CACHE.get(key)
     if entry is None:
         out = torch.empty((m, n2), dtype=q.dtype, device=device)

@@ -58,6 +58,8 @@ paths above remove that serial bottleneck while keeping fp32 accumulation.
 
 import os
 import sys
+from dataclasses import dataclass
+from typing import Any
 
 import catlass.tla as tla
 
@@ -382,7 +384,17 @@ def scatter_add_small_kernel(
 # HOST side
 # ======================================================================================
 
-_PLANS = {}
+
+@dataclass(frozen=True)
+class CompileKey:
+    """Everything that changes the compiled artifact of a scatter plan."""
+
+    kind: Any
+    m: int
+    n: int
+
+
+_PLANS: dict[CompileKey, Any] = {}
 _CORES = {}
 _DTYPE = {
     "torch.float32": tla.Float32,
@@ -461,14 +473,13 @@ def _pad_to(tensor, m, mp, dtype):
     return buf
 
 
-def _get_plan(kind, m, n, args, cores):
-    key = (kind, m, n)
-    plan = _PLANS.get(key)
-    if plan is None:
+def _get_plan(kind, m, n, args):
+    key = CompileKey(kind, m, n)
+    artifact = _PLANS.get(key)
+    if artifact is None:
         artifact = tla.compile(*args, options="--npu-arch 3510")
-        plan = {"artifact": artifact, "cores": cores}
-        _PLANS[key] = plan
-    return plan
+        _PLANS[key] = artifact
+    return artifact
 
 
 def run(x, index, values, accumulate=True):
@@ -494,38 +505,35 @@ def run(x, index, values, accumulate=True):
 
     if not accumulate:
         idx = index.contiguous()
-        plan = _get_plan(
+        artifact = _get_plan(
             ("ow", idx.dtype),
             m,
             out.numel(),
             (scatter_overwrite_kernel, _desc(val), _desc(idx), _desc(out)),
-            cores,
         )
-        plan["artifact"](_desc(val), _desc(idx), _desc(out), block_num=cores)
+        artifact(_desc(val), _desc(idx), _desc(out), block_num=cores)
         return out
 
     if out.numel() >= _INT32_MAX_N:
         idx64 = index.to(torch.int64).contiguous()
-        plan = _get_plan(
+        artifact = _get_plan(
             "add_small",
             m,
             out.numel(),
             (scatter_add_small_kernel, _desc(val), _desc(idx64), _desc(out)),
-            cores,
         )
-        plan["artifact"](_desc(val), _desc(idx64), _desc(out), block_num=1)
+        artifact(_desc(val), _desc(idx64), _desc(out), block_num=1)
         return out
 
     idx = index.contiguous()
     if m <= _SMALL_M:
-        plan = _get_plan(
+        artifact = _get_plan(
             ("add_small32", idx.dtype),
             m,
             out.numel(),
             (scatter_add_small_kernel, _desc(val), _desc(idx), _desc(out)),
-            cores,
         )
-        plan["artifact"](_desc(val), _desc(idx), _desc(out), block_num=1)
+        artifact(_desc(val), _desc(idx), _desc(out), block_num=1)
         return out
     pad = (-m) % _BATCH
     if pad:
@@ -536,12 +544,11 @@ def run(x, index, values, accumulate=True):
         mp = m
     blocks, chunk, stage = _atomic_plan(mp, cores)
     kernel = scatter_add_atomic_pipe_kernel if chunk % (2 * _BATCH) == 0 else scatter_add_atomic_kernel
-    plan = _get_plan(
+    artifact = _get_plan(
         ("add_atomic", chunk, idx.dtype, kernel.__name__),
         mp,
         out.numel(),
         (kernel, _desc(val), _desc(idx), _desc(out), chunk, stage),
-        blocks,
     )
-    plan["artifact"](_desc(val), _desc(idx), _desc(out), block_num=blocks)
+    artifact(_desc(val), _desc(idx), _desc(out), block_num=blocks)
     return out

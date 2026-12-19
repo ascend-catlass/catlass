@@ -35,6 +35,9 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Any
+
 import catlass.tla as tla
 
 TILE_ELE = 16384  # 每个 MTE2 tile 的元素数（UB 64 KB，减少每 tile 的 barrier 次数）
@@ -71,7 +74,6 @@ _HIST_BIN1 = tla.params.HistogramsParams(
     type=tla.params.HistogramsType.FREQUENCY,
 )
 _UNPACK16 = tla.params.NormalLoadParams(load_dist=tla.params.LoadDist.DIST_UNPACK_B16)
-_ATOMIC_ADD = tla.params.CopyUbToGmParams(atomic_mode=tla.params.AtomicMode.ADD)
 
 
 def _ub(ptr, count):
@@ -99,26 +101,6 @@ def _dyn_tensor(base_tensor, length, origin):
     )
 
 
-def _to_f32_scalar(v, is_f16):
-    """标量 f16 → f32；f32 输入原样返回。"""
-    if is_f16:
-        return v.to(tla.Float32)
-    return v
-
-
-def _load_f32_only(x_tile, sub):
-    return tla.tile_view(x_tile, tla.make_shape(64), tla.make_coord(sub)).load()
-
-
-def _load_f32_f16(x_tile, sub):
-    reg = tla.tile_view(x_tile, tla.make_shape(128), tla.make_coord(sub // 2)).load()
-    slot = tla.params.RegSlot.ZERO if sub % 2 == 0 else tla.params.RegSlot.ONE
-    return reg.to(
-        tla.Float32,
-        tla.params.CastParams(reg_slot=slot, round_mode=tla.params.RoundMode.CAST_NONE),
-    )
-
-
 def _load_f32(x_tile, sub, is_f16):
     """取第 sub 个 64-lane f32 子寄存器（f16 输入按 2x 展宽，组内顺序无关）。"""
     if is_f16:
@@ -139,7 +121,6 @@ def _emit_keys(
     group_index,
     ub_keys,
     lo_v,
-    hi_v,
     bins_v,
     delta_v,
     bins,
@@ -188,17 +169,6 @@ def _emit_keys(
             k = tla.where(tla.cmp(lane, valid_v, mode="lt"), k, trash)
         k8 = k.to(tla.Int8, _CAST_INT8)
         tla.tile_view(ub_keys, tla.make_shape(64), tla.make_coord(group_index * 4 + sub)).store(k8, _PACK4)
-
-
-def _hist_groups(ub_keys, ngroups):
-    """把 ub_keys 里 ngroups 个 256-key 组做 dhistv2，返回 i16 累加寄存器。"""
-    hist_lo = tla.full(0, dtype=tla.Int16)
-    hist_hi = tla.full(0, dtype=tla.Int16)
-    for g in tla.range(ngroups):
-        keys = tla.tile_view(ub_keys, tla.make_shape(GROUP_ELE), tla.make_coord(g)).load()
-        hist_lo = tla.histograms(keys, hist_lo, _HIST_BIN0)
-        hist_hi = tla.histograms(keys, hist_hi, _HIST_BIN1)
-    return hist_lo, hist_hi
 
 
 def _store_h16(hist_lo, hist_hi, ub_h16):
@@ -329,7 +299,6 @@ def histc_hist(
                             g,
                             ub_keys,
                             lo_v,
-                            hi_v,
                             bins_v,
                             delta_v,
                             bins,
@@ -422,7 +391,6 @@ def histc_tail(
                     0,
                     ub_keys,
                     lo_v,
-                    hi_v,
                     bins_v,
                     delta_v,
                     bins,
@@ -648,7 +616,6 @@ def histc_reduce(
                     0,
                     ub_tkeys,
                     lo_v,
-                    hi_v,
                     bins_v,
                     delta_v,
                     bins,
@@ -723,13 +690,25 @@ def histc_reduce(
 # ---------------------------------------------------------------------------
 
 
-_ARTIFACTS = {}
+@dataclass(frozen=True)
+class CompileKey:
+    """Everything that changes one histc kernel's compiled artifact."""
+
+    kind: str
+    bins: int = 0
+    is_f16: int = 0
+    nblk: int = 0
+    merged_tail: int = 0
+    nrow: int = 0
+    device: int = -1
+
+
+_ARTIFACTS: dict[CompileKey, Any] = {}
 _CACHED = {}
 _CORE_CACHE = {}
 _WRAP_CACHE = {}
 _I32_CACHE = {}
 _GEOM_CACHE = {}
-_OUT_CACHE = {}
 _F32_CACHE = {}
 _TAIL_PAD = {}
 
@@ -762,21 +741,6 @@ def _geom(bins):
         passes = (bins + WINDOW - 1) // WINDOW
         got = ((passes * WINDOW + 255) // 256) * 256
         _GEOM_CACHE[bins] = got
-    return got
-
-
-def _out_buffer(bins, device, dev_index):
-    """复用 f32 输出缓冲（`histc_reduce` 会写满全部 bins 列，无需清零）。"""
-    import torch
-
-    key = (bins, dev_index, str(device))
-    got = _OUT_CACHE.get(key)
-    if got is None:
-        if len(_OUT_CACHE) > 8:
-            _OUT_CACHE.clear()
-        host = torch.empty(bins, dtype=torch.float32, device=device)
-        got = (host, tla.from_dlpack(host, layout_tag=tla.arch.RowMajor))
-        _OUT_CACHE[key] = got
     return got
 
 
@@ -927,7 +891,8 @@ def run(x, bins, min, max):
     nrow = nblk + (1 if (has_tail and not merged_tail) else 0)
 
     t_x = _wrap(x)
-    out_host, t_out = _out_buffer(bins, x.device, dev_index)
+    out_host = torch.empty(bins, dtype=torch.float32, device=x.device)
+    t_out = tla.from_dlpack(out_host, layout_tag=tla.arch.RowMajor)
     t_partials = _buffer(
         ("partials", nrow, bins_pad, dev_index),
         (nrow, bins_pad),
@@ -940,7 +905,7 @@ def run(x, bins, min, max):
         t_pm = _buffer(("pm", nblk, dev_index), (2, nblk * nblk), torch.float32, x.device)
         if is_f16:
             raise NotImplementedError("autorange 暂只支持 float32")
-        art = _artifact("range", histc_range, [t_x, t_pm])
+        art = _artifact(CompileKey("range", nblk=nblk, device=dev_index), histc_range, [t_x, t_pm])
         art(t_x, t_pm, block_num=nblk)
         # 跨核 min/max 收口用 2 个 device 侧归约（避免再起一个 kernel）
         pm_host = _CACHED[("pm", nblk, dev_index)][0]
@@ -951,7 +916,7 @@ def run(x, bins, min, max):
         t_range = _range_const(lo, hi, x.device, dev_index)
 
     art = _artifact(
-        ("hist", bins, is_f16),
+        CompileKey("hist", bins=bins, is_f16=is_f16),
         histc_hist,
         [t_x, t_partials, t_range, bins, bins_pad, is_f16, tla.Int32(n_main)],
     )
@@ -970,14 +935,21 @@ def run(x, bins, min, max):
             _TAIL_PAD[(is_f16, dev_index)] = (lo, n_tail)
         stage_host[:n_tail].copy_(x[n_main:])
         art = _artifact(
-            ("tail", bins, is_f16),
+            CompileKey("tail", bins=bins, is_f16=is_f16, nblk=nblk),
             histc_tail,
             [t_stage, t_partials, t_range, bins, bins_pad, nblk, is_f16],
         )
         art(t_stage, t_partials, t_range, block_num=1)
 
     art = _artifact(
-        ("reduce", bins, is_f16, merged_tail),
+        CompileKey(
+            "reduce",
+            bins=bins,
+            is_f16=is_f16,
+            merged_tail=merged_tail,
+            nrow=nrow,
+            device=dev_index,
+        ),
         histc_reduce,
         [
             t_partials,

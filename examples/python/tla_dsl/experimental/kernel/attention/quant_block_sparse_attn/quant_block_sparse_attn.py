@@ -16,6 +16,9 @@ CATLASS Python, PyTorch, and torch_npu.
 """
 
 import math
+from dataclasses import dataclass
+from typing import Any
+
 import torch
 import catlass.tla as tla
 
@@ -3949,7 +3952,15 @@ def row_norm_kernel(x: tla.Tensor, scales: tla.Tensor, out: tla.Tensor, rows: tl
             mutex_o.unlock(pipe=tla.pipes.MTE3)
 
 
-_NORM_EXECUTORS = {}
+@dataclass(frozen=True)
+class NormCompileKey:
+    """Everything that changes the row-norm kernel's compiled artifact."""
+
+    device: str
+    rows: int
+
+
+_NORM_EXECUTORS: dict[NormCompileKey, Any] = {}
 
 
 def max_squared_norm(x, scales):
@@ -3969,7 +3980,7 @@ def max_squared_norm(x, scales):
         tla.from_dlpack(t.view(torch.uint8).flatten() if i < 2 else t, layout_tag=tla.arch.RowMajor)
         for i, t in enumerate((x, scales, out))
     ]
-    key = (str(x.device), rows)
+    key = NormCompileKey(str(x.device), rows)
     if key not in _NORM_EXECUTORS:
         _NORM_EXECUTORS[key] = tla.compile(row_norm_kernel, *args, rows, options="--npu-arch 3510")
     _NORM_EXECUTORS[key](
@@ -4167,7 +4178,23 @@ def _run_layouts(
 
 
 # Public entry point and compiled attention cache.
-_EXECUTORS = {}
+@dataclass(frozen=True)
+class CompileKey:
+    """Everything that changes one block-sparse attention artifact."""
+
+    device: str
+    output_dtype: Any
+    index_dtype: Any
+    dim: int
+    xb: int
+    yb: int
+    return_lse: bool
+    scale: float
+    bounded: bool
+    scalars: tuple
+
+
+_EXECUTORS: dict[CompileKey, Any] = {}
 
 
 def _run_bnsd(
@@ -4264,7 +4291,7 @@ def _run_bnsd(
     bounded = False
     if grouped and dim == 128 and nq >= 8192 and nk > 0 and block_indices.shape[-1] >= 64:
         bounded = scores_are_bounded(q, k, *scales[:2], scale)
-    key = (
+    key = CompileKey(
         str(q.device),
         output_dtype,
         block_indices.dtype,

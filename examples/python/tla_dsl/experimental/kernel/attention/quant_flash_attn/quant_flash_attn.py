@@ -27,6 +27,9 @@ Q/K/V 已由上游量化成无 scale E4M3（量化在核外），分页 gather �
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+from typing import Any
+
 import torch
 import torch_npu  # noqa: F401
 import catlass.tla as tla
@@ -1602,16 +1605,37 @@ def _combine_rows(
 _M_BLOCK = 112
 _SPLITS_CAP = 8
 _ZERO_BUF = None  # 复用：清零 V padding 的 zeros 缓冲（避免每次 run 的 torch.zeros）
+
+
 # 编译产物缓存：tla.compile() 每次都会重跑 _lower()（在缓存检查之前），单次 ~886ms。
 # 这里按「kernel + 张量形状/类型 + 标量取值」缓存 artifact，跳过 lowering。
-_ARTIFACT_CACHE = {}
+@dataclass(frozen=True)
+class CompileKey:
+    """Everything that changes one attn_fused compiled artifact."""
+
+    kernel: str
+    q_sig: Any
+    k_sig: Any
+    v_sig: Any
+    bt_sig: Any
+    out_sig: Any
+    m_rows: int
+    nvis: int
+    splits: int
+    splits_cap: int
+    start: int
+    nk_pages: int
+    options: str
 
 
-def _compile_cached(key, kernel, args, options):
+_ARTIFACT_CACHE: dict[CompileKey, Any] = {}
+
+
+def _compile_cached(key, kernel, args):
     """取缓存的编译产物；miss 时才真正编译（_lower 极贵，必须复用）。"""
     art = _ARTIFACT_CACHE.get(key)
     if art is None:
-        art = tla.compile(kernel, *args, options=options)
+        art = tla.compile(kernel, *args, options=key.options)
         _ARTIFACT_CACHE[key] = art
     return art
 
@@ -1696,7 +1720,7 @@ def run(
 
     nk_pages = _ceil_div(start + nvis, 128) - start // 128
     attn = _compile_cached(
-        (
+        CompileKey(
             "attn_fused",
             _tsig(q8),
             _tsig(k_cache),
@@ -1709,6 +1733,7 @@ def run(
             _SPLITS_CAP,
             start,
             nk_pages,
+            "--npu-arch 3510",
         ),
         attn_fused_kernel,
         (
@@ -1726,7 +1751,6 @@ def run(
             tla.Int32(start),
             tla.Int32(nk_pages),
         ),
-        options="--npu-arch 3510",
     )
     attn(
         t_q8,

@@ -8,10 +8,27 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
+from dataclasses import dataclass
+from typing import Any
+
 import catlass.tla as tla
 
 # One thread per row: each thread performs K scalar loads from that row.
 ROWS_PER_BLOCK = 128
+
+_OPTIONS = "--npu-arch 3510"
+
+
+@dataclass(frozen=True)
+class CompileKey:
+    """Everything that changes the compiled artifact of ``gather_kernel``."""
+
+    m: int
+    v: int
+    k: int
+    x_dtype: Any
+    index_dtype: Any
+    device: int
 
 
 @tla.kernel
@@ -48,66 +65,83 @@ def gather_kernel(
         tla.pipe_barrier(tla.pipes.ALL)
 
 
+class Gather:
+    """Compiled-artifact cache for ``gather_kernel``."""
+
+    def __init__(self) -> None:
+        self._compiled: dict[CompileKey, Any] = {}
+
+    def compile(self, key: CompileKey, x_t: Any, idx_t: Any, out_t: Any) -> Any:
+        artifact = self._compiled.get(key)
+        if artifact is None:
+            artifact = tla.compile(
+                gather_kernel,
+                x_t,
+                idx_t,
+                out_t,
+                key.k,
+                options=_OPTIONS,
+            )
+            self._compiled[key] = artifact
+        return artifact
+
+    def __call__(self, x: Any, index: Any) -> Any:
+        import torch
+
+        m, v = x.shape
+        k = index.shape[1]
+        device = x.device
+
+        # Unused slots stay 0, so the kernel has nothing to write for them.
+        out = torch.zeros((m, k), dtype=torch.float32, device=device)
+        if m == 0:
+            return out
+
+        idx = index.to(torch.int32).contiguous()
+        x = x.contiguous()
+
+        device_index = int(str(device).split(":")[-1]) if ":" in str(device) else 0
+        vector_cores = _vector_cores(device_index)
+
+        x_t = _tla_tensor(x)
+        idx_t = _tla_tensor(idx)
+        out_t = _tla_tensor(out)
+
+        key = CompileKey(m, v, k, x.dtype, idx.dtype, device_index)
+        artifact = self.compile(key, x_t, idx_t, out_t)
+        artifact(x_t, idx_t, out_t, block_num=vector_cores)
+        return out
+
+
 # ======================================================================================
 # HOST side: index preparation, compile and launch.
 # ======================================================================================
 
-_COMPILED = {}
+
+_CORES: dict[int, int] = {}
 
 
-def _vector_cores(index):
+def _vector_cores(index: int) -> int:
     import torch
 
-    return int(torch.npu.get_device_properties(index).vector_core_num)
+    count = _CORES.get(index)
+    if count is None:
+        count = int(torch.npu.get_device_properties(index).vector_core_num)
+        _CORES[index] = count
+    return count
 
 
-def _tla_tensor(buffer):
+def _tla_tensor(buffer: Any) -> Any:
     from catlass.tla.runtime import from_dlpack
 
     # The SIMT body takes statically shaped buffers, so one artifact is compiled
-    # per (M, V, K) tuple.
+    # per (M, V, K, dtype, device) tuple.
     return from_dlpack(buffer, layout_tag=tla.arch.RowMajor)
+
+
+_GATHER = Gather()
 
 
 def run(x, index):
     """Return ``out`` ``[M, K]``: ``x[i, index[i, k]]``, 0 where the index is negative."""
-    import torch
-
-    m, v = x.shape
-    k = index.shape[1]
-    device = x.device
-
-    # Unused slots stay 0, so the kernel has nothing to write for them.
-    out = torch.zeros((m, k), dtype=torch.float32, device=device)
-    if m == 0:
-        return out
-
-    idx = index.to(torch.int32).contiguous()
-
-    device_index = int(str(device).split(":")[-1]) if ":" in str(device) else 0
-    vector_cores = _vector_cores(device_index)
-
-    x_t = _tla_tensor(x.contiguous())
-    idx_t = _tla_tensor(idx)
-    out_t = _tla_tensor(out)
-
-    key = (m, v, k)
-    artifact = _COMPILED.get(key)
-    if artifact is None:
-        artifact = tla.compile(
-            gather_kernel,
-            x_t,
-            idx_t,
-            out_t,
-            k,
-            options="--npu-arch 3510",
-        )
-        _COMPILED[key] = artifact
-
-    artifact(
-        x_t,
-        idx_t,
-        out_t,
-        block_num=vector_cores,
-    )
-    return out
+    return _GATHER(x, index)
