@@ -32,6 +32,10 @@ struct TileRowBroadcastAdd {
     using ElementCompute = typename ComputeType_::Element;
     using TileShape = TileShape_;
 
+    static_assert(
+        TileShape::COLUMN > 0 && (TileShape::COLUMN * sizeof(ElementCompute)) % BYTE_PER_BLK == 0,
+        "TileRowBroadcastAdd requires a positive physical row width aligned to 32 bytes.");
+
     CATLASS_DEVICE
     TileRowBroadcastAdd()
     {}
@@ -44,7 +48,7 @@ struct TileRowBroadcastAdd {
         constexpr uint32_t maxRepeatTimes = 255;
         constexpr uint32_t eleNumPerBlk = BYTE_PER_BLK / sizeof(ElementCompute);
 
-        constexpr uint32_t blkNumPerColumn = TileShape::COLUMN / eleNumPerBlk; // 保证整除
+        constexpr uint32_t blkNumPerColumn = TileShape::COLUMN / eleNumPerBlk;
         AscendC::BinaryRepeatParams repeatParams;
         repeatParams.dstBlkStride = 1;
         repeatParams.src0BlkStride = 1;
