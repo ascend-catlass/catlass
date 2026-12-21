@@ -6,7 +6,9 @@
 
 ## Function
 
-`TileBroadcastInplaceByColumn` implements the in-place copy operation of column broadcasting in the epilogue stage. It broadcasts the first-column elements of a Unified Buffer tile (m,  n) to all other columns in the same row, overwriting in place. This is commonly used to expand a column vector (such as per-channel scale or zero-point) across the entire matrix.
+`TileBroadcastInplaceByColumn` copies the first 32 B block of each UB matrix row to every other block in that row in place. The first block remains unchanged. With `B = 32 / sizeof(ElementCompute)`, the result is `out[r, c] = in[r, c % B]`.
+
+Each row must contain a positive number of complete blocks, so `TileShape_::COLUMN` must be a positive multiple of `B`. For a tile with multiple rows, each row can contain at most 65535 blocks because the stride fields in `CopyRepeatParams` are 16 bits wide. The compiler checks both the row width and the stride. To broadcast the first scalar across a row, first fill that row's entire first block with the scalar. Initializing only the first column also propagates the remaining contents of the first block.
 
 - Applicability: all architectures (no architecture specialization)
 - Style: non-TLA, directly operating on `AscendC::LocalTensor`
@@ -39,22 +41,28 @@ void operator()(
 
 | Parameter| Description|
 | :------ | :------ |
-| `ubInOut` | Unified Buffer tensor. The input is an (m, n) matrix, and the output has the first column broadcast to all columns.|
+| `ubInOut` | Contiguous row-major UB matrix. The first block of each row supplies the data to replicate. |
 
 ## Examples
 
+For `broadcast<half, 8, 64>(ubInOut)`, each row contains four blocks. Fill the first 16 elements of each row with its scalar before the call. All 64 elements in the row then equal that scalar.
+
 ```cpp
+#include "catlass/catlass.hpp"
+#include "catlass/arch/arch.hpp"
+#include "catlass/gemm_coord.hpp"
+#include "catlass/matrix_coord.hpp"
+#include "catlass/gemm/gemm_type.hpp"
+#include "catlass/layout/layout.hpp"
 #include "catlass/epilogue/tile/tile_broadcast_inplace_by_column.hpp"
 
-using namespace Catlass::Epilogue::Tile;
-
-using ComputeType = Gemm::GemmType<half, layout::RowMajor>;
-using TileShape = Shape<128, 256>;
-
-using BroadcastOp = TileBroadcastInplaceByColumn<Arch::AtlasA2, ComputeType, TileShape>;
-
-AscendC::LocalTensor<half> ubInOut;
-
-BroadcastOp broadcastOp;
-broadcastOp(ubInOut);
+template<class T, uint32_t M, uint32_t N>
+CATLASS_DEVICE void broadcast(AscendC::LocalTensor<T> const& ubInOut)
+{
+    using namespace Catlass;
+    using ComputeType = Gemm::GemmType<T, layout::RowMajor>;
+    using TileShape = MatrixShape<M, N>;
+    Epilogue::Tile::TileBroadcastInplaceByColumn<Arch::AtlasA2, ComputeType, TileShape> op;
+    op(ubInOut);
+}
 ```

@@ -6,7 +6,9 @@
 
 ## 功能说明
 
-`TileBroadcastInplaceByColumn` 实现 epilogue 阶段的列广播原地拷贝操作。将 UB 上 (m, n) Tile 中第一列元素广播到同行的其余列，结果覆盖原地。常用于将列向量（per-channel scale/zero点）广播到整个矩阵。
+`TileBroadcastInplaceByColumn` 将 UB 矩阵每行的首个 32 B 数据块原地复制到该行的其余数据块。首块保持不变。设 `B = 32 / sizeof(ElementCompute)`，则 `out[r, c] = in[r, c % B]`。
+
+每行必须包含正整数个完整数据块，即 `TileShape_::COLUMN` 为 `B` 的正整数倍。多行 Tile 的每行块数不得超过 65535，以适配 `CopyRepeatParams` 的 16 位步长字段。行宽和步长约束在编译期检查。若要将首列标量广播到整行，调用方须先用该行首列的值填满首块。仅初始化首列会导致首块中其余元素也被重复复制。
 
 - 适用范围：所有架构（无架构特化）
 - 风格：非 TLA，直接操作 `AscendC::LocalTensor`
@@ -39,22 +41,28 @@ void operator()(
 
 | 参数      | 说明                                                    |
 | :-------- | :------------------------------------------------------ |
-| `ubInOut` | UB Tensor，输入为 (m, n) 矩阵，输出第一列被广播到所有列 |
+| `ubInOut` | 按行连续存储的 UB 矩阵，每行首块提供该行的广播数据。 |
 
 ## 调用示例
 
+以 `broadcast<half, 8, 64>(ubInOut)` 为例，每行包含 4 个数据块。调用前将每行的前 16 个元素填为该行的标量，调用后该行的 64 个元素均等于该标量。
+
 ```cpp
+#include "catlass/catlass.hpp"
+#include "catlass/arch/arch.hpp"
+#include "catlass/gemm_coord.hpp"
+#include "catlass/matrix_coord.hpp"
+#include "catlass/gemm/gemm_type.hpp"
+#include "catlass/layout/layout.hpp"
 #include "catlass/epilogue/tile/tile_broadcast_inplace_by_column.hpp"
 
-using namespace Catlass::Epilogue::Tile;
-
-using ComputeType = Gemm::GemmType<half, layout::RowMajor>;
-using TileShape = Shape<128, 256>;
-
-using BroadcastOp = TileBroadcastInplaceByColumn<Arch::AtlasA2, ComputeType, TileShape>;
-
-AscendC::LocalTensor<half> ubInOut;
-
-BroadcastOp broadcastOp;
-broadcastOp(ubInOut);
+template<class T, uint32_t M, uint32_t N>
+CATLASS_DEVICE void broadcast(AscendC::LocalTensor<T> const& ubInOut)
+{
+    using namespace Catlass;
+    using ComputeType = Gemm::GemmType<T, layout::RowMajor>;
+    using TileShape = MatrixShape<M, N>;
+    Epilogue::Tile::TileBroadcastInplaceByColumn<Arch::AtlasA2, ComputeType, TileShape> op;
+    op(ubInOut);
+}
 ```

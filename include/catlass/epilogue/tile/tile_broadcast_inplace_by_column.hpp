@@ -27,6 +27,13 @@ struct TileBroadcastInplaceByColumn {
     using ElementCompute = typename ComputeType_::Element;
     using TileShape = TileShape_;
 
+    static_assert(
+        TileShape::COLUMN > 0 && (TileShape::COLUMN * sizeof(ElementCompute)) % BYTE_PER_BLK == 0,
+        "TileBroadcastInplaceByColumn requires a positive physical row width aligned to 32 bytes.");
+    static_assert(
+        TileShape::ROW <= 1 || TileShape::COLUMN * sizeof(ElementCompute) / BYTE_PER_BLK <= 65535,
+        "TileBroadcastInplaceByColumn row stride exceeds 65535 blocks.");
+
     CATLASS_DEVICE
     TileBroadcastInplaceByColumn()
     {}
