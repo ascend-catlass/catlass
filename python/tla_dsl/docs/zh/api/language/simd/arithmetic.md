@@ -237,6 +237,44 @@ with tla.vec.func(mode="simd"):
 
 ---
 
+## `tla.math.ceil`
+
+**源码：** [`catlass.core_api.ceil`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+将输入的每个元素向正无穷取整，并保留其数据类型。
+
+`tla.math.ceil` 为正式名称，兼容别名 `tla.ceil` 指向同一个函数。
+
+原型：
+
+```python
+tla.math.ceil(x: VectorSSA | Float16 | BFloat16 | Float32 | float, *, mask: MaskSSA | None = None) -> VectorSSA | Float16 | BFloat16 | Float32
+```
+
+参数：
+
+- `x`（`VectorSSA | Float16 | BFloat16 | Float32 | float`）：输入向量或逐线程标量。必填。
+- `mask`（`MaskSSA | None`）：可选的 SIMD 执行掩码。默认值 `None` 选中所有 lane。未选中的 lane 的结果为零。
+
+约束说明：
+
+- 在 SIMD 向量函数中传入元素类型为 f16、bf16 或 f32 的 `VectorSSA`。
+  f16 和 bf16 使用 128 个 lane 的掩码，f32 使用 64 个 lane 的掩码。
+- 在 SIMT 向量函数中传入 `Float16`、`BFloat16` 或 `Float32` 标量。Python `float` 会转换为 `Float32`。请省略 `mask` 或传入 `None`。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simd"):
+    y = tla.math.ceil(x_f32)
+    m = tla.create_mask(pattern=tla.mask.VL8, dtype=tla.Float32)
+    z = tla.math.ceil(x_f32, mask=m)
+```
+
+---
+
 ## `tla.sqrt`
 
 **源码：** [`catlass.core_api.sqrt`](../../../../../catlass/core_api.py)

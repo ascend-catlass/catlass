@@ -11851,6 +11851,65 @@ def _emit_log(
     )
 
 
+@dsl_user_op
+def ceil(
+    x: VectorSSA | Float16 | BFloat16 | Float32 | float,
+    *,
+    mask: MaskSSA | None = None,
+    loc: mlir_ir.Location | None = None,
+) -> VectorSSA | Float16 | BFloat16 | Float32:
+    """Directory: SIMD Vector Compute / Basic Arithmetic
+
+    Description:
+        Round each input element toward positive infinity and preserve its dtype.
+
+        `tla.math.ceil` is the preferred name. The compatibility alias `tla.ceil` refers to the same function.
+
+    Parameters:
+        - `x` (`VectorSSA | Float16 | BFloat16 | Float32 | float`): Input register vector
+          or per-thread scalar. Required.
+        - `mask` (`MaskSSA | None`): Optional SIMD execution mask. The default
+          `None` selects all lanes. Unselected result lanes are zero.
+
+    Constraints:
+        - In a SIMD vector function, pass a `VectorSSA` with f16, bf16, or f32 elements.
+          The mask must have 128 lanes for f16 or bf16 and 64 lanes for f32.
+        - In a SIMT vector function, pass a `Float16`, `BFloat16`, or `Float32` scalar.
+          A Python `float` is converted to `Float32`. Omit `mask` or pass `None`.
+
+    Example:
+        ```python
+        with tla.vec.func(mode="simd"):
+            y = tla.math.ceil(x_f32)
+            m = tla.create_mask(pattern=tla.mask.VL8, dtype=tla.Float32)
+            z = tla.math.ceil(x_f32, mask=m)
+        ```
+    """
+    _require_frontend_state("math.ceil")
+    if isinstance(x, VectorSSA):
+        _runtime._require_kernel_simd_region("math.ceil")
+        _require_category("math.ceil", "x", x, "vector_ssa", 0)
+        element_type = _vector_ssa_type_for_mlir_value(_as_value(x)).element_type
+        if element_type not in _CAST_SAME_TYPE_FLOAT_DTYPES:
+            _op_error("math.ceil", f"requires f16, bf16, or f32 vector elements, got {element_type}")
+        if mask is not None:
+            _require_category("math.ceil", "mask", mask, "mask_ssa", 1)
+            _require_mask_matches_element_type("math.ceil", _as_value(mask), element_type)
+        dtype = Numeric.from_dtype_token(element_type)
+        return x.to(dtype, CastParams(round_mode=RoundMode.CAST_CEIL), mask=mask, loc=loc)
+
+    if mask is not None:
+        _op_error("math.ceil", "mask is not supported for the per-thread scalar form")
+    if not _runtime._in_simt_vec_func():
+        _op_error("math.ceil", "a scalar requires a tla.vec.func with mode='simt'")
+    operand = Float32(x) if isinstance(x, float) else x
+    if not isinstance(operand, (Float16, BFloat16, Float32)):
+        _op_error("math.ceil", f"requires a Float16, BFloat16, or Float32 scalar, got {type(operand).__name__}")
+    value = operand.ir_value(loc=loc)
+    result = mlir_ir.Operation.create("tla.simt_ceil", operands=[value], results=[value.type], loc=loc).results[0]
+    return type(operand)(result)
+
+
 sqrt = _make_scalar_aware_unary_op(
     "sqrt",
     doc="""Directory: SIMD Vector Compute / Basic Arithmetic
@@ -18722,6 +18781,7 @@ __all__ = [
     "log10",
     "sqrt",
     "floor",
+    "ceil",
     "abs",
     "sin",
     "cos",
@@ -18811,6 +18871,7 @@ _math_namespace = _Namespace()
 _math_namespace._set("log2", log2)
 _math_namespace._set("log10", log10)
 _math_namespace._set("floor", floor)
+_math_namespace._set("ceil", ceil)
 _math_namespace._set("sin", sin)
 _math_namespace._set("cos", cos)
 _math_namespace._set("tan", tan)

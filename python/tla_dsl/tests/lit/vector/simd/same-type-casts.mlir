@@ -1,4 +1,9 @@
 // RUN: %tla_compile %s -o - --mlir-print-ir-after=tla-vector-region-simd 2>&1 | %filecheck %s --implicit-check-not=ave.hir.vextf --implicit-check-not=ave.hir.vtruncf
+// RUN: sed -E 's/(trait = array<i32: [01], 0, )[013]>/\12>/g' %s > %t.ceil.mlir && %tla_compile %t.ceil.mlir -o - --mlir-print-ir-after=tla-vector-region-simd 2>&1 | %filecheck %s --check-prefix=CEIL
+
+// CEIL-DAG: ave.hir.vtrc %{{.*}}, <ceil>, %{{.*}} : vector<64xf32>, vector<256xi1>, vector<64xf32>
+// CEIL-DAG: ave.hir.vtrc %{{.*}}, <ceil>, %{{.*}} : vector<128xf16>, vector<256xi1>, vector<128xf16>
+// CEIL-DAG: ave.hir.vtrc %{{.*}}, <ceil>, %{{.*}} : vector<128xbf16>, vector<256xi1>, vector<128xbf16>
 
 // Same-type float casts: f16->f16, bf16->bf16, f32->f32.
 //

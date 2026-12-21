@@ -449,6 +449,7 @@ _CORE_API_EXPORTS = (
     "log10",
     "sqrt",
     "floor",
+    "ceil",
     "abs",
     "sin",
     "cos",

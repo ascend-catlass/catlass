@@ -85,9 +85,9 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
 
 ## Basic Arithmetic
 
-Arithmetic and unary math on `Numeric` values keep their SIMD spelling inside a SIMT region but emit the per-thread op: `+` / `-` / `*` / `/` become `tla.simt_add` / `simt_sub` / `simt_mul` / `simt_div`, and `tla.exp` / `log` / `abs` / `sqrt` / `floor` / `max` / `min` become their `simt_` forms. The entries are shared with **SIMD Vector Compute / Basic Arithmetic**, where each one states its SIMT form under `Constraints:`.
+Arithmetic and unary math on `Numeric` values keep their SIMD spelling inside a SIMT region but emit the per-thread op: `+` / `-` / `*` / `/` become `tla.simt_add` / `simt_sub` / `simt_mul` / `simt_div`, and `tla.exp` / `log` / `abs` / `sqrt` / `floor` / `max` / `min` become their `simt_` forms. `tla.math.ceil` and its alias `tla.ceil` both emit `tla.simt_ceil`. The entries are shared with **SIMD Vector Compute / Basic Arithmetic**, where each one states its SIMT form under `Constraints:`.
 
-`tla.exp`, `tla.log`, and scalar `tla.math.floor` (`tla.floor` is the same function) are only supported inside `tla.vec.func(mode="simt")`. `tla.math.sin`, `tla.math.cos`, and `tla.math.tan` also require a SIMT region.
+The scalar forms of `tla.exp`, `tla.log`, `tla.math.floor` (alias `tla.floor`), and `tla.math.ceil` (alias `tla.ceil`) are only supported inside `tla.vec.func(mode="simt")`. `tla.math.sin`, `tla.math.cos`, and `tla.math.tan` also require a SIMT region.
 
 The scalar forms of [`tla.math.log2`](../language/simd/arithmetic.md#tlamathlog2) and [`tla.math.log10`](../language/simd/arithmetic.md#tlamathlog10) require a SIMT region. They accept f16, bf16 or f32 and return the same type. Omit `mask` and use the default `mode`. The compatibility aliases are `tla.log2` and `tla.log10`, respectively.
 

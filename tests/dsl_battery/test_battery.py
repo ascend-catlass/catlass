@@ -779,6 +779,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
     )
     yield "sub-block-num", [["end_to_end/sub_block_num.py", *dev]]
     yield "ceil-div", [["end_to_end/ceil_div.py", *dev]]
+    yield "ceil", [["end_to_end/ceil_op.py", *dev]]
     # Host make_ptr/make_layout/make_tensor Torch bind (no DLPack), vector add.
     yield (
         "host-make-tensor-torch-vadd",

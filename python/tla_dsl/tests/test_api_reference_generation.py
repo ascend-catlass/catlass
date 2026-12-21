@@ -187,6 +187,20 @@ def test_math_namespace_floor_is_generated() -> None:
     assert "## `tla.floor`" not in page
 
 
+def test_math_namespace_ceil_is_generated() -> None:
+    """Both spellings share the ``tla.math.ceil`` reference section."""
+    package_root = pathlib.Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(package_root / "tools"))
+    generator = importlib.import_module("generate_kernel_api_reference")
+    entries = generator.parse_core_api(package_root / "catlass" / "core_api.py")
+
+    assert entries["tla.math.ceil"].qualified_name == "catlass.core_api.ceil"
+    assert "tla.ceil" not in entries
+    section = _generated_kernel_section("language/simd/arithmetic.md", "tla.math.ceil")
+    assert "tla.math.ceil" in section
+    assert "tla.ceil" in section
+
+
 def test_math_namespace_trig_is_generated(monkeypatch) -> None:
     """The formal ``tla.math.sin/cos/tan`` spellings come from the namespace binding."""
     package_root = pathlib.Path(__file__).resolve().parents[1]

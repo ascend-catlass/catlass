@@ -135,9 +135,10 @@ def Tla_SimtCmpOp : Tla_Op<"simt_cmp", [Pure, AllTypesMatch<["lhs", "rhs"]>]> {
 
 // Most per-thread scalar math ops lower through --convert-math-to-llvm.
 // sin/cos/tan call AIV bitcode helpers (see Tla_SimtHelperUnaryOp below).
-// ceil/round, log2/exp2, tanh/erf/atan also lack native instructions and
-// need bitcode helpers. For the regbase floor and LLVM log lowering paths,
-// see Tla_SimtFloorOp and Tla_SimtLogOp below.
+// round, log2/exp2 and tanh/erf/atan also need bitcode helpers.
+// floor and ceil use regbase intrinsics. ceilh (f16), ceily (bf16) and
+// ceilf (f32) map to native F2F instructions. For the floor and LLVM log
+// lowering paths, see Tla_SimtFloorOp and Tla_SimtLogOp below.
 //
 // bf16 has no transcendental unit -- exp, log, sqrt and pow all fail to
 // select -- so for a bf16 operand tla-vector-region-simt evaluates these in f32 and
@@ -167,6 +168,14 @@ def Tla_SimtSqrtOp  : Tla_SimtUnaryOp<"simt_sqrt",  "Per-thread scalar square ro
 // for f32/f16/bf16.
 def Tla_SimtFloorOp : Tla_SimtUnaryOp<"simt_floor", "Per-thread scalar floor",
     "``hivm_regbaseintrins.floorf`` for f32, ``floorh`` for f16, and ``floory`` for bf16">;
+
+def Tla_SimtCeilOp : Tla_Op<"simt_ceil", [Pure, AllTypesMatch<["operand", "result"]>]> {
+  let summary = "Per-thread floating-point rounding toward positive infinity";
+  let arguments = (ins AnyTypeOf<[F16, BF16, F32]>:$operand);
+  let results = (outs AnyTypeOf<[F16, BF16, F32]>:$result);
+  let assemblyFormat = "$operand attr-dict `:` type($result)";
+  let hasVerifier = 1;
+}
 
 def Tla_SimtExpOp   : Tla_SimtUnaryOp<"simt_exp",   "Per-thread scalar exponential",
     "``math.exp``">;

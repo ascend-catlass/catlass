@@ -559,6 +559,24 @@ static LogicalResult lowerSimtArithmeticIn(func::FuncOp vf)
     lowerSimtUnaryIn<::tla::SimtExpOp, math::ExpOp>(vf);
     lowerSimtUnaryIn<::tla::SimtAbsOp, math::AbsFOp>(vf, /*promoteBF16=*/false);
 
+    SmallVector<::tla::SimtCeilOp, 4> ceilOps;
+    vf.walk([&](::tla::SimtCeilOp op) { ceilOps.push_back(op); });
+    for (::tla::SimtCeilOp op : ceilOps) {
+        OpBuilder builder(op);
+        Location loc = op.getLoc();
+        Value operand = op.getOperand();
+        Type dtype = operand.getType();
+        Value result;
+        if (dtype.isF16())
+            result = builder.create<hivm_regbaseintrins::CeilOpF16>(loc, dtype, operand).getRes();
+        else if (dtype.isBF16())
+            result = builder.create<hivm_regbaseintrins::CeilOpBF16>(loc, dtype, operand).getRes();
+        else
+            result = builder.create<hivm_regbaseintrins::CeilOpF32>(loc, dtype, operand).getRes();
+        op.getResult().replaceAllUsesWith(result);
+        op.erase();
+    }
+
     // log goes straight to the LLVM intrinsic: math.log would be expanded by
     // convert-hivm-to-std into a vln_1d_float call that the c310 bitcode does
     // not export.

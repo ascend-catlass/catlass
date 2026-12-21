@@ -181,6 +181,12 @@ def test_vector_math_floor_emits_the_same_ir_as_floor() -> None:
     assert "mask" in alias_mlir
 
 
+def test_math_ceil_is_the_same_as_ceil() -> None:
+    assert "math" in dir(tla)
+    assert callable(tla.math.ceil)
+    assert tla.math.ceil is tla.ceil
+
+
 def test_vector_unary_ops_emit_tla_ops() -> None:
     float_mlir = vector_float_unary_kernel.dump_mlir(type_args=(_vector_tensor(),))
     float16_mlir = vector_float16_unary_kernel.dump_mlir(

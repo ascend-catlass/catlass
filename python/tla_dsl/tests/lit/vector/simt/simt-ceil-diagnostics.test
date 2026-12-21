@@ -1,0 +1,12 @@
+// RUN: sed -n '/^\/\/ BEGIN_OUTSIDE$/,/^\/\/ END_OUTSIDE$/p' %s | sed '1d;$d;s|^// ||' > %t.outside.mlir && not %tla_compile %t.outside.mlir -o %t 2>&1 | %filecheck %s
+
+// BEGIN_OUTSIDE
+// module {
+//   func.func @outside_simt(%x: f32) -> f32 {
+//     %result = tla.simt_ceil %x : f32
+//     return %result : f32
+//   }
+// }
+// END_OUTSIDE
+
+// CHECK: error: 'tla.simt_ceil' op must be nested inside a tla.vec.func with mode='simt'

@@ -260,6 +260,47 @@ with tla.vec.func(mode="simd"):
 
 ---
 
+## `tla.math.ceil`
+
+**Source:** [`catlass.core_api.ceil`](../../../../../catlass/core_api.py)
+
+Description:
+
+Round each input element toward positive infinity and preserve its dtype.
+
+`tla.math.ceil` is the preferred name. The compatibility alias `tla.ceil` refers to the same function.
+
+Prototype:
+
+```python
+tla.math.ceil(x: VectorSSA | Float16 | BFloat16 | Float32 | float, *, mask: MaskSSA | None = None) -> VectorSSA | Float16 | BFloat16 | Float32
+```
+
+Parameters:
+
+- `x` (`VectorSSA | Float16 | BFloat16 | Float32 | float`): Input register vector
+  or per-thread scalar. Required.
+- `mask` (`MaskSSA | None`): Optional SIMD execution mask. The default
+  `None` selects all lanes. Unselected result lanes are zero.
+
+Constraints:
+
+- In a SIMD vector function, pass a `VectorSSA` with f16, bf16, or f32 elements.
+  The mask must have 128 lanes for f16 or bf16 and 64 lanes for f32.
+- In a SIMT vector function, pass a `Float16`, `BFloat16`, or `Float32` scalar.
+  A Python `float` is converted to `Float32`. Omit `mask` or pass `None`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simd"):
+    y = tla.math.ceil(x_f32)
+    m = tla.create_mask(pattern=tla.mask.VL8, dtype=tla.Float32)
+    z = tla.math.ceil(x_f32, mask=m)
+```
+
+---
+
 ## `tla.sqrt`
 
 **Source:** [`catlass.core_api.sqrt`](../../../../../catlass/core_api.py)

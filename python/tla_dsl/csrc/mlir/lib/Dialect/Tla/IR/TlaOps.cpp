@@ -1056,6 +1056,11 @@ mlir::LogicalResult ArchLaneIdxOp::verify()
     return requireSimtVecFunc(getOperation());
 }
 
+mlir::LogicalResult SimtCeilOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
 mlir::LogicalResult ArchActivemaskOp::verify()
 {
     return requireSimtVecFunc(getOperation());
