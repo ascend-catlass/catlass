@@ -323,6 +323,12 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_gather_x2_u32(
     vgather2(*result, base, indices, convertAVEPregToVecBool(predicate));
 }
 
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_scatter_x2_u32(
+    __ubuf__ int64_t* base, vector_2xvl_s64* src, vector_u32 indices, ave_preg predicate)
+{
+    vscatter(*src, base, indices, convertAVEPregToVecBool(predicate));
+}
+
 #define DEFINE_COMPARE_REG_X2(name, mode, dtype)                                        \
     __aiv__ __attribute__((always_inline)) ave_preg _mlir_ciface_vcmp_##name##_##dtype( \
         vector_2xvl_s64* lhs, vector_2xvl_s64* rhs, ave_preg preg)                      \

@@ -173,26 +173,27 @@ tla.scatter(dst: Tensor, src: VectorSSA, indices: VectorSSA, *, mask: MaskSSA | 
 
 参数说明：
 
-- `dst`（`Tensor`）：UB 目标，与 `src` 的 dtype 一致。
-- `src`（`VectorSSA`）：一个寄存器，元素类型为
-  i8/u8/i16/u16/i32/u32/i64/u64/f16/bf16/f32。
-- `indices`（`VectorSSA`）：无符号元素偏移；8/16 位数据使用 u16，
-  32 位数据使用 u32，64 位数据使用 u32 或 u64。
-- `mask`（`MaskSSA | None`）：8/16 位数据使用 128 lane mask，
-  32 位使用 64 lane，64 位使用 32 lane。`None` 表示全部有效；
-  被屏蔽的目标元素保留原值。
+- `dst`（`Tensor`）：UB 目标，与 `src` 的 dtype 一致。双 VL 源要求目标为一维张量，步长为 1。
+- `src`（`VectorSSA`）：单 VL 寄存器支持 i8/u8/i16/u16/i32/u32/i64/u64/f16/bf16/f32。双 VL 寄存器对包含 64 个 `Int64` 或 `UInt64` 元素。
+- `indices`（`VectorSSA`）：无符号元素偏移。单 VL 源使用单 VL 索引寄存器，
+  8 位或 16 位数据使用 `UInt16`，32 位数据使用 `UInt32`，64 位数据使用 `UInt32`
+  或 `UInt64`。单 VL 的 64 位数据也支持双 VL `UInt64` 索引寄存器对。
+  双 VL 源使用完整的单 VL `UInt32` 寄存器或双 VL `UInt64` 寄存器对。
+  `UInt64` 索引仅使用低 32 位。
+- `mask`（`MaskSSA | None`）：单 VL 源的 8 位或 16 位数据使用 128 个 lane，32 位数据使用 64 个 lane，64 位数据使用 32 个 lane。双 VL 源使用 64 个 lane。`None` 表示所有 lane 有效。被屏蔽的目标元素保留原值。
 
 约束说明：
 
 - 须在 `@tla.kernel` 及 `tla.vec.func(mode="simd")` 内调用。
-- 调用者须保证目标基地址 32 字节对齐，有效索引唯一且位于目标分配范围内。
-- 源与索引各占用一个 256 字节寄存器。索引数量须覆盖源的全部有效 lane；
-  8 位数据需要 ceil(valid_lanes / 2) 个索引。
-- 64 位数据仅使用前 32 个 u32 索引；u64 索引仅使用低 32 位。
-- `i64`/`u64` 数据可通过对齐、满宽的 `DIST_NORM` load，以及对齐且不带
-  显式 mask 的 `DIST_NORM` store 在 UB 与寄存器之间搬运。GM 与 UB 之间支持
-  双向 `RowMajor` copy，同时支持 GM→UB 的 `VectorLayout` copy。
-  copy 的具体约束见 `tla.copy` 路由表。
+- 调用者须保证目标基地址 32 字节对齐，有效索引指向目标分配范围内的不同元素。对于双 VL 源，有效索引以目标 tile 起点为基准，且须落在该 tile 内。
+- 对于单 VL 源，索引数量须覆盖源的全部有效 lane，8 位数据需要
+  `ceil(valid_lanes / 2)` 个索引。单 VL 的 64 位数据最多使用前 32 个索引，
+  双 VL `UInt64` 索引寄存器对也遵循此规则。
+- `i64`/`u64` 数据使用对齐、满宽的 `DIST_NORM` load。单 VL 数据的对齐
+  `DIST_NORM` store 可省略掩码，双 VL 的 `Tensor.store` 须显式传入
+  64 lane 的 `MaskSSA`。单 VL 和双 VL 的 `tla.scatter` 均可省略掩码。
+- GM 与 UB 之间支持双向 `RowMajor` copy，同时支持 GM→UB 的
+  `VectorLayout` copy。copy 的具体约束见 `tla.copy` 路由表。
 
 调用示例：
 

@@ -225,29 +225,40 @@ tla.scatter(dst: Tensor, src: VectorSSA, indices: VectorSSA, *, mask: MaskSSA | 
 
 Parameters:
 
-- `dst` (`Tensor`): UB destination with the same dtype as `src`.
-- `src` (`VectorSSA`): One register of i8/u8/i16/u16/i32/u32/
-  i64/u64/f16/bf16/f32 values.
-- `indices` (`VectorSSA`): Unsigned element offsets: u16 for 8/16-bit
-  data, u32 for 32-bit data, and u32 or u64 for 64-bit data.
-- `mask` (`MaskSSA | None`): Predicate with 128 lanes for 8/16-bit
-  data, 64 for 32-bit, or 32 for 64-bit. `None` enables all lanes;
-  masked-off destination elements retain their values.
+- `dst` (`Tensor`): UB destination with the same dtype as `src`. A double-VL
+  source requires a rank-1 destination with unit stride.
+- `src` (`VectorSSA`): Single-VL register of i8/u8/i16/u16/i32/u32/
+  i64/u64/f16/bf16/f32 values, or double-VL register pair of 64 `Int64`
+  or `UInt64` values.
+- `indices` (`VectorSSA`): Unsigned element offsets. For a single-VL
+  source, use `UInt16` for 8- or 16-bit data, `UInt32` for 32-bit data,
+  and `UInt32` or `UInt64` for 64-bit data. Single-VL 64-bit data
+  also accepts a double-VL `UInt64` index register pair.
+  For a double-VL source, use a full single-VL `UInt32` register or a
+  double-VL `UInt64` register pair. `UInt64` indices use only their low 32 bits.
+- `mask` (`MaskSSA | None`): For a single-VL source, use 128 lanes for
+  8- or 16-bit data, 64 for 32-bit data, and 32 for 64-bit data. For a
+  double-VL source, use 64 lanes. `None` enables all lanes. Masked-off
+  destination elements retain their values.
 
 Constraints:
 
 - Call inside `@tla.kernel` and `tla.vec.func(mode="simd")`.
-- The caller must ensure a 32-byte-aligned destination base and unique
-  enabled indices within the destination allocation.
-- Source and indices each occupy one 256-byte register. Indices must
-  cover all valid source lanes, or ceil(valid_lanes / 2) for 8-bit data.
-- For 64-bit data, only the first 32 u32 indices are used; u64 indices
-  use only their low 32 bits.
-- `i64`/`u64` data can be staged between UB and registers with aligned,
-  full-width `DIST_NORM` loads and aligned `DIST_NORM` stores without
-  an explicit mask. GM/UB `RowMajor` copies are supported in both
-  directions, as are GM-to-UB `VectorLayout` copies. See the
-  `tla.copy` route table for copy constraints.
+- The caller must ensure that the destination base is 32-byte aligned
+  and that enabled indices address distinct elements within the destination
+  allocation. For a double-VL source, enabled indices must be within the
+  destination tile and are relative to its start.
+- For a single-VL source, indices must cover all valid source lanes, or
+  `ceil(valid_lanes / 2)` for 8-bit data. Single-VL 64-bit data uses
+  at most the first 32 indices, including with a double-VL `UInt64`
+  index register pair.
+- For `i64`/`u64` data, use aligned, full-width `DIST_NORM` loads.
+  An aligned `DIST_NORM` store can omit the mask for single-VL data.
+  Double-VL `Tensor.store` requires an explicit 64-lane `MaskSSA`.
+  `tla.scatter` accepts an omitted mask for either width.
+- GM/UB `RowMajor` copies are supported in both directions, as are
+  GM-to-UB `VectorLayout` copies. See the `tla.copy` route table for
+  copy constraints.
 
 Example:
 

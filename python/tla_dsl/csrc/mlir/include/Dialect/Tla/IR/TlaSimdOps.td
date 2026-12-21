@@ -441,20 +441,33 @@ def Tla_GatherOp : Tla_Op<"gather", [DeclareOpInterfaceMethods<MemoryEffectsOpIn
 }
 
 def Tla_ScatterOp : Tla_Op<"scatter", []> {
-  let summary = "Scatter a register into UB by element indices";
+  let summary = "Scatter source registers into UB by element indices";
   let description = [{
-    Ascend C Reg::Scatter for a single 256-byte source register. The UB
-    destination and source element types must match. Indices are unsigned:
-    u16 for b8/b16 data, u32 for b32, and u32 or u64 for b64.
+    The UB destination and source element types must match.
+
+    For a single-VL source (one 256-byte register), use single-VL unsigned
+    indices: u16 for b8/b16 data, u32 for b32, and u32 or u64 for b64.
+    Single-VL b64 data also accepts a double-VL u64 index register pair.
     For b8 only src[2*i] participates, using index[i] and a b16 predicate.
-    For b64 with u32 indices only the first 32 indices participate.
+    Single-VL b64 data uses at most the first 32 indices.
     The optional mask has 128/128/64/32 lanes for b8/b16/b32/b64 respectively.
+
+    For a double-VL b64 source (64 lanes), use a full 64-lane u32 register
+    or a double-VL u64 index. The destination is a rank-1 UB tensor with
+    unit stride, and an explicit mask has 64 lanes.
+
+    Only the low 32 bits of each u64 index are used. Omitting the mask
+    enables all lanes. Each enabled source lane uses its corresponding
+    index, subject to the lane rules above.
     Disabled lanes leave UB untouched. Indices are element offsets relative
-    to the 32-byte-aligned destination base and must be unique and in bounds.
+    to the 32-byte-aligned destination base. Enabled indices must be unique
+    and in bounds.
     Lowering uses AIV bitcode because HIVMAVE scatter lowering is unavailable.
   }];
-  let arguments = (ins Tla_TensorType:$dst, Tla_VectorSSAType:$src,
-                       Tla_VectorSSAType:$indices, Optional<Tla_MaskSSAType>:$mask);
+  let arguments = (ins Tla_TensorType:$dst,
+                       AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$src,
+                       AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$indices,
+                       Optional<Tla_MaskSSAType>:$mask);
   let assemblyFormat = [{
     $dst `,` $src `,` $indices (`mask` $mask^)? attr-dict `:`
     type($dst) `,` qualified(type($src)) `,` qualified(type($indices))

@@ -4652,6 +4652,15 @@ static LogicalResult lowerBlockGather(
     return success();
 }
 
+static Value loadVectorX2LowWords(OpBuilder& b, Location loc, LLVM::LLVMStructType pairType, Value pair)
+{
+    auto ptrType = LLVM::LLVMPointerType::get(b.getContext());
+    Value storage = b.create<UnrealizedConversionCastOp>(loc, ptrType, pair).getResult(0);
+    // The first register holds the low 32 bits of every element in lane order.
+    Value low = getVectorX2WordAddress(b, loc, pairType, storage, 0, /*inbounds=*/true);
+    return b.create<LLVM::LoadOp>(loc, getVectorX2RegisterType(b.getContext()), low);
+}
+
 static LogicalResult lowerGatherX2(
     ::tla::GatherOp op, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap,
     AutoFullPredicateCache& fullMasks)
@@ -4673,10 +4682,7 @@ static LogicalResult lowerGatherX2(
 
     auto indexType = getVectorX2RegisterType(b.getContext());
     if (isa<::tla::VectorSSAx2Type>(op.getY().getType())) {
-        Value storage = b.create<UnrealizedConversionCastOp>(loc, ptrType, indices).getResult(0);
-        // The first register holds the low 32 bits of each index in lane order.
-        Value low = getVectorX2WordAddress(b, loc, *pairType, storage, 0, /*inbounds=*/true);
-        indices = b.create<LLVM::LoadOp>(loc, indexType, low);
+        indices = loadVectorX2LowWords(b, loc, *pairType, indices);
     } else if (indices.getType() != indexType) {
         indices = b.create<UnrealizedConversionCastOp>(loc, indexType, indices).getResult(0);
     }
@@ -4779,12 +4785,48 @@ static LogicalResult lowerGather(
     return success();
 }
 
+static LogicalResult lowerScatterX2(
+    ::tla::ScatterOp op, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap,
+    AutoFullPredicateCache& fullMasks)
+{
+    Location loc = op.getLoc();
+    Value dst = valueMap.lookup(op.getDst());
+    if (!dst)
+        return op.emitOpError("requires a live destination subview");
+    auto base = memrefUbPtr(b, loc, dst);
+    Value data = valueMap.lookup(op.getSrc());
+    Value indices = valueMap.lookup(op.getIndices());
+    Value mask = op.getMask() ? valueMap.lookup(op.getMask()) : fullMasks.get(loc, 64);
+    if (failed(base) || !data || !indices || !mask)
+        return op.emitOpError("requires a live UB base, source, index vector, and mask");
+
+    auto ptrType = LLVM::LLVMPointerType::get(b.getContext());
+    data = b.create<UnrealizedConversionCastOp>(loc, ptrType, data).getResult(0);
+    auto indexType = getVectorX2RegisterType(b.getContext());
+    if (isa<::tla::VectorSSAx2Type>(op.getIndices().getType())) {
+        auto pairType = getVectorX2StorageType(b.getContext());
+        if (failed(pairType))
+            return op.emitOpError("incompatible double-VL index ABI");
+        indices = loadVectorX2LowWords(b, loc, *pairType, indices);
+    } else if (indices.getType() != indexType) {
+        indices = b.create<UnrealizedConversionCastOp>(loc, indexType, indices).getResult(0);
+    }
+    auto pregType = fullPregVecType(b.getContext());
+    mask = castMaskToPregType(b, loc, mask, pregType);
+    auto callee = getOrCreateMaskTransferCall(
+        module, loc, "_mlir_ciface_scatter_x2_u32", {base->getType(), ptrType, indexType, pregType}, {});
+    b.create<func::CallOp>(loc, callee, ValueRange{*base, data, indices, mask});
+    return success();
+}
+
 // HIVMAVE's VFScatterOp has no backend implementation. Preserve the native
 // Ascend C type/index/predicate contract through a typed, linked AIV helper.
 static LogicalResult lowerScatter(
     ::tla::ScatterOp op, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap,
     AutoFullPredicateCache& fullMasks)
 {
+    if (isa<::tla::VectorSSAx2Type>(op.getSrc().getType()))
+        return lowerScatterX2(op, b, module, valueMap, fullMasks);
     Location loc = op.getLoc();
     Value dst = valueMap.lookup(op.getDst());
     Value src = valueMap.lookup(op.getSrc());
@@ -4793,10 +4835,9 @@ static LogicalResult lowerScatter(
         return failure();
     auto dstType = dyn_cast<MemRefType>(dst.getType());
     auto srcType = dyn_cast<VectorType>(src.getType());
-    auto indexType = dyn_cast<VectorType>(indices.getType());
-    if (!dstType || dstType.getRank() != 1 || !srcType || !indexType)
+    if (!dstType || dstType.getRank() != 1 || !srcType)
         return failure();
-    Type element = op.getSrc().getType().getElementType();
+    Type element = cast<::tla::VectorSSAType>(op.getSrc().getType()).getElementType();
     // Defense in depth: verifier already rejects i1; do not use bit-width math
     // on Bool (would inflate 2048/1 and silently treat as i8 carrier).
     if (isBoolVectorElement(element) || isBoolVectorElement(dstType.getElementType()))
@@ -4806,7 +4847,19 @@ static LogicalResult lowerScatter(
         src = b.create<UnrealizedConversionCastOp>(loc, nativeSrcType, src).getResult(0);
         srcType = nativeSrcType;
     }
-    Type indexElement = op.getIndices().getType().getElementType();
+    Type indexElement;
+    if (auto index = dyn_cast<::tla::VectorSSAType>(op.getIndices().getType())) {
+        indexElement = index.getElementType();
+    } else {
+        auto storageType = getVectorX2StorageType(b.getContext());
+        if (failed(storageType))
+            return op.emitOpError("incompatible double-VL index ABI");
+        indices = loadVectorX2LowWords(b, loc, *storageType, indices);
+        indexElement = IntegerType::get(b.getContext(), 32, IntegerType::Unsigned);
+    }
+    auto indexType = dyn_cast<VectorType>(indices.getType());
+    if (!indexType)
+        return failure();
     auto nativeIndexType = VectorType::get({2048 / indexElement.getIntOrFloatBitWidth()}, indexElement);
     if (indexType != nativeIndexType) {
         indices = b.create<UnrealizedConversionCastOp>(loc, nativeIndexType, indices).getResult(0);

@@ -2356,7 +2356,25 @@ mlir::LogicalResult ScatterOp::verify()
     auto dstType = getDst().getType();
     if (dstType.getPtr().getAddrspace() != ::AddressSpace::ub)
         return emitOpError("destination must reside in UB");
-    auto srcType = getSrc().getType();
+    if (auto source = mlir::dyn_cast<VectorSSAx2Type>(getSrc().getType())) {
+        if (dstType.getPtr().getPointee() != source.getElementType())
+            return emitOpError("source and destination element types must match");
+        llvm::SmallVector<int64_t> stride;
+        if (failed(getIndexTreeLeavesForVerify(getOperation(), dstType.getLayout().getStride(), stride, "stride")))
+            return mlir::failure();
+        if (stride.size() != 1 || stride.front() != 1)
+            return emitOpError("vector_x2 scatter requires a rank-1 UB tensor with unit stride");
+        if (auto index = mlir::dyn_cast<VectorSSAx2Type>(getIndices().getType())) {
+            if (!index.getElementType().isUnsignedInteger(64))
+                return emitOpError("vector_x2 scatter requires ui64 double-VL indices");
+        } else {
+            auto single = mlir::cast<VectorSSAType>(getIndices().getType());
+            if (!single.getElementType().isUnsignedInteger(32) || single.getValidLanes() != 64)
+                return emitOpError("vector_x2 scatter requires a full ui32 single-VL index register");
+        }
+        return verifyVectorX2Mask(getOperation(), getMask());
+    }
+    auto srcType = mlir::cast<VectorSSAType>(getSrc().getType());
     mlir::Type element = srcType.getElementType();
     if (dstType.getPtr().getPointee() != element)
         return emitOpError("source and destination element types must match");
@@ -2374,18 +2392,23 @@ mlir::LogicalResult ScatterOp::verify()
     } else {
         return emitOpError("unsupported data element type: ") << element;
     }
-    auto indexType = getIndices().getType();
-    auto indexElement = mlir::dyn_cast<mlir::IntegerType>(indexType.getElementType());
-    unsigned indexBits = bits <= 16 ? 16 : 32;
-    if (!indexElement || !indexElement.isUnsigned() ||
-        (indexElement.getWidth() != indexBits && !(bits == 64 && indexElement.getWidth() == 64)))
-        return emitOpError("indices must be unsigned u16 for b8/b16, u32 for b32, or u32/u64 for b64 data");
-    int64_t sourceLanes = srcType.getValidLanes();
-    int64_t indexLanes = indexType.getValidLanes();
-    if (sourceLanes != mlir::ShapedType::kDynamic && indexLanes != mlir::ShapedType::kDynamic) {
-        int64_t required = bits == 8 ? (sourceLanes + 1) / 2 : sourceLanes;
-        if (indexLanes < required)
-            return emitOpError("indices have fewer valid lanes than the source requires");
+    if (auto wideIndex = mlir::dyn_cast<VectorSSAx2Type>(getIndices().getType())) {
+        if (bits != 64 || !wideIndex.getElementType().isUnsignedInteger(64))
+            return emitOpError("double-VL indices must have dtype ui64 and require i64 or ui64 data");
+    } else {
+        auto indexType = mlir::cast<VectorSSAType>(getIndices().getType());
+        auto indexElement = mlir::dyn_cast<mlir::IntegerType>(indexType.getElementType());
+        unsigned indexBits = bits <= 16 ? 16 : 32;
+        if (!indexElement || !indexElement.isUnsigned() ||
+            (indexElement.getWidth() != indexBits && !(bits == 64 && indexElement.getWidth() == 64)))
+            return emitOpError("indices must be unsigned u16 for b8/b16, u32 for b32, or u32/u64 for b64 data");
+        int64_t sourceLanes = srcType.getValidLanes();
+        int64_t indexLanes = indexType.getValidLanes();
+        if (sourceLanes != mlir::ShapedType::kDynamic && indexLanes != mlir::ShapedType::kDynamic) {
+            int64_t required = bits == 8 ? (sourceLanes + 1) / 2 : sourceLanes;
+            if (indexLanes < required)
+                return emitOpError("indices have fewer valid lanes than the source requires");
+        }
     }
     if (getMask()) {
         int64_t expected = 2048 / std::max(bits, 16u);

@@ -80,6 +80,45 @@ def test_invalid_operands(compiler_tlair, change, message):
         _capture(compiler_tlair, **change)
 
 
+@tla.kernel
+def _scatter_x2_with_invalid_mask(dst: tla.Tensor) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            src = tla.full(1, tla.Int64, length=tla.arch.VLx2)
+            indices = tla.arange(dtype=tla.Int32).bitcast(tla.UInt32)
+            tla.scatter(dst, src, indices, mask=1)
+
+
+def test_scatter_x2_reports_mask_argument_position(compiler_tlair):
+    dst = make_fake_tensor(
+        tla.Int64, (64,), (1,), addrspace=tla.AddressSpace.ub,
+        origin_shape=(64,), layout_tag=tla.arch.RowMajor,
+    )
+    with pytest.raises(tla.TlaCoreAPIError, match=r"invalid argument 'mask' \(position 3\)"):
+        compiler_tlair(_scatter_x2_with_invalid_mask, type_args=(dst,))
+
+
+@tla.kernel
+def _scatter_with_x2_indices(dst: tla.Tensor, idx: tla.Tensor):
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            indices = idx.load(tla.params.NormalLoadParams(length=tla.arch.VLx2))
+            mask = tla.create_mask(pattern=tla.mask.H, dtype=tla.Int64)
+            tla.scatter(dst, _register(tla.Int64, 32), indices, mask=mask)
+
+
+def test_single_vl_scatter_accepts_double_vl_indices(compiler_tlair):
+    dst = make_fake_tensor(
+        tla.Int64, (64,), (1,), addrspace=tla.AddressSpace.ub, layout_tag=tla.arch.RowMajor,
+    )
+    idx = make_fake_tensor(
+        tla.UInt64, (64,), (1,), addrspace=tla.AddressSpace.ub, layout_tag=tla.arch.RowMajor,
+    )
+    text = compiler_tlair(_scatter_with_x2_indices, type_args=(dst, idx))
+    scatter, = [line for line in text.splitlines() if '"tla.scatter"' in line]
+    assert "!tla.vector<32xi64>, !tla.vector_x2<ui64>, !tla.mask<32>" in scatter
+
+
 @pytest.mark.parametrize("change", [
     {"src": tla.Int8, "index": tla.UInt16, "n": 3, "ni": 2},
     {"n": 17}, {"n": None}, {"ni": None},

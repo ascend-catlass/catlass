@@ -15118,28 +15118,39 @@ def scatter(
         it writes `src[2*j]` instead. Offsets are not scaled by the layout.
 
         Parameters:
-        - `dst` (`Tensor`): UB destination with the same dtype as `src`.
-        - `src` (`VectorSSA`): One register of i8/u8/i16/u16/i32/u32/
-          i64/u64/f16/bf16/f32 values.
-        - `indices` (`VectorSSA`): Unsigned element offsets: u16 for 8/16-bit
-          data, u32 for 32-bit data, and u32 or u64 for 64-bit data.
-        - `mask` (`MaskSSA | None`): Predicate with 128 lanes for 8/16-bit
-          data, 64 for 32-bit, or 32 for 64-bit. `None` enables all lanes;
-          masked-off destination elements retain their values.
+        - `dst` (`Tensor`): UB destination with the same dtype as `src`. A double-VL
+          source requires a rank-1 destination with unit stride.
+        - `src` (`VectorSSA`): Single-VL register of i8/u8/i16/u16/i32/u32/
+          i64/u64/f16/bf16/f32 values, or double-VL register pair of 64 `Int64`
+          or `UInt64` values.
+        - `indices` (`VectorSSA`): Unsigned element offsets. For a single-VL
+          source, use `UInt16` for 8- or 16-bit data, `UInt32` for 32-bit data,
+          and `UInt32` or `UInt64` for 64-bit data. Single-VL 64-bit data
+          also accepts a double-VL `UInt64` index register pair.
+          For a double-VL source, use a full single-VL `UInt32` register or a
+          double-VL `UInt64` register pair. `UInt64` indices use only their low 32 bits.
+        - `mask` (`MaskSSA | None`): For a single-VL source, use 128 lanes for
+          8- or 16-bit data, 64 for 32-bit data, and 32 for 64-bit data. For a
+          double-VL source, use 64 lanes. `None` enables all lanes. Masked-off
+          destination elements retain their values.
 
         Constraints:
         - Call inside `@tla.kernel` and `tla.vec.func(mode="simd")`.
-        - The caller must ensure a 32-byte-aligned destination base and unique
-          enabled indices within the destination allocation.
-        - Source and indices each occupy one 256-byte register. Indices must
-          cover all valid source lanes, or ceil(valid_lanes / 2) for 8-bit data.
-        - For 64-bit data, only the first 32 u32 indices are used; u64 indices
-          use only their low 32 bits.
-        - `i64`/`u64` data can be staged between UB and registers with aligned,
-          full-width `DIST_NORM` loads and aligned `DIST_NORM` stores without
-          an explicit mask. GM/UB `RowMajor` copies are supported in both
-          directions, as are GM-to-UB `VectorLayout` copies. See the
-          `tla.copy` route table for copy constraints.
+        - The caller must ensure that the destination base is 32-byte aligned
+          and that enabled indices address distinct elements within the destination
+          allocation. For a double-VL source, enabled indices must be within the
+          destination tile and are relative to its start.
+        - For a single-VL source, indices must cover all valid source lanes, or
+          `ceil(valid_lanes / 2)` for 8-bit data. Single-VL 64-bit data uses
+          at most the first 32 indices, including with a double-VL `UInt64`
+          index register pair.
+        - For `i64`/`u64` data, use aligned, full-width `DIST_NORM` loads.
+          An aligned `DIST_NORM` store can omit the mask for single-VL data.
+          Double-VL `Tensor.store` requires an explicit 64-lane `MaskSSA`.
+          `tla.scatter` accepts an omitted mask for either width.
+        - GM/UB `RowMajor` copies are supported in both directions, as are
+          GM-to-UB `VectorLayout` copies. See the `tla.copy` route table for
+          copy constraints.
 
         Example:
         ```python
@@ -15150,14 +15161,32 @@ def scatter(
     """
     _runtime._require_kernel_simd_region("scatter")
     _require_category("scatter", "dst", dst, "tensor", 0)
+    if _category(src) == "vector_ssa_x2":
+        _require_categories("scatter", "indices", indices, ("vector_ssa", "vector_ssa_x2"), 2)
+        dst_value, src_value, index_value = _as_value(dst), _as_value(src), _as_value(indices)
+        dest = _tla_tensor_descriptor_from_type_or_value(dst_value)
+        if dest.addrspace.lower() != "ub" or dest.element_type not in ("i64", "u64"):
+            _op_error("scatter", "double-VL scatter requires an Int64 or UInt64 UB destination")
+        if src_value.type != TlaVectorSSAx2TypeDescriptor(dest.element_type).to_mlir_type(src_value.type.context):
+            _op_error("scatter", "src and dst element types must match")
+        if _category(indices) == "vector_ssa_x2":
+            if index_value.type != TlaVectorSSAx2TypeDescriptor("u64").to_mlir_type(index_value.type.context):
+                _op_error("scatter", "double-VL indices must have dtype UInt64")
+        else:
+            index_desc = _vector_ssa_type_for_mlir_value(index_value)
+            if index_desc.element_type != "u32" or index_desc.valid_lanes != 64:
+                _op_error("scatter", "single-VL indices must be a full UInt32 register")
+        mask_value = _vector_x2_mask_value("scatter", mask, position=3) if mask is not None else None
+        _tla_ops_gen.scatter(dst_value, src_value, index_value, mask=mask_value, loc=loc)
+        return
+
     _require_category("scatter", "src", src, "vector_ssa", 1)
-    _require_category("scatter", "indices", indices, "vector_ssa", 2)
+    _require_categories("scatter", "indices", indices, ("vector_ssa", "vector_ssa_x2"), 2)
     dst_value = _as_value(dst)
     src_value = _as_value(src)
     indices_value = _as_value(indices)
     dst_desc = _tla_tensor_descriptor_from_type_or_value(dst_value)
     src_desc = _vector_ssa_type_for_mlir_value(src_value)
-    indices_desc = _vector_ssa_type_for_mlir_value(indices_value)
     if dst_desc is None:
         _op_error("scatter", "invalid argument 'dst' (position 0)")
     if dst_desc.addrspace.lower() != "ub":
@@ -15184,22 +15213,31 @@ def scatter(
             f"src and dst element types must match, got {src_desc.element_type} and {dst_desc.element_type}",
         )
     element_bytes = dtype_size_bytes(src_token)
-    index_types = {1: ("u16",), 2: ("u16",), 4: ("u32",), 8: ("u32", "u64")}
-    if indices_desc.element_type.lower() not in index_types[element_bytes]:
-        _op_error(
-            "scatter",
-            f"indices must have native unsigned element type "
-            f"{' or '.join(index_types[element_bytes])} for {src_token} data, "
-            f"got {indices_desc.element_type}",
-        )
-    if src_desc.valid_lanes is not None and indices_desc.valid_lanes is not None:
-        scatter_lanes = (src_desc.valid_lanes + 1) // 2 if element_bytes == 1 else src_desc.valid_lanes
-        if indices_desc.valid_lanes < scatter_lanes:
+    if _category(indices) == "vector_ssa_x2":
+        expected = TlaVectorSSAx2TypeDescriptor("u64").to_mlir_type(indices_value.type.context)
+        if element_bytes != 8 or indices_value.type != expected:
             _op_error(
                 "scatter",
-                f"indices has {indices_desc.valid_lanes} valid lanes, but src "
-                f"requires at least {scatter_lanes} scatter indices",
+                "double-VL indices must have dtype UInt64 and require Int64 or UInt64 data",
             )
+    else:
+        indices_desc = _vector_ssa_type_for_mlir_value(indices_value)
+        index_types = {1: ("u16",), 2: ("u16",), 4: ("u32",), 8: ("u32", "u64")}
+        if indices_desc.element_type.lower() not in index_types[element_bytes]:
+            _op_error(
+                "scatter",
+                f"indices must have native unsigned element type "
+                f"{' or '.join(index_types[element_bytes])} for {src_token} data, "
+                f"got {indices_desc.element_type}",
+            )
+        if src_desc.valid_lanes is not None and indices_desc.valid_lanes is not None:
+            scatter_lanes = (src_desc.valid_lanes + 1) // 2 if element_bytes == 1 else src_desc.valid_lanes
+            if indices_desc.valid_lanes < scatter_lanes:
+                _op_error(
+                    "scatter",
+                    f"indices has {indices_desc.valid_lanes} valid lanes, but src "
+                    f"requires at least {scatter_lanes} scatter indices",
+                )
     mask_value = None
     if mask is not None:
         _require_category("scatter", "mask", mask, "mask_ssa", 3)
