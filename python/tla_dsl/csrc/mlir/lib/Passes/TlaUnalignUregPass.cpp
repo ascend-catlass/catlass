@@ -476,6 +476,9 @@ static Value loadSourceOf(Operation* op)
         return load.getSource();
     if (auto load = dyn_cast<::tla::LoadX2Op>(op))
         return load.getSource();
+    if (auto gather = dyn_cast<::tla::GatherOp>(op);
+        gather && isa<::tla::VectorSSAx2Type>(gather.getResult().getType()))
+        return gather.getX();
     if (auto load = dyn_cast<::tla::LoadUpdateOp>(op))
         return load.getSource();
     if (auto load = dyn_cast<::tla::LoadUnalignUpdateOp>(op))

@@ -14,6 +14,7 @@ import argparse
 from typing import Any
 
 import catlass.tla as tla
+from catlass.tla.runtime import from_dlpack
 
 VECTOR_ELE = 64
 
@@ -65,12 +66,91 @@ def _runtime_tensor(dev_buf: Any) -> Any:
     )
 
 
+@tla.kernel
+def _gather_x2(
+    src: tla.Tensor,
+    indices: tla.Tensor,
+    dst: tla.Tensor,
+    valid: tla.Int32,
+):
+    src_ptr = tla.allocate(128, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    indices_ptr = tla.allocate(64, indices.element_type, tla.AddressSpace.ub, 32)
+    indices_ub = tla.make_tensor_like(indices_ptr, indices, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(indices_ub, indices)
+        tla.copy(dst_ub, dst)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            active, _ = tla.update_mask(valid, dtype=src.element_type, length=tla.arch.VLx2)
+            if tla.const_expr(indices.element_type is tla.UInt64):
+                index_reg = indices_ub.load(wide)
+            else:
+                index_reg = indices_ub.load()
+
+            result = tla.gather(src_ub, index_reg, length=tla.arch.VLx2, mask=active)
+            dst_ub.store(result, mask=active)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_gather_x2(device, dtype, index_dtype, valid):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(128, dtype=torch.int64)
+    source = (lanes - 64) * ((1 << 36) + 37)
+    offsets = (lanes[:64] * 31 + 73) % 128
+    initial = torch.full((64,), -9123456789, dtype=torch.int64)
+    expected = initial.clone()
+    expected[:valid] = source[offsets[:valid]]
+    # The index instruction consumes only the low word of each UInt64 lane.
+    indices = offsets + (1 << 40) if index_dtype is tla.UInt64 else offsets.to(torch.int32)
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, indices, initial))
+    tensors = tuple(
+        from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        for buffer, dtype in zip(device_buffers, (dtype, index_dtype, dtype), strict=True)
+    )
+    args = (*tensors, tla.Int32(valid))
+    artifact = tla.compile(_gather_x2, *args, options="--npu-arch 3510")
+    artifact(*args, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_gather_x2(device: int) -> None:
+    cases = ((tla.Int64, tla.UInt32, 64), (tla.UInt64, tla.UInt64, 43))
+    for dtype, index_dtype, valid in cases:
+        check_gather_x2(device, dtype, index_dtype, valid)
+        print(f"PASS gather_x2 dtype={dtype} index_dtype={index_dtype} valid={valid}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--run", action="store_true")
     parser.add_argument("--dtype", choices=("f32",), default="f32")
     parser.add_argument("--device", type=int, default=0)
+    vlx2_cases = {
+        "gather": _run_gather_x2,
+    }
+    parser.add_argument("--vlx2", choices=vlx2_cases, help="Run the selected double-VL case.")
     args = parser.parse_args()
+    if args.vlx2 is not None:
+        vlx2_cases[args.vlx2](args.device)
+        return 0
     if not args.run:
         raise SystemExit("pass --run")
 

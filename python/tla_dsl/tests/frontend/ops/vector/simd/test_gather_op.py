@@ -220,6 +220,19 @@ def _gather_block_matrix(layout):
     return kernel
 
 
+def _gather_x2_kernel(index_length, data_dtype, mask_length=tla.arch.VLx2):
+    @tla.kernel
+    def kernel(src: tla.Tensor, idx: tla.Tensor, dst: tla.Tensor) -> None:
+        with tla.vector():  # noqa: SIM117
+            with tla.vec.func(mode="simd"):
+                indices = idx.load(tla.params.NormalLoadParams(length=index_length))
+                mask = tla.create_mask(pattern=tla.mask.ALL, dtype=data_dtype, length=mask_length)
+                result = tla.gather(src, indices, mask=mask, length=tla.arch.VLx2)
+                dst.store(result, mask=mask)
+
+    return kernel
+
+
 @pytest.mark.parametrize("layout", [tla.arch.RowMajor, tla.arch.ColumnMajor, tla.arch.zN, tla.arch.zNUnAlign])
 def test_gather_block_accepts_matrix_layout(layout):
     assert "tla.gather " in _gather_block_matrix(layout).dump_mlir(type_args=())
@@ -317,3 +330,40 @@ def test_gather_block_rejects_non_ub_source():
 def test_gather_block_requires_explicit_mode_for_u32_offsets():
     with pytest.raises(tla.TlaCoreAPIError, match="gather indices must be i32"):
         gather_vector_kernel.dump_mlir(type_args=(_ub_tensor(), _ub_tensor(tla.UInt32), _ub_tensor()))
+
+
+@pytest.mark.parametrize(
+    ("dtype", "element", "index_dtype", "length"),
+    [(tla.Int64, "i64", tla.UInt32, None), (tla.UInt64, "ui64", tla.UInt64, tla.arch.VLx2)],
+)
+def test_gather_x2(compiler_tlair, dtype, element, index_dtype, length) -> None:
+    ir = compiler_tlair(
+        _gather_x2_kernel(length, dtype),
+        type_args=(_ub_tensor(dtype), _ub_tensor(index_dtype), _ub_tensor(dtype)),
+    )
+    assert f"!tla.vector_x2<{element}>" in ir
+    assert '"tla.gather"' in ir
+
+
+def test_gather_x2_rejects_single_vl_mask(compiler_tlair) -> None:
+    with pytest.raises(tla.TlaCoreAPIError, match="requires a 64-lane MaskSSA"):
+        compiler_tlair(
+            _gather_x2_kernel(None, tla.Int64, mask_length=None),
+            type_args=(_ub_tensor(tla.Int64), _ub_tensor(tla.UInt32), _ub_tensor(tla.Int64)),
+        )
+
+
+def test_gather_x2_rejects_partial_single_vl_indices(compiler_tlair) -> None:
+    idx = make_fake_tensor(
+        tla.UInt32,
+        (32,),
+        (1,),
+        addrspace=tla.AddressSpace.ub,
+        origin_shape=(32,),
+        layout_tag=tla.arch.RowMajor,
+    )
+    with pytest.raises(tla.TlaCoreAPIError, match="indices must be a full UInt32 register"):
+        compiler_tlair(
+            _gather_x2_kernel(None, tla.Int64),
+            type_args=(_ub_tensor(tla.Int64), idx, _ub_tensor(tla.Int64)),
+        )

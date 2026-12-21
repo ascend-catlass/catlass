@@ -428,11 +428,11 @@ def Tla_GatherOp : Tla_Op<"gather", [DeclareOpInterfaceMethods<MemoryEffectsOpIn
   }];
   let arguments = (ins
     AnyTypeOf<[Tla_TensorType, Tla_VectorSSAType]>:$x,
-    Tla_VectorSSAType:$y,
+    AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$y,
     Optional<Tla_MaskSSAType>:$mask,
     OptionalAttr<UnitAttr>:$block
   );
-  let results = (outs Tla_VectorSSAType:$result);
+  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$result);
   let assemblyFormat = [{
     $x `,` $y (`mask` $mask^)? attr-dict `:`
     type($x) `,` qualified(type($y)) (`mask` qualified(type($mask))^)? `->` qualified(type($result))

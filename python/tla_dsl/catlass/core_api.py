@@ -14617,6 +14617,7 @@ def gather(
     *,
     mode: GatherMode = GatherMode.ELEMENT,
     mask: MaskSSA | None = None,
+    length: _Sentinel | None = None,
     loc: mlir_ir.Location | None = None,
 ) -> VectorSSA:
     """Directory: SIMD Vector Compute / Discrete and Aggregate
@@ -14629,7 +14630,7 @@ def gather(
         result is a full 256-byte register of the source dtype. Disabled
         blocks are zero and retain their positions.
 
-        ``GatherMode.ELEMENT`` supports two forms:
+        ``GatherMode.ELEMENT`` supports two single-VL forms by default:
 
         - **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` contains Int32 or UInt16 indices.
           Optional ``mask``. With Int32 indices, the result's **logical valid lane count** is the
@@ -14654,15 +14655,25 @@ def gather(
         - `mode` (`GatherMode`): Gather granularity. Optional, default `GatherMode.ELEMENT`.
         - `mask` (`MaskSSA | None`): UB reads only. Optional, default `None`
           enables all elements or blocks. In block mode the first eight
-          predicates of ``mask<64>`` control one block each. In element mode
-          the mask is checked against the **physical** mask lane count
+          predicates of ``mask<64>`` control one block each. For single-VL
+          element gathers, the mask is checked against the **physical** mask lane count
           for the result element type (for example ``f32`` → 64 lanes), not
           against ``origin_shape`` product. Use
           ``tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)`` to
           enable the first 16 of those 64 lanes when
           ``origin_shape=(16,)``.
+        - `length` (`None | tla.arch.VLx2`): Optional, default `None`.
+          Use `tla.arch.VLx2` in `GatherMode.ELEMENT` for double-VL gather.
 
         Constraints:
+        - Double-VL gather requires SIMD mode and a one-dimensional `Int64`
+          or `UInt64` UB tensor with stride 1. Indices must be a full
+          64-lane `VectorSSA[UInt32]` or a `VectorSSA[UInt64, 2]`. Only the
+          low 32 bits of each `UInt64` index are used. Each active index
+          must address an existing element relative to the start of the
+          source tile. The result always has 64 lanes of the source dtype,
+          and the source tile may contain more than 64 elements. An explicit
+          execution mask must have 64 lanes.
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`.
         - Tensor source must reside in UB.
@@ -14676,12 +14687,12 @@ def gather(
           even when the batch size is 1. Supported layouts are ``RowMajor``,
           ``ColumnMajor``, ``VectorLayout``, ``zN`` and ``zNUnAlign``.
           ``nZ`` and ``L0Clayout`` are unsupported.
-        - In element mode (UB→Reg), the product of ``x.origin_shape``, when
-          static, must be in ``1 .. 256 / sizeof(source element)`` for both
-          Int32 and UInt16 indices. Use ``tla.tile_view`` to limit the source
-          view of a larger UB buffer. With Int32 indices, this product gives
-          the logical result width. Omitting the mask enables all physical
-          lanes. Use an explicit prefix mask to activate fewer lanes.
+        - For single-VL UB→Reg element gather with `Int32` or `UInt16` indices,
+          the static product of ``x.origin_shape`` must be in
+          ``1 .. 256 / sizeof(source element)``. Use ``tla.tile_view`` to limit
+          the source view of a larger UB buffer. With `Int32` indices, this
+          product gives the logical result width. Omitting the mask enables
+          all physical lanes. Use an explicit prefix mask to activate fewer lanes.
         - For Reg→Reg, the index vector must have at least as many valid lanes
           as ``x``; a wider index is allowed and its extra lanes are ignored.
 
@@ -14700,6 +14711,28 @@ def gather(
     if not isinstance(mode, GatherMode):
         _op_error("gather", f"invalid argument 'mode': expected GatherMode, got {_type_name(mode)}")
     block = mode is GatherMode.BLOCK
+    if _is_double_vl(length, op_name="gather"):
+        if block:
+            _op_error("gather", "length=tla.arch.VLx2 requires GatherMode.ELEMENT")
+        _require_category("gather", "x", x, "tensor", 0)
+        _require_categories("gather", "y", y, ("vector_ssa", "vector_ssa_x2"), 1)
+        _require_frontend_state("gather")
+        _runtime._require_kernel_simd_region("gather")
+        source, indices = _as_value(x), _as_value(y)
+        desc = _tla_tensor_descriptor_from_type_or_value(source)
+        if desc.addrspace.lower() != "ub" or desc.element_type not in ("i64", "u64"):
+            _op_error("gather", "length=tla.arch.VLx2 requires an Int64 or UInt64 UB tensor")
+        if _category(y) == "vector_ssa_x2":
+            if indices.type != TlaVectorSSAx2TypeDescriptor("u64").to_mlir_type(indices.type.context):
+                _op_error("gather", "double-VL indices must have dtype UInt64")
+        else:
+            index_desc = _vector_ssa_type_for_mlir_value(indices)
+            if index_desc.element_type != "u32" or index_desc.valid_lanes != 64:
+                _op_error("gather", "single-VL indices must be a full UInt32 register")
+        mask_value = _vector_x2_mask_value("gather", mask) if mask is not None else None
+        result_type = TlaVectorSSAx2TypeDescriptor(desc.element_type).to_mlir_type(source.type.context)
+        return VectorSSA(_tla_ops_gen.gather(result_type, source, indices, mask=mask_value, loc=loc))
+
     if block:
         _require_category("gather", "x", x, "tensor", 0)
         _runtime._require_kernel_simd_region("gather")

@@ -4616,7 +4616,7 @@ static LogicalResult lowerBlockGather(
     AutoFullPredicateCache& fullMasks, Value src, Value offsets)
 {
     Location loc = op.getLoc();
-    auto element = op.getResult().getType().getElementType();
+    auto element = cast<::tla::VectorSSAType>(op.getResult().getType()).getElementType();
     auto ctx = deriveVecCtxForElement(element);
     if (failed(ctx))
         return failure();
@@ -4652,6 +4652,44 @@ static LogicalResult lowerBlockGather(
     return success();
 }
 
+static LogicalResult lowerGatherX2(
+    ::tla::GatherOp op, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap,
+    AutoFullPredicateCache& fullMasks)
+{
+    Location loc = op.getLoc();
+    auto base = memrefUbPtr(b, loc, valueMap.lookup(op.getX()));
+    Value indices = valueMap.lookup(op.getY());
+    Value mask = op.getMask() ? valueMap.lookup(op.getMask()) : fullMasks.get(loc, 64);
+    if (failed(base) || !indices || !mask)
+        return op.emitOpError("requires a live UB base, index vector, and mask");
+
+    auto ptrType = LLVM::LLVMPointerType::get(b.getContext());
+    auto pairType = getVectorX2StorageType(b.getContext());
+    if (failed(pairType))
+        return op.emitOpError("incompatible double-VL register ABI");
+    auto result = fullMasks.createRetptrSlot(b, loc, ptrType, *pairType);
+    if (failed(result))
+        return op.emitOpError("could not allocate a double-VL result slot");
+
+    auto indexType = getVectorX2RegisterType(b.getContext());
+    if (isa<::tla::VectorSSAx2Type>(op.getY().getType())) {
+        Value storage = b.create<UnrealizedConversionCastOp>(loc, ptrType, indices).getResult(0);
+        // The first register holds the low 32 bits of each index in lane order.
+        Value low = getVectorX2WordAddress(b, loc, *pairType, storage, 0, /*inbounds=*/true);
+        indices = b.create<LLVM::LoadOp>(loc, indexType, low);
+    } else if (indices.getType() != indexType) {
+        indices = b.create<UnrealizedConversionCastOp>(loc, indexType, indices).getResult(0);
+    }
+    auto pregType = fullPregVecType(b.getContext());
+    mask = castMaskToPregType(b, loc, mask, pregType);
+    auto callee = getOrCreateMaskTransferCall(
+        module, loc, "_mlir_ciface_gather_x2_u32", {ptrType, base->getType(), indexType, pregType}, {});
+    b.create<func::CallOp>(loc, callee, ValueRange{*result, *base, indices, mask});
+    valueMap[op.getResult()] =
+        b.create<UnrealizedConversionCastOp>(loc, vectorX2AveType(b.getContext()), *result).getResult(0);
+    return success();
+}
+
 /// tla.gather: indexed load from a UB tile or permutation within a register.
 /// x (tile_view → rank-1 memref) → VFGatherOp base
 /// y (loaded index vector)        → index_vec
@@ -4660,6 +4698,8 @@ static LogicalResult lowerGather(
     ::tla::GatherOp gatherOp, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap,
     AutoFullPredicateCache& fullMasks)
 {
+    if (isa<::tla::VectorSSAx2Type>(gatherOp.getResult().getType()))
+        return lowerGatherX2(gatherOp, b, module, valueMap, fullMasks);
     Location loc = gatherOp.getLoc();
     Value src = valueMap.lookup(gatherOp.getX());
     Value indexVec = valueMap.lookup(gatherOp.getY());

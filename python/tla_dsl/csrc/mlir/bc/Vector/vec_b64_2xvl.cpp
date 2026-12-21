@@ -317,6 +317,12 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_vcmax_uint64_t(
     reduceRegX2<uint64_t, ReduceType::MAX>(*result, *src, preg);
 }
 
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_gather_x2_u32(
+    vector_2xvl_s64* result, __ubuf__ int64_t* base, vector_u32 indices, ave_preg predicate)
+{
+    vgather2(*result, base, indices, convertAVEPregToVecBool(predicate));
+}
+
 #define DEFINE_COMPARE_REG_X2(name, mode, dtype)                                        \
     __aiv__ __attribute__((always_inline)) ave_preg _mlir_ciface_vcmp_##name##_##dtype( \
         vector_2xvl_s64* lhs, vector_2xvl_s64* rhs, ave_preg preg)                      \

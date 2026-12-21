@@ -2229,11 +2229,11 @@ static mlir::LogicalResult verifyBlockGather(GatherOp op)
         return op.emitOpError("unsupported block gather element type: ") << elem;
     if (auto address = getTensorBlockResidue(op.getX()); address && *address != 0)
         return op.emitOpError("block gather requires a 32-byte aligned UB address");
-    auto result = op.getResult().getType();
+    auto result = mlir::cast<VectorSSAType>(op.getResult().getType());
     auto lanes = getPhysicalVectorLanes(result);
     if (result.getElementType() != elem || failed(lanes) || result.getValidLanes() != *lanes)
         return op.emitOpError("block gather requires a full 256-byte result of the source element type");
-    auto index = op.getY().getType();
+    auto index = mlir::cast<VectorSSAType>(op.getY().getType());
     if (!index.getElementType().isUnsignedInteger(32) || index.getValidLanes() < 8)
         return op.emitOpError("block gather requires at least 8 valid u32 byte offsets");
     return verifyMaskMatchesVector(op.getOperation(), op.getMask(), index);
@@ -2243,6 +2243,29 @@ mlir::LogicalResult GatherOp::verify()
 {
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))
         return emitOpError("must be nested inside a tla.vec.func region");
+
+    if (auto result = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
+        if (getBlock().value_or(false))
+            return emitOpError("block gather requires a single-VL result");
+        auto source = mlir::dyn_cast<TlaTensorType>(getX().getType());
+        if (!source || source.getPtr().getAddrspace() != AddressSpace::ub ||
+            source.getPtr().getPointee() != result.getElementType())
+            return emitOpError("vector_x2 gather requires a UB tensor with matching element type");
+        llvm::SmallVector<int64_t> stride;
+        if (failed(getIndexTreeLeavesForVerify(getOperation(), source.getLayout().getStride(), stride, "stride")))
+            return mlir::failure();
+        if (stride.size() != 1 || stride.front() != 1)
+            return emitOpError("vector_x2 gather requires a rank-1 UB tensor with unit stride");
+        if (auto index = mlir::dyn_cast<VectorSSAx2Type>(getY().getType())) {
+            if (!index.getElementType().isUnsignedInteger(64))
+                return emitOpError("vector_x2 gather requires ui64 double-VL indices");
+        } else {
+            auto single = mlir::cast<VectorSSAType>(getY().getType());
+            if (!single.getElementType().isUnsignedInteger(32) || single.getValidLanes() != 64)
+                return emitOpError("vector_x2 gather requires a full ui32 single-VL index register");
+        }
+        return verifyVectorX2Mask(getOperation(), getMask());
+    }
 
     auto indexType = mlir::dyn_cast<VectorSSAType>(getY().getType());
     if (!indexType)
@@ -2312,12 +2335,12 @@ mlir::LogicalResult GatherOp::verify()
         if ((!sourceElement.isUnsignedInteger(8) && !sourceElement.isUnsignedInteger(16)) ||
             !resultTy.getElementType().isUnsignedInteger(16) || resultTy.getValidLanes() != *lanes)
             return emitOpError() << "u16 gather requires a u8 or u16 source and a " << *lanes << "-lane u16 result";
-        return verifyMaskMatchesVector(getOperation(), getMask(), getResult().getType());
+        return verifyMaskMatchesVector(getOperation(), getMask(), resultTy);
     }
     auto integerType = mlir::dyn_cast<mlir::IntegerType>(indexElementType);
     if (!integerType || !integerType.isSignless() || integerType.getWidth() != 32)
         return emitOpError() << "gather indices must be i32, got " << indexElementType;
-    return verifyMaskMatchesVector(getOperation(), getMask(), getResult().getType());
+    return verifyMaskMatchesVector(getOperation(), getMask(), resultTy);
 }
 
 mlir::LogicalResult ScatterOp::verify()
