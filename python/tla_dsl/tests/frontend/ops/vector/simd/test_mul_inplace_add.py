@@ -114,6 +114,21 @@ def test_rejects_wrong_mask_width():
 
 
 @tla.kernel
+def _bad_x2_mask() -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            acc = tla.full(1, tla.Int64, length=tla.arch.VLx2)
+            _ = tla.arch.mul_inplace_add(acc, acc, acc, mask=acc)
+
+
+def test_reports_double_vl_mask_argument_position():
+    with pytest.raises(
+        tla.TlaCoreAPIError, match=r"invalid argument 'mask' \(position 3\)"
+    ):
+        _bad_x2_mask.dump_mlir()
+
+
+@tla.kernel
 def _bad_scalar(mode: tla.Constexpr) -> None:
     with tla.vector():
         with tla.vec.func(mode=mode):

@@ -966,6 +966,7 @@ tla.arch.mul_inplace_add(accumulator: VectorSSA, lhs: VectorSSA, rhs: VectorSSA,
 
 约束说明：
 
+- 三个输入可为同类型的双 VL `Int64` 或 `UInt64` 向量。返回同类型的双 VL 向量。显式掩码包含 64 个 lane。
 - 须在 `@tla.kernel` 和 `tla.vec.func(mode="simd")` 内调用。
 - 三个输入的元素类型和有效 lane 数须相同。
 - 支持 `Float16`、`BFloat16`、`Float32`、`Int16`、`UInt16`、`Int32`、`UInt32`、`Int64` 和 `UInt64`。在 Ascend 950 上，64 位类型使用软件仿真。

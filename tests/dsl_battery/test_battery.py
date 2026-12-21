@@ -1575,6 +1575,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "vector-gather-block",
         [["end_to_end/gather_block_op.py", "--run", "--dtype", "all", *dev]],
     )
+    yield ("simd-x2-mul-add-dst", [["end_to_end/mul_inplace_add_op.py", "--vlx2", "mul-add-dst", *dev]])
     # Each scatter invocation checks a sparse permutation, nonzero UB subview
     # offsets, full/M3/zero masks, and bit-exact preservation of sentinel bytes.
     for scatter_dtype in ("f32", "f16", "bf16", "i8", "u8", "i16", "u16", "i32", "u32"):

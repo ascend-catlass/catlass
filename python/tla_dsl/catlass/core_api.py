@@ -13297,6 +13297,7 @@ def arch_mul_inplace_add(
           (ZEROING). `None` enables all lanes. Optional, default `None`.
 
         Constraints:
+        - The three inputs can be matching double-VL `Int64` or `UInt64` vectors. The result is a double-VL vector of the same type. An explicit execution mask has 64 lanes.
         - Must be called inside `@tla.kernel` and `tla.vec.func(mode="simd")`.
         - All three inputs must have the same element type and valid lane count.
         - Supports `Float16`, `BFloat16`, `Float32`, `Int16`, `UInt16`, `Int32`,
@@ -13318,6 +13319,14 @@ def arch_mul_inplace_add(
     """
     op_name = "arch.mul_inplace_add"
     _runtime._require_kernel_simd_region(op_name)
+    if _category(accumulator) == "vector_ssa_x2":
+        _require_category(op_name, "lhs", lhs, "vector_ssa_x2", 1)
+        _require_category(op_name, "rhs", rhs, "vector_ssa_x2", 2)
+        acc, left, right = _as_value(accumulator), _as_value(lhs), _as_value(rhs)
+        if left.type != acc.type or right.type != acc.type:
+            _op_error(op_name, "double-VL operands must have the same type")
+        mask_value = _vector_x2_mask_value(op_name, mask, position=3) if mask is not None else None
+        return VectorSSA(_tla_ops_gen.mul_inplace_add(acc.type, acc, left, right, mask=mask_value, loc=loc))
     for position, (name, value) in enumerate((("accumulator", accumulator), ("lhs", lhs), ("rhs", rhs))):
         _require_category(op_name, name, value, "vector_ssa", position)
     if mask is not None:

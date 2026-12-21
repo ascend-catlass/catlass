@@ -369,10 +369,11 @@ def Tla_MulInplaceAddOp : Tla_Op<"mul_inplace_add", [Pure]> {
     Inputs and result have the same type and valid lane count. Masked-out
     result lanes are zero. The accumulator is an SSA input, not mutated storage.
   }];
-  let arguments = (ins Tla_VectorSSAType:$accumulator,
-                       Tla_VectorSSAType:$lhs, Tla_VectorSSAType:$rhs,
+  let arguments = (ins AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$accumulator,
+                       AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$lhs,
+                       AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$rhs,
                        Optional<Tla_MaskSSAType>:$mask);
-  let results = (outs Tla_VectorSSAType:$result);
+  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$result);
   let hasVerifier = 1;
   let assemblyFormat = [{
     $accumulator `,` $lhs `,` $rhs (`mask` $mask^)? attr-dict `:`

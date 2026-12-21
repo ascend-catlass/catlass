@@ -1046,6 +1046,7 @@ Parameters:
 
 Constraints:
 
+- The three inputs can be matching double-VL `Int64` or `UInt64` vectors. The result is a double-VL vector of the same type. An explicit execution mask has 64 lanes.
 - Must be called inside `@tla.kernel` and `tla.vec.func(mode="simd")`.
 - All three inputs must have the same element type and valid lane count.
 - Supports `Float16`, `BFloat16`, `Float32`, `Int16`, `UInt16`, `Int32`,

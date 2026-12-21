@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 
 import catlass.tla as tla
+from catlass.tla.runtime import from_dlpack
 
 GUARD = 32
 DTYPES = {
@@ -168,6 +169,77 @@ def reference(accumulator, left, right, token):
     return torch.tensor(rows, dtype=accumulator.dtype)
 
 
+@tla.kernel
+def _mul_add_dst_x2(
+    src: tla.Tensor,
+    rhs: tla.Tensor,
+    dst: tla.Tensor,
+    valid: tla.Int32,
+):
+    src_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    rhs_ptr = tla.allocate(64, rhs.element_type, tla.AddressSpace.ub, 32)
+    rhs_ub = tla.make_tensor_like(rhs_ptr, rhs, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(rhs_ub, rhs)
+        tla.copy(dst_ub, dst)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            active, _ = tla.update_mask(
+                valid, dtype=src.element_type, length=tla.arch.VLx2
+            )
+            acc = dst_ub.load(wide)
+            result = tla.arch.mul_inplace_add(
+                acc, src_ub.load(wide), rhs_ub.load(wide), mask=active
+            )
+            all_lanes = tla.create_mask(pattern=tla.mask.ALL, dtype=dst.element_type, length=tla.arch.VLx2)
+            dst_ub.store(result, mask=all_lanes)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_mul_add_dst_x2(device, dtype, valid):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(64, dtype=torch.int64)
+    source = (lanes - 32) * ((1 << 34) + 7) + 3
+    other = (lanes - 21) * ((1 << 35) + 11)
+    initial = (57 - lanes) * ((1 << 45) + 13) + 1
+    expected = reference(initial, source, other, dtype.dtype)
+    expected[valid:] = 0
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, other, initial))
+    tensors = tuple(
+        from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        for buffer, dtype in zip(device_buffers, (dtype, dtype, dtype), strict=True)
+    )
+    args = (*tensors, tla.Int32(valid))
+    artifact = tla.compile(_mul_add_dst_x2, *args, options="--npu-arch 3510")
+    artifact(*args, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_mul_add_dst_x2(device: int) -> None:
+    for dtype in (tla.Int64, tla.UInt64):
+        for valid in (64, 43):
+            check_mul_add_dst_x2(device, dtype, valid)
+            print(f"PASS mul_add_dst_x2 dtype={dtype} valid={valid}")
+
+
 def main():
     import torch
     import torch_npu  # noqa: F401
@@ -176,7 +248,14 @@ def main():
     parser.add_argument("--device", type=int, default=1)
     parser.add_argument("--dtype", choices=DTYPES, default="f32")
     parser.add_argument("--report", type=Path)
+    vlx2_cases = {
+        "mul-add-dst": _run_mul_add_dst_x2,
+    }
+    parser.add_argument("--vlx2", choices=vlx2_cases, help="Run the selected double-VL case.")
     args = parser.parse_args()
+    if args.vlx2 is not None:
+        vlx2_cases[args.vlx2](args.device)
+        return
     token = args.dtype
     dtype = DTYPES[token]
     torch_dtype = {

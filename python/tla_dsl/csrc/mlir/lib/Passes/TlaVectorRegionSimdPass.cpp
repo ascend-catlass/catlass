@@ -6371,6 +6371,12 @@ static LogicalResult lowerNestedVectorOp(
                          allTrueMaskFor(fullMasks, loc, type, mulInplaceAddOp.getAccumulator().getType());
         if (!mask)
             return mulInplaceAddOp.emitError("mul_inplace_add failed to materialize mask");
+        if (isa<::tla::VectorSSAx2Type>(mulInplaceAddOp.getResult().getType())) {
+            Value product = b.create<hivmave::VFMulOp>(loc, type, lhs, rhs, mask).getResult();
+            valueMap[mulInplaceAddOp.getResult()] =
+                b.create<hivmave::VFAddOp>(loc, type, accumulator, product, mask).getResult();
+            return success();
+        }
         auto accumulatorType = cast<::tla::VectorSSAType>(mulInplaceAddOp.getAccumulator().getType());
         Type element = accumulatorType.getElementType();
         if (element.isInteger(64)) {
