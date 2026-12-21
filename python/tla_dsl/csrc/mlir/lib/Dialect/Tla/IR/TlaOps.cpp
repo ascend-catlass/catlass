@@ -2156,6 +2156,12 @@ mlir::LogicalResult WhereOp::verify()
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))
         return emitOpError("must be nested inside a tla.vec.func region");
 
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getX().getType())) {
+        if (getY().getType() != wide || getResult().getType() != wide)
+            return emitOpError("double-VL select requires matching input and result types");
+        return verifyVectorX2Mask(getOperation(), getMask());
+    }
+
     bool xIsVector = mlir::isa<VectorSSAType>(getX().getType());
     bool yIsVector = mlir::isa<VectorSSAType>(getY().getType());
     bool resultIsVector = mlir::isa<VectorSSAType>(getResult().getType());

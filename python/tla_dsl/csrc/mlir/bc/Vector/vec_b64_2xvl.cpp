@@ -282,6 +282,12 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_vdup_int64_t(
     vdup(*result, *src, convertAVEPregToVecBool(preg), POS_LOWEST, MODE_ZEROING);
 }
 
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vsel_int64_t(
+    vector_2xvl_s64* result, ave_preg preg, vector_2xvl_s64* first, vector_2xvl_s64* second)
+{
+    vsel(*result, *first, *second, convertAVEPregToVecBool(preg));
+}
+
 #define DEFINE_COMPARE_REG_X2(name, mode, dtype)                                        \
     __aiv__ __attribute__((always_inline)) ave_preg _mlir_ciface_vcmp_##name##_##dtype( \
         vector_2xvl_s64* lhs, vector_2xvl_s64* rhs, ave_preg preg)                      \

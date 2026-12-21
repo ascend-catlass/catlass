@@ -13792,6 +13792,7 @@ def where(mask: Any, x: Any, y: Any, *, loc: mlir_ir.Location | None = None) -> 
         - `y` (`VectorSSA | MaskSSA | Numeric`): Value when the mask is false. Required.
 
         Constraints:
+        - In SIMD mode, two matching 64-lane double-VL `Int64` or `UInt64` vectors can be selected with a 64-lane `MaskSSA`. True lanes take values from `x` and false lanes from `y`.
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`; SIMD arms must belong to the same category.
         - MaskSSA arms and their selector must have exactly the same type.
@@ -13811,6 +13812,17 @@ def where(mask: Any, x: Any, y: Any, *, loc: mlir_ir.Location | None = None) -> 
     """
     if not isinstance(mask, MaskSSA) and _runtime._in_simt_vec_func():
         return _emit_simt_where(mask, x, y, loc=loc)
+    if _category(x) == "vector_ssa_x2" or _category(y) == "vector_ssa_x2":
+        _require_frontend_state("where")
+        _runtime._require_kernel_simd_region("where")
+        _require_category("where", "x", x, "vector_ssa_x2", 1)
+        _require_category("where", "y", y, "vector_ssa_x2", 2)
+        first, second = _as_value(x), _as_value(y)
+        expected = first.type
+        if second.type != expected:
+            _op_error("where", "double-VL select requires matching input types")
+        mask_value = _vector_x2_mask_value("where", mask, position=0)
+        return VectorSSA(_tla_ops_gen.where(expected, mask_value, first, second, loc=loc))
     return _vector_where(mask, x, y, loc=loc)
 
 

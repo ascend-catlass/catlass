@@ -598,10 +598,10 @@ def Tla_WhereOp : Tla_Op<"where", [Pure]> {
   }];
   let arguments = (ins
       Tla_MaskSSAType:$mask,
-      AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$x,
-      AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$y);
+      AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$x,
+      AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$y);
   let results = (outs
-      AnyTypeOf<[Tla_VectorSSAType, Tla_MaskSSAType]>:$result);
+      AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type, Tla_MaskSSAType]>:$result);
   let assemblyFormat = [{
     $mask `,` $x `,` $y attr-dict `:`
     qualified(type($mask)) `,` qualified(type($x)) `,` qualified(type($y)) `->` qualified(type($result))

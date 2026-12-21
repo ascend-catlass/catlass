@@ -6397,6 +6397,11 @@ static LogicalResult lowerNestedVectorOp(
             return success();
         }
 
+        if (isa<::tla::VectorSSAx2Type>(whereOp.getX().getType())) {
+            valueMap[whereOp.getResult()] = b.create<hivmave::VFSelectOp>(loc, x.getType(), mask, x, y);
+            return success();
+        }
+
         // Result width follows the selected vectors' element type.
         auto xTy = dyn_cast<VectorType>(x.getType());
         if (!xTy)

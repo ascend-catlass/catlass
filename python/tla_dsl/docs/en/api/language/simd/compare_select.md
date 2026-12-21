@@ -37,6 +37,7 @@ Parameters:
 
 Constraints:
 
+- In SIMD mode, two matching 64-lane double-VL `Int64` or `UInt64` vectors can be selected with a 64-lane `MaskSSA`. True lanes take values from `x` and false lanes from `y`.
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`; SIMD arms must belong to the same category.
 - MaskSSA arms and their selector must have exactly the same type.

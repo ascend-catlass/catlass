@@ -36,6 +36,7 @@ tla.where(mask: Any, x: Any, y: Any) -> Any
 
 约束说明：
 
+- 在 SIMD 模式下，可用 64-lane `MaskSSA` 从两个同类型的双 VL `Int64` 或 `UInt64` 向量中逐元素选择。掩码为真时选 `x`，为假时选 `y`。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用；SIMD 路径的操作数必须属于同一类别。
 - MaskSSA 路径中，操作数和选择掩码必须具有完全相同的类型。

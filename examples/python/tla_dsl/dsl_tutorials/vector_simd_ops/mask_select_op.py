@@ -22,6 +22,7 @@ from vector_op_harness import (
 )
 
 from catlass import tla
+from catlass.tla.runtime import from_dlpack
 
 VECTOR_ELE = 512
 VL_ELE = 64
@@ -188,8 +189,69 @@ HARNESS = DirectVectorOpHarness(
 )
 
 
+@tla.kernel
+def _select_x2(
+    src: tla.Tensor,
+    rhs: tla.Tensor,
+    dst: tla.Tensor,
+    valid: tla.Int32,
+):
+    src_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    rhs_ptr = tla.allocate(64, rhs.element_type, tla.AddressSpace.ub, 32)
+    rhs_ub = tla.make_tensor_like(rhs_ptr, rhs, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(rhs_ub, rhs)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            active, _ = tla.update_mask(valid, dtype=src.element_type, length=tla.arch.VLx2)
+            result = tla.where(active, src_ub.load(wide), rhs_ub.load(wide))
+            all_lanes = tla.create_mask(pattern=tla.mask.ALL, dtype=dst.element_type, length=tla.arch.VLx2)
+            dst_ub.store(result, mask=all_lanes)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_select_x2(device, dtype, valid):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(64, dtype=torch.int64)
+    source = (lanes - 32) * ((1 << 34) + 7) + 3
+    other = (lanes + 37) * ((1 << 40) + 11)
+    expected = torch.where(lanes < valid, source, other)
+    initial = torch.empty_like(expected)
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, other, initial))
+    tensors = tuple(from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype) for buffer in device_buffers)
+    args = (*tensors, tla.Int32(valid))
+    artifact = tla.compile(_select_x2, *args, options="--npu-arch 3510")
+    artifact(*args, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_select_x2(device: int) -> None:
+    for dtype in (tla.Int64, tla.UInt64):
+        for valid in (0, 43, 64):
+            check_select_x2(device, dtype, valid)
+            print(f"PASS select_x2 dtype={dtype.__name__} valid={valid}")
+
+
 def main() -> int:
-    return HARNESS.main()
+    return HARNESS.main(vlx2_cases={"select": _run_select_x2})
 
 
 if __name__ == "__main__":

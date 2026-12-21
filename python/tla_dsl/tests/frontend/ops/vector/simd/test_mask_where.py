@@ -126,6 +126,22 @@ def test_mask_where_rejects_mixed_arm_categories(vector_first: bool) -> None:
         _mixed_where_arms.dump_mlir(type_args=(vector_first,))
 
 
+@tla.kernel
+def _where_x2_with_invalid_mask() -> None:
+    with tla.vector():  # noqa: SIM117 - DSL regions must remain syntactically nested.
+        with tla.vec.func(mode="simd"):
+            x = tla.full(1, tla.Int64, length=tla.arch.VLx2)
+            y = tla.full(2, tla.Int64, length=tla.arch.VLx2)
+            _ = tla.where(True, x, y)
+
+
+def test_where_x2_reports_mask_argument_position() -> None:
+    with pytest.raises(
+        tla.TlaCoreAPIError, match=r"invalid argument 'mask' \(position 0\)"
+    ):
+        _where_x2_with_invalid_mask.dump_mlir()
+
+
 @pytest.mark.parametrize(
     ("mask_type", "x_type", "y_type", "result_type"),
     (
