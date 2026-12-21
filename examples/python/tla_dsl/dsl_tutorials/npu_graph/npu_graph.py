@@ -47,8 +47,8 @@ def vector_binary(
     elements: tla.Constexpr,
     op: tla.Constexpr,
 ) -> None:
-    ub_loaded = tla.flag("ub_loaded", tla.arch.MTE2, tla.arch.VECTOR)
-    vec_done = tla.flag("vec_done", tla.arch.VECTOR, tla.arch.MTE3)
+    ub_loaded = tla.flag("ub_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    vec_done = tla.flag("vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
     chunks = (elements + SIMD_LANES - 1) // SIMD_LANES
     capacity = chunks * SIMD_LANES
     lhs_ptr = tla.allocate(capacity, tla.Float32, tla.AddressSpace.ub, 256)
