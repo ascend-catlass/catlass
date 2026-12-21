@@ -2634,7 +2634,18 @@ mlir::LogicalResult ReduceOp::verify()
 {
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))
         return emitOpError("must be nested inside a tla.vec.func region");
-    return verifyMaskMatchesVector(getOperation(), getMask(), getOperand().getType());
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getOperand().getType())) {
+        if (getResult().getType() != wide)
+            return emitOpError("double-VL reduction requires a matching input and result");
+        if (getKind() != "add" && getKind() != "max")
+            return emitOpError("double-VL reduction supports add and max");
+        if (!getMask())
+            return emitOpError("double-VL reduction requires a mask");
+        return verifyVectorX2Mask(getOperation(), getMask());
+    }
+    if (mlir::isa<VectorSSAx2Type>(getResult().getType()))
+        return emitOpError("double-VL result requires a double-VL operand");
+    return verifyMaskMatchesVector(getOperation(), getMask(), mlir::cast<VectorSSAType>(getOperand().getType()));
 }
 
 mlir::LogicalResult ReduceIntraBlockOp::verify()

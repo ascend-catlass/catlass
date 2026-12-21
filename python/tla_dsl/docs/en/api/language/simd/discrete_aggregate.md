@@ -22,10 +22,15 @@ Description:
 
 Reduce this register-resident vector under a mask. `mode` picks
 the reduction scope:
-- `ReduceMode.INTER_BLOCK` (default): reduce across all lanes
-  (`tla.ReductionOp.ADD` / `MAX` / `MIN`) to a one-lane fragment.
-  Broadcast the result back to full width with
-  `tla.full(fragment, dtype=...)`.
+
+- `ReduceMode.INTER_BLOCK` (default): reduce across all lanes.
+  A single-VL input supports `ADD`, `MAX`, and `MIN` and returns
+  a one-lane fragment. Use `tla.full(fragment, dtype=...)` to
+  broadcast it to one VL. A double-VL input supports `ADD` and
+  `MAX` and returns a double-VL vector of the same type with the
+  reduction in lane 0. Use
+  `tla.full(result, dtype=..., length=tla.arch.VLx2)` with the
+  input dtype to broadcast lane 0 to both VLs.
 - `ReduceMode.INTRA_BLOCK`: reduce each 32-byte data block
   independently (`tla.ReductionOp.ADD` / `MAX` / `MIN`); each
   block's result is written contiguously to the least significant
@@ -57,10 +62,14 @@ Parameters:
 
 Constraints:
 
+- Double-VL reduction requires an `Int64` or `UInt64` vector in
+  SIMD mode, `ReduceMode.INTER_BLOCK`, and an explicit 64-lane
+  mask. For `ADD`, if the mask disables lane 0, the result in
+  lane 0 is zero even when other lanes participate.
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`; `INTRA_BLOCK` and
   `PAIR_WISE` require `tla.vec.func(mode="simd")`.
-- Element type must be one of f16/f32/i16/i32/u16/u32.
+- Single-VL input element types are f16/f32/i16/i32/u16/u32.
   `PAIR_WISE` supports only f16/f32.
 - `init_value` and `reduction_profile` must be omitted or `None`.
 - `INTER_BLOCK`: a fully masked-off block yields the hardware

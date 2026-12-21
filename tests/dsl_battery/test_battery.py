@@ -1194,6 +1194,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             "--shape", "400", "--batch-size", "4", *dev,
         ]],
     )
+    yield ("simd-x2-reduce", [["dsl_tutorials/vector_simd_ops/reduction_ops.py", "--vlx2", "reduce", *dev]])
     yield ("vector-reduction-ops", [["dsl_tutorials/vector_simd_ops/reduction_ops.py", "--batch-run", *dev]])
     yield (
         "vector-reduce-intra-block-ops",

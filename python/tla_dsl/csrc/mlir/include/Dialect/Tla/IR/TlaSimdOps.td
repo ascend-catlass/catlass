@@ -688,11 +688,14 @@ def Tla_ShiftRightsOp : Tla_VectorScalarShiftOp<"shift_rights",
 def Tla_ReduceOp : Tla_Op<"reduce", [Pure]> {
   let summary = "Vector reduction on VectorSSA values";
   let description = [{
-    Reduce a register-resident VectorSSA value to a one-lane VectorSSA value.
+    Reduce a register-resident VectorSSA value across all lanes. A single-VL
+    operand produces a one-lane VectorSSA value. A double-VL operand supports
+    add and max and produces a double-VL VectorSSA value of the same type,
+    with the reduction result in lane 0.
   }];
-  let arguments = (ins Tla_VectorSSAType:$operand, Optional<Tla_MaskSSAType>:$mask,
+  let arguments = (ins AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$operand, Optional<Tla_MaskSSAType>:$mask,
                        StrAttr:$kind);
-  let results = (outs Tla_VectorSSAType:$result);
+  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$result);
   let assemblyFormat = [{
     $operand (`mask` $mask^)? attr-dict `:`
     qualified(type($operand)) (`mask` qualified(type($mask))^)? `->` qualified(type($result))

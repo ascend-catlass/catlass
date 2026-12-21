@@ -24,9 +24,13 @@ Do not regenerate this file from a glossary.
 
 在 mask 下对本寄存器驻留 vector 做归约。`mode` 选择归约范围：
 
-- `ReduceMode.INTER_BLOCK`（默认）：跨全部 lane 归约
-  （`tla.ReductionOp.ADD` / `MAX` / `MIN`），得到单 lane 片段。
-  可用 `tla.full(fragment, dtype=...)` 再广播回全宽。
+- `ReduceMode.INTER_BLOCK`（默认）对所有 lane 归约。单 VL 输入支持
+  `ADD`、`MAX` 和 `MIN`，返回单 lane 片段。可用
+  `tla.full(fragment, dtype=...)` 广播到一个 VL。双 VL 输入支持
+  `ADD` 和 `MAX`，返回同类型的双 VL 向量，归约结果位于 lane 0。
+  将输入的元素类型传给
+  `tla.full(result, dtype=..., length=tla.arch.VLx2)`，可将 lane 0
+  广播到两个 VL。
 - `ReduceMode.INTRA_BLOCK`：对每个 32 字节数据块独立归约
   （`tla.ReductionOp.ADD` / `MAX` / `MIN`）；每个块的结果连续写入
   返回 vector 的最低有效 lane（packed）；未被块结果占用的 lane 置 0，
@@ -54,10 +58,13 @@ tla.VectorSSA.reduce(kind: ReductionOp, *, mode: ReduceMode = ReduceMode.INTER_B
 
 约束说明：
 
+- 双 VL 归约要求在 SIMD 模式下使用 `Int64` 或 `UInt64` 向量、
+  `ReduceMode.INTER_BLOCK` 和显式的 64 lane 掩码。对于 `ADD`，
+  当掩码屏蔽 lane 0 时，即使其他 lane 参与归约，lane 0 的结果也为 0。
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用；`INTRA_BLOCK` 与 `PAIR_WISE` 须在
   `tla.vec.func(mode="simd")` 内调用。
-- 元素类型须为 f16/f32/i16/i32/u16/u32 之一。
+- 单 VL 输入的元素类型为 f16/f32/i16/i32/u16/u32。
   `PAIR_WISE` 仅支持 f16/f32。
 - `init_value` 与 `reduction_profile` 须省略或为 `None`。
 - `INTER_BLOCK`：完全 mask 掉的块得到硬件恒等值：`ADD` 为 0；`MAX`

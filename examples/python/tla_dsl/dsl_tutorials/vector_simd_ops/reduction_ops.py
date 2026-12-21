@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import Any
 
 import catlass.tla as tla
+from catlass.tla.runtime import from_dlpack
 from catlass.params import UnalignStoreParams
 
 DEMO_DIR = Path(__file__).resolve().parent
@@ -159,6 +160,75 @@ def _compile_batch(args: argparse.Namespace, *type_args: Any) -> Any:
     )
 
 
+@tla.kernel
+def _reduce_x2(
+    src: tla.Tensor,
+    dst: tla.Tensor,
+    valid: tla.Int32,
+    op: tla.Constexpr,
+):
+    src_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(dst_ub, dst)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            active, _ = tla.update_mask(valid, dtype=src.element_type, length=tla.arch.VLx2)
+            result = src_ub.load(wide).reduce(op, mask=active)
+            first = tla.create_mask(pattern=tla.mask.VL1, dtype=src.element_type, length=tla.arch.VLx2)
+            dst_ub.store(result, mask=first)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_reduce_x2(device, dtype, op, valid):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(64, dtype=torch.int64)
+    source = (lanes - 32) * ((1 << 34) + 7) + 3
+    initial = torch.full((64,), -9123456789, dtype=torch.int64)
+    expected = initial.clone()
+    if op is tla.ReductionOp.ADD:
+        expected[0] = source[:valid].sum()
+    elif dtype is tla.UInt64:
+        expected[0] = (source[:valid] ^ -(1 << 63)).max() ^ -(1 << 63)
+    else:
+        expected[0] = source[:valid].max()
+
+    device_buffers = tuple(buffer.npu() for buffer in (source, initial))
+    tensors = tuple(from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype) for buffer in device_buffers)
+    args = (*tensors, tla.Int32(valid))
+    artifact = tla.compile(_reduce_x2, *args, op, options="--npu-arch 3510")
+    artifact(*args, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[-1].cpu(), expected, rtol=0, atol=0)
+
+
+def _run_reduce_x2(device: int) -> None:
+    for dtype in (tla.Int64, tla.UInt64):
+        for op in (tla.ReductionOp.ADD, tla.ReductionOp.MAX):
+            valid_counts = (64, 43)
+            if dtype is tla.UInt64 and op is tla.ReductionOp.MAX:
+                # Mask off lane 31, which holds the unsigned maximum.
+                valid_counts += (31,)
+            for valid in valid_counts:
+                check_reduce_x2(device, dtype, op, valid)
+                print(f"PASS reduce_x2 dtype={dtype.__name__} op={op} valid={valid}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("op", choices=("add", "max", "min"), nargs="?")
@@ -166,7 +236,14 @@ def main() -> int:
     parser.add_argument("--dtype", choices=("f32",), default="f32")
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--batch-run", action="store_true")
+    vlx2_cases = {
+        "reduce": _run_reduce_x2,
+    }
+    parser.add_argument("--vlx2", choices=vlx2_cases, help="Run the selected double-VL case.")
     args = parser.parse_args()
+    if args.vlx2 is not None:
+        vlx2_cases[args.vlx2](args.device)
+        return 0
 
     if args.batch_run:
         if args.op is not None:

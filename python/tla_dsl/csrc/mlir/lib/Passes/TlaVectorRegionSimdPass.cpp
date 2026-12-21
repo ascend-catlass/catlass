@@ -4188,6 +4188,17 @@ static LogicalResult lowerReduce(
     Value operand = valueMap.lookup(reduceOp->getOperand(0));
     if (!operand)
         return failure();
+    if (auto wide = dyn_cast<::tla::VectorSSAx2Type>(reduceOp.getOperand().getType())) {
+        Value mask = valueMap.lookup(reduceOp.getMask());
+        if (!mask)
+            return reduceOp.emitOpError("requires a live double-VL reduction mask");
+        auto kind = getAveReductionCombiningKind(reduceOp, wide.getElementType());
+        if (failed(kind))
+            return failure();
+        valueMap[op.getResult(0)] =
+            b.create<hivmave::ReductionOp>(loc, operand.getType(), *kind, operand, mask).getResult();
+        return success();
+    }
     // AVE operand is signless; CombiningKind UMAX/UMIN needs the tla element type.
     auto operandTy = dyn_cast<VectorType>(operand.getType());
     if (!operandTy)

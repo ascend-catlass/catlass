@@ -135,6 +135,17 @@ __simd_callee__ inline void divRegX2(
     fromRegTensorX2(result, out);
 }
 
+template <typename T, ReduceType op>
+__simd_callee__ inline void reduceRegX2(vector_2xvl_s64& result, const vector_2xvl_s64& src, ave_preg preg)
+{
+    RegTensorX2<T> input;
+    toRegTensorX2(input, src);
+    MaskReg mask = convertAVEPregToVecBool(preg);
+    RegTensorX2<T> out;
+    Reduce<op>(out, input, mask);
+    fromRegTensorX2(result, out);
+}
+
 template <typename T, AscendC::CMPMODE mode>
 __simd_callee__ inline ave_preg compareRegX2(const vector_2xvl_s64& lhs, const vector_2xvl_s64& rhs, ave_preg preg)
 {
@@ -286,6 +297,24 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_vsel_int64_t(
     vector_2xvl_s64* result, ave_preg preg, vector_2xvl_s64* first, vector_2xvl_s64* second)
 {
     vsel(*result, *first, *second, convertAVEPregToVecBool(preg));
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vcadd_int64_t(
+    vector_2xvl_s64* result, vector_2xvl_s64* src, ave_preg preg)
+{
+    reduceRegX2<int64_t, ReduceType::SUM>(*result, *src, preg);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vcmax_int64_t(
+    vector_2xvl_s64* result, vector_2xvl_s64* src, ave_preg preg)
+{
+    reduceRegX2<int64_t, ReduceType::MAX>(*result, *src, preg);
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_vcmax_uint64_t(
+    vector_2xvl_s64* result, vector_2xvl_s64* src, ave_preg preg)
+{
+    reduceRegX2<uint64_t, ReduceType::MAX>(*result, *src, preg);
 }
 
 #define DEFINE_COMPARE_REG_X2(name, mode, dtype)                                        \
