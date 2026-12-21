@@ -1262,6 +1262,7 @@ def main() -> int:
     import torch
     import torch_npu  # noqa: F401
 
+    torch.npu.set_device(args.device)
     dtype = torch.float16 if args.dtype == "f16" else torch.bfloat16
     torch.manual_seed(0)
     shape = (args.m, args.k) if args.batch == 1 else (args.batch, args.m, args.k)

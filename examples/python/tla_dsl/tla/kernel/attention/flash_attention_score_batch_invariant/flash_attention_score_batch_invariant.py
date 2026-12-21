@@ -3266,7 +3266,9 @@ def _bind(buf: torch.Tensor):
 _BLOCK_NUM: dict = {}
 
 
-def _block_num(device: int = 0) -> int:
+def _block_num(device: int = None) -> int:
+    if device is None:
+        device = torch.npu.current_device()
     cores = _BLOCK_NUM.get(int(device))
     if cores is None:
         props = torch.npu.get_device_properties(int(device))
@@ -3569,7 +3571,7 @@ def _launch(
     )
     if os.environ.get("FA_COMPILE_ONLY") == "1":
         return out[:, :d_in], smax, ssum
-    art(*args, block_num=_block_num())
+    art(*args, block_num=_block_num(q2d.device.index))
     return out[:, :d_in], smax, ssum
 
 
