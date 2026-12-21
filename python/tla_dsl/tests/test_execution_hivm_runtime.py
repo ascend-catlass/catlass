@@ -193,91 +193,45 @@ def _empty_mlir_module():
         return ir.Module.parse("module {}")
 
 
-def test_prepare_hivmc_input_uses_aic_aggregate_print_tensor_helper(
-    require_bc, tmp_path
-) -> None:
-    mlir_path = tmp_path / "lowered.mlir"
-    mlir_path.write_text(
-        "module { func.func @kernel(%workspace: i64 {tla.print_tensor.workspace}) }"
-    )
+def test_hivmc_stamp_attrs_uses_aic_print_tensor_helper(require_bc) -> None:
     # BC is compiled by the require_bc fixture into tests/.cache (see conftest.py).
     template_bc = execution._get_bc_paths("aic")
-
-    compiler_input, selected = execution._create_stamped_hivmc_input(
-        mlir_path,
-        _empty_mlir_module(),
-        KernelRuntimeMetadata(
-            "kernel", uses_tensor_print=True, print_helper_core="aic"
-        ),
-        bitcodes=template_bc,
+    metadata = KernelRuntimeMetadata(
+        "kernel", kernel_mode="aic", uses_tensor_print=True, print_helper_core="aic"
     )
 
-    assert compiler_input != mlir_path
-    assert selected == template_bc
-    assert Path(selected).name == "meta_op.aic.print.c310.bc"
-    assert "hivm.aic_bitcode" in compiler_input.read_text()
+    assert execution._hivmc_stamp_attrs(metadata, template_bc) == [
+        ("hivm.aic_bitcode", template_bc)
+    ]
+    assert Path(template_bc).name == "meta_op.aic.print.c310.bc"
 
 
-def test_prepare_hivmc_input_rejects_outdated_print_tensor_aggregate(
+def test_hivmc_stamp_attrs_rejects_outdated_print_tensor_aggregate(
     require_bc, tmp_path
 ) -> None:
-    mlir_path = tmp_path / "lowered.mlir"
-    mlir_path.write_text(
-        "module { func.func @kernel(%workspace: i64 {tla.print_tensor.workspace}) }"
-    )
     template_bc = Path(execution._get_bc_paths("aiv"))
     stale_aggregate = tmp_path / "meta_op.aiv.print.c310.bc"
     stale_aggregate.write_bytes(
         template_bc.read_bytes().replace(execution._PRINT_TENSOR_HELPER_ABI_MARKER, b"")
     )
+    metadata = KernelRuntimeMetadata(
+        "kernel", kernel_mode="aiv", uses_tensor_print=True, print_helper_core="aiv"
+    )
 
     with pytest.raises(execution.TlaRuntimeUnavailableError, match="ABI marker"):
-        execution._create_stamped_hivmc_input(
-            mlir_path,
-            _empty_mlir_module(),
-            KernelRuntimeMetadata(
-                "kernel", uses_tensor_print=True, print_helper_core="aiv"
-            ),
-            bitcodes=str(stale_aggregate),
-        )
+        execution._hivmc_stamp_attrs(metadata, str(stale_aggregate))
 
 
-@pytest.mark.parametrize(
-    "print_split",
-    ("aic", "aiv"),
-)
-def test_prepare_hivmc_input_uses_mixed_split_aggregate_print_tensor_helper(
-    require_bc,
-    tmp_path,
-    print_split,
-) -> None:
-    other_split = "aiv" if print_split == "aic" else "aic"
-    mlir_path = tmp_path / "lowered.mlir"
-    mlir_path.write_text(
-        "module {\n"
-        "func.func private @_mlir_ciface_tla_print_tensor_gm_f32()\n"
-        f"func.func @kernel_mix_{other_split}(%workspace: i64 "
-        "{tla.print_tensor.workspace}) { return }\n"
-        f"func.func @kernel_mix_{print_split}(%workspace: i64 "
-        "{tla.print_tensor.workspace}) {\n"
-        "call @_mlir_ciface_tla_print_tensor_gm_f32() : () -> ()\n"
-        "return\n"
-        "}\n"
-        "}\n"
-    )
+def test_hivmc_stamp_attrs_uses_mixed_split_helpers(require_bc) -> None:
     template_bc = execution._get_bc_paths("mix")
-
-    _, selected = execution._create_stamped_hivmc_input(
-        mlir_path,
-        _empty_mlir_module(),
-        KernelRuntimeMetadata(
-            "kernel", uses_tensor_print=True, print_helper_core=print_split
-        ),
-        bitcodes=template_bc,
+    metadata = KernelRuntimeMetadata(
+        "kernel", kernel_mode="mix", uses_tensor_print=True, print_helper_core="both"
     )
 
-    assert selected == template_bc
-    assert [Path(path).name for path in selected.split(",")] == [
+    attrs = execution._hivmc_stamp_attrs(metadata, template_bc)
+
+    assert [name for name, _ in attrs] == ["hivm.aic_bitcode", "hivm.aiv_bitcode"]
+    assert [Path(path).name for _, path in attrs] == [
         "meta_op.aic.print.c310.bc",
         "meta_op.aiv.print.c310.bc",
     ]
@@ -677,16 +631,14 @@ def _zero_arg_tla_kernel() -> None:
     pass
 
 
-def test_public_compile_dry_run_invokes_typed_bridge_and_hivmc_a5(
+def test_public_compile_dry_run_invokes_typed_bridge_and_inprocess_hivmc(
     monkeypatch, tmp_path
 ) -> None:
     tlair_mlir = "module {\n  tla.func @zero_arg_kernel() { tla.return }\n}"
     lowered_module = object()
     bridge_path = tmp_path / "_tla_type_bridge_native.so"
-    hivm_compile = tmp_path / "hivmc-a5"
     template_bc = tmp_path / "bc" / "meta_op.aiv.c310.bc"
     bridge_path.write_text("")
-    hivm_compile.write_text("")
     template_bc.parent.mkdir(parents=True)
     template_bc.write_bytes(b"bc")
 
@@ -700,7 +652,6 @@ def test_public_compile_dry_run_invokes_typed_bridge_and_hivmc_a5(
 
     monkeypatch.setattr(base_dsl_mod.BaseDSL, "_lower", fake_lower)
     monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: bridge_path)
-    monkeypatch.setattr(execution, "_find_hivmc_a5", lambda: hivm_compile)
     monkeypatch.setattr(execution, "_tool_version", lambda _x: "test-version")
     monkeypatch.setattr(
         execution,
@@ -719,17 +670,18 @@ def test_public_compile_dry_run_invokes_typed_bridge_and_hivmc_a5(
 
     monkeypatch.setattr(execution, "_get_bc_paths", get_helper_paths)
 
-    recorded: list[tuple[str, list[str]]] = []
+    recorded: list[dict[str, object]] = []
+    compiled_inputs: list[str] = []
 
-    def fake_run_checked(cmd, *, label, cwd, stdin_text=None, diagnostic_input_mlir=""):
-        assert stdin_text is None
-        assert diagnostic_input_mlir
-        recorded.append((label, list(cmd)))
-        if label == "hivmc-a5":
-            assert "hivm.aic_bitcode" not in Path(cmd[1]).read_text()
-            Path(cwd, "kernel.o").write_bytes(b"obj")
+    def fake_compile(mlir_text, *, output_path, **kwargs):
+        compiled_inputs.append(mlir_text)
+        recorded.append({"output_path": output_path, **kwargs})
+        Path(output_path).write_bytes(b"obj")
+        return compiler_bridge.KernelCompileResult(
+            output_path=Path(output_path), compiler_output=""
+        )
 
-    monkeypatch.setattr(execution, "_run_checked", fake_run_checked)
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fake_compile)
     monkeypatch.setenv("CATLASS_DSL_CACHE", "0")
     monkeypatch.setenv("CATLASS_DSL_CACHE_DIR", str(tmp_path / "cache"))
     compiled = tla.compile(
@@ -750,52 +702,32 @@ def test_public_compile_dry_run_invokes_typed_bridge_and_hivmc_a5(
     manifest = json.loads((cache_dir / "manifest.json").read_text())
     assert manifest["bc_aggregate_variant"] == "normal"
     assert manifest["helper_bitcode_files"] == [str(template_bc.resolve())]
-    assert recorded == [
-        (
-            "hivmc-a5",
-            [
-                str(hivm_compile),
-                str(cache_dir / "lowered.mlir"),
-                "--target=Ascend950PR_9589",
-                "--mlir-print-op-on-diagnostic",
-                "--append-bisheng-options=-mllvm --cce-vf-auto-sync=fused"
-                " -mllvm -cce-enable-dynamic-misched=true"
-                " -mllvm -cce-vf-aa-between-iters=false",
-                "--disable-ffts",
-                "--enable-hivm-compile=False",
-                f"--link-aicore-bitcode={template_bc.resolve()}",
-                "-o",
-                str(compiled.kernel_binary_path),
-            ],
-        )
+    assert len(recorded) == 1
+    assert recorded[0] == {
+        "output_path": compiled.kernel_binary_path,
+        "target": "Ascend950PR_9589",
+        "bitcode_paths": [str(template_bc.resolve())],
+        "stamp_attrs": [],
+        "disable_ffts": True,
+        "compile_hivm": False,
+        "enable_debug_info": False,
+        "append_bisheng_options": (
+            "-mllvm --cce-vf-auto-sync=fused"
+            " -mllvm -cce-enable-dynamic-misched=true"
+            " -mllvm -cce-vf-aa-between-iters=false"
+        ),
+    }
+    assert recorded[0]["stamp_attrs"] == []
+
+
+def test_hivmc_stamp_attrs_stamps_debug_print(tmp_path) -> None:
+    template_bc = tmp_path / "meta_op.aic.print.c310.bc"
+    template_bc.write_bytes(b"bc")
+    metadata = KernelRuntimeMetadata("kernel", kernel_mode="aic", uses_scalar_print=True)
+
+    assert execution._hivmc_stamp_attrs(metadata, str(template_bc.resolve())) == [
+        ("hivm.aic_bitcode", str(template_bc.resolve()))
     ]
-
-
-def test_prepare_hivmc_input_stamps_only_debug_print_mlir(tmp_path):
-    from catlass._mlir import ir
-    from catlass._tla_type_bridge import load_tla_dialect
-
-    with ir.Context() as context:
-        load_tla_dialect(context)
-        context.allow_unregistered_dialects = True
-        module = ir.Module.parse("module {}")
-        path = tmp_path / "lowered.mlir"
-        path.write_text(str(module))
-        bc = tmp_path / "meta_op.aic.print.c310.bc"
-        bc.write_bytes(b"bc")
-        metadata = KernelRuntimeMetadata(
-            "kernel",
-            kernel_mode="aic",
-            uses_scalar_print=True,
-            print_argument_layout=("user", "fifo"),
-        )
-        compiler_input, bitcodes = execution._create_stamped_hivmc_input(
-            path, module, metadata, bitcodes=str(bc)
-        )
-        assert compiler_input != path
-        assert bitcodes == str(bc)
-        assert path.read_text() == "module {\n}\n"
-        assert compiler_input.read_text() != path.read_text()
 
 
 @pytest.mark.parametrize(
@@ -819,67 +751,40 @@ def test_select_bc_aggregate_variant(workspace_attr, expected) -> None:
     assert execution._select_bc_aggregate_variant(metadata) == expected
 
 
-def test_prepare_hivmc_input_rejects_normal_aggregate_for_tensor_print(
-    tmp_path,
-) -> None:
-    mlir_path = tmp_path / "lowered.mlir"
-    mlir_path.write_text(
-        "module { func.func @kernel(%workspace: i64 {tla.print_tensor.workspace}) }"
-    )
+def test_hivmc_stamp_attrs_rejects_normal_aggregate_for_tensor_print(tmp_path) -> None:
     normal_bc = tmp_path / "meta_op.aiv.c310.bc"
     normal_bc.write_bytes(execution._PRINT_TENSOR_HELPER_ABI_MARKER)
+    metadata = KernelRuntimeMetadata(
+        "kernel", kernel_mode="aiv", uses_tensor_print=True, print_helper_core="aiv"
+    )
 
     with pytest.raises(
         execution.TlaRuntimeUnavailableError,
         match="aggregate print tensor bitcode was not selected",
     ):
-        execution._create_stamped_hivmc_input(
-            mlir_path,
-            None,
-            KernelRuntimeMetadata(
-                "kernel", uses_tensor_print=True, print_helper_core="aiv"
-            ),
-            bitcodes=str(normal_bc),
-        )
+        execution._hivmc_stamp_attrs(metadata, str(normal_bc))
 
 
-def test_prepare_hivmc_input_keeps_selected_helpers_for_debug_tunnel(
-    monkeypatch, tmp_path
-):
-    path = tmp_path / "lowered.mlir"
-    selected = str(tmp_path / "meta_op.aic.print.c310.bc")
-    module = types.SimpleNamespace(
-        operation=types.SimpleNamespace(get_asm=lambda **kwargs: "module {}")
-    )
-    stamped = []
-    monkeypatch.setattr(
-        execution,
-        "_stamp_hivm_template_bitcode_attrs",
-        lambda mod, paths: stamped.append((mod, paths)),
-    )
-    monkeypatch.setattr(
-        execution,
-        "_get_bc_paths",
-        lambda *_args, **_kwargs: pytest.fail(
-            "selected helpers must not be resolved again"
-        ),
-    )
-    compiler_input, bitcodes = execution._create_stamped_hivmc_input(
-        path,
-        module,
-        KernelRuntimeMetadata("kernel", uses_debug_tunnel=True),
-        bitcodes=selected,
-    )
-    assert compiler_input != path and bitcodes == selected
-    assert stamped == [(module, selected)]
+def test_hivmc_stamp_attrs_keeps_selected_icache_helper(tmp_path) -> None:
+    selected = str(tmp_path / "meta_op.aic.icache.c310.bc")
+    Path(selected).write_bytes(b"bc")
+    metadata = KernelRuntimeMetadata("kernel", kernel_mode="aic")
+
+    assert execution._hivmc_stamp_attrs(metadata, selected) == [
+        ("hivm.aic_bitcode", selected)
+    ]
+
+
+def test_hivmc_stamp_attrs_empty_for_normal_kernel(tmp_path) -> None:
+    normal_bc = str(tmp_path / "meta_op.aic.c310.bc")
+
+    assert execution._hivmc_stamp_attrs(KernelRuntimeMetadata("kernel"), normal_bc) == []
 
 
 def test_generated_kernel_bridge_lowers_live_module(monkeypatch, tmp_path) -> None:
     tlair_mlir = "module {\n  tla.func @zero_arg_kernel() { tla.return }\n}"
     lowered_module = object()
-    hivm_compile = tmp_path / "hivmc-a5"
     template_bc = tmp_path / "meta_op.aiv.c310.bc"
-    hivm_compile.write_text("")
     template_bc.write_bytes(b"bc")
 
     monkeypatch.setattr(
@@ -888,7 +793,6 @@ def test_generated_kernel_bridge_lowers_live_module(monkeypatch, tmp_path) -> No
         lambda *_a, **_k: _FakeLowered(tlair_mlir, module=lowered_module),
     )
     monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
-    monkeypatch.setattr(execution, "_find_hivmc_a5", lambda: hivm_compile)
     monkeypatch.setattr(execution, "_tool_version", lambda _x: "test-version")
     monkeypatch.setattr(
         execution, "_get_bc_paths", lambda scope, **_kwargs: str(template_bc.resolve())
@@ -908,13 +812,14 @@ def test_generated_kernel_bridge_lowers_live_module(monkeypatch, tmp_path) -> No
         execution, "lower_tlair_module_to_mlir", fake_lower_tlair_module_to_mlir
     )
 
-    def fake_run_checked(cmd, *, label, cwd, stdin_text=None, diagnostic_input_mlir=""):
-        del cmd, stdin_text
-        assert label == "hivmc-a5"
-        assert diagnostic_input_mlir
-        Path(cwd, "kernel.o").write_bytes(b"obj")
+    def fake_compile(mlir_text, *, output_path, **kwargs):
+        del mlir_text, kwargs
+        Path(output_path).write_bytes(b"obj")
+        return compiler_bridge.KernelCompileResult(
+            output_path=Path(output_path), compiler_output=""
+        )
 
-    monkeypatch.setattr(execution, "_run_checked", fake_run_checked)
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fake_compile)
 
     execution.compile_and_cache(
         _zero_arg_kernel,
@@ -962,7 +867,6 @@ def test_compile_and_cache_preserves_diagnostics_when_writing_pass_ir_dump(
         lambda *_args, **_kwargs: _FakeLowered(tlair_mlir, module=object()),
     )
     monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
-    monkeypatch.setattr(execution, "_find_hivmc_a5", lambda: tmp_path / "hivmc-a5")
     monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
     monkeypatch.setattr(
         execution,
@@ -999,9 +903,7 @@ def test_force_recompile_refreshes_launched_artifact_in_memory_cache(
 ) -> None:
     tlair_mlir = "module { tla.func @zero_arg_kernel() { tla.return } }"
     lowered_module = object()
-    hivm_compile = tmp_path / "hivmc-a5"
     template_bc = tmp_path / "bc" / "meta_op.aiv.c310.bc"
-    hivm_compile.write_text("")
     template_bc.parent.mkdir(parents=True)
     template_bc.write_bytes(b"bc")
 
@@ -1012,7 +914,6 @@ def test_force_recompile_refreshes_launched_artifact_in_memory_cache(
         lambda *_args, **_kwargs: _FakeLowered(tlair_mlir, module=lowered_module),
     )
     monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
-    monkeypatch.setattr(execution, "_find_hivmc_a5", lambda: hivm_compile)
     monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
     monkeypatch.setattr(
         execution, "_get_bc_paths", lambda scope, **_kwargs: str(template_bc.resolve())
@@ -1029,15 +930,16 @@ def test_force_recompile_refreshes_launched_artifact_in_memory_cache(
 
     compiled_binaries: list[bytes] = []
 
-    def fake_run_checked(cmd, *, label, cwd, stdin_text=None, diagnostic_input_mlir=""):
-        del cmd, stdin_text
-        assert label == "hivmc-a5"
-        assert diagnostic_input_mlir
+    def fake_compile(mlir_text, *, output_path, **kwargs):
+        del mlir_text, kwargs
         binary = f"obj-{len(compiled_binaries) + 1}".encode()
         compiled_binaries.append(binary)
-        Path(cwd, "kernel.o").write_bytes(binary)
+        Path(output_path).write_bytes(binary)
+        return compiler_bridge.KernelCompileResult(
+            output_path=Path(output_path), compiler_output=""
+        )
 
-    monkeypatch.setattr(execution, "_run_checked", fake_run_checked)
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fake_compile)
 
     loaded_binaries: list[bytes] = []
     launched_functions: list[int] = []
@@ -1167,8 +1069,6 @@ def test_cache_hit_preserves_recursive_tree_and_launches_same_payload(
         ),
     )
 
-    hivm_compile = tmp_path / "hivmc-a5"
-    hivm_compile.write_text("")
     template_bc = tmp_path / "bc" / "meta_op.aiv.c310.bc"
     template_bc.parent.mkdir(parents=True)
     template_bc.write_bytes(b"bc")
@@ -1181,9 +1081,7 @@ def test_cache_hit_preserves_recursive_tree_and_launches_same_payload(
         ),
     )
     monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
-    monkeypatch.setattr(execution, "_find_hivmc_a5", lambda: hivm_compile)
     monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
-    monkeypatch.setattr(execution, "_mlir_build_dirs", lambda: [tmp_path])
     monkeypatch.setattr(
         execution, "_get_bc_paths", lambda scope, **_kwargs: str(template_bc.resolve())
     )
@@ -1199,17 +1097,16 @@ def test_cache_hit_preserves_recursive_tree_and_launches_same_payload(
 
     compiled_binaries: list[bytes] = []
 
-    def fake_run_checked(
-        _cmd, *, label, cwd, stdin_text=None, diagnostic_input_mlir=""
-    ):
-        del stdin_text
-        assert label == "hivmc-a5"
-        assert diagnostic_input_mlir
+    def fake_compile(mlir_text, *, output_path, **kwargs):
+        del mlir_text, kwargs
         binary = f"obj-{len(compiled_binaries) + 1}".encode()
         compiled_binaries.append(binary)
-        Path(cwd, "kernel.o").write_bytes(binary)
+        Path(output_path).write_bytes(binary)
+        return compiler_bridge.KernelCompileResult(
+            output_path=Path(output_path), compiler_output=""
+        )
 
-    monkeypatch.setattr(execution, "_run_checked", fake_run_checked)
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fake_compile)
 
     compile_option = execution.TlaCompileOption(
         cache_enabled=True, cache_dir=tmp_path / "cache"
@@ -1263,8 +1160,6 @@ def test_cache_hits_ignore_helper_manifest_records(
     storage, helper_record, monkeypatch, tmp_path
 ) -> None:
     """BC aggregate variants are provenance, not an additional cache validity check."""
-    hivmc = tmp_path / "hivmc-a5"
-    hivmc.write_text("")
     helper = tmp_path / "meta_op.aiv.c310.bc"
     helper.write_bytes(b"bc")
     monkeypatch.setattr(execution, "_MEMORY_COMPILE_CACHE", {})
@@ -1276,7 +1171,6 @@ def test_cache_hits_ignore_helper_manifest_records(
         ),
     )
     monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
-    monkeypatch.setattr(execution, "_find_hivmc_a5", lambda: hivmc)
     monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
     monkeypatch.setattr(
         execution, "_get_bc_paths", lambda *_args, **_kwargs: str(helper)
@@ -1290,11 +1184,15 @@ def test_cache_hits_ignore_helper_manifest_records(
             runtime_metadata=KernelRuntimeMetadata("zero_arg_kernel"),
         ),
     )
-    monkeypatch.setattr(
-        execution,
-        "_run_checked",
-        lambda _command, *, cwd, **_kwargs: Path(cwd, "kernel.o").write_bytes(b"obj"),
-    )
+
+    def fake_compile(mlir_text, *, output_path, **kwargs):
+        del mlir_text, kwargs
+        Path(output_path).write_bytes(b"obj")
+        return compiler_bridge.KernelCompileResult(
+            output_path=Path(output_path), compiler_output=""
+        )
+
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fake_compile)
     kwargs = dict(
         kind="kernel",
         options={},
@@ -1323,7 +1221,7 @@ def test_cache_hits_ignore_helper_manifest_records(
         "_select_bc_aggregate_variant",
         "_get_bc_paths",
         "_run_tla_lowering_to_mlir",
-        "_run_checked",
+        "compile_module_to_kernel",
     ):
         monkeypatch.setattr(execution, operation, unexpected_compile)
     cached = execution.compile_and_cache(_zero_arg_kernel, **kwargs)
@@ -1351,8 +1249,6 @@ def test_compile_rejects_invalid_lowering_before_hivmc(
     monkeypatch, tmp_path, lowered_mlir, abi_entrypoint, error
 ) -> None:
     tlair_mlir = "module { tla.func @zero_arg_kernel() { tla.return } }"
-    hivmc = tmp_path / "hivmc-a5"
-    hivmc.write_text("")
     kernel_abi = replace(_zero_arg_kernel_abi(), entrypoint=abi_entrypoint)
 
     monkeypatch.setattr(
@@ -1361,7 +1257,6 @@ def test_compile_rejects_invalid_lowering_before_hivmc(
         lambda *_args, **_kwargs: _FakeLowered(tlair_mlir, module=object()),
     )
     monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
-    monkeypatch.setattr(execution, "_find_hivmc_a5", lambda: hivmc)
     monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
     monkeypatch.setattr(
         execution,
@@ -1374,7 +1269,7 @@ def test_compile_rejects_invalid_lowering_before_hivmc(
     )
     monkeypatch.setattr(
         execution,
-        "_run_checked",
+        "compile_module_to_kernel",
         lambda *_args, **_kwargs: pytest.fail("hivmc must not run"),
     )
 
@@ -1557,7 +1452,6 @@ def test_kernel_compile_error_renders_bridge_diagnostics_and_backend_detail() ->
     bridge_error = execution.TlaKernelCompileError(
         "bridge failed",
         diagnostics=(diagnostic,),
-        diagnostic_input_mlir="module {\ninvalid\n}\n",
     )
     backend_error = execution.TlaKernelCompileError(
         "hivmc-a5 failed",
@@ -1570,126 +1464,37 @@ def test_kernel_compile_error_renders_bridge_diagnostics_and_backend_detail() ->
     assert "cmd: hivmc-a5 broken.mlir" in backend_error.format(verbose=True)
 
 
-def test_hivmc_failure_uses_attached_mlir_operation_python_provenance(
-    monkeypatch, tmp_path
-) -> None:
-    source = tmp_path / "kernel.py"
-    source.write_text("def kernel():\n    unsupported_op()\n")
-    stderr = (
-        (Path(__file__).parent / "fixtures" / "hivmc-attached-operation-diagnostic.txt")
-        .read_text()
-        .replace("__SOURCE_FILE__", str(source))
+def test_kernel_compile_error_shows_backend_output_for_generic_diagnostic() -> None:
+    diagnostic = compiler_bridge.BridgeDiagnostic(
+        severity="error",
+        message="Failed to compile BiShengLIR for device",
+    )
+    error = execution.TlaKernelCompileError(
+        "In-process hivmc compile failed.",
+        diagnostics=(diagnostic,),
+        compiler_output=("[ERROR] Cannot find bisheng under $PATH",),
     )
 
-    def fail_run(command, **_kwargs):
-        raise execution.subprocess.CalledProcessError(1, command, stderr=stderr)
+    assert "[ERROR] Cannot find bisheng under $PATH" in str(error)
+    verbose = error.format(verbose=True)
+    assert "Failed to compile BiShengLIR for device" in verbose
+    assert "[ERROR] Cannot find bisheng under $PATH" in verbose
 
-    monkeypatch.setattr(execution.subprocess, "run", fail_run)
 
-    with pytest.raises(execution.TlaKernelCompileError) as exc_info:
-        execution._run_checked(
-            ["hivmc-a5", "lowered.mlir"],
-            label="hivmc-a5",
-            cwd=tmp_path,
-            diagnostic_input_mlir="module {\n  tla.unsupported\n}\n",
-        )
-
-    error = exc_info.value
-    assert error.diagnostics[0].locations == (
-        compiler_bridge.BridgeSourceLocation(str(source), 2, 5),
+def test_kernel_compile_error_keeps_backend_output_for_verbose_specific_diagnostic() -> None:
+    diagnostic = compiler_bridge.BridgeDiagnostic(
+        severity="error",
+        message="unsupported operation",
     )
-    rendered = error.format()
-    assert "error: lowering failed" in rendered
-    assert f" --> {source}:2:5" in rendered
-    assert ">2 |     unsupported_op()" in rendered
-    assert "cmd: hivmc-a5 lowered.mlir" not in rendered
-    assert "cmd: hivmc-a5 lowered.mlir" in error.format(verbose=True)
-
-
-def test_hivmc_parse_location_maps_generated_mlir_back_to_python(
-    monkeypatch, tmp_path
-) -> None:
-    source = tmp_path / "kernel.py"
-    source.write_text("def kernel():\n    unsupported_op()\n")
-    lowered = tmp_path / "lowered.mlir"
-    input_mlir = (
-        "module {\n"
-        '  "provenance.probe"() : () -> () loc(#loc0)\n'
-        "}\n"
-        '#loc0 = loc("__tladsl_vector_body_3"(#loc1))\n'
-        f'#loc1 = loc("{source}":2:5)\n'
-    )
-    stderr = (
-        f'loc("{lowered}":2:23): error: operation being parsed with an '
-        "unregistered dialect\n"
+    error = execution.TlaKernelCompileError(
+        "In-process hivmc compile failed.",
+        diagnostics=(diagnostic,),
+        compiler_output=("[ERROR] backend detail",),
     )
 
-    def fail_run(command, **_kwargs):
-        raise execution.subprocess.CalledProcessError(1, command, stderr=stderr)
-
-    monkeypatch.setattr(execution.subprocess, "run", fail_run)
-
-    with pytest.raises(execution.TlaKernelCompileError) as exc_info:
-        execution._run_checked(
-            ["hivmc-a5", str(lowered)],
-            label="hivmc-a5",
-            cwd=tmp_path,
-            diagnostic_input_mlir=input_mlir,
-        )
-
-    diagnostic = exc_info.value.diagnostics[0]
-    assert diagnostic.locations == (
-        compiler_bridge.BridgeSourceLocation(str(source), 2, 5),
-        compiler_bridge.BridgeSourceLocation(str(lowered), 2, 23),
-    )
-    rendered = exc_info.value.format()
-    assert f" --> {source}:2:5" in rendered
-    assert ">2 |     unsupported_op()" in rendered
-    assert str(lowered) not in rendered
-
-
-def test_hivmc_parse_location_without_inline_python_provenance_keeps_mlir_frame(
-    monkeypatch, tmp_path
-) -> None:
-    lowered = tmp_path / "lowered.mlir"
-    stderr = f'loc("{lowered}":2:3): error: malformed operation\n'
-
-    def fail_run(command, **_kwargs):
-        raise execution.subprocess.CalledProcessError(1, command, stderr=stderr)
-
-    monkeypatch.setattr(execution.subprocess, "run", fail_run)
-
-    with pytest.raises(execution.TlaKernelCompileError) as exc_info:
-        execution._run_checked(
-            ["hivmc-a5", str(lowered)],
-            label="hivmc-a5",
-            cwd=tmp_path,
-            diagnostic_input_mlir="module {\n  malformed\n}\n",
-        )
-
-    assert exc_info.value.diagnostics[0].locations == (
-        compiler_bridge.BridgeSourceLocation(str(lowered), 2, 3),
-    )
-    assert " --> " + str(lowered) + ":2:3" in exc_info.value.format()
-
-
-def test_hivmc_failure_without_mlir_diagnostic_falls_back_to_raw_output(
-    monkeypatch, tmp_path
-) -> None:
-    stderr = "hivmc-a5: fatal: compiler crashed\n"
-
-    def fail_run(command, **_kwargs):
-        raise execution.subprocess.CalledProcessError(1, command, stderr=stderr)
-
-    monkeypatch.setattr(execution.subprocess, "run", fail_run)
-
-    with pytest.raises(execution.TlaKernelCompileError) as exc_info:
-        execution._run_checked(
-            ["hivmc-a5", "lowered.mlir"], label="hivmc-a5", cwd=tmp_path
-        )
-
-    assert exc_info.value.diagnostics == ()
-    assert str(exc_info.value) == stderr.rstrip()
+    assert "unsupported operation" in str(error)
+    assert "[ERROR] backend detail" not in str(error)
+    assert "[ERROR] backend detail" in error.format(verbose=True)
 
 
 def test_bridge_diagnostic_prefers_python_provenance_without_dropping_mlir(
@@ -1960,6 +1765,110 @@ def test_lower_tlair_module_to_mlir_rejects_wrong_capsule_name() -> None:
         compiler_bridge.lower_tlair_module_to_mlir(module, pipeline_extension=module._CAPIPtr)
 
 
+def test_compile_propagates_inprocess_hivmc_backend_output(
+    monkeypatch, tmp_path
+) -> None:
+    tlair_mlir = "module { tla.func @zero_arg_kernel() { tla.return } }"
+    template_bc = tmp_path / "meta_op.aiv.c310.bc"
+    template_bc.write_bytes(b"bc")
+    diagnostic = compiler_bridge.BridgeDiagnostic(
+        severity="error",
+        message="typed pipeline failed",
+        locations=(compiler_bridge.BridgeSourceLocation("kernel.py", 7, 2),),
+        rendered="kernel.py:7:2: error: typed pipeline failed",
+    )
+    compiled_inputs: list[str] = []
+
+    monkeypatch.setattr(
+        base_dsl_mod.BaseDSL,
+        "_lower",
+        lambda *_args, **_kwargs: _FakeLowered(tlair_mlir, module=object()),
+    )
+    monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
+    monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
+    monkeypatch.setattr(
+        execution, "_get_bc_paths", lambda scope, **_kwargs: str(template_bc.resolve())
+    )
+    monkeypatch.setattr(
+        execution,
+        "lower_tlair_module_to_mlir",
+        lambda *_args, **_kwargs: compiler_bridge.TlaLoweringResult(
+            "module { func.func @zero_arg_kernel() }\n",
+            kernel_abi=_zero_arg_kernel_abi(),
+            runtime_metadata=KernelRuntimeMetadata("zero_arg_kernel"),
+        ),
+    )
+
+    def fail_compile(mlir_text, **_kwargs):
+        compiled_inputs.append(mlir_text)
+        raise compiler_bridge.BridgeLoweringError(
+            "typed pipeline failed",
+            diagnostics=(diagnostic,),
+            compiler_output="bisheng stderr",
+        )
+
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fail_compile)
+
+    with pytest.raises(execution.TlaKernelCompileError) as exc_info:
+        execution.compile_and_cache(
+            _zero_arg_kernel,
+            kind="kernel",
+            options={},
+            compile_option=execution.TlaCompileOption(
+                cache_enabled=False, cache_dir=tmp_path / "cache"
+            ),
+        )
+
+    assert len(compiled_inputs) == 1
+    assert exc_info.value.diagnostics == (diagnostic,)
+    assert exc_info.value.compiler_output == ("bisheng stderr",)
+    verbose = exc_info.value.format(verbose=True)
+    assert "typed pipeline failed" in verbose
+    assert "bisheng stderr" in verbose
+
+
+def test_compile_module_to_kernel_preserves_diagnostic_notes(monkeypatch, tmp_path) -> None:
+    class _FakeExtension:
+        def compile_module_to_kernel(self, *_args, **_kwargs):
+            return {
+                "success": False,
+                "error": "Failed to run the HIVMC pipeline.",
+                "compiler_output": "[ERROR] Cannot find bisheng under $PATH",
+                "diagnostics": [
+                    {
+                        "severity": "error",
+                        "message": "Failed to compile BiShengLIR for device",
+                        "rendered": "bad.mlir:3:1: error: Failed to compile BiShengLIR for device",
+                        "locations": [{"filename": "bad.mlir", "line": 3, "column": 1}],
+                    },
+                    {
+                        "severity": "note",
+                        "message": "see current operation:",
+                        "rendered": "bad.mlir:3:1: note: see current operation:",
+                        "locations": [{"filename": "bad.mlir", "line": 3, "column": 1}],
+                    },
+                ],
+            }
+
+    monkeypatch.setattr(
+        compiler_bridge, "_load_bridge_extension", lambda: _FakeExtension()
+    )
+
+    with pytest.raises(compiler_bridge.BridgeLoweringError) as exc_info:
+        compiler_bridge.compile_module_to_kernel(
+            object(), output_path=tmp_path / "kernel.o"
+        )
+
+    assert [diagnostic.severity for diagnostic in exc_info.value.diagnostics] == [
+        "error",
+        "note",
+    ]
+    assert exc_info.value.diagnostics[1].locations == (
+        compiler_bridge.BridgeSourceLocation("bad.mlir", 3, 1),
+    )
+    assert "[ERROR] Cannot find bisheng under $PATH" in str(exc_info.value)
+
+
 def test_lower_tlair_module_to_mlir_requires_typed_extension(monkeypatch) -> None:
     module = object()
 
@@ -1977,100 +1886,8 @@ def test_lower_tlair_module_to_mlir_requires_typed_extension(monkeypatch) -> Non
         compiler_bridge.lower_tlair_module_to_mlir(module)
 
 
-def test_run_tla_lowering_to_mlir_falls_back_to_tla_compile(
-    monkeypatch, tmp_path
-) -> None:
-    lowered_path = tmp_path / "lowered.mlir"
-    tla_compile = tmp_path / "TlaCompile"
-    tla_compile.write_text("")
-
-    monkeypatch.setattr(
-        execution,
-        "_run_typed_bridge_to_mlir",
-        lambda **_kwargs: (_ for _ in ()).throw(
-            execution.TlaCompilerBridgeUnavailableError("typed bridge unavailable")
-        ),
-    )
-    monkeypatch.setattr(execution, "_resolve_tla_compile", lambda: tla_compile)
-
-    calls: list[tuple[list[str], dict[str, object]]] = []
-
-    def fake_run(cmd, **kwargs):
-        calls.append((list(cmd), kwargs))
-        lowered_path.write_text("module { func.func @fallback() }\n")
-        return None
-
-    monkeypatch.setattr(execution.subprocess, "run", fake_run)
-
-    result = execution._run_tla_lowering_to_mlir(
-        lowered_module=object(),
-        tlair_mlir="module { tla.func @k() { tla.return } }\n",
-        mlir_path=lowered_path,
-        compile_option=execution.TlaCompileOption(),
-    )
-
-    assert result.lowered_mlir == "module { func.func @fallback() }\n"
-    assert result.pass_ir_dump == ""
-    assert calls == [
-        (
-            [
-                str(tla_compile),
-                str(tmp_path / "lowered.tlair.mlir"),
-                "-o",
-                str(lowered_path),
-            ],
-            {
-                "check": True,
-                "capture_output": True,
-                "text": True,
-                "env": execution._tla_compile_env(),
-            },
-        )
-    ]
-
-
-def test_tla_compile_cli_preserves_ir_dump_on_failure(monkeypatch, tmp_path) -> None:
-    lowered_path = tmp_path / "lowered.mlir"
-    tla_compile = tmp_path / "TlaCompile"
-    tla_compile.write_text("")
-    pass_ir_dump = "// ----- IR Dump After failing-pass -----\nmodule {}\n"
-
-    calls: list[tuple[list[str], dict[str, object]]] = []
-
-    def fake_run(cmd, **kwargs):
-        calls.append((list(cmd), kwargs))
-        raise execution.subprocess.CalledProcessError(
-            1,
-            cmd,
-            output="cli stdout",
-            stderr=pass_ir_dump,
-        )
-
-    monkeypatch.setattr(execution.subprocess, "run", fake_run)
-    compile_option = execution.TlaCompileOption(print_ir=True)
-
-    with pytest.raises(execution.TlaKernelCompileError) as exc_info:
-        execution._run_tla_compile_cli_to_mlir(
-            tla_compile=tla_compile,
-            tlair_mlir="module { tla.func @k() { tla.return } }\n",
-            mlir_path=lowered_path,
-            compile_option=compile_option,
-        )
-
-    assert exc_info.value.pass_ir_dump == pass_ir_dump
-    assert "<captured in pass IR dump>" in str(exc_info.value)
-    assert "cmd:" not in str(exc_info.value)
-    assert exc_info.value.__cause__ is None
-    assert "cmd:" in exc_info.value.format(verbose=True)
-    assert "cli stdout" in exc_info.value.format(verbose=True)
-    assert calls[0][0][-2:] == [
-        "--mlir-print-ir-before-all",
-        "--mlir-print-ir-after-all",
-    ]
-
-
 def test_run_checked_hides_process_detail_unless_verbose(monkeypatch, tmp_path) -> None:
-    command = ["hivmc-a5", "broken.mlir"]
+    command = ["ccec", "broken.mlir"]
 
     def fake_run(*_args, **_kwargs):
         raise execution.subprocess.CalledProcessError(
@@ -2080,17 +1897,17 @@ def test_run_checked_hides_process_detail_unless_verbose(monkeypatch, tmp_path) 
     monkeypatch.setattr(execution.subprocess, "run", fake_run)
 
     with pytest.raises(execution.TlaKernelCompileError) as exc_info:
-        execution._run_checked(command, label="hivmc-a5", cwd=tmp_path)
+        execution._run_checked(command, label="ccec", cwd=tmp_path)
 
     assert str(exc_info.value) == "backend stderr\nbackend stdout"
     assert "cmd:" not in str(exc_info.value)
     assert exc_info.value.__cause__ is None
     verbose = exc_info.value.format(verbose=True)
-    assert "cmd: hivmc-a5 broken.mlir" in verbose
+    assert "cmd: ccec broken.mlir" in verbose
     assert "exit code 2" in verbose
 
 
-def test_run_tla_lowering_to_mlir_raises_when_no_fallback_exists(
+def test_run_tla_lowering_to_mlir_propagates_typed_bridge_error(
     monkeypatch, tmp_path
 ) -> None:
     monkeypatch.setattr(
@@ -2100,18 +1917,16 @@ def test_run_tla_lowering_to_mlir_raises_when_no_fallback_exists(
             execution.TlaKernelCompileError("typed bridge failed")
         ),
     )
-    monkeypatch.setattr(execution, "_resolve_tla_compile", lambda: None)
 
     with pytest.raises(execution.TlaKernelCompileError, match="typed bridge failed"):
         execution._run_tla_lowering_to_mlir(
             lowered_module=object(),
-            tlair_mlir="module {}\n",
             mlir_path=tmp_path / "lowered.mlir",
             compile_option=execution.TlaCompileOption(),
         )
 
 
-def test_run_tla_lowering_to_mlir_preserves_typed_failure_without_cli_fallback(
+def test_run_tla_lowering_to_mlir_preserves_typed_failure(
     monkeypatch, tmp_path
 ) -> None:
     diagnostic = compiler_bridge.BridgeDiagnostic(
@@ -2128,16 +1943,10 @@ def test_run_tla_lowering_to_mlir_preserves_typed_failure_without_cli_fallback(
             )
         ),
     )
-    monkeypatch.setattr(
-        execution,
-        "_resolve_tla_compile",
-        lambda: pytest.fail("CLI fallback must not run after a typed compiler failure"),
-    )
 
     with pytest.raises(execution.TlaKernelCompileError) as exc_info:
         execution._run_tla_lowering_to_mlir(
             lowered_module=object(),
-            tlair_mlir="module {}\n",
             mlir_path=tmp_path / "lowered.mlir",
             compile_option=execution.TlaCompileOption(),
         )
@@ -2153,96 +1962,281 @@ def test_resolve_compile_option_from_metadata_updates_kernel_mode():
     assert updated.arch_scope == "aic.c310"
 
 
-def test_build_hivmc_a5_command_links_template_bitcode_for_aic(tmp_path) -> None:
-    compiler = tmp_path / "hivmc-a5"
-    mlir_path = tmp_path / "kernel.mlir"
-    kernel_binary_path = tmp_path / "kernel.o"
-    template_bc = tmp_path / "meta_op.aic.c310.bc"
+def _record_inprocess_compile(
+    monkeypatch, tmp_path, template_bc, *, kernel_mode, arch_scope
+):
+    """Drive one compile, recording the kwargs ``compile_module_to_kernel`` receives."""
+    tlair_mlir = "module { tla.func @zero_arg_kernel() { tla.return } }"
     template_bc.write_bytes(b"bc")
 
-    command = execution._build_hivmc_a5_command(
-        compiler=compiler,
-        mlir_path=mlir_path,
-        kernel_binary_path=kernel_binary_path,
-        compile_option=execution.TlaCompileOption(
-            kernel_mode="aic", arch_scope="aic.c310"
+    monkeypatch.setattr(
+        base_dsl_mod.BaseDSL,
+        "_lower",
+        lambda *_args, **_kwargs: _FakeLowered(tlair_mlir, module=object()),
+    )
+    monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
+    monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
+    monkeypatch.setattr(
+        execution, "_get_bc_paths", lambda scope, **_kwargs: str(template_bc.resolve())
+    )
+    monkeypatch.setattr(
+        execution,
+        "lower_tlair_module_to_mlir",
+        lambda *_args, **_kwargs: compiler_bridge.TlaLoweringResult(
+            "module { func.func @zero_arg_kernel() }\n",
+            kernel_abi=_zero_arg_kernel_abi(),
+            runtime_metadata=KernelRuntimeMetadata("zero_arg_kernel"),
         ),
-        bitcodes=str(template_bc.resolve()),
     )
 
-    assert command == [
-        str(compiler),
-        str(mlir_path),
-        "--target=Ascend950PR_9589",
-        "--mlir-print-op-on-diagnostic",
-        "--append-bisheng-options=-mllvm --cce-vf-auto-sync=fused"
-        " -mllvm -cce-enable-dynamic-misched=true"
-        " -mllvm -cce-vf-aa-between-iters=false",
-        "--disable-ffts",
-        "--enable-hivm-compile=False",
-        f"--link-aicore-bitcode={template_bc.resolve()}",
-        "-o",
-        str(kernel_binary_path),
-    ]
+    recorded: list[dict[str, object]] = []
 
+    def fake_compile(mlir_text, *, output_path, **kwargs):
+        del mlir_text
+        recorded.append({"output_path": output_path, **kwargs})
+        Path(output_path).write_bytes(b"obj")
+        return compiler_bridge.KernelCompileResult(
+            output_path=Path(output_path), compiler_output=""
+        )
 
-def test_build_hivmc_a5_command_links_template_bitcode_for_aiv(tmp_path) -> None:
-    compiler = tmp_path / "hivmc-a5"
-    mlir_path = tmp_path / "kernel.mlir"
-    kernel_binary_path = tmp_path / "kernel.o"
-    template_bc = tmp_path / "meta_op.aiv.c310.bc"
-    template_bc.write_bytes(b"bc")
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fake_compile)
 
-    command = execution._build_hivmc_a5_command(
-        compiler=compiler,
-        mlir_path=mlir_path,
-        kernel_binary_path=kernel_binary_path,
+    execution.compile_and_cache(
+        _zero_arg_kernel,
+        kind="kernel",
+        options={},
         compile_option=execution.TlaCompileOption(
-            kernel_mode="aiv", arch_scope="aiv.c310"
+            kernel_mode=kernel_mode,
+            arch_scope=arch_scope,
+            cache_enabled=False,
+            cache_dir=tmp_path / "cache",
         ),
-        bitcodes=str(template_bc.resolve()),
     )
-
-    assert command == [
-        str(compiler),
-        str(mlir_path),
-        "--target=Ascend950PR_9589",
-        "--mlir-print-op-on-diagnostic",
-        "--append-bisheng-options=-mllvm --cce-vf-auto-sync=fused"
-        " -mllvm -cce-enable-dynamic-misched=true"
-        " -mllvm -cce-vf-aa-between-iters=false",
-        "--disable-ffts",
-        "--enable-hivm-compile=False",
-        f"--link-aicore-bitcode={template_bc.resolve()}",
-        "-o",
-        str(kernel_binary_path),
-    ]
+    assert len(recorded) == 1
+    return recorded[0]
 
 
-def test_build_hivmc_a5_command_always_overrides_autosync_to_fused(
-    tmp_path,
+def test_append_bisheng_options_links_template_bitcode_for_aic(
+    monkeypatch, tmp_path
 ) -> None:
-    compiler = tmp_path / "hivmc-a5"
-    mlir_path = tmp_path / "kernel.mlir"
-    kernel_binary_path = tmp_path / "kernel.o"
+    template_bc = tmp_path / "meta_op.aic.c310.bc"
+
+    recorded = _record_inprocess_compile(
+        monkeypatch, tmp_path, template_bc, kernel_mode="aic", arch_scope="aic.c310"
+    )
+
+    assert recorded["bitcode_paths"] == [str(template_bc.resolve())]
+
+
+def test_append_bisheng_options_links_template_bitcode_for_aiv(
+    monkeypatch, tmp_path
+) -> None:
+    template_bc = tmp_path / "meta_op.aiv.c310.bc"
+
+    recorded = _record_inprocess_compile(
+        monkeypatch, tmp_path, template_bc, kernel_mode="aiv", arch_scope="aiv.c310"
+    )
+
+    assert recorded["bitcode_paths"] == [str(template_bc.resolve())]
+
+
+def test_compile_stamps_non_ascii_bitcode_path(monkeypatch, tmp_path) -> None:
+    tlair_mlir = "module { tla.func @zero_arg_kernel() { tla.return } }"
+    template_bc = tmp_path / "缓存" / "meta_op.aic.print.c310.bc"
+    template_bc.parent.mkdir()
+    template_bc.write_bytes(b"bc")
+    metadata = KernelRuntimeMetadata(
+        "zero_arg_kernel",
+        kernel_mode="aic",
+        uses_scalar_print=True,
+        print_argument_layout=("user", "fifo"),
+    )
+
+    monkeypatch.setattr(
+        base_dsl_mod.BaseDSL,
+        "_lower",
+        lambda *_args, **_kwargs: _FakeLowered(tlair_mlir, module=object()),
+    )
+    monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
+    monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
+    monkeypatch.setattr(
+        execution, "_get_bc_paths", lambda scope, **_kwargs: str(template_bc.resolve())
+    )
+    monkeypatch.setattr(
+        execution,
+        "lower_tlair_module_to_mlir",
+        lambda *_args, **_kwargs: compiler_bridge.TlaLoweringResult(
+            "module { func.func @zero_arg_kernel() }\n",
+            kernel_abi=_zero_arg_kernel_abi(),
+            runtime_metadata=metadata,
+        ),
+    )
+
+    recorded: list[dict[str, object]] = []
+
+    def fake_compile(module, *, output_path, **kwargs):
+        del module
+        recorded.append(kwargs)
+        Path(output_path).write_bytes(b"obj")
+        return compiler_bridge.KernelCompileResult(output_path=Path(output_path))
+
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fake_compile)
+
+    execution.compile_and_cache(
+        _zero_arg_kernel,
+        kind="kernel",
+        options={},
+        compile_option=execution.TlaCompileOption(
+            kernel_mode="aic",
+            arch_scope="aic.c310",
+            cache_enabled=False,
+            cache_dir=tmp_path / "cache",
+        ),
+    )
+
+    assert recorded[0]["stamp_attrs"] == [
+        ("hivm.aic_bitcode", str(template_bc.resolve()))
+    ]
+
+
+def test_compile_consumes_in_memory_lowered_mlir_without_disk_read(
+    monkeypatch, tmp_path
+) -> None:
+    """The typed path compiles the live lowered module in memory.
+
+    The device-compile path must not read ``lowered.mlir`` back from disk, while
+    the on-disk artifact is still persisted for cache reload / ``--keep``.
+    """
+    tlair_mlir = "module { tla.func @zero_arg_kernel() { tla.return } }"
     template_bc = tmp_path / "meta_op.aiv.c310.bc"
     template_bc.write_bytes(b"bc")
+    sentinel = "module {\n  func.func @zero_arg_kernel() // in-memory\n}\n"
+    module_sentinel = object()
 
-    command = execution._build_hivmc_a5_command(
-        compiler=compiler,
-        mlir_path=mlir_path,
-        kernel_binary_path=kernel_binary_path,
-        compile_option=execution.TlaCompileOption(
-            kernel_mode="aiv", arch_scope="aiv.c310"
+    monkeypatch.setattr(
+        base_dsl_mod.BaseDSL,
+        "_lower",
+        lambda *_args, **_kwargs: _FakeLowered(tlair_mlir, module=module_sentinel),
+    )
+    monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
+    monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
+    monkeypatch.setattr(
+        execution, "_get_bc_paths", lambda scope, **_kwargs: str(template_bc.resolve())
+    )
+    monkeypatch.setattr(
+        execution,
+        "lower_tlair_module_to_mlir",
+        lambda *_args, **_kwargs: compiler_bridge.TlaLoweringResult(
+            sentinel,
+            kernel_abi=_zero_arg_kernel_abi(),
+            runtime_metadata=KernelRuntimeMetadata("zero_arg_kernel"),
         ),
-        bitcodes=str(template_bc.resolve()),
     )
 
-    assert (
-        "--append-bisheng-options=-mllvm --cce-vf-auto-sync=fused"
-        " -mllvm -cce-enable-dynamic-misched=true"
-        " -mllvm -cce-vf-aa-between-iters=false" in command
+    seen: dict[str, object] = {}
+
+    def fake_compile(module, *, output_path, **_kwargs):
+        seen["module"] = module
+        Path(output_path).write_bytes(b"obj")
+        return compiler_bridge.KernelCompileResult(output_path=Path(output_path))
+
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fake_compile)
+
+    real_read_text = Path.read_text
+
+    def guard_read_text(self, *args, **kwargs):
+        if self.name == "lowered.mlir":
+            raise AssertionError(
+                "compile path must not read lowered.mlir back from disk"
+            )
+        return real_read_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "read_text", guard_read_text)
+
+    cache_dir = tmp_path / "cache"
+    execution.compile_and_cache(
+        _zero_arg_kernel,
+        kind="kernel",
+        options={},
+        compile_option=execution.TlaCompileOption(
+            kernel_mode="aiv",
+            arch_scope="aiv.c310",
+            cache_enabled=False,
+            cache_dir=cache_dir,
+        ),
     )
+
+    # The compiler received the live lowered module object (no handle, no text).
+    assert seen["module"] is module_sentinel
+    # The on-disk artifact is still written, preserving the original behaviour.
+    lowered_artifacts = list(cache_dir.rglob("lowered.mlir"))
+    assert len(lowered_artifacts) == 1
+    assert real_read_text(lowered_artifacts[0]) == sentinel
+
+
+def test_compile_uses_in_memory_module_not_text(monkeypatch, tmp_path) -> None:
+    """The typed path compiles the live module object directly (no text path)."""
+    tlair_mlir = "module { tla.func @zero_arg_kernel() { tla.return } }"
+    template_bc = tmp_path / "meta_op.aiv.c310.bc"
+    template_bc.write_bytes(b"bc")
+    module_sentinel = object()
+
+    monkeypatch.setattr(
+        base_dsl_mod.BaseDSL,
+        "_lower",
+        lambda *_args, **_kwargs: _FakeLowered(tlair_mlir, module=module_sentinel),
+    )
+    monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
+    monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
+    monkeypatch.setattr(
+        execution, "_get_bc_paths", lambda scope, **_kwargs: str(template_bc.resolve())
+    )
+    monkeypatch.setattr(
+        execution,
+        "lower_tlair_module_to_mlir",
+        lambda *_args, **_kwargs: compiler_bridge.TlaLoweringResult(
+            "module { func.func @zero_arg_kernel() }\n",
+            kernel_abi=_zero_arg_kernel_abi(),
+            runtime_metadata=KernelRuntimeMetadata("zero_arg_kernel"),
+        ),
+    )
+
+    seen: dict[str, object] = {}
+
+    def fake_module_compile(module, *, output_path, **kwargs):
+        seen["module"] = module
+        seen["kwargs"] = kwargs
+        Path(output_path).write_bytes(b"obj")
+        return compiler_bridge.KernelCompileResult(output_path=Path(output_path))
+
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fake_module_compile)
+
+    cache_dir = tmp_path / "cache"
+    execution.compile_and_cache(
+        _zero_arg_kernel,
+        kind="kernel",
+        options={},
+        compile_option=execution.TlaCompileOption(
+            kernel_mode="aiv",
+            arch_scope="aiv.c310",
+            cache_enabled=False,
+            cache_dir=cache_dir,
+        ),
+    )
+
+    assert seen["module"] is module_sentinel
+    assert seen["kwargs"]["stamp_attrs"] == []  # plain kernel => no attrs to stamp
+    assert list(cache_dir.rglob("lowered.mlir"))  # artifact still persisted
+
+
+def test_append_bisheng_options_always_overrides_autosync_to_fused() -> None:
+    flags = execution._append_bisheng_options(
+        execution.TlaCompileOption(kernel_mode="aiv", arch_scope="aiv.c310")
+    )
+
+    assert "--cce-vf-auto-sync=fused" in flags
+    assert "-cce-enable-dynamic-misched=true" in flags
+    assert "-cce-vf-aa-between-iters=false" in flags
 
 
 class _TypedPointer:
@@ -2354,7 +2348,6 @@ def _debug_print_artifact(tmp_path, *, entrypoint="debug", launch_args=(tla.Int3
         lowered_llvm="",
         entrypoint=entrypoint,
         compiler_bridge_path=None,
-        hivmc_path=tmp_path / "hivmc-a5",
         kernel_binary_path=tmp_path / "kernel.o",
         kernel_abi=_debug_kernel_abi(launch_args, entrypoint=entrypoint),
         legacy_print={"uses_scalar_print": True},
@@ -2377,7 +2370,6 @@ def _print_tensor_artifact(
         lowered_llvm="",
         entrypoint=entrypoint,
         compiler_bridge_path=None,
-        hivmc_path=tmp_path / "hivmc-a5",
         kernel_binary_path=tmp_path / "kernel.o",
         kernel_abi=_kernel_abi(
             ("pointer", "pointer", "!llvm.ptr", 0, 8, 4),
@@ -3185,7 +3177,6 @@ def test_non_print_kernel_keeps_normal_pointer_payload(tmp_path) -> None:
         lowered_llvm="module { func.func @plain() }",
         entrypoint="plain",
         compiler_bridge_path=None,
-        hivmc_path=tmp_path / "hivmc-a5",
         kernel_binary_path=tmp_path / "kernel.o",
         kernel_abi=_debug_kernel_abi(launch_args, entrypoint="plain"),
     )
@@ -3199,68 +3190,6 @@ def test_non_print_kernel_keeps_normal_pointer_payload(tmp_path) -> None:
 
     assert plan.payload == struct.pack("<QQ", 0x1000, 0x2000)
     assert plan.uses_scalar_print is False
-
-
-@pytest.mark.parametrize(
-    "field", ["st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns"]
-)
-def test_cache_key_tracks_hivmc_metadata_without_reading_binary(
-    monkeypatch, tmp_path, field
-) -> None:
-    hivmc = tmp_path / "hivmc-a5"
-    hivmc.write_bytes(b"compiler")
-    metadata = types.SimpleNamespace(
-        st_dev=1, st_ino=2, st_size=8, st_mtime_ns=4, st_ctime_ns=5
-    )
-    original_stat = Path.stat
-
-    def stat(path, *args, **kwargs):
-        return metadata if path == hivmc else original_stat(path, *args, **kwargs)
-
-    def unexpected_read(_path):
-        pytest.fail("hivmc cache identity must not hash or execute the compiler")
-
-    monkeypatch.setattr(Path, "stat", stat)
-    monkeypatch.setattr(execution, "_file_sha256", unexpected_read)
-    monkeypatch.setattr(execution, "_tool_version", unexpected_read)
-    kwargs = dict(
-        tlair_mlir="module {}",
-        entrypoint="kernel",
-        compile_option=execution.TlaCompileOption(),
-        compiler_bridge_path=None,
-        hivmc=hivmc,
-        target=execution.TlaKernelTarget("aiv.c310", "c310", "aiv", "dav-c310-vec"),
-    )
-    first = execution._cache_key(**kwargs)
-    assert execution._cache_key(**kwargs) == first
-    setattr(metadata, field, getattr(metadata, field) + 1)
-    assert execution._cache_key(**kwargs) != first
-
-
-def test_tool_metadata_fingerprint_resolves_symlinks_and_tracks_replacement(
-    tmp_path,
-) -> None:
-    compiler = tmp_path / "compiler"
-    compiler.write_bytes(b"old")
-    alias = tmp_path / "hivmc-a5"
-    alias.symlink_to(compiler)
-    first = execution._tool_metadata_fingerprint(alias)
-    assert first == execution._tool_metadata_fingerprint(compiler)
-    stat = compiler.stat()
-
-    replacement = tmp_path / "replacement"
-    replacement.write_bytes(b"new")
-    os.utime(replacement, ns=(stat.st_atime_ns, stat.st_mtime_ns))
-    replacement.replace(compiler)
-    assert execution._tool_metadata_fingerprint(alias) != first
-
-
-@pytest.mark.parametrize("symlink_loop", [False, True])
-def test_tool_metadata_fingerprint_unavailable_binary(tmp_path, symlink_loop) -> None:
-    binary = tmp_path / "hivmc-a5"
-    if symlink_loop:
-        binary.symlink_to(binary)
-    assert execution._tool_metadata_fingerprint(binary) == "missing"
 
 
 def test_bc_build_identity_invalidates_counter_b64_and_simt_math_kernels(
@@ -3278,7 +3207,6 @@ def test_bc_build_identity_invalidates_counter_b64_and_simt_math_kernels(
         entrypoint="kernel",
         compile_option=execution.TlaCompileOption(),
         compiler_bridge_path=None,
-        hivmc=None,
         target=execution.TlaKernelTarget("aiv.c310", "c310", "aiv", "dav-c310-vec"),
     )
     stubs = tmp_path / "stubs"
@@ -3353,9 +3281,8 @@ def test_bc_build_identity_invalidates_counter_b64_and_simt_math_kernels(
 
 
 def test_cache_key_uses_ir_and_debug_print_workspace_abi_revision(
-    monkeypatch, tmp_path
+    monkeypatch,
 ) -> None:
-    hivmc = tmp_path / "hivmc-a5"
     target = execution.TlaKernelTarget("aiv.c310", "c310", "aiv", "dav-c310-vec")
     compile_option = execution.TlaCompileOption()
     monkeypatch.setattr(execution, "_tool_version", lambda _path: "test")
@@ -3366,7 +3293,6 @@ def test_cache_key_uses_ir_and_debug_print_workspace_abi_revision(
         entrypoint="kernel",
         compile_option=compile_option,
         compiler_bridge_path=None,
-        hivmc=hivmc,
         target=target,
     )
     same_plain_key = execution._cache_key(
@@ -3374,7 +3300,6 @@ def test_cache_key_uses_ir_and_debug_print_workspace_abi_revision(
         entrypoint="kernel",
         compile_option=compile_option,
         compiler_bridge_path=None,
-        hivmc=hivmc,
         target=target,
     )
     debug_key = execution._cache_key(
@@ -3382,7 +3307,6 @@ def test_cache_key_uses_ir_and_debug_print_workspace_abi_revision(
         entrypoint="kernel",
         compile_option=compile_option,
         compiler_bridge_path=None,
-        hivmc=hivmc,
         target=target,
     )
 
@@ -3399,7 +3323,6 @@ def test_cache_key_uses_ir_and_debug_print_workspace_abi_revision(
             entrypoint="kernel",
             compile_option=compile_option,
             compiler_bridge_path=None,
-            hivmc=hivmc,
             target=target,
         )
         != plain_key
@@ -3407,9 +3330,8 @@ def test_cache_key_uses_ir_and_debug_print_workspace_abi_revision(
 
 
 def test_cache_key_uses_print_tensor_workspace_abi_revision(
-    monkeypatch, tmp_path
+    monkeypatch,
 ) -> None:
-    hivmc = tmp_path / "hivmc-a5"
     target = execution.TlaKernelTarget("aiv.c310", "c310", "aiv", "dav-c310-vec")
     compile_option = execution.TlaCompileOption()
     monkeypatch.setattr(execution, "_tool_version", lambda _path: "test")
@@ -3423,7 +3345,6 @@ def test_cache_key_uses_print_tensor_workspace_abi_revision(
         "entrypoint": "kernel",
         "compile_option": compile_option,
         "compiler_bridge_path": None,
-        "hivmc": hivmc,
         "target": target,
     }
     key = execution._cache_key(**kwargs)
@@ -3593,7 +3514,6 @@ def test_online_cache_key_serializes_kernel_abi_version(
         entrypoint="kernel",
         compile_option=compile_option,
         compiler_bridge_path=tmp_path / "bridge.so",
-        hivmc=tmp_path / "hivmc-a5",
         target=execution.TlaKernelTarget(
             arch_scope="aiv.c310",
             target_arch="c310",
@@ -4146,7 +4066,6 @@ def test_build_kernel_launch_plan_uses_logical_mixed_handoff(tmp_path) -> None:
         ),
         entrypoint="basic_mixed",
         compiler_bridge_path=None,
-        hivmc_path=tmp_path / "hivmc-a5",
         kernel_binary_path=tmp_path / "kernel.o",
         kernel_abi=_kernel_abi(
             ("pointer", "pointer", "memref<32x32xf32>", 0, 8, 4),
@@ -4207,7 +4126,6 @@ def test_mixed_handoff_payload_follows_split_signature_not_fixed_four_args(
         ),
         entrypoint="custom",
         compiler_bridge_path=None,
-        hivmc_path=tmp_path / "hivmc-a5",
         kernel_binary_path=tmp_path / "kernel.o",
         kernel_abi=_kernel_abi(
             ("scalar", "i32", "i32", 0, 4, 4),
@@ -4269,7 +4187,6 @@ def test_mixed_handoff_supplies_debug_workspace_without_public_argument(
         entrypoint="debug_mixed",
         legacy_print={"uses_scalar_print": True},
         compiler_bridge_path=None,
-        hivmc_path=tmp_path / "hivmc-a5",
         kernel_binary_path=tmp_path / "kernel.o",
         kernel_abi=_kernel_abi(
             ("scalar", "f32", "f32", 0, 4, 4),
@@ -4316,7 +4233,6 @@ def test_execute_kernel_uses_typed_launch_payload(monkeypatch, tmp_path) -> None
         lowered_llvm="module {}",
         entrypoint="kernel",
         compiler_bridge_path=None,
-        hivmc_path=tmp_path / "hivmc-a5",
         kernel_binary_path=tmp_path / "kernel.o",
         kernel_abi=_kernel_abi(
             ("scalar", "i32", "i32", 0, 4, 4),
@@ -4403,7 +4319,6 @@ def test_execute_kernel_uses_empty_payload_for_zero_arg(monkeypatch, tmp_path) -
         lowered_llvm="module {}",
         entrypoint="kernel",
         compiler_bridge_path=None,
-        hivmc_path=tmp_path / "hivmc-a5",
         kernel_binary_path=tmp_path / "kernel.o",
         kernel_abi=_kernel_abi(total_size=0),
     )
@@ -4484,7 +4399,6 @@ def _runtime_cached_compiled_function(
         lowered_llvm="module {}",
         entrypoint="kernel",
         compiler_bridge_path=None,
-        hivmc_path=tmp_path / "hivmc-a5",
         kernel_binary_path=tmp_path / f"{cache_key}.o",
         kernel_abi=_kernel_abi(total_size=0),
     )
@@ -4833,14 +4747,13 @@ def test_cache_reuses_code_with_current_argument_binding(
 
     monkeypatch.setattr(execution, "_MEMORY_COMPILE_CACHE", {})
     builds = []
-    original_run = execution._run_checked
+    original_compile = execution.compile_module_to_kernel
 
-    def run_checked(cmd, **kwargs):
-        if kwargs.get("label") == "hivmc-a5":
-            builds.append(tuple(cmd))
-        return original_run(cmd, **kwargs)
+    def compile_module_to_kernel(mlir_text, **kwargs):
+        builds.append(mlir_text)
+        return original_compile(mlir_text, **kwargs)
 
-    monkeypatch.setattr(execution, "_run_checked", run_checked)
+    monkeypatch.setattr(execution, "compile_module_to_kernel", compile_module_to_kernel)
     monkeypatch.setenv("CATLASS_DSL_CACHE", "1")
     monkeypatch.setenv("CATLASS_DSL_FORCE_RECOMPILE", "0")
     options = dict(options="--npu-arch 3510")

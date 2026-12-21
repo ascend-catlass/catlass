@@ -167,7 +167,7 @@ with tla.vector():
         # ...
 ```
 
-`tla.compile()` 会根据外部函数的实际调用区域选择目标。本样例仅在 AIV 区域调用，因此内联源码会由 Ascend C 编译器编译为 `extern.0.aiv.c310.bc`，再加入 `hivmc-a5 --link-aicore-bitcode` 的链接输入。不同 source 按首次调用顺序编号；外部源码内容和编译器信息也会参与 Kernel 缓存键计算，修改 source 后会生成新的缓存项。
+`tla.compile()` 会根据外部函数的实际调用区域选择目标。本样例仅在 AIV 区域调用，因此内联源码会由 Ascend C 编译器编译为 `extern.0.aiv.c310.bc`，再加入进程内 hivmc（`compile_module_to_kernel` -> `bishengir::runHIVMCCompile`）的 `--link-aicore-bitcode` 链接输入。不同 source 按首次调用顺序编号；外部源码内容和编译器信息也会参与 Kernel 缓存键计算，修改 source 后会生成新的缓存项。
 
 ### 在 AIC 和 AIV 中调用同一个符号
 

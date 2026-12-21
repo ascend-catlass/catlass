@@ -27,7 +27,6 @@ def _test_compiled_function(*, cache_key: str) -> tla.JitCompiledFunction:
         lowered_llvm="; llvm",
         entrypoint="fake_kernel",
         compiler_bridge_path=Path("/tmp/_tla_type_bridge_native.so"),
-        hivmc_path=Path("/tmp/hivmc-a5"),
         kernel_binary_path=Path("/tmp/kernel.o"),
         kernel_abi=object(),
         abi_packer=object(),

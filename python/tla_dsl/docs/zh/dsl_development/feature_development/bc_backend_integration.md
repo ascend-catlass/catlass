@@ -74,7 +74,7 @@ stub 是在编译 kernel 时链接的 C++ 设备端函数。MLIR lowering 将 `t
 | C++ stub | 解析参数并调用相应的 `TileCopyTla` 模板 | [csrc/mlir/bc/Cube/dma.cpp](../../../../csrc/mlir/bc/Cube/dma.cpp) 等 |
 | C++ 模板 | 构造搬运参数并调用 Ascend C 接口 | [include/catlass/gemm/tile/ascend950/](../../../../../../include/catlass/gemm/tile/ascend950/) |
 | bc | 提供已编译的 stub 定义 | `meta_op.*.c310.bc` |
-| `hivmc-a5` | 在 kernel 编译阶段链接 bc | `--link-aicore-bitcode` |
+| 进程内 hivmc | 在 kernel 编译阶段链接 bc | `--link-aicore-bitcode` |
 
 MLIR lowering 根据搬运路由、布局及元素类型选择调用目标（如 `copy_gm_RowMajor_to_l1_zN_float`），并按调用约定组织参数。C++ 模板负责选择搬运指令并计算 C0 步长。stub 带有 `always_inline` 标记，供链接后内联。
 
@@ -90,19 +90,19 @@ tla MLIR dialect IR        ── tla.copy / tla.mmad / tla.vec.* …
    │  TlaCompile pass pipeline (PassRegistry.cpp::buildTlaPipeline)
    ▼
 Lowered MLIR + func.call @copy_<route>_<dtype>
-   │  hivmc-a5 --link-aicore-bitcode=<聚合 bitcode 路径>
+   │  进程内 hivmc 链接 bc（等价 --link-aicore-bitcode=<聚合 bitcode 路径>）
    │  转换设备代码并链接 _mlir_ciface_copy_<route>_<dtype>
    ▼
 kernel.o
 ```
 
-在 TlaCompile 中，GM→L1 的 `tla.copy` 转换为调用 `copy_gm_RowMajor_to_l1_zN_float` 等 stub 的 `func.call`。[`Cube/dma.cpp`](../../../../csrc/mlir/bc/Cube/dma.cpp) 中的 stub 由 `ccec` 编译为 LLVM bitcode，再由 `hivmc-a5` 链接进 kernel。
+在 TlaCompile 中，GM→L1 的 `tla.copy` 转换为调用 `copy_gm_RowMajor_to_l1_zN_float` 等 stub 的 `func.call`。[`Cube/dma.cpp`](../../../../csrc/mlir/bc/Cube/dma.cpp) 中的 stub 由 `ccec` 编译为 LLVM bitcode，再由进程内 hivmc 链接进 kernel。
 
 ---
 
 ## 什么是 bc
 
-`.bc` 是 LLVM bitcode 文件。`ccec` 将 C++ 设备端函数编译为 bitcode，`llvm-link` 再将多个 bitcode 文件合并成 `meta_op.*.c310.bc`，供 `hivmc-a5` 链接。搬运 stub 调用[前文介绍的 C++ 模板特化](#c-版本已实现这些搬运特化)，`ccec` 将 Ascend C 接口内联为设备 intrinsic。
+`.bc` 是 LLVM bitcode 文件。`ccec` 将 C++ 设备端函数编译为 bitcode，`llvm-link` 再将多个 bitcode 文件合并成 `meta_op.*.c310.bc`，供进程内 hivmc 链接。搬运 stub 调用[前文介绍的 C++ 模板特化](#c-版本已实现这些搬运特化)，`ccec` 将 Ascend C 接口内联为设备 intrinsic。
 
 ---
 
@@ -182,9 +182,32 @@ REGISTER_GM_TO_L1(RowMajor, zN, float)
 - `copyGMToL1` 根据源和目的的 layout tag 构造 tensor，再调用 `TileCopyTla` 特化。L0C→GM 使用 `CopyL0CToGmTla`，由其调用 `AscendC::Fixpipe`。
 - `ccec` 将 stub 和展开后的设备 intrinsic 写入 LLVM bitcode。
 
-### 链接：`hivmc-a5 --link-aicore-bitcode`
+### 链接：进程内 hivmc 与 `--link-aicore-bitcode`
 
-[`_build_hivmc_a5_command`](../../../../catlass/execution.py) 将转换后的 MLIR 路径作为输入，通过 `--link-aicore-bitcode` 传入一个或多个逗号分隔的 `.bc` 路径。`hivmc-a5` 在编译设备代码时链接 stub，并用 `-o` 将编译产物写入 `kernel.o`。
+最后一步在 Python 完成。[execution.py](../../../../catlass/execution.py) 调用编译桥（[compiler_bridge.py](../../../../catlass/compiler_bridge.py)）的 `compile_module_to_kernel`，把 lowering 后的 `ModuleOp` 与待链接的 bc 路径一并交给桥；桥内部通过 `_mlir.so` 里静态包含的进程内 hivmc 入口 `bishengir::runHIVMCCompile` 完成编译，产出 `kernel.o`。不再查找或拉起外部 hivmc 可执行文件：
+
+```python
+compile_module_to_kernel(
+    module,                     # lowering 后的内存 ModuleOp
+    output_path=kernel_binary_path,
+    target="Ascend950PR_9589",
+    bitcode_paths=[...],        # ◀── bc 在此接入
+    disable_ffts=True,
+    append_bisheng_options=...,  # 透传给外部 bisheng
+)
+```
+
+- 传入的 bc 路径按 `--link-aicore-bitcode=` 的等价语义处理（一个或多个 `.bc`，逗号分隔）。进程内 hivmc 把 stub 的 bitcode 链接（link）进当前 kernel 的 LLVM module，再下译成 `kernel.o`，链接后 stub 体会被内联进调用点--最终 `kernel.o` 里看不到 stub 调用，只剩展开后的 DMA intrinsic。
+
+#### 进程内 vs 进程外
+
+| 维度 | 进程外（旧） | 进程内（现） |
+|------|------------|------------|
+| 编译位置 | 独立进程 | 当前 Python 进程内（`_mlir.so`） |
+| 调用入口 | `subprocess` 拉起外部 hivmc 可执行文件 | `compile_module_to_kernel` -> `bishengir::runHIVMCCompile` |
+| 需外部可执行文件 | 外部 hivmc 可执行文件 | 无（编译入口已静态链入桥） |
+| bisheng 依赖 | 需要 | 需要（A5 后端仍调用外部 `bisheng`） |
+| 诊断来源 | 正则解析外部 hivmc 的 stdout/stderr | MLIR DiagnosticEngine 原生诊断 |
 
 ---
 
@@ -245,7 +268,7 @@ python -m catlass.bc_compile --force
 | stub 实现（vector） | [csrc/mlir/bc/Vector/dma.cpp](../../../../csrc/mlir/bc/Vector/dma.cpp) | - |
 | bc stub 安装 | [csrc/mlir/bc/CMakeLists.txt](../../../../csrc/mlir/bc/CMakeLists.txt) | install stub / 头文件到 wheel 前缀 |
 | bc 编译入口 | [bc_compile.py](../../../../catlass/bc_compile.py) | `python -m catlass.bc_compile [--force]` |
-| bc 链接 | [execution.py](../../../../catlass/execution.py) | `_build_hivmc_a5_command`；`_resolve_hivm_template_bitcode` |
+| bc 链接（进程内 hivmc） | [execution.py](../../../../catlass/execution.py)、[compiler_bridge.py](../../../../catlass/compiler_bridge.py) | `compile_module_to_kernel` -> `bishengir::runHIVMCCompile`；`_resolve_hivm_template_bitcode` |
 | IR 形态样例 | [tests/lit/copy/copy-l0c-to-gm-atomic-f32.mlir](../../../../tests/lit/copy/copy-l0c-to-gm-atomic-f32.mlir)、[tests/lit/tensor/make-tensor-copy-gm-l1-zn.mlir](../../../../tests/lit/tensor/make-tensor-copy-gm-l1-zn.mlir) | `copy-l0c-to-gm-atomic-f32.mlir`、`make-tensor-copy-gm-l1-zn.mlir` |
 
 ---
@@ -262,7 +285,7 @@ tla.copy(l1_a, gm_a)                           ← 用户 Python
         │   buildCopyPayloadForRoute() -> 2 * 12 i64; appendGmCachePolicyOperand() -> i64
         ▼
 func.call @copy_gm_RowMajor_to_l1_zN_float(src, dst, …payload)   ← 转换后的 MLIR
-        │ hivmc-a5 --link-aicore-bitcode=<meta_op.aic.c310.bc 的路径>
+        │ 进程内 hivmc 链接 <meta_op.aic.c310.bc 的路径>
         │ 链接 Cube/dma.cpp 编译得到的 _mlir_ciface_copy_gm_RowMajor_to_l1_zN_float
         ▼
 kernel.o

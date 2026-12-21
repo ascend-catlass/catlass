@@ -69,7 +69,8 @@
 #   TLA DSL:          CATLASS_DSL_DIR → CATDSL_ROOT/python/tla_dsl
 #   DSL examples:     EXAMPLES_DIR  → CATDSL_ROOT/examples/python/tla_dsl
 #
-# CANN 9.1+ ships hivmc-a5 in toolkit; no separate HIVMC sibling is required.
+# Device compilation is in-process; only CANN's bisheng is required, not a
+# separate hivmc executable.
 #
 # Usage:
 #   bash tests/run_dsl_test.sh

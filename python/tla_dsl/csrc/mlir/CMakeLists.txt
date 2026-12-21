@@ -109,6 +109,10 @@ foreach(tla_dsl_hivm_lib IN LISTS CATLASS_DSL_HIVM_REQUIRED_LIBS)
        "${tla_dsl_hivm_archive}")
 endforeach()
 
+# The resolved static link closure of the in-process hivmc entry point is
+# kept in its own file: it is generated data, not CMake logic.
+include("${CMAKE_CURRENT_LIST_DIR}/hivmc_deps.cmake")
+
 set(MLIR_DIR ${_catlass_dsl_ascendnpu_ir_install_dir}/lib/cmake/mlir)
 set(LLVM_DIR ${_catlass_dsl_ascendnpu_ir_install_dir}/lib/cmake/llvm)
 set(MLIR_TBLGEN_INCLUDE_DIR ${_catlass_dsl_ascendnpu_ir_install_dir}/include)

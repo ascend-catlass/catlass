@@ -75,6 +75,25 @@ class BridgeDiagnostic:
         return _preferred_diagnostic_location(self.locations)
 
 
+# HIVMC reports a bisheng failure as a generic MLIR diagnostic; the concrete
+# reason (for example, a missing bisheng executable) is only written to stderr
+# and carried in compiler_output.
+_GENERIC_BACKEND_FAILURE_MESSAGES = frozenset(
+    {
+        "Failed to compile BiShengLIR for device",
+        "Failed to compile BiShengLIR for host",
+        "Failed to run the HIVMC pipeline",
+    }
+)
+
+
+def _only_generic_backend_failure(diagnostics: Sequence[BridgeDiagnostic]) -> bool:
+    errors = [diagnostic for diagnostic in diagnostics if diagnostic.severity == "error"]
+    return bool(errors) and all(
+        diagnostic.message.strip().rstrip(".") in _GENERIC_BACKEND_FAILURE_MESSAGES for diagnostic in errors
+    )
+
+
 class BridgeLoweringError(RuntimeError):
     """Raised when the in-process bridge pipeline fails after producing IR dumps."""
 
@@ -85,11 +104,15 @@ class BridgeLoweringError(RuntimeError):
         diagnostics: Sequence[BridgeDiagnostic] = (),
         pass_ir_dump: str = "",
         input_mlir: str = "",
+        compiler_output: str = "",
     ) -> None:
         super().__init__(message)
         self.diagnostics = tuple(diagnostics)
         self.pass_ir_dump = pass_ir_dump
         self.input_mlir = input_mlir
+        # Optional backend output supplied by the bridge implementation. The
+        # in-process A5 path leaves native stderr on the caller's stderr stream.
+        self.compiler_output = compiler_output
 
     def format(self, *, verbose: bool = False) -> str:
         """Render bridge diagnostics without hiding their structured payload."""
@@ -97,8 +120,11 @@ class BridgeLoweringError(RuntimeError):
         rendered = "\n".join(
             render_bridge_diagnostic(diagnostic, input_mlir=self.input_mlir) for diagnostic in self.diagnostics
         )
+        backend_output = self.compiler_output.rstrip()
         if not rendered:
-            rendered = str(self.args[0])
+            rendered = backend_output or str(self.args[0])
+        elif backend_output and (verbose or _only_generic_backend_failure(self.diagnostics)):
+            rendered += "\n\n" + backend_output
         if verbose and self.pass_ir_dump:
             rendered += f"\n\nPass IR dump:\n{self.pass_ir_dump.rstrip()}"
         return rendered
@@ -345,6 +371,14 @@ class TlaLoweringResult:
     icache_prefetch_cores: frozenset[str] = frozenset()
 
 
+@dataclass(frozen=True)
+class KernelCompileResult:
+    """Result of compiling lowered TLA MLIR text to a device kernel object."""
+
+    output_path: Path
+    compiler_output: str = ""
+
+
 def _bridge_diagnostic(value: Any) -> BridgeDiagnostic:
     """Decode the bridge's location-preserving diagnostic envelope."""
 
@@ -449,6 +483,57 @@ def lower_tlair_module_to_mlir(
     )
 
 
+def compile_module_to_kernel(
+    module: Any,
+    *,
+    output_path: Path,
+    target: str = "Ascend950PR_9589",
+    bitcode_paths: Sequence[str] = (),
+    stamp_attrs: Sequence[tuple[str, str]] = (),
+    disable_ffts: bool = True,
+    compile_hivm: bool = True,
+    enable_debug_info: bool = False,
+    append_bisheng_options: str = "",
+) -> KernelCompileResult:
+    """Compile a live lowered MLIR module into a device kernel object in-process.
+
+    The module is compiled in place from its live ``MLIRContext``: no MLIR text is
+    serialised or re-parsed. ``stamp_attrs`` is the ``(attribute-name,
+    printed-attribute)`` list the Python side selected after lowering; the C++
+    side applies it to the module before compiling. There is no handle or global
+    registry -- the module object is owned by the caller's MLIRContext for the
+    duration of this call.
+    """
+    ext = _load_bridge_extension()
+    result = ext.compile_module_to_kernel(
+        module,
+        {
+            "output_file": str(output_path),
+            "target": target,
+            "bitcode_paths": [str(path) for path in bitcode_paths],
+            "stamp_attrs": [list(item) for item in stamp_attrs],
+            "disable_ffts": bool(disable_ffts),
+            "compile_hivm": bool(compile_hivm),
+            "enable_debug_info": bool(enable_debug_info),
+            "append_bisheng_options": append_bisheng_options,
+        },
+    )
+    # The native bridge may provide backend output when it has a per-call
+    # capture mechanism; the current in-process A5 entry leaves stderr alone.
+    compiler_output = str(result.get("compiler_output", ""))
+    if result.get("success", False) is False:
+        raw_diagnostics = result.get("diagnostics", ())
+        if not isinstance(raw_diagnostics, Sequence) or isinstance(raw_diagnostics, (str, bytes, bytearray)):
+            raw_diagnostics = ()
+        raise BridgeLoweringError(
+            str(result.get("error", "Failed to run HIVMC pipeline.")),
+            diagnostics=tuple(_bridge_diagnostic(value) for value in raw_diagnostics if value is not None),
+            input_mlir="",
+            compiler_output=compiler_output,
+        )
+    return KernelCompileResult(output_path=output_path, compiler_output=compiler_output)
+
+
 def _load_bridge_extension() -> ModuleType:
     try:
         return _tla_type_bridge._load_bridge_extension()
@@ -472,7 +557,9 @@ __all__ = [
     "KernelAbiLayout",
     "KernelAbiScalarCategory",
     "KernelAbiScalarDescriptor",
+    "KernelCompileResult",
     "TlaLoweringResult",
+    "compile_module_to_kernel",
     "kernel_abi_from_dict",
     "kernel_abi_to_dict",
     "lower_tlair_module_to_mlir",

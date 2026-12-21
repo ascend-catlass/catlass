@@ -10,7 +10,7 @@
 
 """Helpers for minimal mixed-kernel attribute emission.
 
-This module only covers the smallest direct ``hivmc-a5`` attribute set needed
+This module only covers the smallest in-process ``hivmc`` attribute set needed
 for the current mixed-kernel lowering work. It is intentionally independent of
 MLIR Python bindings and runtime code.
 """
@@ -53,7 +53,7 @@ def validate_mixed_kernel_target_system_spec(target_system_spec: str) -> None:
 def build_mixed_kernel_module_attrs(
     inputs: MixedKernelModuleAttrInputs,
 ) -> dict[str, str]:
-    """Build the minimal mixed-kernel module attrs for the direct hivmc path."""
+    """Build the minimal mixed-kernel module attrs for the in-process hivmc path."""
 
     validate_mixed_kernel_target_system_spec(inputs.target_system_spec)
     return {

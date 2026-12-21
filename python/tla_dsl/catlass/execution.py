@@ -48,13 +48,14 @@ from .base_dsl.typing import Numeric, _signaling_nan_bits
 from .compiler_bridge import (
     BridgeDiagnostic,
     BridgeLoweringError,
-    BridgeSourceLocation,
     BridgeUnavailableError,
     KernelAbiArgumentKind,
     KernelAbiIntegerSignedness,
     KernelAbiLayout,
     KernelAbiScalarCategory,
     KernelAbiScalarDescriptor,
+    _only_generic_backend_failure,
+    compile_module_to_kernel,
     kernel_abi_from_dict,
     kernel_abi_to_dict,
     lower_tlair_module_to_mlir,
@@ -135,6 +136,9 @@ _HIVM_TEMPLATE_BITCODE_ATTRS = {
     "meta_op.aiv.print.icache.c310.bc": ("hivm.aiv_bitcode", "hivm.aiv_bitcode"),
 }
 _MAX_KERNEL_ABI_PAYLOAD_SIZE = 1 << 20
+# Device target the A5 HIVMC pipeline compiles for; the in-process entry keeps
+# the exact value the external ``hivmc-a5`` command used to receive.
+_HIVMC_A5_TARGET = "Ascend950PR_9589"
 # Bump when compiler options or cached launch metadata changes. Version 13
 # retains the HIVMC alias-analysis workaround and requires schema-v2 runtime
 # metadata, including the compiler-produced MIX AIV subblock count.
@@ -169,6 +173,8 @@ class TlaKernelCompileError(TlaExecutionError):
         super().__init__(message)
         self.diagnostics = tuple(diagnostics)
         self.pass_ir_dump = pass_ir_dump
+        # Optional backend output; native stderr is not redirected by the
+        # in-process A5 compiler path.
         self.compiler_output = tuple(compiler_output)
         self.verbose_detail = verbose_detail
         self.diagnostic_input_mlir = diagnostic_input_mlir
@@ -180,8 +186,11 @@ class TlaKernelCompileError(TlaExecutionError):
             render_bridge_diagnostic(diagnostic, input_mlir=self.diagnostic_input_mlir)
             for diagnostic in self.diagnostics
         )
+        backend_output = "\n".join(output.rstrip() for output in self.compiler_output if output.rstrip())
         if not rendered:
-            rendered = "\n".join(output.rstrip() for output in self.compiler_output if output.rstrip())
+            rendered = backend_output
+        elif backend_output and (verbose or _only_generic_backend_failure(self.diagnostics)):
+            rendered += "\n\n" + backend_output
         if not rendered:
             rendered = str(self.args[0])
         if verbose:
@@ -379,9 +388,6 @@ def _compile_kernel(
     # Everything below needs CANN; the frontend IR does not, so flush it first.
     _write_early_tlair_dump(entrypoint, tlair_mlir)
     compiler_bridge_path = resolve_bridge_extension_path()
-    # Located, not required: the pass pipeline below runs without CANN, and the
-    # device-code step raises for itself once the IR has been flushed.
-    hivmc = _find_hivmc_a5()
     target = _resolve_kernel_target(compile_option)
     cache_dir = compile_option.cache_dir or _default_cache_dir()
     lowered_argument_trees = lowered.argument_trees
@@ -391,7 +397,6 @@ def _compile_kernel(
         entrypoint=entrypoint,
         compile_option=compile_option,
         compiler_bridge_path=compiler_bridge_path,
-        hivmc=hivmc,
         target=target,
         extern_compile_specs=extern_compile_specs,
     )
@@ -450,7 +455,6 @@ def _compile_kernel(
                 lowered_llvm=lowered_llvm,
                 entrypoint=entrypoint,
                 compiler_bridge_path=compiler_bridge_path,
-                hivmc_path=hivmc,
                 kernel_binary_path=kernel_binary_path,
                 compile_option=_resolve_compile_option_from_metadata(
                     compile_option,
@@ -478,7 +482,6 @@ def _compile_kernel(
     try:
         lowering_result = _run_tla_lowering_to_mlir(
             lowered_module=lowered.module,
-            tlair_mlir=tlair_mlir,
             mlir_path=mlir_path,
             compile_option=compile_option,
         )
@@ -504,7 +507,10 @@ def _compile_kernel(
         raise
     if lowering_result.pass_ir_dump:
         _write_pass_ir_dump(pass_dump_path, lowering_result.pass_ir_dump)
-    lowered_llvm = mlir_path.read_text()
+    # Compile from the in-memory lowered MLIR. The lowering step already persisted
+    # the on-disk ``lowered.mlir`` artifact (kept for cache reload and ``--keep``
+    # inspection), so the device-compile path must not round-trip through it.
+    lowered_llvm = lowering_result.lowered_mlir
     if not lowered_llvm.strip():
         raise TlaKernelCompileError("Compiler produced empty lowered MLIR.")
     # The pass pipeline is done and needed no CANN, so flush its IR before the
@@ -527,18 +533,15 @@ def _compile_kernel(
     expected_entrypoint = static_metadata.entrypoint
     abi_packer = _prepare_compiled_abi_packer(kernel_abi, expected_entrypoint=expected_entrypoint)
     # Everything above this point ran without CANN and has already exported its
-    # IR. This is the first step that needs hivmc-a5, so it is where a missing
-    # toolkit is reported.
-    if hivmc is None:
-        raise _hivmc_a5_not_found_error()
+    # IR. This is the first step that needs the device compiler; any failure from
+    # here on is reported as a TlaKernelCompileError.
     variant = _select_bc_aggregate_variant(static_metadata)
     icache_cores = lowering_result.icache_prefetch_cores
     if icache_cores:
-        bitcodes = _resolve_hivm_template_bitcode(resolved_option, variant=variant, icache_cores=icache_cores)
+        template_bitcodes = _resolve_hivm_template_bitcode(resolved_option, variant=variant, icache_cores=icache_cores)
     else:
-        bitcodes = _resolve_hivm_template_bitcode(resolved_option, variant=variant)
-    helper_bitcode_files = bitcodes.split(",")
-    hivmc_mlir_path, _ = _create_stamped_hivmc_input(mlir_path, lowered.module, static_metadata, bitcodes=bitcodes)
+        template_bitcodes = _resolve_hivm_template_bitcode(resolved_option, variant=variant)
+    helper_bitcode_files = template_bitcodes.split(",")
     user_bitcodes: list[Path] = []
     # Group dependencies by source content and compile target, because even if
     # the same source is compiled for multiple targets, the dependencies may differ.
@@ -563,28 +566,45 @@ def _compile_kernel(
         source_sha256 = _extern_source_sha256(spec.source)
         for target_name, dependencies in dependencies_by_target.items():
             extern_dependency_groups[(source_sha256, target_name)] = dependencies
+    link_bitcodes = template_bitcodes
     if user_bitcodes:
-        bitcodes = ",".join((bitcodes, *(str(path) for path in user_bitcodes)))
-    hivmc_input_mlir = hivmc_mlir_path.read_text()
+        link_bitcodes = ",".join((template_bitcodes, *(str(path) for path in user_bitcodes)))
     try:
-        _run_checked(
-            _build_hivmc_a5_command(
-                compiler=hivmc,
-                mlir_path=hivmc_mlir_path,
-                kernel_binary_path=kernel_binary_path,
-                compile_option=resolved_option,
-                bitcodes=bitcodes,
-            ),
-            label="hivmc-a5",
-            cwd=artifact_dir,
-            diagnostic_input_mlir=hivmc_input_mlir,
+        # Compile the in-memory ModuleOp directly -- no MLIR text is
+        # serialised or re-parsed. Only the template-bitcode module attrs are
+        # needed; the print-bitcode ABI is validated before handing off.
+        compile_module_to_kernel(
+            lowered.module,
+            output_path=kernel_binary_path,
+            target=_HIVMC_A5_TARGET,
+            bitcode_paths=[path for path in link_bitcodes.split(",") if path],
+            stamp_attrs=_hivmc_stamp_attrs(static_metadata, template_bitcodes),
+            disable_ffts=True,
+            compile_hivm=(resolved_option.kernel_mode == "mix"),
+            enable_debug_info=resolved_option.debug_info,
+            append_bisheng_options=_append_bisheng_options(resolved_option),
         )
-    finally:
-        if hivmc_mlir_path != mlir_path:
-            hivmc_mlir_path.unlink(missing_ok=True)
+    except BridgeLoweringError as exc:
+        raise TlaKernelCompileError(
+            "In-process hivmc compile failed.",
+            diagnostics=exc.diagnostics,
+            compiler_output=(exc.compiler_output,) if exc.compiler_output else (),
+            diagnostic_input_mlir=lowered_llvm,
+            verbose_detail=(f"hivmc input MLIR:\n{lowered_llvm}" if verbose_errors_enabled() else ""),
+        ) from None
+    except TlaKernelCompileError:
+        raise
+    except Exception as exc:
+        # A missing binding or a stamping/validation failure must reach the
+        # caller through the same exception type as an hivmc diagnostic.
+        raise TlaKernelCompileError(
+            f"In-process hivmc compile failed: {exc}",
+            diagnostic_input_mlir=lowered_llvm,
+            verbose_detail=(f"hivmc input MLIR:\n{lowered_llvm}" if verbose_errors_enabled() else ""),
+        ) from exc
     if not kernel_binary_path.exists():
         raise TlaKernelCompileError(
-            f"hivmc-a5 completed but output kernel artifact was not created at {kernel_binary_path}"
+            f"hivmc completed but output kernel artifact was not created at {kernel_binary_path}"
         )
 
     manifest_data = {
@@ -597,7 +617,7 @@ def _compile_kernel(
         "lowered_mlir": mlir_path.name,
         "pass_ir_dump": pass_dump_path.name if lowering_result.pass_ir_dump else None,
         "compiler_bridge": (str(compiler_bridge_path) if compiler_bridge_path else None),
-        "hivmc": str(hivmc),
+        "hivmc": "in-process",
         # Historical compile inputs for inspection, not cache validity checks.
         "bc_aggregate_variant": variant,
         "helper_bitcode_files": helper_bitcode_files,
@@ -623,7 +643,6 @@ def _compile_kernel(
         lowered_llvm=lowered_llvm,
         entrypoint=entrypoint,
         compiler_bridge_path=compiler_bridge_path,
-        hivmc_path=hivmc,
         kernel_binary_path=kernel_binary_path,
         pass_ir_dump=lowering_result.pass_ir_dump,
         compile_option=resolved_option,
@@ -670,7 +689,6 @@ def _new_jit_compiled_function(
     lowered_llvm: str,
     entrypoint: str,
     compiler_bridge_path: Path | None,
-    hivmc_path: Path | None,
     kernel_binary_path: Path,
     compile_option: TlaCompileOption,
     pass_ir_dump: str,
@@ -739,7 +757,6 @@ def _new_jit_compiled_function(
             cache_key=cache_key,
             cache_dir=cache_dir,
             compiler_bridge_path=compiler_bridge_path,
-            hivmc_path=hivmc_path,
         ),
     )
 
@@ -1494,7 +1511,6 @@ def _cache_key(
     entrypoint: str,
     compile_option: TlaCompileOption,
     compiler_bridge_path: Path | None,
-    hivmc: Path | None,
     target: TlaKernelTarget,
     extern_compile_specs: Sequence[ExternCompileSpec] = (),
 ) -> str:
@@ -1516,9 +1532,8 @@ def _cache_key(
         "arch_scope": compile_option.arch_scope,
         "cce_arch": target.cce_arch,
         "compiler_bridge": str(compiler_bridge_path) if compiler_bridge_path else None,
-        "hivmc": str(hivmc) if hivmc is not None else None,
+        "hivmc_backend": "in-process",
         "compiler_bridge_fingerprint": _tool_fingerprint(compiler_bridge_path),
-        "hivmc_fingerprint": (_tool_metadata_fingerprint(hivmc) if hivmc is not None else None),
         "mlir": tlair_mlir,
         "print_ir": compile_option.print_ir,
         "cce_disable_asc_reserved_ubuf": compile_option.cce_disable_asc_reserved_ubuf,
@@ -1598,16 +1613,6 @@ def _tool_fingerprint(binary: Path | None) -> str:
     return f"{stat.st_size}:{stat.st_mtime_ns}:{digest}"
 
 
-def _tool_metadata_fingerprint(binary: Path) -> str:
-    """Identify a compiler by its resolved path and filesystem change metadata."""
-    try:
-        resolved = binary.resolve()
-        stat = resolved.stat()
-    except (OSError, RuntimeError):  # Missing/inaccessible files or symlink loops.
-        return "missing"
-    return f"stat:{resolved}:{stat.st_dev}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}:{stat.st_ctime_ns}"
-
-
 def _default_cache_dir() -> Path:
     cache = os.getenv("CATLASS_DSL_CACHE_DIR")
     if cache:
@@ -1637,7 +1642,7 @@ def _parse_keep_tokens(raw: str) -> frozenset[str]:
       tla-passes    — the TLA pass pipeline, before/after each pass
                       (``*.tla-passes.mlir``); turns the pipeline's IR printing
                       on, which is the one token that costs compile work
-      hivmc-input   — the MLIR handed to hivmc-a5 (``*.mlir``)
+      hivmc-input   — the MLIR handed to hivmc (``*.mlir``)
       kernel        — device object (``*.o``)
       all           — expand to every token above
 
@@ -1780,34 +1785,6 @@ def _resolve_kernel_target(compile_option: TlaCompileOption) -> TlaKernelTarget:
         )
     except ValueError as exc:
         raise TlaExecutionError(str(exc)) from exc
-
-
-def _find_hivmc_a5() -> Path | None:
-    """Locate ``hivmc-a5`` on PATH / under ``ASCEND_HOME_PATH``, or return ``None``.
-
-    Only the final device-code step needs ``hivmc-a5``; everything before it --
-    the frontend lowering and the whole TLA pass pipeline -- runs without a CANN
-    installation.  Resolving it without raising lets those stages complete and
-    flush their IR, so a missing toolkit reports at the step that truly needs it
-    instead of refusing to start.
-    """
-
-    which = shutil.which("hivmc-a5")
-    if which:
-        return Path(which).resolve()
-    ascend_home = os.getenv("ASCEND_HOME_PATH")
-    if ascend_home:
-        candidate = Path(ascend_home).expanduser().resolve() / "bin" / "hivmc-a5"
-        if candidate.exists():
-            return candidate
-    return None
-
-
-def _hivmc_a5_not_found_error() -> TlaBackendCompilerNotFoundError:
-    return TlaBackendCompilerNotFoundError(
-        "hivmc-a5 not found on PATH. Source the CANN toolkit "
-        "(`source .../ascend-toolkit/set_env.sh`) so `hivmc-a5` is available."
-    )
 
 
 def _resolve_ccec() -> Path:
@@ -2095,22 +2072,8 @@ def _compile_ascendc_extern_source(
     )
 
 
-def _build_hivmc_a5_command(
-    *,
-    compiler: Path,
-    mlir_path: Path,
-    kernel_binary_path: Path,
-    compile_option: TlaCompileOption,
-    bitcodes: str,
-) -> list[str]:
-    command = [
-        str(compiler),
-        str(mlir_path),
-        "--target=Ascend950PR_9589",
-        "--mlir-print-op-on-diagnostic",
-    ]
-    if compile_option.debug_info:
-        command.append("--enable-debug-info")
+def _append_bisheng_options(compile_option: TlaCompileOption) -> str:
+    """Build the ``--append-bisheng-options`` value forwarded to bisheng."""
     reserve_flags = []
     if compile_option.cce_disable_asc_reserved_ubuf:
         reserve_flags.append("--cce-disable-asc-reserved-ubuf")
@@ -2119,51 +2082,29 @@ def _build_hivmc_a5_command(
     # VF auto-sync (whole-kernel; later ``-mllvm`` overrides HIVMC's injected
     # ``global``). Always force ``fused``; no developer override knob.
     reserve_flags.extend(["-mllvm", "--cce-vf-auto-sync=fused"])
-    # Dynamic scheduling (whole-kernel). Kept in the same
-    # ``--append-bisheng-options`` so a single occurrence reaches bisheng.
+    # Dynamic scheduling (whole-kernel). Kept in the same options string so a
+    # single occurrence reaches bisheng.
     reserve_flags.extend(["-mllvm", "-cce-enable-dynamic-misched=true"])
     # Work around the `ccec` cross-iteration alias analysis crash, which is
     # set to `true` by default in hivmc-a5, will cause the ccec compilation to
     # fail in some cases. So we force it to `false` here.
     reserve_flags.extend(["-mllvm", "-cce-vf-aa-between-iters=false"])
-    if reserve_flags:
-        # hivmc has no option of its own for these; it forwards whatever this
-        # carries on to bisheng, which is where they are understood.
-        command.append("--append-bisheng-options=" + " ".join(reserve_flags))
-    if compile_option.kernel_mode == "mix":
-        command.extend(
-            [
-                "--disable-ffts",
-                f"--link-aicore-bitcode={bitcodes}",
-                "-o",
-                str(kernel_binary_path),
-            ]
-        )
-    else:
-        command.extend(
-            [
-                "--disable-ffts",
-                "--enable-hivm-compile=False",
-                f"--link-aicore-bitcode={bitcodes}",
-                "-o",
-                str(kernel_binary_path),
-            ]
-        )
-    return command
+    # hivmc has no option of its own for these; it forwards whatever this
+    # carries on to bisheng, which is where they are understood.
+    return " ".join(reserve_flags)
 
 
-def _create_stamped_hivmc_input(
-    mlir_path: Path,
-    module: Any,
-    metadata: KernelRuntimeMetadata,
-    *,
-    bitcodes: str,
-) -> tuple[Path, str | None]:
-    """Set print BC attributes on the live module; retain the unstamped artifact."""
+def _hivmc_stamp_attrs(metadata: KernelRuntimeMetadata, bitcodes: str) -> list[tuple[str, str]]:
+    """Validate print-bitcode ABI and return ``(attr-name, raw-path)`` pairs.
+
+    The C++ side builds the HIVM bitcode attribute from the raw path, so no
+    MLIR/JSON string escaping is involved and paths with non-ASCII characters
+    work unchanged.
+    """
     if _select_bc_aggregate_variant(metadata) == "normal" and not any(
         ".icache." in Path(path).name for path in bitcodes.split(",")
     ):
-        return mlir_path, None
+        return []
     if metadata.uses_tensor_print:
         helper_core = metadata.print_helper_core
         for core in ("aic", "aiv") if helper_core == "both" else (helper_core,):
@@ -2182,34 +2123,16 @@ def _create_stamped_hivmc_input(
                 raise TlaRuntimeUnavailableError(
                     "C310 aggregate print tensor bitcode does not provide the required ABI marker"
                 )
-    _stamp_hivm_template_bitcode_attrs(module, bitcodes)
-    compiler_input = mlir_path.with_name(f"{mlir_path.stem}.hivmc-input.mlir")
-    compiler_input.write_text(module.operation.get_asm(enable_debug_info=True) + "\n")
-    return compiler_input, bitcodes
-
-
-def _stamp_hivm_template_bitcode_attrs(module: Any, bitcodes: str) -> None:
-    from catlass._mlir import ir as mlir_ir
-
-    with module.context:
-        for raw_path in bitcodes.split(","):
-            path = Path(raw_path)
-            attr = _HIVM_TEMPLATE_BITCODE_ATTRS.get(path.name)
-            if attr is None or attr[0] in module.operation.attributes:
-                continue
-            # Parse only the typed attribute value, with MLIR's string escaping.
-            # The module and its user strings are never searched or rewritten.
-            value = mlir_ir.StringAttr.get(str(path))
-            module.operation.attributes[attr[0]] = mlir_ir.Attribute.parse(f"#{attr[1]}<{value}>")
-
-
-def _mlir_build_dirs() -> list[Path]:
-    # dev: CMake build tree; release wheels fall back to the packaged lib dir.
-    dsl_root = Path(__file__).resolve().parents[1]
-    nested = dsl_root / "csrc" / "mlir" / "build"
-    legacy = Path(__file__).resolve().parents[2] / "mlir" / "build"
-    packaged = Path(__file__).resolve().parent / "lib"
-    return [nested, legacy, packaged]
+    attrs: list[tuple[str, str]] = []
+    seen: set[str] = set()
+    for raw_path in bitcodes.split(","):
+        path = Path(raw_path)
+        attr = _HIVM_TEMPLATE_BITCODE_ATTRS.get(path.name)
+        if attr is None or attr[0] in seen:
+            continue
+        seen.add(attr[0])
+        attrs.append((attr[0], str(path)))
+    return attrs
 
 
 def _select_bc_aggregate_variant(
@@ -2237,175 +2160,12 @@ def _resolve_hivm_template_bitcode(
     return _get_bc_paths(compile_option.kernel_mode, variant=variant)
 
 
-_HIVMC_DIAGNOSTIC_RE = re.compile(
-    r"^(?P<prefix>.*?)(?P<severity>error|warning|remark|note):\s*(?P<message>.+)$",
-    re.MULTILINE,
-)
-_HIVMC_LOCATION_RE = re.compile(
-    r'(?:loc\()?(?:"(?P<quoted_filename>[^"\n]+)"|(?P<anonymous>-)):'
-    r"(?P<line>[1-9]\d*):(?P<column>\d+)"
-)
-
-
-_MLIR_DEBUG_FILE_LOCATION_RE = re.compile(r'loc\("(?P<filename>[^"\n]+)":(?P<line>[1-9]\d*):(?P<column>\d+)\)')
-_MLIR_DEBUG_LOCATION_ALIAS_RE = re.compile(
-    r'^(?P<alias>#loc\d+) = loc\("(?P<filename>[^"\n]+)":'
-    r"(?P<line>[1-9]\d*):(?P<column>\d+)\)$",
-    re.MULTILINE,
-)
-_MLIR_DEBUG_LOCATION_ALIAS_REFERENCE_RE = re.compile(
-    r'^\s*(?P<alias>#loc\d+) = loc\("[^"\n]+"\((?P<target>#loc\d+)\)\)$',
-    re.MULTILINE,
-)
-_MLIR_DEBUG_LOCATION_REFERENCE_RE = re.compile(r"loc\((?P<alias>#loc\d+)\)")
-
-
-def _hivmc_input_python_provenance(input_mlir: str, *, line: int) -> BridgeSourceLocation | None:
-    """Resolve a Hivmc input-file coordinate to its inline Python location.
-
-    The bridge prints Hivmc input with MLIR debug information, which places
-    the operation's ``loc(\"...py\":line:column)`` on the same physical line as
-    the operation.  A parse error points at that physical line, so it can be
-    mapped without guessing from compiler text or a separate artifact.
-    """
-
-    lines = input_mlir.splitlines()
-    if line <= 0 or line > len(lines):
-        return None
-    locations = _MLIR_DEBUG_FILE_LOCATION_RE.finditer(lines[line - 1])
-    for match in locations:
-        filename = match.group("filename")
-        if not filename.endswith(".py"):
-            continue
-        return BridgeSourceLocation(
-            filename=filename,
-            line=int(match.group("line")),
-            column=int(match.group("column")),
-        )
-    alias_match = _MLIR_DEBUG_LOCATION_REFERENCE_RE.search(lines[line - 1])
-    if alias_match is None:
-        return None
-    aliases = {
-        match.group("alias"): BridgeSourceLocation(
-            filename=match.group("filename"),
-            line=int(match.group("line")),
-            column=int(match.group("column")),
-        )
-        for match in _MLIR_DEBUG_LOCATION_ALIAS_RE.finditer(input_mlir)
-    }
-    references = {
-        match.group("alias"): match.group("target")
-        for match in _MLIR_DEBUG_LOCATION_ALIAS_REFERENCE_RE.finditer(input_mlir)
-    }
-    alias = alias_match.group("alias")
-    seen: set[str] = set()
-    while alias not in seen:
-        seen.add(alias)
-        location = aliases.get(alias)
-        if location is not None and location.filename.endswith(".py"):
-            return location
-        alias = references.get(alias, "")
-        if not alias:
-            break
-    return None
-
-
-def _same_path(left: str, right: Path) -> bool:
-    """Compare diagnostic and input paths without requiring either to exist."""
-
-    try:
-        return Path(left).resolve(strict=False) == right.resolve(strict=False)
-    except (OSError, ValueError):
-        return left == str(right)
-
-
-def _hivmc_diagnostics(
-    compiler_output: Sequence[str],
-    *,
-    diagnostic_input_mlir: str = "",
-    diagnostic_input_path: Path | None = None,
-) -> tuple[BridgeDiagnostic, ...]:
-    """Decode Hivmc's MLIR diagnostics and their attached operation locations."""
-
-    output = "\n".join(compiler_output)
-    matches = tuple(_HIVMC_DIAGNOSTIC_RE.finditer(output))
-    records: list[dict[str, Any]] = []
-    for index, match in enumerate(matches):
-        end = matches[index + 1].start() if index + 1 < len(matches) else len(output)
-        locations: list[Any] = []
-        for location_match in _HIVMC_LOCATION_RE.finditer(output[match.start() : end]):
-            filename = location_match.group("quoted_filename") or location_match.group("anonymous")
-            location = (
-                filename,
-                int(location_match.group("line")),
-                int(location_match.group("column")),
-            )
-            if location not in locations:
-                locations.append(location)
-        records.append(
-            {
-                "severity": match.group("severity"),
-                "message": match.group("message").strip(),
-                "locations": locations,
-                "rendered": match.group(0).strip(),
-            }
-        )
-
-    # Hivmc emits the failing operation as the following note when the primary
-    # diagnostic itself has no location.  Associate that exact operation
-    # provenance with the error so the default output points at user code.
-    for index, record in enumerate(records[:-1]):
-        next_record = records[index + 1]
-        if (
-            record["severity"] == "error"
-            and not record["locations"]
-            and next_record["severity"] == "note"
-            and "see current operation" in next_record["message"]
-        ):
-            record["locations"] = next_record["locations"]
-
-    # Hivmc parse diagnostics identify only the generated input file.  When
-    # that file is the exact debug-location-preserving MLIR emitted by the
-    # bridge, promote its inline Python location while retaining the generated
-    # coordinate as secondary context.
-    if diagnostic_input_mlir and diagnostic_input_path is not None:
-        for record in records:
-            provenance: list[tuple[str, int, int]] = []
-            for filename, line, _column in record["locations"]:
-                if not _same_path(filename, diagnostic_input_path):
-                    continue
-                source = _hivmc_input_python_provenance(
-                    diagnostic_input_mlir,
-                    line=line,
-                )
-                if source is not None:
-                    source_record = (source.filename, source.line, source.column)
-                    if source_record not in provenance:
-                        provenance.append(source_record)
-            if provenance:
-                record["locations"] = [
-                    *(location for location in provenance),
-                    *(location for location in record["locations"] if location not in provenance),
-                ]
-
-    return tuple(
-        BridgeDiagnostic(
-            severity=record["severity"],
-            message=record["message"],
-            locations=tuple(BridgeSourceLocation(*location) for location in record["locations"]),
-            rendered=record["rendered"],
-        )
-        for record in records
-    )
-
-
 def _run_checked(
     command: list[str],
     *,
     label: str,
     cwd: Path,
     stdin_text: str | None = None,
-    diagnostic_input_mlir: str = "",
 ) -> None:
     try:
         subprocess.run(
@@ -2418,18 +2178,8 @@ def _run_checked(
         )
     except subprocess.CalledProcessError as exc:
         compiler_output = tuple(output for output in (exc.stderr or "", exc.stdout or "") if output.strip())
-        diagnostics = (
-            _hivmc_diagnostics(
-                compiler_output,
-                diagnostic_input_mlir=diagnostic_input_mlir,
-                diagnostic_input_path=Path(command[1]),
-            )
-            if label == "hivmc-a5" and len(command) > 1
-            else ()
-        )
         raise TlaKernelCompileError(
             f"{label} failed with exit code {exc.returncode}",
-            diagnostics=diagnostics,
             compiler_output=compiler_output,
             verbose_detail=(
                 f"{label} failed with exit code {exc.returncode}\n"
@@ -2437,33 +2187,20 @@ def _run_checked(
                 f"stdout:\n{exc.stdout or ''}\n"
                 f"stderr:\n{exc.stderr or ''}"
             ),
-            diagnostic_input_mlir=diagnostic_input_mlir,
         ) from None
 
 
 def _run_tla_lowering_to_mlir(
     *,
     lowered_module: Any | None,
-    tlair_mlir: str,
     mlir_path: Path,
     compile_option: TlaCompileOption | None = None,
 ) -> Any:
-    try:
-        return _run_typed_bridge_to_mlir(
-            lowered_module=lowered_module,
-            mlir_path=mlir_path,
-            compile_option=compile_option,
-        )
-    except TlaCompilerBridgeUnavailableError:
-        tla_compile = _resolve_tla_compile()
-        if tla_compile is None:
-            raise
-        return _run_tla_compile_cli_to_mlir(
-            tla_compile=tla_compile,
-            tlair_mlir=tlair_mlir,
-            mlir_path=mlir_path,
-            compile_option=compile_option,
-        )
+    return _run_typed_bridge_to_mlir(
+        lowered_module=lowered_module,
+        mlir_path=mlir_path,
+        compile_option=compile_option,
+    )
 
 
 def _validate_vf_debug_environment(lowered_module: Any, compile_option: "TlaCompileOption | None") -> None:
@@ -2563,85 +2300,6 @@ def _run_typed_bridge_to_mlir(
         raise TlaKernelCompileError(f"In-process Tla compiler bridge failed.\nerror:\n{exc}") from exc
     mlir_path.write_text(result.lowered_mlir)
     return result
-
-
-def _resolve_tla_compile() -> Path | None:
-    candidates: list[Path] = []
-    for build_dir in _mlir_build_dirs():
-        candidates.extend(
-            [
-                build_dir / "TlaCompile",
-                build_dir / "tools" / "tla-compile" / "TlaCompile",
-            ]
-        )
-    which = shutil.which("TlaCompile")
-    if which:
-        candidates.append(Path(which).resolve())
-    for candidate in candidates:
-        if candidate.exists():
-            return candidate
-    return None
-
-
-def _tla_compile_env() -> dict[str, str]:
-    return os.environ.copy()
-
-
-def _run_tla_compile_cli_to_mlir(
-    *,
-    tla_compile: Path,
-    tlair_mlir: str,
-    mlir_path: Path,
-    compile_option: TlaCompileOption | None = None,
-) -> Any:
-    input_path = mlir_path.with_suffix(".tlair.mlir")
-    input_path.write_text(tlair_mlir)
-    cmd = [str(tla_compile), str(input_path), "-o", str(mlir_path)]
-    print_requested = bool(compile_option is not None and compile_option.print_ir)
-    if print_requested:
-        cmd.append("--mlir-print-ir-before-all")
-        cmd.append("--mlir-print-ir-after-all")
-    try:
-        completed = subprocess.run(
-            cmd,
-            check=True,
-            capture_output=True,
-            text=True,
-            env=_tla_compile_env(),
-        )
-    except subprocess.CalledProcessError as exc:
-        stderr = exc.stderr or ""
-        compiler_output = tuple(
-            output
-            for output in (
-                "<captured in pass IR dump>" if print_requested else stderr,
-                exc.stdout or "",
-            )
-            if output.strip()
-        )
-        raise TlaKernelCompileError(
-            f"TlaCompile CLI fallback failed with exit code {exc.returncode}",
-            pass_ir_dump=stderr if print_requested else "",
-            compiler_output=compiler_output,
-            verbose_detail=(
-                f"TlaCompile CLI fallback failed with exit code {exc.returncode}\n"
-                f"cmd: {' '.join(cmd)}\n"
-                f"stdout:\n{exc.stdout or ''}\n"
-                f"stderr:\n{stderr}"
-            ),
-        ) from None
-    if not mlir_path.exists():
-        raise TlaKernelCompileError(
-            f"TlaCompile CLI fallback completed but did not produce lowered MLIR at {mlir_path}"
-        )
-    return type(
-        "TlaLoweringResult",
-        (),
-        {
-            "lowered_mlir": mlir_path.read_text(),
-            "pass_ir_dump": completed.stderr if print_requested else "",
-        },
-    )()
 
 
 def _load_manifest(path: Path) -> dict[str, Any]:

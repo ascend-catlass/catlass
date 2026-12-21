@@ -74,7 +74,7 @@ A stub is a C++ device function linked during kernel compilation. MLIR lowering 
 | C++ stub | Interprets the arguments and calls the corresponding `TileCopyTla` template | [csrc/mlir/bc/Cube/dma.cpp](../../../../csrc/mlir/bc/Cube/dma.cpp) and similar |
 | C++ template | Constructs the copy parameters and calls Ascend C APIs | [include/catlass/gemm/tile/ascend950/](../../../../../../include/catlass/gemm/tile/ascend950/) |
 | bc | Provides the compiled stub definitions | `meta_op.*.c310.bc` |
-| `hivmc-a5` | Links bitcode during kernel compilation | `--link-aicore-bitcode` |
+| in-process hivmc | Links bitcode during kernel compilation | `--link-aicore-bitcode` |
 
 MLIR lowering uses the copy route, layouts, and element types to select a call target such as `copy_gm_RowMajor_to_l1_zN_float` and prepares its arguments according to the calling convention. The C++ template selects the copy instruction and computes the C0 stride. The stub is marked `always_inline` for inlining after linking.
 
@@ -90,19 +90,19 @@ tla MLIR dialect IR        ── tla.copy / tla.mmad / tla.vec.* …
    │  TlaCompile pass pipeline (PassRegistry.cpp::buildTlaPipeline)
    ▼
 Lowered MLIR + func.call @copy_<route>_<dtype>
-   │  hivmc-a5 --link-aicore-bitcode=<aggregate bitcode paths>
+   │  in-process hivmc links the bc (equivalent to --link-aicore-bitcode=<aggregate bitcode paths>)
    │  generates device code and links _mlir_ciface_copy_<route>_<dtype>
    ▼
 kernel.o
 ```
 
-In TlaCompile, a GM-to-L1 `tla.copy` lowers to a `func.call` to a stub such as `copy_gm_RowMajor_to_l1_zN_float`. `ccec` compiles the stub from [`Cube/dma.cpp`](../../../../csrc/mlir/bc/Cube/dma.cpp) to LLVM bitcode, and `hivmc-a5` links it into the kernel.
+In TlaCompile, a GM-to-L1 `tla.copy` lowers to a `func.call` to a stub such as `copy_gm_RowMajor_to_l1_zN_float`. `ccec` compiles the stub from [`Cube/dma.cpp`](../../../../csrc/mlir/bc/Cube/dma.cpp) to LLVM bitcode, and the in-process hivmc links it into the kernel.
 
 ---
 
 ## What bc Is
 
-A `.bc` file contains LLVM bitcode. `ccec` compiles C++ device functions into bitcode, and `llvm-link` merges the resulting files into `meta_op.*.c310.bc` for `hivmc-a5` to link. Copy stubs call the [C++ template specializations](#the-c-version-already-implements-these-move-specializations), and `ccec` expands their Ascend C calls into device intrinsics.
+A `.bc` file contains LLVM bitcode. `ccec` compiles C++ device functions into bitcode, and `llvm-link` merges the resulting files into `meta_op.*.c310.bc` for the in-process hivmc to link. Copy stubs call the [C++ template specializations](#the-c-version-already-implements-these-move-specializations), and `ccec` expands their Ascend C calls into device intrinsics.
 
 ---
 
@@ -182,9 +182,32 @@ REGISTER_GM_TO_L1(RowMajor, zN, float)
 - `copyGMToL1` builds tensors from the source and destination layout tags and calls the `TileCopyTla` specialization. The L0C-to-GM writeback goes through `CopyL0CToGmTla` to `AscendC::Fixpipe`.
 - `ccec` emits LLVM bitcode for the stub, including the expanded device intrinsics.
 
-### Linking with `hivmc-a5 --link-aicore-bitcode`
+### Linking with the in-process hivmc and `--link-aicore-bitcode`
 
-[`_build_hivmc_a5_command`](../../../../catlass/execution.py) passes the lowered MLIR path as input and supplies one or more comma-separated `.bc` paths through `--link-aicore-bitcode`. `hivmc-a5` links the stubs during device compilation and writes the result to `kernel.o` with `-o`.
+The last step happens in Python. [execution.py](../../../../catlass/execution.py) calls `compile_module_to_kernel` on the compiler bridge ([compiler_bridge.py](../../../../catlass/compiler_bridge.py)), handing the lowered `ModuleOp` together with the bc paths to be linked to the bridge; inside the bridge, the in-process hivmc entry `bishengir::runHIVMCCompile` statically contained in `_mlir.so` performs the compilation and produces `kernel.o`. No external hivmc executable is looked up or spawned:
+
+```python
+compile_module_to_kernel(
+    module,                     # the in-memory ModuleOp after lowering
+    output_path=kernel_binary_path,
+    target="Ascend950PR_9589",
+    bitcode_paths=[...],        # ◀── bc is integrated here
+    disable_ffts=True,
+    append_bisheng_options=...,  # forwarded to the external bisheng
+)
+```
+
+- The passed bc paths are handled with `--link-aicore-bitcode=`-equivalent semantics (one or more `.bc`, comma-separated). The in-process hivmc links the stub bitcode into the current kernel's LLVM module and then lowers it into `kernel.o`; after linking, the stub body is inlined into the call site — the final `kernel.o` has no stub calls left, only the expanded DMA intrinsics.
+
+#### In-process vs external process
+
+| Aspect | External (before) | In-process (now) |
+|------|------------|------------|
+| Compilation location | Separate process | Inside the current Python process (`_mlir.so`) |
+| Invoke entry | `subprocess` spawns the external hivmc executable | `compile_module_to_kernel` -> `bishengir::runHIVMCCompile` |
+| Required executable | The external hivmc executable | None (the entry point is statically linked into the bridge) |
+| bisheng dependency | Required | Required (the A5 backend still invokes the external `bisheng`) |
+| Diagnostics source | Regex-parsed external hivmc stdout/stderr | Native MLIR DiagnosticEngine diagnostics |
 
 ---
 
@@ -245,7 +268,7 @@ For a new layout or element-type combination, update the corresponding frontend 
 | stub implementation (vector) | [csrc/mlir/bc/Vector/dma.cpp](../../../../csrc/mlir/bc/Vector/dma.cpp) | - |
 | bc stub install | [csrc/mlir/bc/CMakeLists.txt](../../../../csrc/mlir/bc/CMakeLists.txt) | install stubs / headers into the wheel prefix |
 | bc compile entry | [bc_compile.py](../../../../catlass/bc_compile.py) | `python -m catlass.bc_compile [--force]` |
-| bc linking | [execution.py](../../../../catlass/execution.py) | `_build_hivmc_a5_command`; `_resolve_hivm_template_bitcode` |
+| bc linking (in-process hivmc) | [execution.py](../../../../catlass/execution.py), [compiler_bridge.py](../../../../catlass/compiler_bridge.py) | `compile_module_to_kernel` -> `bishengir::runHIVMCCompile`; `_resolve_hivm_template_bitcode` |
 | IR form samples | [tests/lit/copy/copy-l0c-to-gm-atomic-f32.mlir](../../../../tests/lit/copy/copy-l0c-to-gm-atomic-f32.mlir), [tests/lit/tensor/make-tensor-copy-gm-l1-zn.mlir](../../../../tests/lit/tensor/make-tensor-copy-gm-l1-zn.mlir) | `copy-l0c-to-gm-atomic-f32.mlir`, `make-tensor-copy-gm-l1-zn.mlir` |
 
 ---
@@ -262,7 +285,7 @@ tla.copy(l1_a, gm_a)                           ← user Python
         │   buildCopyPayloadForRoute() -> 2 * 12 i64; appendGmCachePolicyOperand() -> i64
         ▼
 func.call @copy_gm_RowMajor_to_l1_zN_float(src, dst, …payload)   ← lowered MLIR
-        │ hivmc-a5 --link-aicore-bitcode=<path to meta_op.aic.c310.bc>
+        │ in-process hivmc links <path to meta_op.aic.c310.bc>
         │ links _mlir_ciface_copy_gm_RowMajor_to_l1_zN_float built from Cube/dma.cpp
         ▼
 kernel.o

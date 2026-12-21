@@ -686,8 +686,6 @@ def test_compile_artifact_propagates_and_persists_kernel_abi(
             ),
         ),
     )
-    hivmc = tmp_path / "hivmc-a5"
-    hivmc.write_text("")
     template_bc = tmp_path / "bc" / "meta_op.aiv.c310.bc"
     template_bc.parent.mkdir(parents=True)
     template_bc.write_bytes(b"bc")
@@ -700,7 +698,6 @@ def test_compile_artifact_propagates_and_persists_kernel_abi(
         base_dsl_mod.BaseDSL, "_lower", lambda *_a, **_k: _FakeLowered()
     )
     monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
-    monkeypatch.setattr(execution, "_find_hivmc_a5", lambda: hivmc)
     monkeypatch.setattr(execution, "_tool_version", lambda _path: "test-version")
     monkeypatch.setattr(
         execution,
@@ -712,15 +709,13 @@ def test_compile_artifact_propagates_and_persists_kernel_abi(
         ),
     )
 
-    def fake_run_checked(
-        _cmd, *, label, cwd, stdin_text=None, diagnostic_input_mlir=""
-    ):
-        assert label == "hivmc-a5"
-        assert stdin_text is None
-        assert diagnostic_input_mlir
-        Path(cwd, "kernel.o").write_bytes(b"object")
+    def fake_compile(module, *, output_path, **kwargs):
+        Path(output_path).write_bytes(b"obj")
+        return compiler_bridge.KernelCompileResult(
+            output_path=Path(output_path), compiler_output=""
+        )
 
-    monkeypatch.setattr(execution, "_run_checked", fake_run_checked)
+    monkeypatch.setattr(execution, "compile_module_to_kernel", fake_compile)
 
     compiled = execution._compile_kernel(
         lambda: None,

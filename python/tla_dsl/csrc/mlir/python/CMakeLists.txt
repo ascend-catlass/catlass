@@ -188,6 +188,7 @@ target_link_libraries(CatlassAggregateCAPI PRIVATE
   -Wl,--no-whole-archive
   -Wl,--start-group
   ${CATLASS_DSL_HIVM_REQUIRED_LIB_FILES}
+  ${CATLASS_DSL_HIVMC_REQUIRED_LIB_FILES}
   -Wl,--end-group
 )
 add_dependencies(CatlassAggregateCAPI TlaCompilePipeline TlaPasses)

@@ -214,16 +214,11 @@ def test_stale_native_requires_matching_build(monkeypatch, tmp_path):
             lower_to_mlir=lambda *args: {"success": True, "lowered_mlir": "module {}"}
         ),
     )
-    monkeypatch.setattr(
-        execution,
-        "_resolve_tla_compile",
-        lambda: pytest.fail("must not mask stale native with CLI fallback"),
-    )
     with pytest.raises(
         execution.TlaKernelCompileError, match="rebuild the matching DSL native"
     ):
         execution._run_tla_lowering_to_mlir(
-            lowered_module=object(), tlair_mlir="", mlir_path=tmp_path / "lowered.mlir"
+            lowered_module=object(), mlir_path=tmp_path / "lowered.mlir"
         )
 
 

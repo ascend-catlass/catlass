@@ -70,7 +70,7 @@ catlass_aclnn_enable(
 
 ## 构建、部署和运行
 
-构建环境需要 CMake 3.19 或更高版本、C++ 编译器、CANN toolkit，以及可导入的 CATLASS Python 包。`hivmc-a5` 由 CANN 环境提供；CATLASS Python 安装方式见[快速开始](../../../../../python/tla_dsl/docs/zh/quick_start.md)。
+构建环境需要 CMake 3.19 或更高版本、C++ 编译器、CANN toolkit，以及可导入的 CATLASS Python 包。设备编译由进程内 hivmc 入口完成，仍需 CANN 中的 `bisheng`；CATLASS Python 安装方式见[快速开始](../../../../../python/tla_dsl/docs/zh/quick_start.md)。
 
 以下命令均从 CATLASS 仓库根目录执行。第一条命令的 CANN 路径按安装位置替换；构建时使用的 `python3` 必须能导入 CATLASS Python。
 

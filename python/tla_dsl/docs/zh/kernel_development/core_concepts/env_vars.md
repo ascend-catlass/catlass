@@ -64,7 +64,7 @@ nav_order: 50
 - 取值：
   - `tla-ir`：前端 TLA IR（`<kernel>.tlair.mlir`）。
   - `tla-passes`：TLA 流水线中各 Pass 的 IR（`<kernel>.tla-passes.mlir`）。该选项自动开启 `CATLASS_DSL_PRINT_IR`。
-  - `hivmc-input`：输入 hivmc-a5 的 MLIR（`<kernel>.mlir`）。
+  - `hivmc-input`：送入进程内 hivmc 的 MLIR（`<kernel>.mlir`）。
   - `kernel`：设备侧编译产物（`.o`）。
   - `all`：导出上述全部产物。
 
@@ -161,7 +161,4 @@ nav_order: 50
 指定 CANN toolkit 安装路径。
 
 - 必选（构建 CATLASS Python 或编译 BC 时）
-- 可选（仅用于定位 `hivmc-a5` 时）
-- 定位 hivmc-a5 时，默认值按下列顺序自动选取：
-  - 当前进程的 `PATH` 中各目录下的 `hivmc-a5`，按目录顺序采用第一个可执行文件。
-  - `$ASCEND_HOME_PATH/bin/hivmc-a5`。
+- 设备编译由进程内的 hivmc 入口完成，不再查找 `hivmc-a5` 可执行文件；A5 后端仍会调用 CANN 中的 `bisheng`。

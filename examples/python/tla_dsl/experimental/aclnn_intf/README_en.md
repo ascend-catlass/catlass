@@ -70,7 +70,7 @@ The operator project still provides its own kernel, Host registration, and Tilin
 
 ## Build, install, and run
 
-The build requires CMake 3.19 or later, a C++ compiler, the CANN toolkit, and an importable CATLASS Python package. The CANN environment provides `hivmc-a5`; see the [quick start guide](../../../../../python/tla_dsl/docs/en/quick_start.md) for CATLASS Python installation.
+The build requires CMake 3.19 or later, a C++ compiler, the CANN toolkit, and an importable CATLASS Python package. Device compilation uses the in-process hivmc entry and still needs CANN's `bisheng`; see the [quick start guide](../../../../../python/tla_dsl/docs/en/quick_start.md) for CATLASS Python installation.
 
 Run the following commands from the CATLASS repository root. Adjust the CANN path in the first command to the installation location. The build's `python3` must be able to import CATLASS Python.
 

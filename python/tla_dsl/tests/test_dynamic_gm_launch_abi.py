@@ -456,7 +456,6 @@ def test_mixed_handoff_uses_logical_abi_count_for_dynamic_gm(
         lowered_llvm=lowered,
         entrypoint="basic_mixed",
         compiler_bridge_path=None,
-        hivmc_path=tmp_path / "hivmc-a5",
         kernel_binary_path=tmp_path / "kernel.o",
         kernel_abi=kernel_abi,
         abi_packer=abi_packer,

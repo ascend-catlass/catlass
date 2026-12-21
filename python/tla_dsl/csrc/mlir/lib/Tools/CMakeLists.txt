@@ -8,7 +8,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-add_library(TlaCompilePipeline CompilePipeline.cpp)
+add_library(TlaCompilePipeline CompilePipeline.cpp HivmcCompile.cpp)
 set_target_properties(TlaCompilePipeline PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_include_directories(TlaCompilePipeline PUBLIC
   ${PROJECT_SOURCE_DIR}/include

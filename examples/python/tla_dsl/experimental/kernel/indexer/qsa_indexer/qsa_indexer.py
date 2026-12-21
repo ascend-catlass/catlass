@@ -10,54 +10,7 @@
 
 from __future__ import annotations
 
-import re as _re
-from pathlib import Path
-
 import catlass.tla as tla
-from catlass import execution as _catlass_execution
-
-_AIV_DECL_RE = _re.compile(
-    r"(?m)^(\s*func\.func private @(?:"
-    r"histograms_(?:accumulate|frequency)_bin[01]_u8"
-    r"|vsqueeze_(?:float|half|int8_t|uint8_t|int16_t|uint16_t|int32_t|uint32_t)"
-    r"|tla_mask_select"
-    r")\([^\n]*)$"
-)
-
-
-def _backfill_aiv_core_type(path: Path) -> None:
-    try:
-        text = path.read_text()
-    except OSError:
-        return
-
-    def _annotate(match: _re.Match[str]) -> str:
-        line = match.group(1)
-        if "hivm.func_core_type" in line:
-            return line
-        if "attributes {" in line:
-            return line.replace(
-                "attributes {",
-                "attributes {hivm.func_core_type = #hivm.func_core_type<AIV>, ",
-                1,
-            )
-        return line + " attributes {hivm.func_core_type = #hivm.func_core_type<AIV>}"
-
-    patched = _AIV_DECL_RE.sub(_annotate, text)
-    if patched != text:
-        path.write_text(patched)
-
-
-if not getattr(_catlass_execution, "_qsa_aiv_backfill", False):
-    _orig_stamped_hivmc_input = _catlass_execution._create_stamped_hivmc_input
-
-    def _create_stamped_hivmc_input(*args, **kwargs):
-        path, bitcodes = _orig_stamped_hivmc_input(*args, **kwargs)
-        _backfill_aiv_core_type(path)
-        return path, bitcodes
-
-    _catlass_execution._create_stamped_hivmc_input = _create_stamped_hivmc_input
-    _catlass_execution._qsa_aiv_backfill = True
 
 
 @tla.jit

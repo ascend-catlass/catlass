@@ -24,7 +24,7 @@ import catlass.tla as tla
 
 
 def _ensure_bisheng_path() -> None:
-    """Make the CANN BiSheng compiler visible to hivmc-a5."""
+    """Make the CANN BiSheng compiler visible to the in-process hivmc backend."""
     ascend_home = os.environ.get("ASCEND_HOME_PATH")
     if not ascend_home:
         return
