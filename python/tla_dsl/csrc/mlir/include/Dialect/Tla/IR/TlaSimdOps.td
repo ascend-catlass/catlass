@@ -569,9 +569,9 @@ def Tla_CastOp : Tla_Op<"cast", [Pure]> {
     predicates which source lanes are converted. Unselected destination lanes
     are zeroed.
   }];
-  let arguments = (ins Tla_VectorSSAType:$source, DenseI32ArrayAttr:$trait,
-                       Optional<Tla_MaskSSAType>:$mask);
-  let results = (outs Tla_VectorSSAType:$result);
+  let arguments = (ins AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$source,
+                       DenseI32ArrayAttr:$trait, Optional<Tla_MaskSSAType>:$mask);
+  let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$result);
   let assemblyFormat = [{
     $source `,` $trait (`mask` $mask^)? attr-dict `:`
     qualified(type($source)) (`mask` qualified(type($mask))^)? `->` qualified(type($result))

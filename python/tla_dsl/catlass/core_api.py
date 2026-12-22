@@ -1188,6 +1188,7 @@ class VectorSSA(_RegisterSSA):
         params: CastParams,
         mask: Any | None = None,
         *,
+        length: _Sentinel | None = None,
         loc: mlir_ir.Location | None = None,
     ) -> Any:
         """Directory: SIMD Vector Compute / Type Conversion
@@ -1312,7 +1313,8 @@ class VectorSSA(_RegisterSSA):
             | Conversion | Allowed `reg_slot` | Position |
             | --- | --- | --- |
             | Packed 4-bit conversions<br>Integer conversions where one type is four times as wide as the other<br>`UInt8` → `Float32`<br>`Float32` ↔ `Float8E4M3FN`, `Float8E5M2`, `HiFloat8` | `ZERO`, `ONE`, `TWO`, `THREE` | Positions 0 through 3 on the narrower side of the conversion. |
-            | Other supported conversions | `ZERO`, `ONE` | When a conversion uses two slots, `ZERO` selects even positions and `ONE` selects odd positions on the narrower side. |
+            | Single-VL `Int32` → double-VL `Int64`<br>Double-VL `Int64` → single-VL `Float32` | `ZERO` | All 64 lanes map one-to-one. Unselected destination lanes are zero. |
+            | Other supported single-VL conversions | `ZERO`, `ONE` | When a conversion uses two slots, `ZERO` selects even positions and `ONE` selects odd positions on the narrower side. |
 
         Parameters:
             - `dst_type` (`type[Numeric]`): Target type from the supported conversion table.
@@ -1328,15 +1330,27 @@ class VectorSSA(_RegisterSSA):
               positions with zero. When packing 4-bit values, the even positions of a mask
               for 128 source elements select the pairs. You can also create a mask with
               `dtype=tla.UInt32`. Each of its 64 positions selects one pair.
+            - `length` (`_Sentinel | None`): Optional keyword-only parameter. Use
+              `tla.arch.VLx2` to widen one full `Int32` register. Defaults to `None`.
 
         Constraints:
+            - With a full `Int32` source, `to(tla.Int64, params, length=tla.arch.VLx2)`
+              sign-extends all 64 lanes and requires `CAST_NONE`.
+            - With a double-VL `Int64` source, `to(tla.Float32, params, length=None)`
+              returns a single-VL `Float32` result with 64 lanes. Supported rounding
+              modes are `CAST_NONE`, `CAST_RINT`, `CAST_ROUND`, `CAST_FLOOR`,
+              `CAST_CEIL`, and `CAST_TRUNC`.
+            - Both double-VL conversions require `RegSlot.ZERO` and `SatMode.UNKNOWN`.
+              An explicit mask must have 64 lanes.
+            - Avoid widening `Int32` to double-VL `Int64` inside a runtime loop
+              with CANN 9.2.0. BiSheng can report `Unsupported Inst must be hoisted`
+              when compiling this pattern.
             - Use a type pair from the supported conversions and choose the modes in the
               table for that direction. Invalid combinations raise a compile-time error.
             - Call in `tla.vec.func(mode="simd")` inside a `@tla.kernel` function.
               For scalar conversions in SIMT mode, use `Numeric.to`.
 
-            In this `@tla.kernel` example, `i16_ub` holds 128 `Int16` elements
-            and `fp32_ub` holds 64 `Float32` elements. Both tensors are in UB.
+            In this `@tla.kernel` example, `i16_ub` holds 128 `Int16` elements and `fp32_ub` holds 64 `Float32` elements. Both tensors are in UB.
 
         Example:
             ```python
@@ -1354,7 +1368,7 @@ class VectorSSA(_RegisterSSA):
                     as_hif8 = fp32_ub.load().to(tla.HiFloat8, narrow)
             ```
         """
-        _require_category("cast", "operand", self, "vector_ssa", 0)
+        _require_categories("cast", "operand", self, ("vector_ssa", "vector_ssa_x2"), 0)
         if not (isinstance(dst_type, type) and issubclass(dst_type, Numeric) and dst_type.dtype):
             _op_error(
                 "cast",
@@ -1374,12 +1388,43 @@ class VectorSSA(_RegisterSSA):
                 "cast",
                 f"invalid argument 'params' (position 1): expected CastParams, got {_type_name(params)}",
             )
-        if mask is not None:
-            _require_category("cast", "mask", mask, "mask_ssa", 2)
         _require_frontend_state("cast")
-        _runtime._require_enclosing_region("cast", "vec.func")
         operand_value = _as_value(self)
         context = operand_value.type.context
+        wide_dest = _is_double_vl(length, op_name="cast")
+        wide_source = _category(self) == "vector_ssa_x2"
+        if wide_dest or wide_source:
+            _runtime._require_kernel_simd_region("cast")
+            if wide_source and wide_dest:
+                _op_error("cast", "omit length or pass None when casting from a double-VL source")
+            wide_type = TlaVectorSSAx2TypeDescriptor("i64").to_mlir_type(context)
+            if params.reg_slot is not RegSlot.ZERO or params.sat_mode is not SatMode.UNKNOWN:
+                _op_error("cast", "double-VL cast requires RegSlot.ZERO and SatMode.UNKNOWN")
+            if wide_dest:
+                full_int32 = _full_vector_ssa_descriptor("i32").to_mlir_type(context)
+                if (
+                    dst_type is not Int64
+                    or operand_value.type != full_int32
+                    or params.round_mode is not RoundMode.CAST_NONE
+                ):
+                    _op_error(
+                        "cast", "double-VL widening requires a full Int32 register, Int64 destination, and CAST_NONE"
+                    )
+                result = wide_type
+            else:
+                if operand_value.type != wide_type or dst_type is not Float32:
+                    _op_error("cast", "double-VL narrowing requires Int64 source and Float32 destination")
+                if params.round_mode in (RoundMode.CAST_ODD, RoundMode.CAST_HYBRID):
+                    _op_error("cast", "unsupported double-VL Int64 to Float32 rounding mode")
+                result = _full_vector_ssa_descriptor("f32").to_mlir_type(context)
+            with context:
+                trait = mlir_ir.DenseI32ArrayAttr.get(params.codes())
+            mask_value = _vector_x2_mask_value("cast", mask) if mask is not None else None
+            return VectorSSA(_tla_ops_gen.cast(result, operand_value, trait, mask=mask_value, loc=loc))
+
+        if mask is not None:
+            _require_category("cast", "mask", mask, "mask_ssa", 2)
+        _runtime._require_enclosing_region("cast", "vec.func")
         src_desc = _vector_ssa_type_for_mlir_value(operand_value)
         dst_token = _dtype_to_str(dst_type)
         src_token = src_desc.element_type

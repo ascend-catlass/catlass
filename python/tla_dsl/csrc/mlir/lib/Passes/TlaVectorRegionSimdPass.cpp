@@ -3677,8 +3677,40 @@ static LogicalResult lowerCast(
     auto srcVecType = dyn_cast<VectorType>(src.getType());
     if (!srcVecType)
         return castOp.emitError("tla.cast source is not a vector value"), failure();
-    Type tlaSrcElem = castOp.getSource().getType().getElementType();
-    Type tlaDstElem = castOp.getResult().getType().getElementType();
+    auto sourceType = castOp.getSource().getType();
+    auto resultType = castOp.getResult().getType();
+    const bool wideSource = isa<::tla::VectorSSAx2Type>(sourceType);
+    const bool wideResult = isa<::tla::VectorSSAx2Type>(resultType);
+    if (wideSource || wideResult) {
+        Value mask = castOp.getMask() ? valueMap.lookup(castOp.getMask()) : fullMasks.get(loc, 64);
+        if (!mask)
+            return castOp.emitOpError("requires a live double-VL cast mask");
+        if (wideResult) {
+            // Unpack widens every lane. Cast also zeroes lanes disabled by the mask.
+            auto ctx = b.getContext();
+            auto ptr = LLVM::LLVMPointerType::get(ctx);
+            auto pair = getVectorX2StorageType(ctx);
+            if (failed(pair))
+                return castOp.emitOpError("incompatible double-VL register ABI");
+            Value one = b.create<LLVM::ConstantOp>(loc, b.getI64Type(), b.getI64IntegerAttr(1));
+            Value slot = b.create<LLVM::AllocaOp>(loc, ptr, *pair, one);
+            auto pregType = fullPregVecType(ctx);
+            Value preg = castMaskToPregType(b, loc, mask, pregType);
+            auto callee = getOrCreateMaskTransferCall(
+                module, loc, "_mlir_ciface_cast_i32_to_i64_reg_x2", {ptr, srcVecType, pregType}, {});
+            b.create<func::CallOp>(loc, callee, ValueRange{slot, src, preg});
+            valueMap[castOp.getResult()] =
+                b.create<UnrealizedConversionCastOp>(loc, vectorX2AveType(ctx), slot).getResult(0);
+        } else {
+            auto dest = VectorType::get({64}, b.getF32Type());
+            auto part = mapCastPart(b, ::RegSlot::zero);
+            auto rnd = mapCastRoundMode(b, static_cast<::RoundMode>(castOp.getTrait()[2]));
+            valueMap[castOp.getResult()] = b.create<hivmave::VFSIntToFpOp>(loc, dest, src, mask, rnd, part).getRes();
+        }
+        return success();
+    }
+    Type tlaSrcElem = cast<::tla::VectorSSAType>(sourceType).getElementType();
+    Type tlaDstElem = cast<::tla::VectorSSAType>(resultType).getElementType();
     auto dstLanesOr = getVectorLaneCount(tlaDstElem);
     if (failed(dstLanesOr))
         return castOp.emitError("unsupported tla.cast destination element type"), failure();

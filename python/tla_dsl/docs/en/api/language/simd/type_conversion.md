@@ -146,12 +146,13 @@ infinity as `0xfe`, the largest finite scale. It encodes NaN as `0xff`.
 | Conversion | Allowed `reg_slot` | Position |
 | --- | --- | --- |
 | Packed 4-bit conversions<br>Integer conversions where one type is four times as wide as the other<br>`UInt8` → `Float32`<br>`Float32` ↔ `Float8E4M3FN`, `Float8E5M2`, `HiFloat8` | `ZERO`, `ONE`, `TWO`, `THREE` | Positions 0 through 3 on the narrower side of the conversion. |
-| Other supported conversions | `ZERO`, `ONE` | When a conversion uses two slots, `ZERO` selects even positions and `ONE` selects odd positions on the narrower side. |
+| Single-VL `Int32` → double-VL `Int64`<br>Double-VL `Int64` → single-VL `Float32` | `ZERO` | All 64 lanes map one-to-one. Unselected destination lanes are zero. |
+| Other supported single-VL conversions | `ZERO`, `ONE` | When a conversion uses two slots, `ZERO` selects even positions and `ONE` selects odd positions on the narrower side. |
 
 Prototype:
 
 ```python
-tla.VectorSSA.to(dst_type: Any, params: CastParams, mask: Any | None = None) -> Any
+tla.VectorSSA.to(dst_type: Any, params: CastParams, mask: Any | None = None, *, length: _Sentinel | None = None) -> Any
 ```
 
 Parameters:
@@ -169,16 +170,28 @@ Parameters:
   positions with zero. When packing 4-bit values, the even positions of a mask
   for 128 source elements select the pairs. You can also create a mask with
   `dtype=tla.UInt32`. Each of its 64 positions selects one pair.
+- `length` (`_Sentinel | None`): Optional keyword-only parameter. Use
+  `tla.arch.VLx2` to widen one full `Int32` register. Defaults to `None`.
 
 Constraints:
 
+- With a full `Int32` source, `to(tla.Int64, params, length=tla.arch.VLx2)`
+  sign-extends all 64 lanes and requires `CAST_NONE`.
+- With a double-VL `Int64` source, `to(tla.Float32, params, length=None)`
+  returns a single-VL `Float32` result with 64 lanes. Supported rounding
+  modes are `CAST_NONE`, `CAST_RINT`, `CAST_ROUND`, `CAST_FLOOR`,
+  `CAST_CEIL`, and `CAST_TRUNC`.
+- Both double-VL conversions require `RegSlot.ZERO` and `SatMode.UNKNOWN`.
+  An explicit mask must have 64 lanes.
+- Avoid widening `Int32` to double-VL `Int64` inside a runtime loop
+  with CANN 9.2.0. BiSheng can report `Unsupported Inst must be hoisted`
+  when compiling this pattern.
 - Use a type pair from the supported conversions and choose the modes in the
   table for that direction. Invalid combinations raise a compile-time error.
 - Call in `tla.vec.func(mode="simd")` inside a `@tla.kernel` function.
   For scalar conversions in SIMT mode, use `Numeric.to`.
 
-In this `@tla.kernel` example, `i16_ub` holds 128 `Int16` elements
-and `fp32_ub` holds 64 `Float32` elements. Both tensors are in UB.
+In this `@tla.kernel` example, `i16_ub` holds 128 `Int16` elements and `fp32_ub` holds 64 `Float32` elements. Both tensors are in UB.
 
 Example:
 

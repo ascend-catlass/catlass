@@ -535,9 +535,120 @@ def _run_mixed_int(device, compile_only):
             )
 
 
+@tla.kernel
+def _cast_x2(
+    src: tla.Tensor,
+    wide_src: tla.Tensor,
+    dst: tla.Tensor,
+    float_dst: tla.Tensor,
+    valid: tla.Int32,
+    rounding: tla.Constexpr,
+):
+    src_ptr = tla.allocate(64, src.element_type, tla.AddressSpace.ub, 32)
+    src_ub = tla.make_tensor_like(src_ptr, src, tla.arch.RowMajor)
+    wide_src_ptr = tla.allocate(64, wide_src.element_type, tla.AddressSpace.ub, 32)
+    wide_src_ub = tla.make_tensor_like(wide_src_ptr, wide_src, tla.arch.RowMajor)
+    dst_ptr = tla.allocate(64, dst.element_type, tla.AddressSpace.ub, 32)
+    dst_ub = tla.make_tensor_like(dst_ptr, dst, tla.arch.RowMajor)
+    float_dst_ptr = tla.allocate(64, float_dst.element_type, tla.AddressSpace.ub, 32)
+    float_dst_ub = tla.make_tensor_like(float_dst_ptr, float_dst, tla.arch.RowMajor)
+    loaded = tla.flag("loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+    stored = tla.flag("stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+    with tla.vector():
+        tla.copy(src_ub, src)
+        tla.copy(wide_src_ub, wide_src)
+        tla.set_flag(loaded)
+        tla.wait_flag(loaded)
+        with tla.vec.func(mode="simd"):
+            wide = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            mask, _ = tla.update_mask(valid, dtype=tla.Int64, length=tla.arch.VLx2)
+            integers = src_ub.load().to(
+                tla.Int64, tla.params.CastParams(), length=tla.arch.VLx2, mask=mask
+            )
+            floats = wide_src_ub.load(wide).to(
+                tla.Float32, tla.params.CastParams(round_mode=rounding), mask=mask
+            )
+            all_lanes = tla.create_mask(
+                pattern=tla.mask.ALL, dtype=dst.element_type, length=tla.arch.VLx2
+            )
+            dst_ub.store(integers, mask=all_lanes)
+            float_dst_ub.store(floats)
+        tla.set_flag(stored)
+        tla.wait_flag(stored)
+        tla.copy(dst, dst_ub)
+        tla.copy(float_dst, float_dst_ub)
+        tla.pipe_barrier(tla.pipes.ALL)
+
+
+def check_cast_x2(device, rounding):
+    import torch
+    import torch_npu  # noqa: F401
+
+    torch.npu.set_device(device)
+
+    lanes = torch.arange(64, dtype=torch.int64)
+    source = ((lanes - 32) * 536870919).to(torch.int32)
+    source[0], source[1] = torch.iinfo(torch.int32).min, torch.iinfo(torch.int32).max
+    # At 2**40, adjacent Float32 values differ by 2**17.
+    signs = torch.where(lanes % 2 == 0, -1, 1)
+    steps = lanes // 8
+    below = (1 << 40) + steps * (1 << 17)
+    distance = (lanes // 2 % 4) * (1 << 15)
+    wide_source = (below + distance) * signs
+    mode = tla.params.RoundMode
+    if rounding in (mode.CAST_NONE, mode.CAST_RINT):
+        rounded = wide_source.to(torch.float32)
+    else:
+        if rounding is mode.CAST_ROUND:
+            use_upper = distance >= (1 << 16)
+        elif rounding is mode.CAST_FLOOR:
+            use_upper = (signs < 0) & (distance != 0)
+        elif rounding is mode.CAST_CEIL:
+            use_upper = (signs > 0) & (distance != 0)
+        else:
+            use_upper = torch.zeros_like(lanes, dtype=torch.bool)
+        rounded = ((below + use_upper.to(torch.int64) * (1 << 17)) * signs).float()
+    valid = 43
+    integers = source.to(torch.int64)
+    integers[valid:] = 0
+    rounded[valid:] = 0
+    int_output = torch.empty_like(integers)
+    float_output = torch.empty_like(rounded)
+
+    device_buffers = tuple(
+        buffer.npu() for buffer in (source, wide_source, int_output, float_output)
+    )
+    tensors = tuple(
+        from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+        for buffer, dtype in zip(
+            device_buffers, (tla.Int32, tla.Int64, tla.Int64, tla.Float32), strict=True
+        )
+    )
+    args = (*tensors, tla.Int32(valid))
+    artifact = tla.compile(_cast_x2, *args, rounding, options="--npu-arch 3510")
+    artifact(*args, block_num=1)
+    torch.npu.synchronize()
+
+    torch.testing.assert_close(device_buffers[2].cpu(), integers, rtol=0, atol=0)
+    torch.testing.assert_close(device_buffers[3].cpu(), rounded, rtol=0, atol=0)
+
+
+def _run_cast_x2(device: int) -> None:
+    for rounding in (
+        tla.params.RoundMode.CAST_NONE,
+        tla.params.RoundMode.CAST_RINT,
+        tla.params.RoundMode.CAST_ROUND,
+        tla.params.RoundMode.CAST_FLOOR,
+        tla.params.RoundMode.CAST_CEIL,
+        tla.params.RoundMode.CAST_TRUNC,
+    ):
+        check_cast_x2(device, rounding)
+        print(f"PASS cast_x2 rounding={rounding}")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--case", choices=("round-modes", "e8m0", "mixed-int"))
+    parser.add_argument("--case", choices=("round-modes", "e8m0", "mixed-int", "vlx2"))
     case, remaining = parser.parse_known_args()
     if case.case in (None, "round-modes"):
         return _run_round_modes(remaining)
@@ -545,6 +656,11 @@ def main() -> int:
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--compile-only", action="store_true")
     args = parser.parse_args(remaining)
+    if case.case == "vlx2":
+        if args.compile_only:
+            parser.error("--case vlx2 requires execution on the device")
+        _run_cast_x2(args.device)
+        return 0
     torch = None
     if not args.compile_only:
         import torch

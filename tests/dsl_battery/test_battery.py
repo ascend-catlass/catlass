@@ -1463,6 +1463,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         )
     # CAST_NONE / CAST_RINT / CAST_ODD: lossy NONE equals RINT, lossless NONE
     # widen drops rnd, f32->f16 ODD. Script under python/tla_dsl/tests/end_to_end/.
+    yield ("simd-x2-cast", [["end_to_end/register_casts_op.py", "--case", "vlx2", *dev]])
     yield (
         "vector-cast-round-modes",
         [

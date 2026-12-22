@@ -146,6 +146,20 @@ __simd_callee__ inline void reduceRegX2(vector_2xvl_s64& result, const vector_2x
     fromRegTensorX2(result, out);
 }
 
+using AscendC::RoundMode;
+
+template <RoundMode roundMode>
+__simd_callee__ inline vector_f32 castRegX2ToFloat(const vector_2xvl_s64& bits, ave_preg preg)
+{
+    RegTensorX2<int64_t> input;
+    toRegTensorX2(input, bits);
+    MaskReg mask = convertAVEPregToVecBool(preg);
+    constexpr static CastTrait trait{RegLayout::ZERO, SatMode::UNKNOWN, MaskMergeMode::ZEROING, roundMode};
+    RegTensor<float> result;
+    Cast<DefaultType, DefaultType, trait>(result, input, mask);
+    return result;
+}
+
 template <typename T, AscendC::CMPMODE mode>
 __simd_callee__ inline ave_preg compareScalarRegX2(const vector_2xvl_s64& lhs, T scalar, ave_preg preg)
 {
@@ -340,6 +354,35 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_scatter_x2_u32(
     __ubuf__ int64_t* base, vector_2xvl_s64* src, vector_u32 indices, ave_preg predicate)
 {
     vscatter(*src, base, indices, convertAVEPregToVecBool(predicate));
+}
+
+__aiv__ __attribute__((always_inline)) void _mlir_ciface_cast_i32_to_i64_reg_x2(
+    vector_2xvl_s64* result, vector_s32 input, ave_preg preg)
+{
+    RegTensor<int32_t> source;
+    source.reg[0] = input;
+    MaskReg mask = convertAVEPregToVecBool(preg);
+    constexpr static CastTrait trait{RegLayout::ZERO, SatMode::UNKNOWN, MaskMergeMode::ZEROING, RoundMode::CAST_NONE};
+    RegTensorX2<int64_t> wide;
+    Cast<DefaultType, DefaultType, trait>(wide, source, mask);
+    fromRegTensorX2(*result, wide);
+}
+
+__aiv__ __attribute__((always_inline)) vector_f32
+_mlir_ciface_cast_int64_t_to_float(vector_2xvl_s64* input, ave_preg preg, int32_t rounding)
+{
+    switch (rounding) {
+        case 1:
+            return castRegX2ToFloat<RoundMode::CAST_ROUND>(*input, preg);
+        case 2:
+            return castRegX2ToFloat<RoundMode::CAST_FLOOR>(*input, preg);
+        case 3:
+            return castRegX2ToFloat<RoundMode::CAST_CEIL>(*input, preg);
+        case 4:
+            return castRegX2ToFloat<RoundMode::CAST_TRUNC>(*input, preg);
+        default:
+            return castRegX2ToFloat<RoundMode::CAST_RINT>(*input, preg);
+    }
 }
 
 #define DEFINE_COMPARE_SCALAR_REG_X2(name, mode, dtype)                                  \

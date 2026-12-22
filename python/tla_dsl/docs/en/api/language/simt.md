@@ -26,6 +26,15 @@ with tla.vector():
 
 The subsections below follow the same order as **SIMD Vector Compute**: what the region is and what may appear in it, then how a thread moves data and computes. Thread index / block geometry / `sync_threads` live under **System Variable Access**.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.arch.mul_hi`](#tlaarchmul_hi) | Return the high half of the full product of two per-thread integers in the input type. |
+| [`tla.math.erfc`](#tlamatherfc) | Complementary error function of a per-thread f32 scalar. |
+| [`tla.math.erfinv`](#tlamatherfinv) | Inverse error function of a per-thread f32 scalar. |
+| [`tla.math.expm1`](#tlamathexpm1) | Computes `e**x - 1` for a per-thread f32 scalar `x`. |
+
 ## Region Scope
 
 The region is declared by `tla.vec.func` (see **Scopes and Control Flow**), which owns the geometry rules, the 2048 threads-per-block limit and the capture rule: scalar runtime values, plus tensor pointers read through `t.ptr` / `t.ptr_with_coord`. On-chip scratch is allocated with `tla.allocate` (see **Resource Management**): when the region accesses it through `tensor[i]`, allocate it and build the view outside the region; a raw pointer may also be allocated inside. A pipe barrier goes after the allocation, inside `tla.vector()`, as the example above does.

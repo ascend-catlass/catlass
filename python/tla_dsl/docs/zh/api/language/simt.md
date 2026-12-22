@@ -30,6 +30,15 @@ with tla.vector():
 子节顺序与 [SIMD 向量计算](simd/index.md#simd-向量计算) 对齐：先说明区域能写什么，再说明线程如何搬数与计算。
 线程索引 / block 几何 / `sync_threads` 见 [系统变量访问](system.md#系统变量访问)。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.arch.mul_hi`](#tlaarchmul_hi) | 返回同一线程中两个整数的完整乘积的高半部分，结果类型与输入相同。 |
+| [`tla.math.erfc`](#tlamatherfc) | 计算逐线程 f32 标量的互补误差函数值。 |
+| [`tla.math.erfinv`](#tlamatherfinv) | 计算逐线程 f32 标量的逆误差函数值。 |
+| [`tla.math.expm1`](#tlamathexpm1) | 对逐线程 f32 标量 `x` 计算 `e**x - 1`。 |
+
 ## 区域范围
 
 区域由 `tla.vec.func` 声明（见 [作用域和控制流](scopes.md)），负责几何规则、

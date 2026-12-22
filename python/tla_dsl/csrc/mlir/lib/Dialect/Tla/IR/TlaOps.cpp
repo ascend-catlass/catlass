@@ -2548,8 +2548,31 @@ mlir::LogicalResult CastOp::verify()
 {
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))
         return emitOpError("must be nested inside a tla.vec.func region");
-    auto source = getSource().getType().getElementType();
-    auto dest = getResult().getType().getElementType();
+    auto sourceType = getSource().getType();
+    auto destType = getResult().getType();
+    auto wideSource = mlir::dyn_cast<VectorSSAx2Type>(sourceType);
+    auto wideDest = mlir::dyn_cast<VectorSSAx2Type>(destType);
+    if (wideSource || wideDest) {
+        auto trait = getTrait();
+        if (trait.size() != 3 || trait[0] != static_cast<int32_t>(RegSlot::zero) ||
+            trait[1] != static_cast<int32_t>(SatMode::unknown) || !symbolizeRoundMode(trait[2]))
+            return emitOpError("double-VL cast requires slot ZERO, SatMode.UNKNOWN, and a valid rounding mode");
+        auto round = static_cast<RoundMode>(trait[2]);
+        if (wideDest) {
+            auto single = mlir::dyn_cast<VectorSSAType>(sourceType);
+            if (!single || single.getValidLanes() != 64 || !single.getElementType().isSignlessInteger(32) ||
+                !wideDest.getElementType().isSignlessInteger(64) || round != RoundMode::cast_none)
+                return emitOpError("double-VL widening requires full Int32 to Int64 with CAST_NONE");
+        } else {
+            auto single = mlir::cast<VectorSSAType>(destType);
+            if (!wideSource.getElementType().isSignlessInteger(64) || !single.getElementType().isF32() ||
+                single.getValidLanes() != 64 || round == RoundMode::cast_odd || round == RoundMode::cast_hybrid)
+                return emitOpError("double-VL narrowing requires Int64 to full Float32 with supported rounding");
+        }
+        return verifyVectorX2Mask(getOperation(), getMask());
+    }
+    auto source = mlir::cast<VectorSSAType>(sourceType).getElementType();
+    auto dest = mlir::cast<VectorSSAType>(destType).getElementType();
     bool fromFp8 = mlir::isa<mlir::Float8E4M3FNType, mlir::Float8E5M2Type>(source);
     bool toFp8 = mlir::isa<mlir::Float8E4M3FNType, mlir::Float8E5M2Type>(dest);
     bool fromHalf = source.isF16() || source.isBF16();
@@ -2665,7 +2688,7 @@ mlir::LogicalResult CastOp::verify()
             return emitOpError("packed 4-bit narrowing requires a 128-lane source mask or a 64-lane pair mask");
         return mlir::success();
     }
-    return verifyMaskMatchesVector(getOperation(), getMask(), getSource().getType());
+    return verifyMaskMatchesVector(getOperation(), getMask(), mlir::cast<VectorSSAType>(getSource().getType()));
 }
 
 mlir::LogicalResult BitCastOp::verify()

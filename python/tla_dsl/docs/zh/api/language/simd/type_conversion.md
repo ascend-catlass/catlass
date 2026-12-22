@@ -138,12 +138,13 @@ with tla.vector():
 | 转换方向 | 允许的 `reg_slot` | 位置 |
 | --- | --- | --- |
 | 打包四位转换<br>位宽相差四倍的整数转换<br>`UInt8` → `Float32`<br>`Float32` ↔ `Float8E4M3FN`、`Float8E5M2`、`HiFloat8` | `ZERO`、`ONE`、`TWO`、`THREE` | 较窄类型一侧的位置 0 到 3。 |
-| 其他受支持的转换 | `ZERO`、`ONE` | 转换使用两个槽位时，`ZERO` 选择较窄类型一侧的偶数位置，`ONE` 选择奇数位置。 |
+| 单 VL `Int32` → 双 VL `Int64`<br>双 VL `Int64` → 单 VL `Float32` | `ZERO` | 全部 64 个 lane 一一对应，目标中未选中的 lane 填零。 |
+| 其他受支持的单 VL 转换 | `ZERO`、`ONE` | 转换使用两个槽位时，`ZERO` 选择较窄类型一侧的偶数位置，`ONE` 选择奇数位置。 |
 
 函数原型：
 
 ```python
-tla.VectorSSA.to(dst_type: Any, params: CastParams, mask: Any | None = None) -> Any
+tla.VectorSSA.to(dst_type: Any, params: CastParams, mask: Any | None = None, *, length: _Sentinel | None = None) -> Any
 ```
 
 参数说明：
@@ -158,9 +159,14 @@ tla.VectorSSA.to(dst_type: Any, params: CastParams, mask: Any | None = None) -> 
       `CAST_NONE` 默认舍入说明。
 - `mask`（`MaskSSA | None`）按源位置选择参与转换的元素。默认值 `None` 启用掩码的所有位置。未选中的目标位置填零。
   打包四位值时，可传入对应 128 个源元素的掩码，由偶数位置选择元素对。也可以用 `dtype=tla.UInt32` 创建掩码，64 个位置各选择一对元素。
+- `length`（`_Sentinel | None`）：可选关键字参数。使用 `tla.arch.VLx2` 将一个完整的 `Int32` 寄存器扩展为双 VL 向量。默认值为 `None`。
 
 约束说明：
 
+- 对完整的 `Int32` 源调用 `to(tla.Int64, params, length=tla.arch.VLx2)` 会对全部 64 个 lane 做符号扩展，舍入模式须为 `CAST_NONE`。
+- 对双 VL `Int64` 源调用 `to(tla.Float32, params, length=None)` 会返回包含 64 个 lane 的单 VL `Float32` 向量。支持的舍入模式包括 `CAST_NONE`、`CAST_RINT`、`CAST_ROUND`、`CAST_FLOOR`、`CAST_CEIL` 和 `CAST_TRUNC`。
+- 两种涉及双 VL 的转换均要求 `RegSlot.ZERO` 和 `SatMode.UNKNOWN`。显式掩码须包含 64 个 lane。
+- CANN 9.2.0 上应避免在运行时循环内将 `Int32` 扩宽为双 VL `Int64`。BiSheng 编译此用法时可能报 `Unsupported Inst must be hoisted`。
 - 从支持的转换中选择源类型和目标类型，再按总表设置该方向允许的模式。无效组合会在编译时报错。
 - 在 `@tla.kernel` 函数的 `tla.vec.func(mode="simd")` 中调用。SIMT 标量转换使用 `Numeric.to`。
 
