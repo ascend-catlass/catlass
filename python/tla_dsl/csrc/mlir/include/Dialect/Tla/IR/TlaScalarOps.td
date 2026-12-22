@@ -12,12 +12,10 @@
 // Scalar-unit ops: the ``scalar_*`` family, which runs on the core's own
 // scalar unit rather than on the vector or cube units.
 //
-// Like the arch.* queries these are not tied to one execution mode -- they are
-// valid in a tla.cube region, in a tla.vec.func in either mode, and in the
-// plain kernel body.
+// Placement depends on the op. Scalar bit queries run outside tla.vec.func.
 //
 // Lowered by the RMEM and descriptor-based scalar access passes and by
-// TlaLowerScalarOpsPass (round cast, uint64 bit queries).
+// TlaLowerScalarOpsPass (round cast, integer bit queries).
 //
 // Included by Dialect/Tla/IR/Tla.td, the file mlir-tblgen is run on.
 //===----------------------------------------------------------------------===//
@@ -201,6 +199,20 @@ def Tla_ScalarSimdFastMod : Tla_Op<"scalar_simd_fast_mod", [Pure]> {
   let assemblyFormat = [{
     $dividend `,` $divisor `,` $magic `,` $shift attr-dict `:` type($dividend) `,` type($divisor) `,` type($magic) `,` type($shift) `->` type($remainder)
   }];
+}
+
+def Tla_ScalarBfindOp : Tla_Op<"scalar_bfind", [Pure]> {
+  let summary = "Find the most significant non-sign bit of a scalar integer";
+  let description = [{
+    For unsigned input, find the highest set bit. For signed input, find
+    the highest bit different from the sign bit. Bit zero is the least
+    significant bit. The result is all ones when no such bit exists.
+    The is_unsigned attribute preserves signedness on the signless carrier.
+  }];
+  let arguments = (ins AnyTypeOf<[I32, I64]>:$value, BoolAttr:$is_unsigned);
+  let results = (outs I32:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = "$value attr-dict `:` type($value) `->` type($result)";
 }
 
 def Tla_ScalarBitOp : Tla_Op<"scalar_bit_op", [Pure]> {

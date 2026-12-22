@@ -17947,6 +17947,53 @@ def arch_clz(value: Any, *, loc: mlir_ir.Location | None = None) -> Int64:
 
 
 @dsl_user_op
+def arch_bfind(value: Int32 | UInt32 | Int64 | UInt64, *, loc: mlir_ir.Location | None = None) -> UInt32:
+    """Directory: System Variable Access / Architecture Helpers
+    Description:
+        Find the highest set bit of an unsigned scalar or the highest bit
+        that differs from the sign bit of a signed scalar.
+
+        `bfind` zero-extends `UInt32` to `UInt64` and sign-extends `Int32` to `Int64`.
+        For unsigned inputs, it counts leading zeros. For signed inputs, it
+        counts consecutive bits that match the sign bit, starting just below it.
+        It converts the resulting `Int64` count to a `UInt32` bit index.
+
+        Parameters:
+        - `value`: an `Int32`, `UInt32`, `Int64` or `UInt64` scalar.
+
+        Returns:
+
+        - `UInt32`: the bit index, with bit 0 at the least significant end.
+          Returns `0xffffffff` for zero and for signed `-1`.
+
+        Constraints:
+        - Call inside `tla.cube()` or `tla.vector()` in a `@tla.kernel`,
+          outside `tla.vec.func`. Ascend 950 (3510) only.
+
+        Example:
+        ```python
+        with tla.vector():
+            pos = tla.arch.bfind(tla.Int64(-2))  # 0
+            high = tla.arch.bfind(tla.UInt32(0x80000000))  # 31
+        ```
+    """
+    name = "arch.bfind"
+    _require_frontend_state(name)
+    _require_core_region(name)
+    operand = _resolve_bound_value(value)
+    if isinstance(operand, (Int32, UInt32, Int64, UInt64)):
+        operand = operand.ir_value(loc=loc)
+    if not isinstance(operand, mlir_ir.Value) or not mlir_ir.IntegerType.isinstance(operand.type):
+        _op_error(name, "value must be an Int32, UInt32, Int64 or UInt64 scalar")
+    dtype = mlir_ir.IntegerType(operand.type)
+    if dtype.width not in (32, 64):
+        _op_error(name, f"value must be an Int32, UInt32, Int64 or UInt64 scalar, got {dtype}")
+    carrier = _as_signless_int_ssa(operand, dtype.width, what=name, loc=loc)
+    result = _tla_ops_gen.scalar_bfind(mlir_ir.IntegerType.get_signless(32), carrier, dtype.is_unsigned, loc=loc)
+    return UInt32(_as_unsigned_view(result, 32, loc=loc))
+
+
+@dsl_user_op
 def arch_sff0(value: Any, *, loc: mlir_ir.Location | None = None) -> Int64:
     """Directory: System Variable Access / Architecture Helpers
     Description:
@@ -18666,6 +18713,7 @@ _require_generated("arch_vote_any")
 _require_generated("arch_lanemask")
 _require_generated("arch_warp_reduce")
 _require_generated("scalar_bit_op")
+_require_generated("scalar_bfind")
 _require_generated("scalar_fast_div_divisor")
 _require_generated("scalar_simd_fast_div")
 _require_generated("scalar_simd_fast_mod")
@@ -18724,6 +18772,7 @@ arch._set("atomic_exch", arch_atomic_exch)
 arch._set("bcnt0", arch_bcnt0)
 arch._set("bcnt1", arch_bcnt1)
 arch._set("clz", arch_clz)
+arch._set("bfind", arch_bfind)
 arch._set("sff0", arch_sff0)
 arch._set("sff1", arch_sff1)
 arch._set("axpy", arch_axpy)

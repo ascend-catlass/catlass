@@ -482,11 +482,26 @@ class DslType(type):
         return cls._is_abstract
 
 
-def _emit_scalar_cast(cast_name, src, dst_ty, loc):
-    """Emit a scalar conversion, as tla.simt_cast inside a SIMT region.
+def _emit_arith_cast(cast_name, src, dst_ty, loc):
+    """Use signless integers for arith and restore the requested unsigned view."""
+    from ..core_api import _as_signless_int_ssa, _as_unsigned_view
 
-    Outside one this stays a plain arith op, the way it always was.
-    """
+    src_int = mlir_ir.IntegerType(src.type) if mlir_ir.IntegerType.isinstance(src.type) else None
+    if src_int is not None and src_int.is_unsigned:
+        src = _as_signless_int_ssa(src, src_int.width, what=cast_name, loc=loc)
+
+    dst_int = mlir_ir.IntegerType(dst_ty) if mlir_ir.IntegerType.isinstance(dst_ty) else None
+    unsigned = dst_int is not None and dst_int.is_unsigned
+    result_ty = mlir_ir.IntegerType.get_signless(dst_int.width) if unsigned else dst_ty
+    # Changing only signedness needs no bitcast once both types are signless.
+    result = src
+    if src.type != result_ty:
+        result = mlir_ir.Operation.create(cast_name, operands=[src], results=[result_ty], loc=loc).results[0]
+    return _as_unsigned_view(result, dst_int.width, loc=loc) if unsigned else result
+
+
+def _emit_scalar_cast(cast_name, src, dst_ty, loc):
+    """Emit a scalar conversion, as tla.simt_cast inside a SIMT region."""
     from ..runtime import _in_simt_vec_func
 
     if _in_simt_vec_func():
@@ -497,7 +512,7 @@ def _emit_scalar_cast(cast_name, src, dst_ty, loc):
             attributes={"kind": mlir_ir.StringAttr.get(cast_name.split(".")[1])},
             loc=loc,
         ).results[0]
-    return mlir_ir.Operation.create(cast_name, operands=[src], results=[dst_ty], loc=loc).results[0]
+    return _emit_arith_cast(cast_name, src, dst_ty, loc)
 
 
 def _round_f32_encoding_to_bf16(bits: int) -> int:
@@ -1468,15 +1483,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
                 f"vs {dtype.__name__}({dtype.width})"
             )
         src = self.ir_value(loc=loc)
-        if src.type == _scalar_mlir_type(dtype):
-            return dtype(src)
-        result = mlir_ir.Operation.create(
-            "arith.bitcast",
-            operands=[src],
-            results=[_scalar_mlir_type(dtype)],
-            loc=loc,
-        ).results[0]
-        return dtype(result)
+        return dtype(_emit_arith_cast("arith.bitcast", src, _scalar_mlir_type(dtype), loc))
 
     def __repr__(self) -> str:
         if isinstance(self.value, mlir_ir.Value):

@@ -1,0 +1,13 @@
+// RUN: not %tla_compile %s -o - 2>&1 | %filecheck %s
+// CHECK: requires a scalar tla.vector or tla.cube region outside tla.vec.func
+
+module {
+  tla.func @bad_bfind(%x: i32) {
+    "tla.vector"() ({
+      "tla.vec.func"() ({
+        %r = tla.scalar_bfind %x {is_unsigned = false} : i32 -> i32
+      }) {mode = "simd"} : () -> ()
+    }) : () -> ()
+    tla.return
+  }
+}

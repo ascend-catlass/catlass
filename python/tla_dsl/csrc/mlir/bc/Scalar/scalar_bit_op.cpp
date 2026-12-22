@@ -14,10 +14,10 @@
 #include "kernel_operator.h"
 
 /**
- * Scalar uint64 bit-level operations on the Ascend950PR (3510) scalar unit.
+ * Scalar 64-bit integer queries on the Ascend 950 (3510) scalar unit.
  *
  * The CCE intrinsics behind them -- ``bcnt0`` / ``bcnt1`` (population count of
- * zeros / ones), ``clz`` (leading zero count) and ``sff0`` / ``sff1`` (first
+ * zeros / ones), ``clz`` / ``sflbits`` (leading counts) and ``sff0`` / ``sff1`` (first
  * zero / one from the least significant bit) -- are reachable ONLY through a
  * bitcode helper. The vector-side ``hivm.vbcnt.x`` / ``hivm.vcls.*`` ops are
  * 32-lane operations, not the 64-bit scalar entry points these APIs need, so
@@ -44,6 +44,12 @@ extern "C" {
 [aicore] __attribute__((always_inline)) int64_t _mlir_ciface_clz(uint64_t valueIn)
 {
     return clz(valueIn);
+}
+
+// Count the bits matching the sign below bit 63, returning -1 for 0 and -1.
+[aicore] __attribute__((always_inline)) int64_t _mlir_ciface_sflbits(int64_t valueIn)
+{
+    return sflbits(valueIn);
 }
 
 // Position of the first 0 bit from the least significant bit; -1 if not found.

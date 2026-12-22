@@ -342,9 +342,32 @@ def test_bool_ssa_to_signed_and_unsigned_zero_extends() -> None:
             for target in (tla.Int8, tla.Int16, tla.Int32, tla.UInt8, tla.UInt16):
                 result = b.to(target)
                 assert isinstance(result, target)
-                assert result.value.owner.name == "arith.extui", (
+                value = result.value
+                if not target.signed:
+                    assert value.type == target.mlir_type()
+                    assert value.owner.name == "builtin.unrealized_conversion_cast"
+                    value = value.owner.operands[0]
+                assert value.type == mlir_ir.IntegerType.get_signless(target.width)
+                assert value.owner.name == "arith.extui", (
                     f"Bool.to({target.__name__}) must zero-extend (arith.extui)"
                 )
+
+
+def test_uint32_ssa_casts_preserve_bits_and_unsigned_extension() -> None:
+    with mlir_ir.Context(), mlir_ir.Location.unknown():
+        module = mlir_ir.Module.create()
+        with mlir_ir.InsertionPoint(module.body), runtime_mod._frontend_emission(module=None):
+            src = tla.UInt32(tla.UInt32(0xFFFFFFFF).ir_value())
+            index = src.to(tla.Int32)
+            wide = src.to(tla.UInt64)
+            assert index.value.type == tla.Int32.mlir_type()
+            assert index.value.owner.name == "builtin.unrealized_conversion_cast"
+            assert wide.value.type == tla.UInt64.mlir_type()
+            extension = wide.value.owner.operands[0]
+            assert extension.owner.name == "arith.extui"
+            assert extension.owner.operands[0].type == tla.Int32.mlir_type()
+            assert extension.type == tla.Int64.mlir_type()
+        assert module.operation.verify()
 
 
 def test_bool_ssa_to_float_uitofp() -> None:

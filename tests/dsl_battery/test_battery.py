@@ -1083,6 +1083,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "u64-scalar-ops-batch",
         [["end_to_end/u64_scalar_ops.py", *dev, "--batch-run"]],
     )
+    yield ("arch-bfind", [["end_to_end/arch_bfind.py", *dev]])
 
     yield "nop-op", [["end_to_end/nop_op.py", "--count", "4", *dev]]
 

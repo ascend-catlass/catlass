@@ -194,6 +194,36 @@ static StringRef scalarBitOpCallee(StringRef mode)
         .Default(StringRef());
 }
 
+static void lowerScalarBfind(ModuleOp module, ScalarBfindOp op)
+{
+    OpBuilder builder(op);
+    Location loc = op.getLoc();
+    Type i64 = builder.getI64Type();
+    bool isUnsigned = op.getIsUnsigned();
+    Value input = op.getValue();
+    if (input.getType().isInteger(32)) {
+        if (isUnsigned)
+            input = builder.create<arith::ExtUIOp>(loc, i64, input);
+        else
+            input = builder.create<arith::ExtSIOp>(loc, i64, input);
+    }
+
+    StringRef callee = isUnsigned ? scalarBitOpCallee("clz") : "_mlir_ciface_sflbits";
+    auto helper = getOrCreateHelper(module, callee, TypeRange{i64}, TypeRange{i64});
+    Value count = builder.create<func::CallOp>(loc, helper, ValueRange{input}).getResult(0);
+    // CLZ counts from bit 63, so zero already yields 63 - 64 = -1.
+    // SFLBITS skips bit 63 and reports -1 when all bits match the sign.
+    Value top = builder.create<arith::ConstantIntOp>(loc, isUnsigned ? 63 : 62, 64);
+    Value index = builder.create<arith::SubIOp>(loc, top, count);
+    if (!isUnsigned) {
+        Value missing = builder.create<arith::ConstantIntOp>(loc, -1, 64);
+        Value noMatch = builder.create<arith::CmpIOp>(loc, arith::CmpIPredicate::eq, count, missing);
+        index = builder.create<arith::SelectOp>(loc, noMatch, missing, index);
+    }
+    op.getResult().replaceAllUsesWith(builder.create<arith::TruncIOp>(loc, builder.getI32Type(), index));
+    op.erase();
+}
+
 // tla.scalar_fast_div_divisor width -> bitcode helper pair. The two results
 // are produced by two scalar helpers rather than one packed struct: a
 // multi-result func.call lowers to a struct return, which does not survive the
@@ -591,6 +621,8 @@ public:
             if (failed(replaceWithHelperCall(op, "_mlir_ciface_tla_clear_ar", hivm::TFuncCoreType::AIV)))
                 return signalPassFailure();
         }
+
+        module.walk([&](ScalarBfindOp op) { lowerScalarBfind(module, op); });
 
         SmallVector<::tla::ScalarBitOp, 8> bitOps;
         module.walk([&](::tla::ScalarBitOp op) { bitOps.push_back(op); });

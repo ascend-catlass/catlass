@@ -36,6 +36,7 @@ def fake_build(tmp_path: Path, monkeypatch):
         (stubs / subdir / "system_counter.cpp").write_text("counter")
     (stubs / "Scalar").mkdir()
     (stubs / "Scalar" / "nop.cpp").write_text("nop")
+    (stubs / "Scalar" / "scalar_bit_op.cpp").write_text("scalar_bit_op")
     (stubs / "Scalar" / "store_bypass_dcache.cpp").write_text("store_bypass_dcache")
     (stubs / "Vector" / "basic_arithmetic.cpp").write_text("arithmetic")
     (stubs / "Vector" / "gather_block.cpp").write_text("gather_block")
@@ -229,18 +230,33 @@ def test_ar_stubs_invalidate_the_previous_bitcode_cache(fake_build, monkeypatch)
         assert symbol not in (previous_cache / aggregate).read_text()
 
 
-@pytest.mark.parametrize("stub", ["lowp_cast", "arange_reg", "simt_math", "simt_fma", "simt_rem"])
-def test_updated_stubs_rebuild_the_bitcode_cache(fake_build, stub):
+@pytest.mark.parametrize(
+    "subdir, stub",
+    [
+        ("Vector", "lowp_cast"),
+        ("Vector", "arange_reg"),
+        ("Vector", "simt_math"),
+        ("Vector", "simt_fma"),
+        ("Vector", "simt_rem"),
+        ("Scalar", "scalar_bit_op"),
+    ],
+)
+def test_updated_stubs_rebuild_the_bitcode_cache(fake_build, subdir, stub):
     cfg, compiled = fake_build
     first = bc_compile.autobuild_on_import()
     compiled.clear()
-    (cfg.paths.bc_stubs / "Vector" / f"{stub}.cpp").write_text(f"updated {stub}")
+    (cfg.paths.bc_stubs / subdir / f"{stub}.cpp").write_text(f"updated {stub}")
 
     second = bc_compile.autobuild_on_import()
 
     assert second == _cache(cfg)
     assert second != first
     assert ("aiv", stub) in compiled
+    if subdir == "Scalar":
+        assert ("aic", stub) in compiled
+        for core in ("aic", "aiv"):
+            aggregate = bc_compile._meta_op_filename(core, cfg.cce_arch, "normal")
+            assert f"updated {stub}" in (second / aggregate).read_text()
 
 
 def test_autobuild_defers_to_the_bc_compile_cli(fake_build, monkeypatch):
@@ -377,6 +393,7 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "counter",
         "icache_status",
         "nop",
+        "scalar_bit_op",
         "store_bypass_dcache",
     }
     assert set(aiv.read_text().splitlines()) == {
@@ -402,6 +419,7 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "simt_math",
         "simt_fma",
         "simt_rem",
+        "scalar_bit_op",
         "store_bypass_dcache",
         "vec_b64_2xvl",
     }

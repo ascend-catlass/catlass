@@ -61,6 +61,7 @@ Layout tags, vector length selection, and block helpers on `tla.arch`, pipe iden
 | [`tla.arch.bcnt0`](#tlaarchbcnt0) | Count the `0` bits in the binary representation of a `UInt64` value. |
 | [`tla.arch.bcnt1`](#tlaarchbcnt1) | Count the `1` bits in the binary representation of a `UInt64` value. |
 | [`tla.arch.clz`](#tlaarchclz) | Count the leading `0` bits of a `UInt64` value, from the most significant bit down to the first `1`. |
+| [`tla.arch.bfind`](#tlaarchbfind) | Find the highest set bit of an unsigned scalar or the highest bit that differs from the sign bit of a signed scalar. |
 | [`tla.arch.sff0`](#tlaarchsff0) | Find the position of the first `0` bit of a `UInt64` value, starting from the least significant bit. |
 | [`tla.arch.sff1`](#tlaarchsff1) | Find the position of the first `1` bit of a `UInt64` value, starting from the least significant bit. |
 | [`tla.arch.icache_prefetch`](#tlaarchicache_prefetch) | Request instruction prefetch from the current call-site PC on Ascend 950. |
@@ -2020,6 +2021,50 @@ with tla.cube():
 
 with tla.vector():
     zeros = tla.arch.clz(value)
+```
+
+---
+
+### `tla.arch.bfind`
+
+**Source:** [`catlass.core_api.arch_bfind`](../../../../catlass/core_api.py)
+
+Description:
+
+Find the highest set bit of an unsigned scalar or the highest bit
+that differs from the sign bit of a signed scalar.
+
+`bfind` zero-extends `UInt32` to `UInt64` and sign-extends `Int32` to `Int64`.
+For unsigned inputs, it counts leading zeros. For signed inputs, it
+counts consecutive bits that match the sign bit, starting just below it.
+It converts the resulting `Int64` count to a `UInt32` bit index.
+
+Prototype:
+
+```python
+tla.arch.bfind(value: Int32 | UInt32 | Int64 | UInt64) -> UInt32
+```
+
+Parameters:
+
+- `value`: an `Int32`, `UInt32`, `Int64` or `UInt64` scalar.
+
+Returns:
+
+- `UInt32`: the bit index, with bit 0 at the least significant end.
+  Returns `0xffffffff` for zero and for signed `-1`.
+
+Constraints:
+
+- Call inside `tla.cube()` or `tla.vector()` in a `@tla.kernel`,
+  outside `tla.vec.func`. Ascend 950 (3510) only.
+
+Example:
+
+```python
+with tla.vector():
+    pos = tla.arch.bfind(tla.Int64(-2))  # 0
+    high = tla.arch.bfind(tla.UInt32(0x80000000))  # 31
 ```
 
 ---

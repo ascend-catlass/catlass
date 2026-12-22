@@ -236,6 +236,7 @@ _SIMT_REM_COMPILE_REVISION = "simt-rem-v1"
 _CACHE_SOURCE_FILES = (
     "Cube/system_counter.cpp",
     "Scalar/nop.cpp",
+    "Scalar/scalar_bit_op.cpp",
     "Scalar/store_bypass_dcache.cpp",
     "Vector/arange_reg.cpp",
     "Vector/axpy.cpp",

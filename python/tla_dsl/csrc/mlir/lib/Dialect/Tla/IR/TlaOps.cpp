@@ -4303,6 +4303,13 @@ mlir::LogicalResult ScalarRoundCastOp::verify()
     return emitOpError() << "an i32 result takes one of rn, ra, rd, ru, got \"" << getMode() << "\"";
 }
 
+mlir::LogicalResult ScalarBfindOp::verify()
+{
+    if (!getScalarArchCoreType(getOperation()))
+        return emitOpError("requires a scalar tla.vector or tla.cube region outside tla.vec.func");
+    return mlir::success();
+}
+
 mlir::LogicalResult ScalarBitOp::verify()
 {
     static constexpr ::llvm::StringLiteral kModes[] = {"bcnt0", "bcnt1", "clz", "sff0", "sff1"};

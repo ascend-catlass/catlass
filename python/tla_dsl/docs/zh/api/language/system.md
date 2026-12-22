@@ -64,6 +64,7 @@ Do not regenerate this file from a glossary.
 | [`tla.arch.bcnt0`](#tlaarchbcnt0) | 统计 `UInt64` 值二进制表示中 `0` 位的个数。 |
 | [`tla.arch.bcnt1`](#tlaarchbcnt1) | 统计 `UInt64` 值二进制表示中 `1` 位的个数。 |
 | [`tla.arch.clz`](#tlaarchclz) | 统计 `UInt64` 值的前导 `0` 位数，即从最高有效位到首个 `1` 位的 `0` 的个数。 |
+| [`tla.arch.bfind`](#tlaarchbfind) | 查找无符号标量中最高的 `1` 位，或有符号标量中与符号位不同的最高位。 |
 | [`tla.arch.sff0`](#tlaarchsff0) | 从最低有效位开始，查找 `UInt64` 值中首个 `0` 位的位置。 |
 | [`tla.arch.sff1`](#tlaarchsff1) | 从最低有效位开始，查找 `UInt64` 值中首个 `1` 位的位置。 |
 | [`tla.arch.icache_prefetch`](#tlaarchicache_prefetch) | 从调用点的程序计数器地址预取指令。 |
@@ -1891,6 +1892,46 @@ with tla.cube():
 
 with tla.vector():
     zeros = tla.arch.clz(value)
+```
+
+---
+
+### `tla.arch.bfind`
+
+**源码：** [`catlass.core_api.arch_bfind`](../../../../catlass/core_api.py)
+
+功能说明：
+
+查找无符号标量中最高的 `1` 位，或有符号标量中与符号位不同的最高位。
+
+`bfind` 将 `UInt32` 零扩展为 `UInt64`，将 `Int32` 符号扩展为 `Int64`。
+对无符号输入，统计前导零的个数。对有符号输入，从符号位的下一位开始，统计连续与符号位相同的位数。
+最后将得到的 `Int64` 计数换算为 `UInt32` 位下标。
+
+函数原型：
+
+```python
+tla.arch.bfind(value: Int32 | UInt32 | Int64 | UInt64) -> UInt32
+```
+
+参数说明：
+
+- `value`：`Int32`、`UInt32`、`Int64` 或 `UInt64` 标量。
+
+返回值：
+
+- `UInt32`：位下标，最低位的下标为 0。输入为零或有符号的 `-1` 时返回 `0xffffffff`。
+
+约束：
+
+- 须在 `@tla.kernel` 的 `tla.cube()` 或 `tla.vector()` 区域内、`tla.vec.func` 之外调用。仅支持 Ascend 950（3510）。
+
+示例：
+
+```python
+with tla.vector():
+    pos = tla.arch.bfind(tla.Int64(-2))  # 0
+    high = tla.arch.bfind(tla.UInt32(0x80000000))  # 31
 ```
 
 ---
