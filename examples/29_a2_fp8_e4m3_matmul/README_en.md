@@ -41,8 +41,7 @@ bash scripts/build.sh 29_a2_fp8_e4m3_matmul
 ```bash
 cd examples/29_a2_fp8_e4m3_matmul && python gen_data.py 256 512 1024 0 0 && cd ../..
 # The input parameters correspond to m, n, k, trans_a, and trans_b, respectively.
-# trans_a indicates whether to transpose matrix A. The value 0 indicates no transpose, and the value 1 indicates transpose.
-# trans_b indicates whether matrix B is transposed. The value 0 indicates that matrix B is not transposed, and the value 1 indicates that matrix B is transposed.
+# Set both trans_a and trans_b to 0 for this sample. Matrices A and B are row-major.
 ```
 
 After the command is executed, the input and output directories are generated in the current path, containing the operator input data and the golden data used for accuracy verification.
@@ -74,16 +73,3 @@ Compare success.
 1. Compared with FP16 Matmul, this sample has obvious GPU memory benefits for large-shape cases.
 
 2. For small-shape scenarios, you can refer to [catlass_optimize_guidance](../../docs/en/1_Practice/11_matmul_optimization.md#tileshape-adjustment) to perform tiling optimization on the sample.
-
-3. The input of `gen_data.py` supports trans_a and trans_b, but the 29_a2_fp8_e4m3_matmul executable file does not support them. It is only an example where both trans_a and trans_b are 0.
-
-To handle transposed cases, modify the layout in the example, as the layout implicitly represents the transpose state: layout::RowMajor means no transpose, while layout::ColumnMajor means transpose.
-
-The table below lists the kernels and applicable systems.
-
-| trans_a | trans_b | LayoutA             | LayoutB             |
-| ------- | ------- | ------------------- | ------------------- |
-| 0       | 0       | layout::RowMajor    | layout::RowMajor    |
-| 0       | 1       | layout::RowMajor    | layout::ColumnMajor |
-| 1       | 0       | layout::ColumnMajor | layout::RowMajor    |
-| 1       | 1       | layout::ColumnMajor | layout::ColumnMajor |

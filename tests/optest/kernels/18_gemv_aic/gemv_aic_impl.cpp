@@ -2,6 +2,8 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <stdexcept>
+
 #include "catlass/arch/arch.hpp"
 #include "catlass/catlass.hpp"
 #include "catlass/epilogue/block/block_epilogue.hpp"
@@ -56,6 +58,12 @@ extern "C" void run(uint32_t blockNum, aclrtStream stream, const CatlassKernel::
 {
     uint32_t m = params->m;
     uint32_t n = params->n;
+    // The epilogue reads Y from Z before writing the result back to Z.
+    const size_t bytes = static_cast<size_t>(m) * sizeof(float);
+    if (aclrtMemcpyAsync(params->outputAddr[0], bytes, params->inputAddr[2], bytes,
+                         ACL_MEMCPY_DEVICE_TO_DEVICE, stream) != ACL_SUCCESS) {
+        throw std::runtime_error("GemvAIC failed to copy Y into Z");
+    }
     typename GemvKernel::Arguments arguments{
         GemvCoord{m, n}, params->alpha, params->beta, sizeof(float),
         params->inputAddr[1], params->inputAddr[0], params->outputAddr[0]};

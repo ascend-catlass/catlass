@@ -46,6 +46,10 @@ list(APPEND CMAKE_PREFIX_PATH "${Python3_SITELIB}")
 
 find_package(Torch REQUIRED)
 
+if(Torch_VERSION VERSION_GREATER_EQUAL "2.14")
+    set(CMAKE_CXX_STANDARD 20)
+endif()
+
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}/include
     ${CMAKE_CURRENT_SOURCE_DIR}/src/include

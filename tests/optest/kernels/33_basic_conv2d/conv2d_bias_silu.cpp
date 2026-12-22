@@ -57,11 +57,12 @@ using namespace Catlass::Epilogue;
  * @brief Prebuilt entry for example 33_basic_conv2d(conv2d_bias_silu).
  *
  * AtlasA2 (2201) Conv2D + bias + SiLU fusion. Computes
- * SiLU(Conv2D(fmap, filter) + bias) with fp32 accumulation and fp32 SiLU
+ * SiLU(Conv2D(fmap, filter) + bias) with fp32 accumulation and fp32 or fp16 SiLU
  * intermediate computation. Workspace carries the fp16 conv result from the
  * AIC cores to the AIV cores; cross-core sync uses hardwareSyncAddr.
  */
-void Conv2dBiasSilu(const uint32_t blockNum, aclrtStream stream, const ConvParams& params)
+template <typename SiluType>
+static void Conv2dBiasSiluImpl(const uint32_t blockNum, aclrtStream stream, const ConvParams& params)
 {
     uint32_t batch = params.fmapRelated[0];
     uint32_t hi = params.fmapRelated[1];
@@ -114,7 +115,7 @@ void Conv2dBiasSilu(const uint32_t blockNum, aclrtStream stream, const ConvParam
 
     // 存储类型始终为half（匹配AIC写入workspace的精度）
     using StorageType = Gemm::GemmType<half, layout::NC1HWC0>;
-    using ComputeType = Gemm::GemmType<float, layout::NC1HWC0>; // SiLU按float计算
+    using ComputeType = Gemm::GemmType<SiluType, layout::NC1HWC0>;
     using FinalOutputType = Gemm::GemmType<half, layout::NC1HWC0>;
     // 全限定 Epilogue::Tile / Epilogue::Block，避免无限定 Tile/Block 与 tla::Tile 等产生歧义
     using TileEpilogue = Epilogue::Tile::TileElemWiseSilu<ArchTag, ComputeType, 256>;
@@ -128,7 +129,7 @@ void Conv2dBiasSilu(const uint32_t blockNum, aclrtStream stream, const ConvParam
 
     using Conv2dAdapter = Conv::Device::DeviceConv<Conv2dKernel>;
 
-    Conv2dKernel::Arguments arguments{problemParams, deviceFmap, deviceFilter, deviceBias, deviceOutput};
+    typename Conv2dKernel::Arguments arguments{problemParams, deviceFmap, deviceFilter, deviceBias, deviceOutput};
     Conv2dAdapter conv2dOp;
 
     auto status = conv2dOp.CanImplement(arguments);
@@ -151,6 +152,16 @@ void Conv2dBiasSilu(const uint32_t blockNum, aclrtStream stream, const ConvParam
         throw std::runtime_error("aclrtGetHardwareSyncAddr failed, cannot use cross-core fusion");
     }
     conv2dOp(stream, blockNum, hardwareSyncAddr);
+}
+
+void Conv2dBiasSilu(const uint32_t blockNum, aclrtStream stream, const ConvParams& params)
+{
+    Conv2dBiasSiluImpl<float>(blockNum, stream, params);
+}
+
+void Conv2dBiasSiluFp16(const uint32_t blockNum, aclrtStream stream, const ConvParams& params)
+{
+    Conv2dBiasSiluImpl<half>(blockNum, stream, params);
 }
 
 } // namespace CatlassKernel

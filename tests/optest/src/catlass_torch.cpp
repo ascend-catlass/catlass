@@ -307,8 +307,10 @@ REGISTER_TORCH_FUNC(trmm);
 static auto& basic_conv2d = BasicConv2dOp::Run;
 REGISTER_TORCH_FUNC(basic_conv2d);
 
-static auto& conv2d_bias_silu = Conv2dBiasSiluOp::Run;
+static auto& conv2d_bias_silu = Conv2dBiasSiluOp::Run<false>;
 REGISTER_TORCH_FUNC(conv2d_bias_silu);
+static auto& conv2d_bias_silu_fp16_silu = Conv2dBiasSiluOp::Run<true>;
+REGISTER_TORCH_FUNC(conv2d_bias_silu_fp16_silu);
 
 static auto& mla = MlaOp::Run;
 REGISTER_TORCH_FUNC(mla);

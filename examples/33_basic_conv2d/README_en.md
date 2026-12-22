@@ -95,9 +95,8 @@ where `C1 = CeilDiv(Cin, C0)`, `Cout1 = CeilDiv(Cout, C0)`, and `C0 = 16`.
   - **Output feature map**: `(N, Cout1, Ho, Wo, C0)`, corresponding to `layout::NC1HWC0`
 - Data types:
   - The feature map, convolution kernel, bias, and output are all `fp16_t` (half precision).
-  - Convolution accumulation and BiasAdd/SiLU intermediate computation use float (FP32) precision by default to ensure numerical stability.
-  - Optional specialization macros (both disabled by default):
-    - `ENABLE_FP16_ACCUMULATOR=1`: convolution accumulation in fp16 precision
+  - Convolution accumulation uses FP32. BiasAdd and SiLU use FP32 by default.
+  - Optional specialization macro (disabled by default):
     - `ENABLE_FP16_SILU=1`: SiLU computed in fp16 precision (corresponding to the extra build target `33_conv2d_bias_silu_fp16_silu`)
 - Basic constraints:
   - Dilation coefficients `dilations` and convolution kernel strides `strides` cannot be zero.

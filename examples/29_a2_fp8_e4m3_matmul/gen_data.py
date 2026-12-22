@@ -58,4 +58,6 @@ if __name__ == "__main__":
     parser.add_argument("trans_a", type=int)
     parser.add_argument("trans_b", type=int)
     args = parser.parse_args()
+    if min(args.m, args.n, args.k) <= 0:
+        parser.error("m, n and k must be positive")
     gen_data(args.m, args.n, args.k, args.trans_a, args.trans_b)

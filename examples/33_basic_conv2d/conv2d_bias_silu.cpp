@@ -16,6 +16,8 @@
 #endif
 
 #include <iostream>
+#include <cerrno>
+#include <cstdlib>
 #include "catlass/arch/arch.hpp"
 #include "catlass/arch/resource.hpp"
 #include "catlass/catlass.hpp"
@@ -38,10 +40,6 @@
 #include "golden.hpp"
 #include "helper.hpp"
 
-// ENABLE_FP16_ACCUMULATOR：1=启用fp16累加特化（L0C按half累加）；0=默认fp32累加
-#ifndef ENABLE_FP16_ACCUMULATOR
-#define ENABLE_FP16_ACCUMULATOR 0
-#endif
 // ENABLE_FP16_SILU：1=启用SiLU fp16计算特化；0=默认float计算
 #ifndef ENABLE_FP16_SILU
 #define ENABLE_FP16_SILU 0
@@ -96,21 +94,36 @@ struct Options {
             return -1;
         }
 
-        dataSizes[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::BATCH_INDEX)]);
-        dataSizes[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::HI_INDEX)]);
-        dataSizes[2] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::WI_INDEX)]);
-        dataSizes[3] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::CIN_INDEX)]);
-        dataSizes[4] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::COUT_INDEX)]);
-        filterSizes[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::KH_INDEX)]);
-        filterSizes[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::KW_INDEX)]);
-        pads[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PADLEFT_INDEX)]);
-        pads[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PADRIGHT_INDEX)]);
-        pads[2] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PADTOP_INDEX)]);
-        pads[3] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PADBOTTOM_INDEX)]);
-        strides[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::STRIDEH_INDEX)]);
-        strides[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::STRIDEW_INDEX)]);
-        dilations[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DILATIONH_INDEX)]);
-        dilations[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DILATIONW_INDEX)]);
+        // Parse once before narrowing or deriving output dimensions.
+        int index = static_cast<int>(ArgsIndex::BATCH_INDEX);
+        auto parseValues = [&](auto& values, const char* name, long long minimum, long long maximum) {
+            for (auto& item : values) {
+                const char* arg = argv[index++];
+                char* end = nullptr;
+                errno = 0;
+                const long long value = std::strtoll(arg, &end, 10);
+                if (errno != 0 || end == arg || *end != '\0' || value < minimum || value > maximum) {
+                    std::cerr << "Invalid " << name << " at argument " << index - 1 << ": expected [" << minimum << ", "
+                              << maximum << "]" << std::endl;
+                    return false;
+                }
+                item = value;
+            }
+            return true;
+        };
+        if (!parseValues(dataSizes, "dimension", 1, UINT32_MAX) ||
+            !parseValues(filterSizes, "filter size", 1, UINT8_MAX) || !parseValues(pads, "padding", 0, UINT8_MAX) ||
+            !parseValues(strides, "stride", 1, UINT8_MAX) || !parseValues(dilations, "dilation", 1, UINT8_MAX)) {
+            return -1;
+        }
+
+        if (static_cast<uint64_t>(dataSizes[1]) + pads[2] + pads[3] <
+                uint64_t(dilations[0]) * (filterSizes[0] - 1) + 1 ||
+            static_cast<uint64_t>(dataSizes[2]) + pads[0] + pads[1] <
+                uint64_t(dilations[1]) * (filterSizes[1] - 1) + 1) {
+            std::cerr << "Dilated filter does not fit the padded input." << std::endl;
+            return -1;
+        }
 
         problemParams = Catlass::Conv2dParams::MakeConv2dParams(dataSizes, filterSizes, pads, strides, dilations);
 
@@ -121,7 +134,7 @@ struct Options {
     }
 };
 
-static void Run(Options const& options)
+static bool Run(Options const& options)
 {
     uint32_t c0 = options.problemParams.C0;
     uint32_t batch = options.problemParams.batch();
@@ -148,10 +161,10 @@ static void Run(Options const& options)
         ACL_CHECK(aclFinalize());
     };
 
-    size_t lenFmap = batch * cin1 * hi * wi * c0;
-    size_t lenFilter = cin1 * kh * kw * cout * c0;
+    size_t lenFmap = static_cast<size_t>(batch) * cin1 * hi * wi * c0;
+    size_t lenFilter = static_cast<size_t>(cin1) * kh * kw * cout * c0;
     size_t lenBias = coutRound;
-    size_t lenOutput = batch * ho * wo * coutRound;
+    size_t lenOutput = static_cast<size_t>(batch) * ho * wo * coutRound;
 
     size_t sizeFmap = lenFmap * sizeof(fp16_t);
     size_t sizeFilter = lenFilter * sizeof(fp16_t);
@@ -199,7 +212,7 @@ static void Run(Options const& options)
         ACL_CHECK(aclrtFree(deviceBias));
         ACL_CHECK(aclrtFree(deviceOutput));
         releaseAclEarly();
-        return;
+        return false;
     }
 
     using ArchTag = Arch::AtlasA2;
@@ -219,14 +232,8 @@ static void Run(Options const& options)
     using ElementFilter = half;
     using ElementOutput = half;
 
-#if ENABLE_FP16_ACCUMULATOR
-    using BlockConv2d = Conv::Block::BlockConv2dTla<
-        DispatchPolicy, FmapL1TileShape, FilterL1TileShape, L0TileShape, ElementFmap, ElementFilter, ElementOutput,
-        half>; // 显式指定ElementAccumulator=half，启用fp16累加
-#else
     using BlockConv2d = Conv::Block::BlockConv2dTla<
         DispatchPolicy, FmapL1TileShape, FilterL1TileShape, L0TileShape, ElementFmap, ElementFilter, ElementOutput>;
-#endif
     using BlockScheduler = typename Conv::Block::Conv2dIdentityBlockSwizzle<3, 0>;
 
     // 存储类型始终为half（匹配AIC写入workspace的精度）
@@ -259,7 +266,7 @@ static void Run(Options const& options)
         ACL_CHECK(aclrtFree(deviceBias));
         ACL_CHECK(aclrtFree(deviceOutput));
         releaseAclEarly();
-        return;
+        return false;
     }
 
     size_t sizeWorkspace = conv2d_op.GetWorkspaceSize(arguments);
@@ -329,10 +336,12 @@ static void Run(Options const& options)
         }
     };
 
+    bool workspacePassed = true;
     if (sizeWorkspace > 0) {
         std::vector<uint64_t> wsErrors = golden::CompareData(hostWsCmp, goldenConv, cin1 * kh * kw * c0);
         std::cout << "Workspace(AIC conv) vs golden conv comparison: ";
-        if (wsErrors.empty()) {
+        workspacePassed = wsErrors.empty();
+        if (workspacePassed) {
             std::cout << "Compare success." << std::endl;
         } else {
             std::cerr << "Compare failed. Error count: " << wsErrors.size() << std::endl;
@@ -355,6 +364,7 @@ static void Run(Options const& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return workspacePassed && outErrors.empty();
 }
 
 int main(int argc, const char** argv)
@@ -363,6 +373,5 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options) ? 0 : -1;
 }

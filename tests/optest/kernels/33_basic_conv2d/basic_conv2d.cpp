@@ -106,6 +106,14 @@ void BasicConv2d(const uint32_t blockNum, aclrtStream stream, const ConvParams& 
     if (!Conv2dKernel::CanImplement(arguments)) {
         throw std::runtime_error("Conv2d op cannot be implemented: L1TileShape/L0TileShape exceeds the L1 space");
     }
+    // BasicConv2d skips tiles entirely outside the input. Their convolution is zero.
+    if (padLeft || padRight || padTop || padBottom) {
+        const size_t bytes = static_cast<size_t>(batch) * problemParams.ho() * problemParams.wo() *
+            problemParams.coutRound() * sizeof(half);
+        if (aclrtMemsetAsync(deviceOutput, bytes, 0, bytes, stream) != ACL_SUCCESS) {
+            throw std::runtime_error("Failed to initialize padded Conv2D output");
+        }
+    }
     size_t sizeWorkspace = Conv2dKernel::GetWorkspaceSize(arguments);
     uint8_t* deviceWorkspace = nullptr;
     if (sizeWorkspace > 0) {

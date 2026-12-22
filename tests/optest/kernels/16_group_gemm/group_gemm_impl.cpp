@@ -47,7 +47,6 @@
 #endif
 
 using namespace Catlass;
-using ScalarType = float;
 using ElementA = CATLASS_JIT_ELEMENT_A;
 using ElementB = CATLASS_JIT_ELEMENT_B;
 using ElementC = CATLASS_JIT_ELEMENT_C;
@@ -77,26 +76,23 @@ using EpiBlock = Epilogue::Block::BlockEpilogue<EpiBlockDP, CType, XType, DType,
     Epilogue::Tile::TileCopy<ArchTag, CType, XType, DType>>;
 using Kernel = Gemm::Kernel::KernelGroupGemm<GemmBlock, EpiBlock>;
 
-extern "C" void run(uint32_t blockNum, aclrtStream stream, const CatlassKernel::GemmParams* params)
+extern "C" void run(uint32_t blockNum, aclrtStream stream, const CatlassKernel::GroupGemmParams* params)
 {
-    uint32_t G = params->batch, m = params->m, n = params->n;
-    auto* dg = params->inputAddr[2];
-    std::vector<int64_t> hg(G);
-    aclrtMemcpy(hg.data(), G*sizeof(int64_t), dg, G*sizeof(int64_t), ACL_MEMCPY_DEVICE_TO_HOST);
-
+    const uint32_t G = params->batch;
     std::vector<GemmCoord> hs(G);
     std::vector<LayoutA> hla(G);
     std::vector<LayoutB> hlb(G);
     std::vector<LayoutX> hlc(G);
-    for(uint32_t i=0; i<G; ++i) {
-        uint32_t K = (i==0)?(uint32_t)hg[0]:(uint32_t)(hg[i]-hg[i-1]);
-        hs[i] = GemmCoord{m,n,K}; hla[i] = LayoutA{m,K};
-        hlb[i] = LayoutB{K,n}; hlc[i] = LayoutX{m,n};
+    for (uint32_t i = 0; i < G; ++i) {
+        const uint32_t m = params->shapes[3 * i];
+        const uint32_t n = params->shapes[3 * i + 1];
+        const uint32_t k = params->shapes[3 * i + 2];
+        hs[i] = GemmCoord{m, n, k};
+        hla[i] = LayoutA{m, k};
+        hlb[i] = LayoutB{k, n};
+        hlc[i] = LayoutX{m, n};
     }
 
-    std::vector<ScalarType> ha(G, params->alpha), hb(G, params->beta);
-    ScalarType* dAlpha = (ScalarType*)g_catlassWorkspaceAllocFromHost(ha.data(), G*sizeof(ScalarType));
-    ScalarType* dBeta  = (ScalarType*)g_catlassWorkspaceAllocFromHost(hb.data(), G*sizeof(ScalarType));
     GemmCoord*  dS     = (GemmCoord*) g_catlassWorkspaceAllocFromHost(hs.data(), G*sizeof(GemmCoord));
     LayoutA*    dLA    = (LayoutA*)   g_catlassWorkspaceAllocFromHost(hla.data(), G*sizeof(LayoutA));
     LayoutA*    dLWA   = (LayoutA*)   g_catlassWorkspaceAllocFromHost(hla.data(), G*sizeof(LayoutA));
@@ -104,16 +100,14 @@ extern "C" void run(uint32_t blockNum, aclrtStream stream, const CatlassKernel::
     LayoutB*    dLWB   = (LayoutB*)   g_catlassWorkspaceAllocFromHost(hlb.data(), G*sizeof(LayoutB));
     LayoutX*    dLC    = (LayoutX*)   g_catlassWorkspaceAllocFromHost(hlc.data(), G*sizeof(LayoutX));
 
-    typename Kernel::Arguments args{G,(uint8_t*)dS,(uint8_t*)dAlpha,(uint8_t*)dBeta,
+    typename Kernel::Arguments args{G,(uint8_t*)dS,params->inputAddr[3], params->inputAddr[4],
         params->inputAddr[0],(uint8_t*)dLA,params->inputAddr[1],(uint8_t*)dLB,
         params->outputAddr[0],(uint8_t*)dLC,
         params->inputAddr[0],(uint8_t*)dLWA,params->inputAddr[1],(uint8_t*)dLWB,
-        params->outputAddr[0],params->outputAddr[0]};
+        params->inputAddr[2], params->outputAddr[0]};
 
     Catlass::RunKernel<Kernel>(args, stream, blockNum);
     if (aclrtSynchronizeStream(stream) == ACL_ERROR_NONE) {
-        g_catlassWorkspaceFree(reinterpret_cast<uint8_t*>(dAlpha), G * sizeof(ScalarType));
-        g_catlassWorkspaceFree(reinterpret_cast<uint8_t*>(dBeta), G * sizeof(ScalarType));
         g_catlassWorkspaceFree(reinterpret_cast<uint8_t*>(dS), G * sizeof(GemmCoord));
         g_catlassWorkspaceFree(reinterpret_cast<uint8_t*>(dLA), G * sizeof(LayoutA));
         g_catlassWorkspaceFree(reinterpret_cast<uint8_t*>(dLWA), G * sizeof(LayoutA));

@@ -15,8 +15,12 @@
 #endif
 
 #include <iostream>
+#include <cstddef>
+#include <limits>
 #include "catlass/gemm/kernel/group_gemm.hpp"
 
+#include <cerrno>
+#include <cstdlib>
 #include <cstring>
 
 #include "catlass/arch/arch.hpp"
@@ -70,10 +74,16 @@ struct Options {
             return -1;
         }
 
-        groupCnt = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::GROUPCNT_INDEX)]);
-        parseList(argv[static_cast<uint32_t>(ArgsIndex::MLIST_INDEX)], mList);
-        parseList(argv[static_cast<uint32_t>(ArgsIndex::NLIST_INDEX)], nList);
-        parseList(argv[static_cast<uint32_t>(ArgsIndex::KLIST_INDEX)], kList);
+        if (!ParseUint32(argv[static_cast<uint32_t>(ArgsIndex::GROUPCNT_INDEX)], groupCnt)) {
+            std::cerr << "Invalid groupCnt: must be a positive integer." << std::endl;
+            return -1;
+        }
+        if (!parseList(argv[static_cast<uint32_t>(ArgsIndex::MLIST_INDEX)], mList) ||
+            !parseList(argv[static_cast<uint32_t>(ArgsIndex::NLIST_INDEX)], nList) ||
+            !parseList(argv[static_cast<uint32_t>(ArgsIndex::KLIST_INDEX)], kList)) {
+            std::cerr << "Invalid mList/nList/kList: every entry must be a positive integer." << std::endl;
+            return -1;
+        }
 
         if (mList.size() != groupCnt || nList.size() != groupCnt || kList.size() != groupCnt) {
             std::cerr << "List lengths do not match groupCnt." << std::endl;
@@ -88,15 +98,40 @@ struct Options {
     }
 
 private:
-    void parseList(const char* str, std::vector<uint32_t>& list)
+    // 以有符号方式解析并校验正整数：拒绝非数字、0、负数与超出 uint32_t 范围的取值。
+    // std::atoi 会把负数回绕成巨大正数（-1 -> 4294967295），单靠 > 0 校验拦不住。
+    static bool ParseUint32(const char* str, uint32_t& value)
     {
-        char* copy = strdup(str);
-        char* token = std::strtok(copy, ",");
-        while (token != nullptr) {
-            list.push_back(std::atoi(token));
-            token = std::strtok(nullptr, ",");
+        if (str == nullptr || *str == '\0') {
+            return false;
         }
-        free(copy);
+        errno = 0;
+        char* end = nullptr;
+        const long long parsed = std::strtoll(str, &end, 10);
+        if (errno != 0 || end == str || *end != '\0' || parsed <= 0 || parsed > 0xFFFFFFFFLL) {
+            return false;
+        }
+        value = static_cast<uint32_t>(parsed);
+        return true;
+    }
+
+    bool parseList(const char* str, std::vector<uint32_t>& list)
+    {
+        const std::string values(str);
+        size_t start = 0;
+        while (true) {
+            const auto end = values.find(',', start);
+            uint32_t value = 0;
+            if (!ParseUint32(values.substr(start, end - start).c_str(), value)) {
+                return false;
+            }
+            list.push_back(value);
+            if (end == std::string::npos) {
+                break;
+            }
+            start = end + 1;
+        }
+        return true;
     }
 };
 
@@ -116,14 +151,15 @@ inline layout::ColumnMajor GetWorkspaceLayout(layout::ColumnMajor layout, uint32
     return layout::ColumnMajor(layout.shape(0), layout.shape(1), RoundUp(layout.shape(0), align));
 }
 
-inline size_t GetWorkspaceLen(layout::RowMajor layout)
+// Account for both the element count and the byte size of the largest buffer using it.
+static bool AddElements(uint64_t& total, uint64_t rows, uint64_t cols, size_t elementSize)
 {
-    return layout.shape(0) * layout.stride(0);
-}
-
-inline size_t GetWorkspaceLen(layout::ColumnMajor layout)
-{
-    return layout.shape(1) * layout.stride(1);
+    const uint64_t limit = std::numeric_limits<std::ptrdiff_t>::max() / elementSize;
+    if (cols == 0 || rows > (limit - total) / cols) {
+        return false;
+    }
+    total += rows * cols;
+    return true;
 }
 
 inline bool IsSameStride(layout::RowMajor layout1, layout::RowMajor layout2)
@@ -177,11 +213,6 @@ static int Run(Options& options)
         return -1;
     }
 
-    aclrtStream stream{nullptr};
-    ACL_CHECK(aclInit(nullptr));
-    ACL_CHECK(aclrtSetDevice(options.deviceId));
-    ACL_CHECK(aclrtCreateStream(&stream));
-
     uint32_t groupCnt = options.groupCnt;
 
     // crate grouped matmul problem shapes and layouts
@@ -202,14 +233,30 @@ static int Run(Options& options)
         layoutAList[i] = LayoutA{options.mList[i], options.kList[i]};
         layoutBList[i] = LayoutB{options.kList[i], options.nList[i]};
         layoutXList[i] = LayoutX{options.mList[i], options.nList[i]};
+        const uint32_t m = options.mList[i];
+        const uint32_t n = options.nList[i];
+        const uint32_t k = options.kList[i];
+        constexpr uint32_t maxStride = std::numeric_limits<uint32_t>::max() - (align - 1);
+        if (k > maxStride || n > maxStride) {
+            std::cerr << "Aligned k or n exceeds uint32_t in group " << i << std::endl;
+            return -1;
+        }
         layoutWAList[i] = GetWorkspaceLayout(layoutAList[i], align);
         layoutWBList[i] = GetWorkspaceLayout(layoutBList[i], align);
-        allMKCnt += options.mList[i] * options.kList[i];
-        allKNCnt += options.kList[i] * options.nList[i];
-        allMNCnt += options.mList[i] * options.nList[i];
-        allMKCntPadding += GetWorkspaceLen(layoutWAList[i]);
-        allKNCntPadding += GetWorkspaceLen(layoutWBList[i]);
+        if (!AddElements(allMKCnt, m, k, sizeof(fp16_t)) || !AddElements(allKNCnt, k, n, sizeof(fp16_t)) ||
+            !AddElements(allMNCnt, m, n, sizeof(float)) || // FP32 golden output
+            !AddElements(allMKCntPadding, m, layoutWAList[i].stride(0), sizeof(fp16_t)) ||
+            !AddElements(allKNCntPadding, k, layoutWBList[i].stride(0), sizeof(fp16_t))) {
+            std::cerr << "Matrix or workspace size overflow in group " << i << std::endl;
+            return -1;
+        }
     }
+
+    aclrtStream stream{nullptr};
+    ACL_CHECK(aclInit(nullptr));
+    ACL_CHECK(aclrtSetDevice(options.deviceId));
+    ACL_CHECK(aclrtCreateStream(&stream));
+
     size_t scalarSize = groupCnt * sizeof(ScalarType);
     std::vector<ScalarType> hostAlpha(groupCnt);
     std::vector<ScalarType> hostBeta(groupCnt);
@@ -339,7 +386,7 @@ static int Run(Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
-    return 0;
+    return errorIndices.empty() ? 0 : -1;
 }
 
 int main(int argc, const char** argv)

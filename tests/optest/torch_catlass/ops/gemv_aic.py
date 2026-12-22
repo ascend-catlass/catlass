@@ -26,5 +26,8 @@ def gemv_aic(
         outDType = getattr(torch, dt, None)
     if outDType is None:
         raise ValueError(f"{outDType} is not a data type of torch")
-    return torch.ops.catlass.gemv_aic(
+    result = torch.ops.catlass.gemv_aic(
         matA, vecX, vecY, outDType, alpha, beta, False, False, False, False)
+    # Keep temporary input tensors alive until the JIT kernel finishes reading them.
+    torch.npu.current_stream(matA.device).synchronize()
+    return result

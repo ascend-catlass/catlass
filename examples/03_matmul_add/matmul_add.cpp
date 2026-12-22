@@ -14,7 +14,10 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <cerrno>
+#include <cstdlib>
 #include <iostream>
+#include <limits>
 #include "catlass/arch/arch.hpp"
 #include "catlass/catlass.hpp"
 #include "catlass/epilogue/block/block_epilogue.hpp"
@@ -37,7 +40,7 @@ using namespace Catlass;
 
 using Options = GemmOptions;
 
-static void Run(const Options& options)
+static bool Run(const Options& options)
 {
     aclrtStream stream{nullptr};
 
@@ -120,6 +123,14 @@ static void Run(const Options& options)
     using BlockEpilogue = Epilogue::Block::BlockEpilogue<
         EpilogueDispatchPolicy, CType, XType, DType, TileElemWiseEpilogue, EpilogueTileCopy>;
     std::vector<fp16_t> hostD(lenD);
+    auto cleanup = [&]() {
+        ACL_CHECK(aclrtFree(deviceA));
+        ACL_CHECK(aclrtFree(deviceB));
+        ACL_CHECK(aclrtFree(deviceD));
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+    };
     if (m > n) {
         // Define BlockScheduler
         // Swizzle offset is 3 and direction is 0.
@@ -130,6 +141,11 @@ static void Run(const Options& options)
         typename MatmulKernel::Arguments arguments{options.problemShape, sizeof(half), deviceA, deviceB, deviceD};
         using MatmulAdapter = Gemm::Device::DeviceGemm<MatmulKernel>;
         MatmulAdapter matmulOp;
+        if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+            std::cerr << "MatmulAdd cannot implement the supplied arguments." << std::endl;
+            cleanup();
+            return false;
+        }
         size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         uint8_t* deviceWorkspace{nullptr};
         if (sizeWorkspace > 0) {
@@ -155,6 +171,11 @@ static void Run(const Options& options)
         typename MatmulKernel::Arguments arguments{options.problemShape, sizeof(half), deviceA, deviceB, deviceD};
         using MatmulAdapter = Gemm::Device::DeviceGemm<MatmulKernel>;
         MatmulAdapter matmulOp;
+        if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+            std::cerr << "MatmulAdd cannot implement the supplied arguments." << std::endl;
+            cleanup();
+            return false;
+        }
         size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         uint8_t* deviceWorkspace{nullptr};
         if (sizeWorkspace > 0) {
@@ -184,21 +205,25 @@ static void Run(const Options& options)
         std::cerr << "Compare failed. Error count: " << errorIndices.size() << std::endl;
     }
 
-    ACL_CHECK(aclrtFree(deviceA));
-    ACL_CHECK(aclrtFree(deviceB));
-    ACL_CHECK(aclrtFree(deviceD));
-
-    ACL_CHECK(aclrtDestroyStream(stream));
-    ACL_CHECK(aclrtResetDevice(options.deviceId));
-    ACL_CHECK(aclFinalize());
+    cleanup();
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
 {
+    const char* names[] = {"m", "n", "k"};
+    for (int i = 1; i < argc && i <= 3; ++i) {
+        char* end = nullptr;
+        errno = 0;
+        const long long value = std::strtoll(argv[i], &end, 10);
+        if (errno != 0 || end == argv[i] || *end != '\0' || value <= 0 || value > std::numeric_limits<int>::max()) {
+            std::cerr << "Invalid " << names[i - 1] << ": expected a positive integer in int range." << std::endl;
+            return -1;
+        }
+    }
     Options options;
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options) ? 0 : -1;
 }

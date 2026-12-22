@@ -14,6 +14,9 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <cerrno>
+#include <cstdlib>
+#include <limits>
 #include <iostream>
 #include "catlass/arch/arch.hpp"
 #include "catlass/catlass.hpp"
@@ -46,7 +49,7 @@ void FillRandomScalarData(ElementRandom& scalarData, ElementRandom low, ElementR
         low + (static_cast<ElementRandom>(rand()) / static_cast<ElementRandom>(RAND_MAX)) * (high - low));
 }
 
-static void Run(Options options)
+static bool Run(Options options)
 {
     aclrtStream stream{nullptr};
     ACL_CHECK(aclInit(nullptr));
@@ -65,7 +68,6 @@ static void Run(Options options)
     size_t sizeX = lenX * sizeof(float);
     size_t sizeZ = lenZ * sizeof(float);
     size_t sizeY = lenY * sizeof(float);
-    size_t sizeWorkspace;
 
     using LayoutX = layout::VectorLayout;
     using LayoutA = layout::RowMajor;
@@ -97,8 +99,6 @@ static void Run(Options options)
     uint8_t* deviceZ{nullptr};
     ACL_CHECK(aclrtMalloc(reinterpret_cast<void**>(&deviceZ), sizeZ, ACL_MEM_MALLOC_HUGE_FIRST));
     ACL_CHECK(aclrtMemcpy(deviceZ, sizeZ, hostY.data(), sizeZ, ACL_MEMCPY_HOST_TO_DEVICE));
-
-    uint8_t* deviceWorkspace{nullptr};
 
     // Prepare hardware sync address
     uint64_t hardwareSyncAddr{0};
@@ -150,6 +150,20 @@ static void Run(Options options)
     using GemvAdapter = Gemv::Device::DeviceGemv<GemvKernel>;
     GemvKernel::Arguments arguments{options.problemShape, alpha, beta, sizeof(float), deviceX, deviceA, deviceZ};
     GemvAdapter gemv_op;
+    auto cleanup = [&]() {
+        ACL_CHECK(aclrtFree(deviceA));
+        ACL_CHECK(aclrtFree(deviceX));
+        ACL_CHECK(aclrtFree(deviceZ));
+
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+    };
+    if (gemv_op.CanImplement(arguments) != Status::kSuccess) {
+        std::cerr << "Unsupported GEMV arguments." << std::endl;
+        cleanup();
+        return false;
+    }
     RunAdapter(gemv_op, arguments, stream, aicCoreNum, hardwareSyncAddr);
 
     std::vector<float> hostRes(lenZ);
@@ -168,25 +182,26 @@ static void Run(Options options)
         std::cerr << "Compare failed. Error count: " << errorIndices.size() << std::endl;
     }
 
-    ACL_CHECK(aclrtFree(deviceA));
-    ACL_CHECK(aclrtFree(deviceX));
-    ACL_CHECK(aclrtFree(deviceZ));
-
-    if (sizeWorkspace > 0) {
-        ACL_CHECK(aclrtFree(deviceWorkspace));
-    }
-
-    ACL_CHECK(aclrtDestroyStream(stream));
-    ACL_CHECK(aclrtResetDevice(options.deviceId));
-    ACL_CHECK(aclFinalize());
+    cleanup();
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
 {
+    const char* names[] = {"m", "n"};
+    for (int i = 1; i < argc && i <= 2; ++i) {
+        char* end = nullptr;
+        errno = 0;
+        const long long value = std::strtoll(argv[i], &end, 10);
+        if (errno != 0 || end == argv[i] || *end != '\0' || value <= 0 || value > std::numeric_limits<int>::max()) {
+            std::cerr << "Invalid " << names[i - 1] << ": expected a positive integer in int range." << std::endl;
+            return -1;
+        }
+    }
+
     Options options;
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options) ? 0 : -1;
 }

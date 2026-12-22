@@ -31,6 +31,7 @@ namespace CatlassKernelWrapper {
 struct Conv2dBiasSiluOp {
     using OutputType = at::Tensor;
 
+    template <bool EnableFp16Silu>
     static OutputType Run(
         const at::Tensor& fmap, const at::Tensor& filter, const at::Tensor& bias, const std::vector<int64_t>& stride,
         const std::vector<int64_t>& padding, const std::vector<int64_t>& dilation)
@@ -124,7 +125,11 @@ struct Conv2dBiasSiluOp {
 
         aclrtStream stream = c10_npu::getCurrentNPUStream().stream(false);
         uint32_t aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
-        CatlassKernel::Conv2dBiasSilu(aicCoreNum, stream, params);
+        if constexpr (EnableFp16Silu) {
+            CatlassKernel::Conv2dBiasSiluFp16(aicCoreNum, stream, params);
+        } else {
+            CatlassKernel::Conv2dBiasSilu(aicCoreNum, stream, params);
+        }
 
         return output;
     }

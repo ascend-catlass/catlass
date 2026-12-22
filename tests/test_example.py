@@ -1533,7 +1533,7 @@ normal_cases_2201 = [
     "13_basic_matmul_tla 256 512 1024 0",
     "14_optimized_matmul_tla 256 512 1024 0",
     "15_gemm 256 512 1024 0",
-    "16_group_gemm 3 '128,256,512' '256,512,128' '512,256,128' 0",
+    "16_group_gemm 3 128,256,512 256,512,128 512,256,128 0",
     "17_gemv_aiv 256 512 0",
     "18_gemv_aic 256 512 0",
     "20_matmul_bias 256 512 1024 0",
@@ -1546,6 +1546,8 @@ normal_cases_2201 = [
     "30_w8a16_matmul 256 512 1024 0",
     "31_small_matmul 256 1024 256 0",
     "33_basic_conv2d 2 33 43 112 80 3 3 2 2 2 2 1 1 1 1 0",
+    # Entire output tiles fall in the top padding and must be zero.
+    "33_basic_conv2d 2 56 255 128 4 1 3 7 9 64 0 2 2 3 3 0",
     "33_conv2d_bias_silu 2 33 43 112 80 3 3 2 2 2 2 1 1 1 1 0",
     "37_streamk_matmul 256 512 1024 0",
     "34_single_core_splitk_matmul 256 512 1024 0",

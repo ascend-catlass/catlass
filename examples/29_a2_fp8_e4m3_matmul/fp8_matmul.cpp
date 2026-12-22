@@ -14,6 +14,9 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <cerrno>
+#include <cstdlib>
+#include <limits>
 #include <iostream>
 #include "catlass/gemm/kernel/fp8_matmul.hpp"
 
@@ -34,7 +37,7 @@ using namespace Catlass;
 
 using Options = GemmOptions;
 
-static void Run(const Options& options)
+static bool Run(const Options& options)
 {
     aclrtStream stream{nullptr};
     ACL_CHECK(aclInit(nullptr));
@@ -145,7 +148,16 @@ static void Run(const Options& options)
     using MatmulAdapter = Gemm::Device::DeviceGemm<MatmulKernel>;
     MatmulKernel::Arguments arguments{options.problemShape, aicCoreNum, deviceA, deviceB, deviceC, scalar, zeroPoint};
     MatmulAdapter matmulOp;
-    matmulOp.CanImplement(arguments);
+    if (matmulOp.CanImplement(arguments) != Status::kSuccess) {
+        std::cerr << "FP8 matmul cannot implement the supplied arguments." << std::endl;
+        ACL_CHECK(aclrtFree(deviceA));
+        ACL_CHECK(aclrtFree(deviceB));
+        ACL_CHECK(aclrtFree(deviceC));
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+        return false;
+    }
     sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
     if (sizeWorkspace > 0) {
         ACL_CHECK(aclrtMalloc(reinterpret_cast<void**>(&deviceWorkspace), sizeWorkspace, ACL_MEM_MALLOC_HUGE_FIRST));
@@ -158,7 +170,7 @@ static void Run(const Options& options)
     std::vector<half> hostC(lenC);
     ACL_CHECK(aclrtMemcpy(hostC.data(), sizeC, deviceC, sizeC, ACL_MEMCPY_DEVICE_TO_HOST));
 
-    std::vector<float> hostGolden(m * n);
+    std::vector<float> hostGolden(lenC);
     std::string outputFileName = "./examples/29_a2_fp8_e4m3_matmul/output/expected_data.bin";
     ReadFile(outputFileName, hostGolden.data(), sizeof(float) * hostGolden.size());
 
@@ -178,14 +190,24 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
 {
+    const char* names[] = {"m", "n", "k"};
+    for (int i = 1; i < argc && i <= 3; ++i) {
+        char* end = nullptr;
+        errno = 0;
+        const long long value = std::strtoll(argv[i], &end, 10);
+        if (errno != 0 || end == argv[i] || *end != '\0' || value <= 0 || value > std::numeric_limits<int>::max()) {
+            std::cerr << "Invalid " << names[i - 1] << ": expected a positive integer in int range." << std::endl;
+            return -1;
+        }
+    }
     Options options;
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options) ? 0 : -1;
 }

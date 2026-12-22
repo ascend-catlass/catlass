@@ -130,6 +130,11 @@ struct GemmParams : public MatmulParams {
     float beta = 0.0f;  ///< Beta scale in D = alpha * A * B + beta * C.
 };
 
+// Example 16 uses per-group coefficients supplied as device tensors.
+struct GroupGemmParams : public MatmulParams {
+    std::vector<int64_t> shapes;  // flattened (M, N, K) triples, owned across asynchronous dispatch
+};
+
 /**
  * @brief Runtime parameters for Ascend950 SYRK: D = alpha * X @ X^T + beta * Y.
  *
@@ -280,7 +285,7 @@ __attribute__((weak)) void Gemm(const uint32_t blockNum, aclrtStream stream, con
 /**
  * @brief Reserved JIT interface for example 16_group_gemm.
  */
-__attribute__((weak)) void GroupGemm(const uint32_t blockNum, aclrtStream stream, const TParams& tParams, const GemmParams& params);
+__attribute__((weak)) void GroupGemm(const uint32_t blockNum, aclrtStream stream, const TParams& tParams, const GroupGemmParams& params);
 
 /**
  * @brief Reserved JIT interface for example 17_gemv_aiv.

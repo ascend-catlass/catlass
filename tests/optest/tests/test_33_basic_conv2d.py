@@ -24,13 +24,13 @@ from common import only_on_2201
 
 
 @only_on_2201
-def test_basic_conv2d():
+@pytest.mark.parametrize("padding", [[1, 2, 1, 0], [13, 1, 17, 0]])
+def test_basic_conv2d(padding):
     torch.manual_seed(1)
     C0 = 16
     N, C, H, W = 1, 16, 8, 8
     OC, KH, KW = 32, 3, 3
     stride = [1, 1]
-    padding = [1, 2, 1, 0]
     dilation = [1, 1]
 
     fmap_cpu = torch.randn(N, C, H, W, dtype=torch.float16)

@@ -20,6 +20,7 @@ def conv2d_bias_silu(
     stride: Iterable[int] = (1, 1),
     padding: Iterable[int] = (0, 0, 0, 0),
     dilation: Iterable[int] = (1, 1),
+    enable_fp16_silu: bool = False,
 ) -> Tensor:
     """Run CATLASS AtlasA2 (2201) Conv2D + bias + SiLU fusion on NPU tensors.
 
@@ -33,10 +34,13 @@ def conv2d_bias_silu(
         padding: Convolution padding ``[left, right, top, bottom]``.
         dilation: Convolution dilation ``[H, W]``.
 
+        enable_fp16_silu: Use FP16 for BiasAdd and SiLU. Convolution accumulates in FP32.
+
     Returns:
         Output tensor in flat NC1HWC0 layout, SiLU(conv2d(fmap, filter) + bias).
     """
-    return torch.ops.catlass.conv2d_bias_silu(
+    op = torch.ops.catlass.conv2d_bias_silu_fp16_silu if enable_fp16_silu else torch.ops.catlass.conv2d_bias_silu
+    return op(
         fmap,
         filter,
         bias,

@@ -16,6 +16,8 @@
 #endif
 
 #include <iostream>
+#include <cerrno>
+#include <cstdlib>
 #include "catlass/conv/kernel/basic_conv2d.hpp"
 
 #include "catlass/arch/arch.hpp"
@@ -76,24 +78,39 @@ struct Options {
         if (argc > static_cast<uint32_t>(ArgsIndex::ARGS_MAX) ||
             argc <= static_cast<uint32_t>(ArgsIndex::DILATIONW_INDEX)) {
             std::cerr << HELPER << std::endl;
-            return 0;
+            return -1;
         }
 
-        dataSizes[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::BATCH_INDEX)]);
-        dataSizes[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::HI_INDEX)]);
-        dataSizes[2] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::WI_INDEX)]);
-        dataSizes[3] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::CIN_INDEX)]);
-        dataSizes[4] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::COUT_INDEX)]);
-        filterSizes[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::KH_INDEX)]);
-        filterSizes[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::KW_INDEX)]);
-        pads[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PADLEFT_INDEX)]);
-        pads[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PADRIGHT_INDEX)]);
-        pads[2] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PADTOP_INDEX)]);
-        pads[3] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::PADBOTTOM_INDEX)]);
-        strides[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::STRIDEH_INDEX)]);
-        strides[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::STRIDEW_INDEX)]);
-        dilations[0] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DILATIONH_INDEX)]);
-        dilations[1] = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DILATIONW_INDEX)]);
+        // Parse once before narrowing or deriving output dimensions.
+        int index = static_cast<int>(ArgsIndex::BATCH_INDEX);
+        auto parseValues = [&](auto& values, const char* name, long long minimum, long long maximum) {
+            for (auto& item : values) {
+                const char* arg = argv[index++];
+                char* end = nullptr;
+                errno = 0;
+                const long long value = std::strtoll(arg, &end, 10);
+                if (errno != 0 || end == arg || *end != '\0' || value < minimum || value > maximum) {
+                    std::cerr << "Invalid " << name << " at argument " << index - 1 << ": expected [" << minimum << ", "
+                              << maximum << "]" << std::endl;
+                    return false;
+                }
+                item = value;
+            }
+            return true;
+        };
+        if (!parseValues(dataSizes, "dimension", 1, UINT32_MAX) ||
+            !parseValues(filterSizes, "filter size", 1, UINT8_MAX) || !parseValues(pads, "padding", 0, UINT8_MAX) ||
+            !parseValues(strides, "stride", 1, UINT8_MAX) || !parseValues(dilations, "dilation", 1, UINT8_MAX)) {
+            return -1;
+        }
+
+        if (static_cast<uint64_t>(dataSizes[1]) + pads[2] + pads[3] <=
+                uint64_t(dilations[0]) * (filterSizes[0] - 1) + 1 ||
+            static_cast<uint64_t>(dataSizes[2]) + pads[0] + pads[1] <=
+                uint64_t(dilations[1]) * (filterSizes[1] - 1) + 1) {
+            std::cerr << "Dilated filter does not fit the padded input." << std::endl;
+            return -1;
+        }
 
         problemParams = Catlass::Conv2dParams::MakeConv2dParams(dataSizes, filterSizes, pads, strides, dilations);
 
@@ -101,25 +118,6 @@ struct Options {
             deviceId = std::atoi(argv[static_cast<uint32_t>(ArgsIndex::DEVICE_ID_INDEX)]);
         }
         return 0;
-    }
-
-    const bool CanImplement() const
-    {
-        if (dilations[0] == 0 || dilations[1] == 0 || strides[0] == 0 || strides[1] == 0) {
-            // dilations and strides should not be 0.
-            return false;
-        }
-
-        if (dataSizes[1] + pads[2] + pads[3] <=
-                dilations[0] * (filterSizes[0] - 1) + 1 /* hi + padTop + padDown <= dilationH * (kh - 1) + 1*/
-            || dataSizes[2] + pads[0] + pads[1] <=
-                   dilations[1] * (filterSizes[1] - 1) + 1 /* wi + padLeft + padRight <= dilationW * (kw - 1) + 1*/) {
-            // filter size should not be larger than map size.
-
-            return false;
-        }
-
-        return true;
     }
 };
 
@@ -138,13 +136,8 @@ void NC1HWC0_to_NCHW(std::vector<T>& in, std::vector<T>& out, uint32_t N, uint32
     }
 }
 
-static void Run(Options const& options)
+static bool Run(Options const& options)
 {
-    if (!options.CanImplement()) {
-        std::cerr << "[ERROR]Invalid input parameters!" << std::endl;
-        return;
-    }
-
     aclrtStream stream{nullptr};
 
     ACL_CHECK(aclInit(nullptr));
@@ -170,9 +163,9 @@ static void Run(Options const& options)
     uint32_t kh = options.problemParams.kh();
     uint32_t kw = options.problemParams.kw();
 
-    size_t lenFmap = batch * cin1 * hi * wi * c0;
-    size_t lenFilter = cin1 * kh * kw * cout * c0;
-    size_t lenOutput = batch * ho * wo * coutRound;
+    size_t lenFmap = static_cast<size_t>(batch) * cin1 * hi * wi * c0;
+    size_t lenFilter = static_cast<size_t>(cin1) * kh * kw * cout * c0;
+    size_t lenOutput = static_cast<size_t>(batch) * ho * wo * coutRound;
 
     size_t sizeFmap = lenFmap * sizeof(fp16_t);
     size_t sizeFilter = lenFilter * sizeof(fp16_t);
@@ -200,6 +193,10 @@ static void Run(Options const& options)
 
     uint8_t* deviceOutput{nullptr};
     ACL_CHECK(aclrtMalloc(reinterpret_cast<void**>(&deviceOutput), sizeOutput, ACL_MEM_MALLOC_HUGE_FIRST));
+    // The kernel skips tiles entirely in the padding region. Their output must be zero.
+    if (options.pads[0] || options.pads[1] || options.pads[2] || options.pads[3]) {
+        ACL_CHECK(aclrtMemset(deviceOutput, sizeOutput, 0, sizeOutput));
+    }
 
     // Get the number of cube cores of the current hardware
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
@@ -243,7 +240,7 @@ static void Run(Options const& options)
         ACL_CHECK(aclrtFree(deviceFilter));
         ACL_CHECK(aclrtFree(deviceOutput));
         releaseAclEarly();
-        return;
+        return false;
     }
     size_t sizeWorkspace = conv2d_op.GetWorkspaceSize(arguments);
     uint8_t* deviceWorkspace = nullptr;
@@ -283,6 +280,7 @@ static void Run(Options const& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
+    return errorIndices.empty();
 }
 
 int main(int argc, const char** argv)
@@ -291,6 +289,5 @@ int main(int argc, const char** argv)
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
-    Run(options);
-    return 0;
+    return Run(options) ? 0 : -1;
 }

@@ -227,6 +227,7 @@ __attribute__((weak)) void BasicConv2d(const uint32_t blockNum, aclrtStream stre
  * @brief Reserved prebuilt interface for example 33_basic_conv2d(conv2d_bias_silu).
  */
 __attribute__((weak)) void Conv2dBiasSilu(const uint32_t blockNum, aclrtStream stream, const ConvParams& params);
+__attribute__((weak)) void Conv2dBiasSiluFp16(const uint32_t blockNum, aclrtStream stream, const ConvParams& params);
 
 /**
  * @brief Reserved prebuilt interface for example 40_flash_attention_infer_tla.
