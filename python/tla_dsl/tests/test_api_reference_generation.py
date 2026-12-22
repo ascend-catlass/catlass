@@ -104,6 +104,18 @@ def test_generated_api_reference_is_current() -> None:
     )
 
 
+def test_trunc_keeps_a_single_section_under_the_math_namespace() -> None:
+    package_root = pathlib.Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(package_root / "tools"))
+    generator = importlib.import_module("generate_kernel_api_reference")
+    pages = generator.generate_pages(docs_dir=package_root / "docs" / "en" / "api")
+    page = pages[pathlib.Path("language/simd/arithmetic.md")]
+    assert re.search(r"(?m)^## `tla\.math\.trunc`$", page)
+    # `tla.trunc` is the same function object: it must not get a second
+    # section that repeats the docstring and Example under the alias name.
+    assert not re.search(r"(?m)^## `tla\.trunc`$", page)
+
+
 def test_generated_host_api_reference_is_current() -> None:
     """Fail when the split Host reference pages are stale."""
     _assert_generated_pages_are_current(

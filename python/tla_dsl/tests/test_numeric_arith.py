@@ -12,6 +12,7 @@ import pytest
 
 from catlass._mlir import ir as mlir_ir
 import catlass.tla as tla
+from catlass.execution_lowering import UnsupportedExecutionLowering
 from catlass.params import ScalarRoundMode as _SRM
 import catlass.runtime as runtime_mod
 
@@ -555,6 +556,143 @@ def test_numeric_floor_constant_folds_non_finite() -> None:
     assert float(tla.Float16(float("inf")).floor().value) == float("inf")
     assert math.isnan(float(tla.BFloat16(float("nan")).floor().value))
     assert float(tla.BFloat16(float("-inf")).floor().value) == float("-inf")
+
+
+@tla.kernel
+def _kernel_numeric_trunc(meta: tla.Tensor, out: tla.Tensor) -> None:
+    out[0] = tla.trunc(meta[0])
+
+
+@tla.kernel
+def _kernel_numeric_trunc_method(meta: tla.Tensor, out: tla.Tensor) -> None:
+    out[0] = meta[0].trunc()
+
+
+@tla.kernel
+def _kernel_numeric_trunc_in_cube(meta: tla.Tensor, out: tla.Tensor) -> None:
+    with tla.cube():
+        out[0] = tla.trunc(meta[0])
+
+
+@tla.kernel
+def _kernel_numeric_trunc_in_simt(meta: tla.Tensor, out: tla.Tensor) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=64):
+            out[0] = tla.trunc(meta[0])
+
+
+@tla.kernel
+def _kernel_numeric_math_trunc_in_simt(meta: tla.Tensor, out: tla.Tensor) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=64):
+            out[0] = tla.math.trunc(meta[0])
+
+
+@tla.kernel
+def _kernel_numeric_trunc_method_in_simt(meta: tla.Tensor, out: tla.Tensor) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=64):
+            out[0] = meta[0].trunc()
+
+
+def test_math_namespace_trunc_is_the_same_function_object() -> None:
+    assert tla.math.trunc is tla.trunc
+
+
+def test_numeric_math_trunc_in_simt_region_emits_simt_trunc() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    mlir = _kernel_numeric_math_trunc_in_simt.dump_mlir(type_args=(meta, out))
+    assert "tla.simt_trunc" in mlir
+
+
+def test_numeric_trunc_outside_simt_is_rejected() -> None:
+    """No scalar-unit instruction: the kernel body must point at the SIMT form."""
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    with pytest.raises(tla.TlaCoreAPIError, match="only available inside a tla.vec.func"):
+        _kernel_numeric_trunc.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_trunc_method_outside_simt_is_rejected() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    with pytest.raises(UnsupportedExecutionLowering, match="only available inside a tla.vec.func"):
+        _kernel_numeric_trunc_method.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_trunc_in_cube_region_is_rejected() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    with pytest.raises(tla.TlaCoreAPIError, match="only available inside a tla.vec.func"):
+        _kernel_numeric_trunc_in_cube.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_trunc_in_simt_region_emits_simt_trunc() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    mlir = _kernel_numeric_trunc_in_simt.dump_mlir(type_args=(meta, out))
+    assert "tla.simt_trunc" in mlir
+
+
+def test_numeric_trunc_method_in_simt_region_emits_simt_trunc() -> None:
+    """The method form is a separate dispatch path from the function form."""
+    meta = _gm_tensor_1d(8, dtype=tla.Float32)
+    out = _gm_tensor_1d(8, dtype=tla.Float32)
+    mlir = _kernel_numeric_trunc_method_in_simt.dump_mlir(type_args=(meta, out))
+    assert "tla.simt_trunc" in mlir
+
+
+def test_numeric_trunc_rejects_integer() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Int32)
+    out = _gm_tensor_1d(8, dtype=tla.Int32)
+    with pytest.raises(tla.TlaCoreAPIError, match="float-only"):
+        _kernel_numeric_trunc_in_simt.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_trunc_rejects_unsupported_float_type_in_simt() -> None:
+    meta = _gm_tensor_1d(8, dtype=tla.Float64)
+    out = _gm_tensor_1d(8, dtype=tla.Float64)
+    match = "requires f16, f32, or bf16 element type"
+    with pytest.raises(tla.TlaCoreAPIError, match=match):
+        _kernel_numeric_trunc_in_simt.dump_mlir(type_args=(meta, out))
+    with pytest.raises(UnsupportedExecutionLowering, match=match):
+        _kernel_numeric_trunc_method_in_simt.dump_mlir(type_args=(meta, out))
+
+
+def test_numeric_trunc_constant_folds_toward_zero() -> None:
+    assert float(tla.Float32(1.7).trunc().value) == 1.0
+    assert float(tla.Float32(-1.3).trunc().value) == -1.0
+    assert float(tla.Float32(0.25).trunc().value) == 0.0
+    assert float(tla.Float32(-0.25).trunc().value) == 0.0
+    assert float(tla.Float32(2.75).trunc().value) == 2.0
+    assert float(tla.Float32(-2.75).trunc().value) == -2.0
+    assert float(tla.Float16(2.75).trunc().value) == 2.0
+    assert float(tla.BFloat16(-0.5).trunc().value) == 0.0
+    # The rounding result for a zero is +0.0.
+    assert math.copysign(1.0, float(tla.Float32(-0.0).trunc().value)) == 1.0
+    assert math.copysign(1.0, float(tla.Float32(-0.5).trunc().value)) == 1.0
+
+
+def test_numeric_trunc_constant_folds_at_declared_precision() -> None:
+    # The literal is materialized at its own type's precision before truncating,
+    # so the host fold agrees with the device instruction: 0.99999999 is 1.0 in
+    # f32, 0.99995 is 1.0 in f16, and 1.999 is 2.0 in bf16.
+    assert float(tla.Float32(0.99999999).trunc().value) == 1.0
+    assert float(tla.Float16(0.99995).trunc().value) == 1.0
+    assert float(tla.BFloat16(1.999).trunc().value) == 2.0
+    assert float(tla.Float16(-0.99995).trunc().value) == -1.0
+
+
+def test_numeric_trunc_constant_keeps_non_finite_values() -> None:
+    assert math.isnan(float(tla.Float32(float("nan")).trunc().value))
+    assert float(tla.Float16(float("inf")).trunc().value) == float("inf")
+    assert float(tla.BFloat16(float("-inf")).trunc().value) == float("-inf")
+
+
+def test_numeric_trunc_rejects_unsupported_host_float_type() -> None:
+    with pytest.raises(TypeError, match="requires f16, f32, or bf16 element type"):
+        tla.Float64(2.5).trunc()
 
 
 @tla.kernel

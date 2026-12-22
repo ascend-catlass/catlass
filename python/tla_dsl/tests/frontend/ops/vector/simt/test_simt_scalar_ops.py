@@ -39,6 +39,7 @@ def _simt_arith_kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
                 m = tla.max(m, v)
                 m = tla.min(m, src[i])
                 m = tla.floor(m)
+                m = tla.trunc(m)
                 dst[i] = m + v ** tla.Float32(2.0)
 
 
@@ -57,6 +58,23 @@ def _simt_math_floor_bf16_kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
         with tla.vec.func(mode="simt", thread_block_dim=64):
             tid, _, _ = tla.arch.thread_idx()
             dst[tid] = tla.math.floor(src[tid])
+
+
+@tla.kernel
+def _simt_trunc_bf16_kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
+    """bf16 keeps its native width: it selects the ceil/floor bf16 intrinsics."""
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=64):
+            tid, _, _ = tla.arch.thread_idx()
+            dst[tid] = tla.trunc(src[tid])
+
+
+@tla.kernel
+def _simt_math_trunc_bf16_kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=64):
+            tid, _, _ = tla.arch.thread_idx()
+            dst[tid] = tla.math.trunc(src[tid])
 
 
 @tla.kernel
@@ -100,7 +118,7 @@ def _tensors():
 def test_generated_bindings_exist_for_simt_scalar_ops() -> None:
     for symbol in (
         "simt_add", "simt_sub", "simt_mul", "simt_div", "simt_pow",
-        "simt_sqrt", "simt_floor", "simt_exp", "simt_abs", "simt_log",
+        "simt_sqrt", "simt_floor", "simt_trunc", "simt_exp", "simt_abs", "simt_log",
         "simt_max", "simt_min", "simt_cmp", "simt_where", "simt_cast",
     ):
         assert hasattr(tla_ops_gen, symbol), f"missing generated binding: {symbol}"
@@ -119,6 +137,7 @@ def test_simt_region_emits_simt_math_ops() -> None:
     for op_name in (
         "tla.simt_sqrt",
         "tla.simt_floor",
+        "tla.simt_trunc",
         "tla.simt_exp",
         "tla.simt_abs",
         "tla.simt_log",
@@ -175,11 +194,54 @@ def test_simt_math_floor_emits_the_same_ir_as_floor() -> None:
     assert "tla.simt_floor" in alias_mlir
 
 
+def test_simt_trunc_accepts_bf16() -> None:
+    src = make_fake_tensor(
+        tla.BFloat16,
+        (64,),
+        (1,),
+        addrspace=tla.AddressSpace.gm,
+        origin_shape=(64,),
+    )
+    dst = make_fake_tensor(
+        tla.BFloat16,
+        (64,),
+        (1,),
+        addrspace=tla.AddressSpace.gm,
+        origin_shape=(64,),
+    )
+    mlir = _simt_trunc_bf16_kernel.dump_mlir(type_args=(src, dst))
+    assert "tla.simt_trunc" in mlir
+
+
+def test_simt_math_trunc_emits_the_same_ir_as_trunc() -> None:
+    src = make_fake_tensor(
+        tla.BFloat16,
+        (64,),
+        (1,),
+        addrspace=tla.AddressSpace.gm,
+        origin_shape=(64,),
+    )
+    dst = make_fake_tensor(
+        tla.BFloat16,
+        (64,),
+        (1,),
+        addrspace=tla.AddressSpace.gm,
+        origin_shape=(64,),
+    )
+    assert tla.math.trunc is tla.trunc
+    alias_mlir = _simt_math_trunc_bf16_kernel.dump_mlir(type_args=(src, dst))
+    direct_mlir = _simt_trunc_bf16_kernel.dump_mlir(type_args=(src, dst))
+    assert alias_mlir.replace("_simt_math_trunc_bf16_kernel", "kernel") == direct_mlir.replace(
+        "_simt_trunc_bf16_kernel", "kernel"
+    )
+    assert "tla.simt_trunc" in alias_mlir
+
+
 def test_simt_region_does_not_emit_raw_math() -> None:
     src, dst = _tensors()
     mlir = _simt_arith_kernel.dump_mlir(type_args=(src, dst))
     for op_name in ("math.sqrt", "math.exp", "math.absf", "math.powf", "math.log",
-                    "math.floor"):
+                    "math.floor", "math.trunc"):
         assert op_name not in mlir, f"{op_name} leaked into a SIMT region"
 
 

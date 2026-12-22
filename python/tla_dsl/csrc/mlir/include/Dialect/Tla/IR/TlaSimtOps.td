@@ -177,6 +177,16 @@ def Tla_SimtCeilOp : Tla_Op<"simt_ceil", [Pure, AllTypesMatch<["operand", "resul
   let hasVerifier = 1;
 }
 
+// trunc has no dedicated rounding intrinsic. For an operand greater than zero
+// use floor, otherwise use ceil; both intrinsics select for f16, f32 and bf16.
+// The comparison is false for NaN, so NaN takes ceil: f32 and non-saturating
+// f16/bf16 return NaN, while saturating f16/bf16 return 0. A result that rounds
+// to zero is +0.0 on this path, including -0.0 and negative fractions (the
+// zero sign is not preserved).
+def Tla_SimtTruncOp : Tla_SimtUnaryOp<"simt_trunc", "Per-thread scalar truncate toward zero",
+    "``hivm_regbaseintrins.floorf``/``floorh``/``floory`` for positive operands and "
+    "``ceilf``/``ceilh``/``ceily`` otherwise">;
+
 def Tla_SimtExpOp   : Tla_SimtUnaryOp<"simt_exp",   "Per-thread scalar exponential",
     "``math.exp``">;
 def Tla_SimtAbsOp   : Tla_SimtUnaryOp<"simt_abs",   "Per-thread scalar absolute value",

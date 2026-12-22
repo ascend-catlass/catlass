@@ -135,11 +135,11 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
 
 `Numeric` 上的算术与一元 math 在 SIMT 区域内仍用与 SIMD 相同的写法，但生成逐线程
 op：`+` / `-` / `*` / `/` 变为 `tla.simt_add` / `simt_sub` / `simt_mul` /
-`simt_div`；`tla.exp` / `log` / `abs` / `sqrt` / `floor` / `max` / `min` 变为对应的
+`simt_div`；`tla.exp` / `log` / `abs` / `sqrt` / `floor` / `trunc` / `max` / `min` 变为对应的
 `simt_` 形态。`tla.math.ceil` 及其兼容别名 `tla.ceil` 均生成 `tla.simt_ceil`。条目与 [SIMD 向量计算 / 基础算术](simd/arithmetic.md#基础算术) 共用，各条约束说明中写明
 SIMT 形态。
 
-`tla.exp`、`tla.log`、`tla.math.floor`（兼容别名 `tla.floor`）和 `tla.math.ceil`（兼容别名 `tla.ceil`）的标量形态仅支持在 `tla.vec.func(mode="simt")` 内调用。`tla.math.sin`、`tla.math.cos` 和 `tla.math.tan` 也仅支持在 SIMT 区域内调用。
+`tla.exp`、`tla.log`、`tla.math.floor`（兼容别名 `tla.floor`）、`tla.math.ceil`（兼容别名 `tla.ceil`）和 `tla.math.trunc`（兼容别名 `tla.trunc`）的标量形态仅支持在 `tla.vec.func(mode="simt")` 内调用。`tla.math.sin`、`tla.math.cos` 和 `tla.math.tan` 也仅支持在 SIMT 区域内调用。
 
 `tla.math.erfc`、`tla.math.erfinv` 和 `tla.math.expm1` 仅支持在 SIMT 区域内调用，每个线程接收并返回一个 `Float32` 标量。
 

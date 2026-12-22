@@ -1023,6 +1023,12 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "simt-floor",
         [["end_to_end/simt_floor.py", *dev]],
     )
+    # trunc: f32/f16/bf16 on the SIMT and whole-vector paths, including the
+    # non-saturating and saturating f16/bf16 contracts and the -0.0 sign.
+    yield (
+        "simt-trunc",
+        [["end_to_end/simt_trunc.py", *dev]],
+    )
 
     yield "dcache-prefetch", [["end_to_end/dcache_prefetch.py", *dev]]
     yield "system-cycle", [[

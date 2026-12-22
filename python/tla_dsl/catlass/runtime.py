@@ -450,6 +450,7 @@ _CORE_API_EXPORTS = (
     "sqrt",
     "floor",
     "ceil",
+    "trunc",
     "abs",
     "sin",
     "cos",

@@ -11004,9 +11004,9 @@ def _emit_vector_shift(
 
 
 _FLOAT_UNARY_ELEMENT_TYPES = frozenset({"f16", "f32"})
-# floor additionally has a native bf16 vector form (AVE vtrc); the other float
-# unaries still reject bf16.
-_FLOOR_ELEMENT_TYPES = _FLOAT_UNARY_ELEMENT_TYPES | {"bf16"}
+# floor and trunc are same-type rounding casts (AVE vtrc), which also have a
+# bf16 vector form; the other float unaries still reject bf16.
+_ROUNDING_ELEMENT_TYPES = _FLOAT_UNARY_ELEMENT_TYPES | {"bf16"}
 _INTEGER_ABS_ELEMENT_TYPES = frozenset({"i8", "i16", "i32", "i64"})
 _ABS_ELEMENT_TYPES = _FLOAT_UNARY_ELEMENT_TYPES | _INTEGER_ABS_ELEMENT_TYPES
 # Packed FP4 pair carriers are byte-sized, so bitwise ops handle them exactly
@@ -11043,7 +11043,7 @@ def _emit_vector_unary(
                 f"tla.{op_name} requires f16 or f32 element type, got {element_type}",
             )
     elif op_name == "floor":
-        if element_type not in _FLOOR_ELEMENT_TYPES:
+        if element_type not in _ROUNDING_ELEMENT_TYPES:
             _op_error(
                 op_name,
                 f"tla.{op_name} requires f16, f32, or bf16 element type, got {element_type}",
@@ -11101,6 +11101,7 @@ _SIMT_UNARY_OPS = {
     "abs": "tla.simt_abs",
     "log": "tla.simt_log",
     "floor": "tla.simt_floor",
+    "trunc": "tla.simt_trunc",
     "math.log2": "tla.simt_log2",
     "math.log10": "tla.simt_log10",
 }
@@ -11137,7 +11138,7 @@ def _emit_simt_unary(mnemonic: str, operand: Any, *, loc: mlir_ir.Location | Non
     num = operand if isinstance(operand, Numeric) else as_numeric(operand)
     if not type(num).is_float:
         _op_error(mnemonic, f"is float-only; got {type(num).__name__}")
-    if mnemonic == "floor" and type(num).dtype not in _FLOOR_ELEMENT_TYPES:
+    if mnemonic in ("floor", "trunc") and type(num).dtype not in _ROUNDING_ELEMENT_TYPES:
         _op_error(
             mnemonic,
             f"requires f16, f32, or bf16 element type, got {type(num).dtype}",
@@ -11158,8 +11159,14 @@ def _emit_simt_unary(mnemonic: str, operand: Any, *, loc: mlir_ir.Location | Non
     return type(num)(result)
 
 
-def _make_scalar_aware_unary_op(mnemonic: str, doc: str | None = None) -> Callable[..., Any]:
-    vector_form = _make_unary_op(mnemonic, doc=doc)
+def _make_scalar_aware_unary_op(
+    mnemonic: str,
+    doc: str | None = None,
+    *,
+    vector_form: Callable[..., Any] | None = None,
+) -> Callable[..., Any]:
+    if vector_form is None:
+        vector_form = _make_unary_op(mnemonic, doc=doc)
 
     @dsl_user_op
     def _unary(operand: Any, *, mask: Any = None, loc: mlir_ir.Location | None = None) -> Any:
@@ -11172,6 +11179,53 @@ def _make_scalar_aware_unary_op(mnemonic: str, doc: str | None = None) -> Callab
     _unary.__name__ = mnemonic
     _unary.__doc__ = doc
     return _unary
+
+
+def _emit_vector_rounding(
+    op_name: str,
+    round_mode: RoundMode,
+    operand: VectorSSA,
+    *,
+    mask: MaskSSA | None = None,
+    loc: mlir_ir.Location | None = None,
+) -> VectorSSA:
+    """Emit a same-type float cast for a whole-vector rounding op (e.g. trunc)."""
+    _require_category(op_name, "operand", operand, "vector_ssa", 0)
+    if mask is not None:
+        _require_category(op_name, "mask", mask, "mask_ssa", 1)
+    _require_frontend_state(op_name)
+    _runtime._require_enclosing_region(op_name, "vec.func")
+    operand_value = _as_value(operand)
+    operand_desc = _vector_ssa_type_for_mlir_value(operand_value)
+    element_type = operand_desc.element_type
+    if is_bool_element_type(element_type):
+        _op_error(
+            op_name,
+            "Bool VectorSSA is move-only (load/store); arithmetic is not supported",
+        )
+    if element_type not in _ROUNDING_ELEMENT_TYPES:
+        _op_error(
+            op_name,
+            f"tla.{op_name} requires f16, f32, or bf16 element type, got {element_type}",
+        )
+    mask_value = _as_value(mask) if mask is not None else None
+    if mask_value is not None:
+        _require_mask_matches_vector(op_name, mask_value, operand_value)
+    return operand.to(
+        Numeric.from_dtype_token(element_type),
+        CastParams(round_mode=round_mode),
+        mask=mask,
+        loc=loc,
+    )
+
+
+def _emit_vector_trunc(
+    operand: VectorSSA,
+    *,
+    mask: MaskSSA | None = None,
+    loc: mlir_ir.Location | None = None,
+) -> VectorSSA:
+    return _emit_vector_rounding("trunc", RoundMode.CAST_TRUNC, operand, mask=mask, loc=loc)
 
 
 _SIMT_BINARY_OPS = {"max": "tla.simt_max", "min": "tla.simt_min"}
@@ -11710,6 +11764,56 @@ Description:
     with tla.vec.func(mode="simt", thread_block_dim=256):
         tid, _, _ = tla.arch.thread_idx()
         gm_out[tid] = tla.math.floor(gm_in[tid])
+    ```
+    """,
+)
+trunc = _make_scalar_aware_unary_op(
+    "trunc",
+    vector_form=_emit_vector_trunc,
+    doc="""Directory: SIMD Vector Compute / Basic Arithmetic
+
+Description:
+    Round toward zero of a vector or of a scalar, returning a floating-point
+    value of the same type.
+
+    You can call it as `tla.math.trunc` or `tla.trunc`; both are the same
+    function object.
+
+    Given a `VectorSSA` this is the element-wise AVE op (requires f16/f32/bf16).
+    Given a float `Numeric` it is the runtime scalar form and is available
+    only inside `tla.vec.func(mode="simt")` (f16/f32/bf16). `x.trunc()` on
+    a float `Numeric` is the same operation.
+
+    Parameters:
+    - `operand` (`VectorSSA | Numeric`): Source vector register, or a float scalar. Required.
+    - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Vector form only. Optional, default `None`.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - The vector form must be called inside `tla.vec.func()`; element type must be f16/f32/bf16.
+    - The scalar form is supported only inside `tla.vec.func(mode="simt")`.
+    - The scalar form is float-only (f16/f32/bf16) and takes no `mask`.
+    - For finite inputs, `1.7` rounds to `1`, `-1.3` to `-1`, `0.25` to `0`,
+      and `-0.25` to `0`.
+    - A result that rounds to zero is `+0.0`, so `-0.0` and `-0.5` return `+0.0`.
+    - f32 keeps NaN, `+Inf` and `-Inf` unchanged: NaN returns NaN, `+Inf`
+      returns `+Inf`, and `-Inf` returns `-Inf`. f16/bf16 follow the global
+      float saturation setting (`tla.arch.set_ctrl` with
+      `CTRLValue(float_saturation=True,
+      saturation_strategy=OverrideStrategy.USE_GLOBAL)`): with saturation
+      enabled, NaN returns `0`, `+Inf` returns the largest finite value, and
+      `-Inf` returns the most negative finite value; with saturation disabled
+      (the default), NaN returns NaN, `+Inf` returns `+Inf`, and `-Inf`
+      returns `-Inf`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simd"):
+        y = tla.math.trunc(x_reg)
+
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        tid, _, _ = tla.arch.thread_idx()
+        gm_out[tid] = tla.math.trunc(gm_in[tid])
     ```
     """,
 )
@@ -18065,6 +18169,7 @@ _require_generated("simt_log2")
 _require_generated("simt_log10")
 _require_generated("simt_sqrt")
 _require_generated("simt_floor")
+_require_generated("simt_trunc")
 _require_generated("simt_sin")
 _require_generated("simt_cos")
 _require_generated("simt_tan")
@@ -18693,6 +18798,7 @@ __all__ = [
     "sqrt",
     "floor",
     "ceil",
+    "trunc",
     "abs",
     "sin",
     "cos",
@@ -18786,6 +18892,7 @@ _math_namespace._set("log2", log2)
 _math_namespace._set("log10", log10)
 _math_namespace._set("floor", floor)
 _math_namespace._set("ceil", ceil)
+_math_namespace._set("trunc", trunc)
 _math_namespace._set("sin", sin)
 _math_namespace._set("cos", cos)
 _math_namespace._set("tan", tan)

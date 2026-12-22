@@ -96,6 +96,7 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
         "simt_pow",
         "simt_sqrt",
         "simt_floor",
+        "simt_trunc",
         "simt_exp",
         "simt_log2",
         "simt_log10",

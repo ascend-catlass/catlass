@@ -527,6 +527,44 @@ static LogicalResult lowerSimtFloorIn(func::FuncOp vf)
     return success();
 }
 
+// trunc is x > 0 ? floor(x) : ceil(x). HIVM has no standalone truncate
+// intrinsic, so pick between the regbase floor and ceil intrinsics with a
+// comparison. NaN compares false and takes ceil: f32 and non-saturating
+// f16/bf16 keep NaN, while saturating f16/bf16 return 0. A result that rounds
+// to zero is +0.0 on this path, including -0.0 and negative fractions (the
+// zero sign is not preserved).
+static LogicalResult lowerSimtTruncIn(func::FuncOp vf)
+{
+    SmallVector<::tla::SimtTruncOp, 8> ops;
+    vf.walk([&](::tla::SimtTruncOp op) { ops.push_back(op); });
+    for (::tla::SimtTruncOp op : ops) {
+        OpBuilder builder(op);
+        Location loc = op.getLoc();
+        Type resultType = op.getResult().getType();
+        Value operand = op.getOperand();
+        Value floorValue;
+        Value ceilValue;
+        if (resultType.isF32()) {
+            floorValue = builder.create<hivm_regbaseintrins::FloorOpF32>(loc, resultType, operand).getResult();
+            ceilValue = builder.create<hivm_regbaseintrins::CeilOpF32>(loc, resultType, operand).getResult();
+        } else if (resultType.isF16()) {
+            floorValue = builder.create<hivm_regbaseintrins::FloorOpF16>(loc, resultType, operand).getResult();
+            ceilValue = builder.create<hivm_regbaseintrins::CeilOpF16>(loc, resultType, operand).getResult();
+        } else if (resultType.isBF16()) {
+            floorValue = builder.create<hivm_regbaseintrins::FloorOpBF16>(loc, resultType, operand).getResult();
+            ceilValue = builder.create<hivm_regbaseintrins::CeilOpBF16>(loc, resultType, operand).getResult();
+        } else {
+            return op.emitOpError() << "requires f16, f32, or bf16 element type, got " << resultType;
+        }
+        Value zero = builder.create<arith::ConstantOp>(loc, builder.getFloatAttr(resultType, 0.0)).getResult();
+        Value isPositive = builder.create<arith::CmpFOp>(loc, arith::CmpFPredicate::OGT, operand, zero).getResult();
+        Value lowered = builder.create<arith::SelectOp>(loc, isPositive, floorValue, ceilValue).getResult();
+        op.getResult().replaceAllUsesWith(lowered);
+        op.erase();
+    }
+    return success();
+}
+
 // Lower every tla.simt_* arithmetic op in the outlined vector function.
 static LogicalResult lowerSimtArithmeticIn(func::FuncOp vf)
 {
@@ -594,7 +632,9 @@ static LogicalResult lowerSimtArithmeticIn(func::FuncOp vf)
         op.erase();
     }
 
-    return lowerSimtFloorIn(vf);
+    if (failed(lowerSimtFloorIn(vf)))
+        return failure();
+    return lowerSimtTruncIn(vf);
 }
 
 // Declare (once) a per-thread bitcode helper and mark it as a SIMT callable so
