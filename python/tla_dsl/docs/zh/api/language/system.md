@@ -326,7 +326,8 @@ with tla.vector():
 
 清理并失效持有 `address` 的那一条 dcache 行。
 
-该行先写回 Global Memory，随后被置为无效，之后再读该行会重新从内存取数。
+对于 GM 指针，该行先写回 Global Memory；对于 UB 指针，则写回 Unified Buffer。
+随后该行被置为无效，之后的标量读取会从相应存储重新加载。
 只影响一条行，即持有 `address` 的那一条，`address` 无需按行边界对齐。
 单次操作覆盖多大范围不在此约定：要维护多条行，请逐地址各调用一次，或改用
 `tla.arch.dcci_cachelines`。
@@ -342,7 +343,7 @@ tla.arch.dcci_cacheline(address: Pointer) -> None
 
 参数说明：
 
-- `address`（`Pointer`）：指向待维护数据的 GM 指针。必选。被维护的是持有该地址
+- `address`（`Pointer`）：指向待维护数据的 GM 或 UB 指针。必选。被维护的是持有该地址
   的那一条行，与指针由什么产生无关。
 
   张量的 `ptr` 是其背后的指针，因此 `t.ptr` 寻址元素 0，`t.ptr + i` 寻址元素
@@ -354,8 +355,12 @@ tla.arch.dcci_cacheline(address: Pointer) -> None
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.cube()` 或 `tla.vector()` 内，且在 `tla.vec.func` 之外。
-- `address` 须为 `gm` 地址空间的 `Pointer`。UB 寻址的行属于另一条原生指令，
-  此处不支持。
+- GM 地址对应的缓存维护在 AIC 和 AIV 上均可用；UB 地址对应的缓存维护仅限 AIV，
+  须在 `tla.vector()` 内调用。
+- UB 地址对应的缓存维护前须显式执行 `tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))`，
+  通过 CTRL[49] 启用 UB dcache。
+- UB 地址对应的缓存维护后、执行依赖该维护结果的标量读取前，须调用
+  `tla.data_sync_barrier(tla.params.DsbTarget.UB)`，等待缓存维护完成。
 - Ascend 950（架构 3510）。
 
 调用示例：
@@ -364,6 +369,10 @@ tla.arch.dcci_cacheline(address: Pointer) -> None
 with tla.vector():
     out[0] = tla.Int32(101)
     tla.arch.dcci_cacheline(out.ptr)
+    tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))
+    tla.arch.dcci_cacheline(ub.ptr)
+    tla.data_sync_barrier(tla.params.DsbTarget.UB)
+    value = ub[0]
 ```
 
 ---
@@ -381,7 +390,7 @@ with tla.vector():
 
 域由 `tla.params.DcciTarget` 选择：`ALL` 为本核整个 dcache，`GM_L2` 为持有 GM
 地址的行（原生 OUT），`ST_ATOMIC` 为标量原子存储使用的行，即文档所述原子饱和
-切换所要求的域。
+切换所要求的域。`UB` 表示清理当前 AIV 上所有对应 UB 地址的有效缓存行，并将其置为无效。
 
 与 `tla.arch.dcci_cacheline` 一样，本操作只做 cache 维护：既不是 pipe barrier，
 也不做跨核同步；`GM_L2` 不承诺刷新共享 L2。
@@ -402,8 +411,10 @@ tla.arch.dcci_cachelines(target: Any = None) -> None
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.cube()` 或 `tla.vector()` 内，且在 `tla.vec.func` 之外。
 - `target` 为编译期参数；不接受地址或行数。
-- `DcciTarget.UB` 被拒绝：原生整个 UB 的形式仅 AIV 可用，且依赖通过 CTRL[49]
-  启用 UB dcache。
+- `DcciTarget.UB` 仅限 AIV，须在 `tla.vector()` 内调用。操作前须显式执行
+  `tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))`，通过 CTRL[49] 启用 UB dcache。
+- UB 地址对应的缓存维护后、执行依赖该维护结果的标量读取前，须调用
+  `tla.data_sync_barrier(tla.params.DsbTarget.UB)`，等待缓存维护完成。
 - Ascend 950（架构 3510）。
 
 调用示例：
@@ -412,6 +423,10 @@ tla.arch.dcci_cachelines(target: Any = None) -> None
 with tla.vector():
     out[0] = tla.Int32(7)
     tla.arch.dcci_cachelines(tla.params.DcciTarget.GM_L2)
+    tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))
+    tla.arch.dcci_cachelines(tla.params.DcciTarget.UB)
+    tla.data_sync_barrier(tla.params.DsbTarget.UB)
+    value = ub[0]
 ```
 
 ---

@@ -60,6 +60,28 @@ def test_addressed_dcci_extracts_gm_pointer_address() -> None:
     assert "!tla.ptr<i32, gm, 4>" in mlir
 
 
+def test_addressed_dcci_extracts_ub_pointer_address() -> None:
+    @tla.kernel
+    def k(scratch: tla.Tensor) -> None:
+        with tla.vector():
+            tla.arch.dcci_cacheline(scratch.ptr)
+
+    mlir = k.dump_mlir(type_args=(_ub(),))
+    assert "tla.arch.dcci_ub_cacheline" in mlir
+    assert "tla.ptrtoint" in mlir
+    assert "!tla.ptr<i32, ub, 4>" in mlir
+
+
+def test_addressed_ub_dcci_rejects_the_cube_core() -> None:
+    @tla.kernel
+    def k(scratch: tla.Tensor) -> None:
+        with tla.cube():
+            tla.arch.dcci_cacheline(scratch.ptr)
+
+    with pytest.raises(tla.TlaCoreAPIError, match="UB DCCI is AIV-only"):
+        k.dump_mlir(type_args=(_ub(),))
+
+
 def test_addressed_dcci_takes_an_offset_pointer() -> None:
     """``t.ptr + i`` is the element's address; ``t.ptr`` alone is the base."""
 
@@ -81,6 +103,7 @@ def test_addressed_dcci_takes_an_offset_pointer() -> None:
         (tla.params.DcciTarget.ALL, "all"),
         (tla.params.DcciTarget.GM_L2, "gm_l2"),
         (tla.params.DcciTarget.ST_ATOMIC, "st_atomic"),
+        (tla.params.DcciTarget.UB, "ub"),
     ],
 )
 def test_whole_domain_dcci_carries_the_target(target, token: str) -> None:
@@ -134,14 +157,22 @@ def test_repeated_maintenance_is_not_folded_away() -> None:
 # --- argument validation ---------------------------------------------------
 
 
-def test_addressed_dcci_rejects_a_ub_pointer() -> None:
+def test_addressed_dcci_rejects_an_l1_pointer() -> None:
     @tla.kernel
-    def k(out: tla.Tensor, scratch: tla.Tensor) -> None:
+    def k(scratch: tla.Tensor) -> None:
         with tla.vector():
             tla.arch.dcci_cacheline(scratch.ptr)
 
-    with pytest.raises(tla.TlaCoreAPIError, match="expected a gm pointer, got ub"):
-        k.dump_mlir(type_args=(_gm(), _ub()))
+    l1 = make_fake_tensor(
+        tla.Int32,
+        (_LENGTH,),
+        (1,),
+        addrspace=tla.AddressSpace.l1,
+        origin_shape=(_LENGTH,),
+        layout_tag=tla.arch.RowMajor,
+    )
+    with pytest.raises(tla.TlaCoreAPIError, match="expected a gm or ub pointer, got l1"):
+        k.dump_mlir(type_args=(l1,))
 
 
 def test_addressed_dcci_rejects_a_tensor() -> None:
@@ -164,13 +195,13 @@ def test_addressed_dcci_rejects_a_plain_integer_address() -> None:
         k.dump_mlir(type_args=(_gm(),))
 
 
-def test_whole_domain_dcci_rejects_the_ub_domain() -> None:
+def test_whole_domain_ub_dcci_rejects_the_cube_core() -> None:
     @tla.kernel
     def k(out: tla.Tensor) -> None:
-        with tla.vector():
+        with tla.cube():
             tla.arch.dcci_cachelines(tla.params.DcciTarget.UB)
 
-    with pytest.raises(tla.TlaCoreAPIError, match="DcciTarget.UB is not available"):
+    with pytest.raises(tla.TlaCoreAPIError, match="DcciTarget.UB is AIV-only"):
         k.dump_mlir(type_args=(_gm(),))
 
 
@@ -216,9 +247,7 @@ def test_maintenance_is_rejected_outside_both_core_regions() -> None:
     def k(out: tla.Tensor) -> None:
         tla.arch.dcci_cachelines()
 
-    with pytest.raises(
-        tla.TlaCoreAPIError, match="must be nested inside tla.cube\\(\\) or tla.vector\\(\\)"
-    ):
+    with pytest.raises(tla.TlaCoreAPIError, match="must be nested inside tla.cube\\(\\) or tla.vector\\(\\)"):
         k.dump_mlir(type_args=(_gm(),))
 
 

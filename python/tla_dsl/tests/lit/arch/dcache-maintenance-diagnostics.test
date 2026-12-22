@@ -1,15 +1,31 @@
-// RUN: sed -n '/^\/\/ BEGIN_UB_TARGET$/,/^\/\/ END_UB_TARGET$/p' %s | sed '1d;$d;s|^// ||' > %t.ub-target.mlir && not %tla_compile %t.ub-target.mlir -o %t 2>&1 | %filecheck %s --check-prefix=UB-TARGET
+// RUN: sed -n '/^\/\/ BEGIN_UB_LINE_CUBE$/,/^\/\/ END_UB_LINE_CUBE$/p' %s | sed '1d;$d;s|^// ||' > %t.ub-line-cube.mlir && not %tla_compile %t.ub-line-cube.mlir -o %t 2>&1 | %filecheck %s --check-prefix=UB-LINE-CUBE
+// RUN: sed -n '/^\/\/ BEGIN_UB_DOMAIN_CUBE$/,/^\/\/ END_UB_DOMAIN_CUBE$/p' %s | sed '1d;$d;s|^// ||' > %t.ub-domain-cube.mlir && not %tla_compile %t.ub-domain-cube.mlir -o %t 2>&1 | %filecheck %s --check-prefix=UB-DOMAIN-CUBE
 
-// UB-TARGET: error:
-// UB-TARGET-SAME: 'tla.arch.dcci_cachelines' op target 'ub' is not available
+// UB-LINE-CUBE: error:
+// UB-LINE-CUBE-SAME: 'tla.arch.dcci_ub_cacheline' op UB DCCI is AIV-only
 
-// BEGIN_UB_TARGET
+// BEGIN_UB_LINE_CUBE
 // module {
-//   func.func @dcci_entire_ub() {
-//     "tla.vector"() ({
-//       tla.arch.dcci_cachelines <ub>
+//   tla.func @dcci_single_ub_on_aic() {
+//     "tla.cube"() ({
+//       %address = arith.constant 0 : i64
+//       tla.arch.dcci_ub_cacheline %address
 //     }) : () -> ()
-//     func.return
+//     tla.return
 //   }
 // }
-// END_UB_TARGET
+// END_UB_LINE_CUBE
+
+// UB-DOMAIN-CUBE: error:
+// UB-DOMAIN-CUBE-SAME: 'tla.arch.dcci_cachelines' op UB DCCI is AIV-only
+
+// BEGIN_UB_DOMAIN_CUBE
+// module {
+//   tla.func @dcci_entire_ub_on_aic() {
+//     "tla.cube"() ({
+//       tla.arch.dcci_cachelines <ub>
+//     }) : () -> ()
+//     tla.return
+//   }
+// }
+// END_UB_DOMAIN_CUBE

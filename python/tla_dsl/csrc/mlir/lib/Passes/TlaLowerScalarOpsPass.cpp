@@ -45,7 +45,8 @@
 // AR is a vector-unit register, so bc/Vector/ar_spr.cpp, declared AIV rather
 // than AIC_OR_AIV.
 //
-// Addressed DCCI takes an i64 byte address from the existing pointer lowering.
+// Addressed DCCI takes an i64 byte address from the existing pointer lowering
+// and selects the GM or UB intrinsic.
 // DCI uses an inline bitcode helper.
 
 #include "PassesCommon.h"
@@ -298,23 +299,20 @@ static void lowerCeilDivConstantDivisor(ModuleOp module)
     }
 }
 
-// tla.arch.dcci_cachelines target -> HIVM data cache kind. The op's verifier
-// rejects `ub`, so only the three domains the DSL exposes can reach this; HIVM
-// itself has the kind either way, which is why the guard below is a diagnostic
-// and not an unrepresentable case.
-static std::optional<hivm::DataCacheKind> dcciDataCacheKind(::DcciTarget target)
+// tla.arch.dcci_cachelines target -> HIVM data cache kind.
+static hivm::DataCacheKind dcciDataCacheKind(::DcciTarget target)
 {
     switch (target) {
         case ::DcciTarget::all:
             return hivm::DataCacheKind::ALL;
+        case ::DcciTarget::ub:
+            return hivm::DataCacheKind::UB;
         case ::DcciTarget::gm_l2:
             return hivm::DataCacheKind::OUT;
         case ::DcciTarget::st_atomic:
             return hivm::DataCacheKind::ATOMIC;
-        case ::DcciTarget::ub:
-            break;
     }
-    return std::nullopt;
+    llvm_unreachable("unknown DCCI target");
 }
 
 // AR is a vector-unit register, and its helpers are in the vector meta-op
@@ -512,19 +510,29 @@ public:
             op.erase();
         }
 
+        SmallVector<::tla::ArchDcciUbCachelineOp, 8> ubCachelines;
+        module.walk([&](::tla::ArchDcciUbCachelineOp op) { ubCachelines.push_back(op); });
+        for (::tla::ArchDcciUbCachelineOp op : ubCachelines) {
+            OpBuilder builder(op);
+            Location loc = op.getLoc();
+            auto pointerType =
+                LLVM::LLVMPointerType::get(builder.getContext(), static_cast<unsigned>(hivm::AddressSpace::UB));
+            Value pointer = builder.create<LLVM::IntToPtrOp>(loc, pointerType, op.getAddress());
+            Value mode =
+                builder.create<arith::ConstantIntOp>(loc, static_cast<int64_t>(hivm::DCCIMode::SINGLE_CACHE_LINE), 64);
+            Value kind = builder.create<arith::ConstantIntOp>(loc, static_cast<int64_t>(hivm::DataCacheKind::UB), 64);
+            builder.create<hivm::DCCIDstUBInstrOp>(loc, pointer, mode, kind);
+            op.erase();
+        }
+
         // One whole dcache domain. This one needs no bitcode: with no address to
         // pass there is nothing for hivm.dcci's memref operand to describe.
         SmallVector<::tla::ArchDcciCachelinesOp, 8> dcciDomains;
         module.walk([&](::tla::ArchDcciCachelinesOp op) { dcciDomains.push_back(op); });
         for (::tla::ArchDcciCachelinesOp op : dcciDomains) {
-            std::optional<hivm::DataCacheKind> kind = dcciDataCacheKind(op.getTarget());
-            if (!kind) {
-                // The verifier rejects `ub`; this guards hand-written IR.
-                op.emitOpError() << "unsupported target \"" << ::stringifyDcciTarget(op.getTarget()) << "\"";
-                return signalPassFailure();
-            }
+            hivm::DataCacheKind kind = dcciDataCacheKind(op.getTarget());
             OpBuilder builder(op);
-            builder.create<hivm::DCCIOp>(op.getLoc(), hivm::DCCIMode::ALL_CACHE_LINES, *kind, /*ptr=*/Value());
+            builder.create<hivm::DCCIOp>(op.getLoc(), hivm::DCCIMode::ALL_CACHE_LINES, kind, /*ptr=*/Value());
             op->erase();
         }
 

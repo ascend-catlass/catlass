@@ -125,9 +125,9 @@ class DcciTarget(enum.IntEnum):
     GM-addressed lines of this core's dcache; the name does not promise a flush
     of the shared L2 as well.
 
-    ``UB`` is defined because it is the domain the hardware names, but
-    ``tla.arch.dcci_cachelines`` rejects it: the native whole-UB form is
-    AIV-only and depends on UB dcache being enabled through CTRL[49].
+    ``UB`` is defined because it is the domain the hardware names.
+    ``tla.arch.dcci_cachelines`` accepts it only in ``tla.vector()`` and
+    requires UB dcache to be enabled through CTRL[49].
     """
 
     ALL = 0

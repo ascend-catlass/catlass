@@ -15393,12 +15393,12 @@ def arch_dcache_prefetch(address: Pointer, byte_offset: int | Int16 | Int64 = 0,
 
 # --- scalar dcache maintenance --------------------------------------------
 #
-# These three run on the issuing core's own scalar unit, so each is available on
-# AIC and AIV alike. What they share is a placement rule: the core that issues
-# the maintenance is the core whose cache it affects, so the op has to sit in a
-# region that names one. A kernel body outside both regions does not: in a mixed
-# kernel it is duplicated into the AIC and the AIV function, which would mean
-# two cache operations where the source asked for one.
+# Non-UB cache maintenance runs on the issuing core's own scalar unit on AIC and
+# AIV; UB-addressed cache maintenance is AIV-only. What they share is a placement
+# rule: the core that issues the maintenance is the core whose cache it affects, so the op has to sit
+# in a region that names one. A kernel body outside both regions does not: in a
+# mixed kernel it is duplicated into the AIC and the AIV function, which would
+# mean two cache operations where the source asked for one.
 def _require_core_region(op_name: str) -> None:
     if _runtime._has_enclosing_region("vec.func"):
         _op_error(
@@ -15420,10 +15420,11 @@ def arch_dcci_cacheline(address: Pointer, *, loc: mlir_ir.Location | None = None
     Description:
         Clean and invalidate the one dcache line that holds `address`.
 
-        The line is written back to global memory and then marked invalid, so a
-        later scalar read of it reloads from memory. Exactly one line is
-        affected -- the line that holds `address` -- and `address` need not be
-        line-aligned. How much of a range a single operation covers is not
+        For a GM pointer, the line is written back to global memory; for a UB
+        pointer, it is written back to UB. The line is then marked invalid, so a
+        later scalar read of it reloads from the corresponding memory. Exactly one
+        line is affected -- the line that holds `address` -- and `address` need not
+        be line-aligned. How much of a range a single operation covers is not
         specified here: to maintain more than one line, issue one call per
         address or use `tla.arch.dcci_cachelines`.
 
@@ -15433,7 +15434,7 @@ def arch_dcci_cacheline(address: Pointer, *, loc: mlir_ir.Location | None = None
         operation use `tla.arch.dcci_cachelines`.
 
         Parameters:
-        - `address` (`Pointer`): GM pointer to the data whose line is
+        - `address` (`Pointer`): GM or UB pointer to the data whose line is
           maintained. Required. The line maintained is the one holding this
           address, whatever produced the pointer.
 
@@ -15447,8 +15448,14 @@ def arch_dcci_cacheline(address: Pointer, *, loc: mlir_ir.Location | None = None
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be inside `tla.cube()` or `tla.vector()`, and outside
           `tla.vec.func`.
-        - `address` must be a `Pointer` in the `gm` address space. A UB-addressed
-          line is a different native operation and is not available here.
+        - GM-addressed cache maintenance is available on AIC and AIV.
+          UB-addressed cache maintenance is AIV-only and must be inside
+          `tla.vector()`.
+        - Before UB-addressed cache maintenance, enable UB dcache explicitly with
+          `tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))`.
+        - After UB-addressed cache maintenance, call
+          `tla.data_sync_barrier(tla.params.DsbTarget.UB)` before a dependent
+          scalar read, so the read waits for cache maintenance to complete.
         - Ascend 950 (arch 3510).
 
         Example:
@@ -15459,6 +15466,10 @@ def arch_dcci_cacheline(address: Pointer, *, loc: mlir_ir.Location | None = None
             # A view's first element, addressed explicitly.
             tile = tla.tile_view(out, tla.make_shape(8), tla.make_coord(3))
             tla.arch.dcci_cacheline(tile.ptr + 3 * 8)
+            tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))
+            tla.arch.dcci_cacheline(ub.ptr)
+            tla.data_sync_barrier(tla.params.DsbTarget.UB)
+            value = ub[0]
         ```
     """
     name = "arch.dcci_cacheline"
@@ -15466,10 +15477,15 @@ def arch_dcci_cacheline(address: Pointer, *, loc: mlir_ir.Location | None = None
     _require_core_region(name)
     _require_category(name, "address", address, "pointer", 0)
     ptr = _coerce_pointer_arg(address)
-    if ptr.addrspace is not AddressSpace.gm:
-        _op_error(name, f"expected a gm pointer, got {ptr.addrspace}")
+    if ptr.addrspace not in (AddressSpace.gm, AddressSpace.ub):
+        _op_error(name, f"expected a gm or ub pointer, got {ptr.addrspace}")
+    if ptr.addrspace is AddressSpace.ub and not _runtime._has_enclosing_region("vector"):
+        _op_error(name, "UB DCCI is AIV-only and must be inside tla.vector()")
     byte_address = _tla_ops_gen.ptrtoint(mlir_ir.IntegerType.get_signless(64), ptr.value, loc=loc)
-    _tla_ops_gen.arch_dcci_cacheline(byte_address, loc=loc)
+    if ptr.addrspace is AddressSpace.gm:
+        _tla_ops_gen.arch_dcci_cacheline(byte_address, loc=loc)
+    else:
+        _tla_ops_gen.arch_dcci_ub_cacheline(byte_address, loc=loc)
 
 
 @dsl_user_op
@@ -15485,7 +15501,8 @@ def arch_dcci_cachelines(target: Any = None, *, loc: mlir_ir.Location | None = N
         `tla.params.DcciTarget` selects it. `ALL` is this core's whole dcache,
         `GM_L2` the lines holding GM addresses (native OUT), and `ST_ATOMIC` the
         lines used by scalar atomic stores, which is the domain the documented
-        atomic saturation transition asks for.
+        atomic saturation transition asks for. `UB` cleans and invalidates every
+        valid cache line holding a UB address on the current AIV.
 
         Like `tla.arch.dcci_cacheline` this is cache maintenance only: it is not
         a pipe barrier and not cross-core synchronization, and `GM_L2` does not
@@ -15500,8 +15517,12 @@ def arch_dcci_cachelines(target: Any = None, *, loc: mlir_ir.Location | None = N
         - Must be inside `tla.cube()` or `tla.vector()`, and outside
           `tla.vec.func`.
         - `target` is compile-time; no address or line count is accepted.
-        - `DcciTarget.UB` is rejected: the native whole-UB form is AIV-only and
-          depends on UB dcache being enabled through CTRL[49].
+        - `DcciTarget.UB` is AIV-only and must be inside `tla.vector()`. Before
+          this operation, enable UB dcache explicitly with
+          `tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))`.
+        - After UB-addressed cache maintenance, call
+          `tla.data_sync_barrier(tla.params.DsbTarget.UB)` before a dependent
+          scalar read, so the read waits for cache maintenance to complete.
         - Ascend 950 (arch 3510).
 
         Example:
@@ -15509,6 +15530,10 @@ def arch_dcci_cachelines(target: Any = None, *, loc: mlir_ir.Location | None = N
         with tla.vector():
             out[0] = tla.Int32(7)
             tla.arch.dcci_cachelines(tla.params.DcciTarget.GM_L2)
+            tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))
+            tla.arch.dcci_cachelines(tla.params.DcciTarget.UB)
+            tla.data_sync_barrier(tla.params.DsbTarget.UB)
+            value = ub[0]
         ```
     """
     _require_frontend_state("arch.dcci_cachelines")
@@ -15519,12 +15544,8 @@ def arch_dcci_cachelines(target: Any = None, *, loc: mlir_ir.Location | None = N
             "arch.dcci_cachelines",
             f"invalid argument 'target' (position 0): expected tla.params.DcciTarget, got {_type_name(target)}",
         )
-    if selected is DcciTarget.UB:
-        _op_error(
-            "arch.dcci_cachelines",
-            "target DcciTarget.UB is not available: the native whole-UB form is "
-            "AIV-only and requires UB dcache enabled through CTRL[49]",
-        )
+    if selected is DcciTarget.UB and not _runtime._has_enclosing_region("vector"):
+        _op_error("arch.dcci_cachelines", "DcciTarget.UB is AIV-only and must be inside tla.vector()")
     ctx = loc.context if loc is not None else mlir_ir.Context()
     attr = mlir_ir.Attribute.parse(f"#tla.dcci_target<{selected.mlir_token}>", context=ctx)
     _tla_ops_gen.arch_dcci_cachelines(attr, loc=loc)
@@ -18182,6 +18203,7 @@ _require_generated("simt_store")
 _require_generated("simt_atomic_add")
 _require_generated("arch_sync_threads")
 _require_generated("arch_dcci_cacheline")
+_require_generated("arch_dcci_ub_cacheline")
 _require_generated("arch_dcci_cachelines")
 _require_generated("arch_dci")
 _require_generated("simd_atomic_add")

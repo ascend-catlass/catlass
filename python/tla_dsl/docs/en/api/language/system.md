@@ -318,10 +318,11 @@ Description:
 
 Clean and invalidate the one dcache line that holds `address`.
 
-The line is written back to global memory and then marked invalid, so a
-later scalar read of it reloads from memory. Exactly one line is
-affected -- the line that holds `address` -- and `address` need not be
-line-aligned. How much of a range a single operation covers is not
+For a GM pointer, the line is written back to global memory; for a UB
+pointer, it is written back to UB. The line is then marked invalid, so a
+later scalar read of it reloads from the corresponding memory. Exactly one
+line is affected -- the line that holds `address` -- and `address` need not
+be line-aligned. How much of a range a single operation covers is not
 specified here: to maintain more than one line, issue one call per
 address or use `tla.arch.dcci_cachelines`.
 
@@ -338,7 +339,7 @@ tla.arch.dcci_cacheline(address: Pointer) -> None
 
 Parameters:
 
-- `address` (`Pointer`): GM pointer to the data whose line is
+- `address` (`Pointer`): GM or UB pointer to the data whose line is
   maintained. Required. The line maintained is the one holding this
   address, whatever produced the pointer.
 
@@ -353,8 +354,14 @@ Constraints:
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be inside `tla.cube()` or `tla.vector()`, and outside
   `tla.vec.func`.
-- `address` must be a `Pointer` in the `gm` address space. A UB-addressed
-  line is a different native operation and is not available here.
+- GM-addressed cache maintenance is available on AIC and AIV.
+  UB-addressed cache maintenance is AIV-only and must be inside
+  `tla.vector()`.
+- Before UB-addressed cache maintenance, enable UB dcache explicitly with
+  `tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))`.
+- After UB-addressed cache maintenance, call
+  `tla.data_sync_barrier(tla.params.DsbTarget.UB)` before a dependent
+  scalar read, so the read waits for cache maintenance to complete.
 - Ascend 950 (arch 3510).
 
 Example:
@@ -366,6 +373,10 @@ with tla.vector():
     # A view's first element, addressed explicitly.
     tile = tla.tile_view(out, tla.make_shape(8), tla.make_coord(3))
     tla.arch.dcci_cacheline(tile.ptr + 3 * 8)
+    tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))
+    tla.arch.dcci_cacheline(ub.ptr)
+    tla.data_sync_barrier(tla.params.DsbTarget.UB)
+    value = ub[0]
 ```
 
 ---
@@ -385,7 +396,8 @@ domain, not a range.
 `tla.params.DcciTarget` selects it. `ALL` is this core's whole dcache,
 `GM_L2` the lines holding GM addresses (native OUT), and `ST_ATOMIC` the
 lines used by scalar atomic stores, which is the domain the documented
-atomic saturation transition asks for.
+atomic saturation transition asks for. `UB` cleans and invalidates every
+valid cache line holding a UB address on the current AIV.
 
 Like `tla.arch.dcci_cacheline` this is cache maintenance only: it is not
 a pipe barrier and not cross-core synchronization, and `GM_L2` does not
@@ -408,8 +420,12 @@ Constraints:
 - Must be inside `tla.cube()` or `tla.vector()`, and outside
   `tla.vec.func`.
 - `target` is compile-time; no address or line count is accepted.
-- `DcciTarget.UB` is rejected: the native whole-UB form is AIV-only and
-  depends on UB dcache being enabled through CTRL[49].
+- `DcciTarget.UB` is AIV-only and must be inside `tla.vector()`. Before
+  this operation, enable UB dcache explicitly with
+  `tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))`.
+- After UB-addressed cache maintenance, call
+  `tla.data_sync_barrier(tla.params.DsbTarget.UB)` before a dependent
+  scalar read, so the read waits for cache maintenance to complete.
 - Ascend 950 (arch 3510).
 
 Example:
@@ -418,6 +434,10 @@ Example:
 with tla.vector():
     out[0] = tla.Int32(7)
     tla.arch.dcci_cachelines(tla.params.DcciTarget.GM_L2)
+    tla.arch.set_ctrl(tla.params.CTRLValue(ub_dcache=True))
+    tla.arch.dcci_cachelines(tla.params.DcciTarget.UB)
+    tla.data_sync_barrier(tla.params.DsbTarget.UB)
+    value = ub[0]
 ```
 
 ---

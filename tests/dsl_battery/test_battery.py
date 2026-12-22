@@ -723,12 +723,15 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
     yield "gm-ub-compact-copy", [["end_to_end/gm_ub_compact_copy.py", *dev]]
 
     # --- scalar dcache maintenance: dcci_cacheline / dcci_cachelines / dci ---
-    # Each case dirties one GM word from the kernel and the host reads it back,
-    # so the dcci cases must publish it and the dci case must discard it. One
-    # core, one buffer per case.
+    # The GM cases dirty one GM word from the kernel and the host reads it back,
+    # so the dcci cases must publish it and the dci case must discard it. The UB
+    # cases check explicit CTRL[49] setup and a UB roundtrip. One core per command.
     yield (
         "dcache-maintenance",
-        [["dsl_tutorials/dcache_maintenance/dcache_maintenance.py", *dev]],
+        [
+            ["dsl_tutorials/dcache_maintenance/dcache_maintenance.py", *dev],
+            ["end_to_end/dcache_maintenance_ub.py", *dev],
+        ],
     )
 
 

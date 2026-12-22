@@ -294,6 +294,18 @@ def Tla_ArchDcciCachelineOp : Tla_Op<"arch.dcci_cacheline", [MemoryEffects<[MemR
   let assemblyFormat = [{ $address attr-dict }];
 }
 
+def Tla_ArchDcciUbCachelineOp : Tla_Op<"arch.dcci_ub_cacheline", [MemoryEffects<[MemRead, MemWrite]>]> {
+  let summary = "Clean and invalidate the one UB dcache line holding an address";
+  let description = [{
+    Write back and invalidate the UB dcache line containing the byte address.
+    This UB single-cache-line operation is available only on AIV and requires
+    CTRL[49] to be enabled before maintenance. It emits ``hivm.DCCI.DST.UB``.
+  }];
+  let arguments = (ins I64:$address);
+  let hasVerifier = 1;
+  let assemblyFormat = [{ $address attr-dict }];
+}
+
 def Tla_ArchDcciCachelinesOp : Tla_Op<"arch.dcci_cachelines", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Clean and invalidate every valid dcache line of one domain";
   let description = [{
@@ -302,10 +314,10 @@ def Tla_ArchDcciCachelinesOp : Tla_Op<"arch.dcci_cachelines", [MemoryEffects<[Me
     whole unit of work.
 
     ``target`` is a ``tla.dcci_target``: ``all`` covers the core's whole
-    dcache, ``gm_l2`` the GM-addressed lines (native OUT), and ``st_atomic``
-    the lines used by scalar atomic stores. ``ub`` is rejected -- the native
-    whole-UB form is AIV-only and depends on UB dcache being enabled through
-    CTRL[49].
+    dcache, ``gm_l2`` the GM-addressed lines (native OUT), ``st_atomic``
+    the lines used by scalar atomic stores. ``ub`` cleans and invalidates every
+    valid cache line holding a UB address on the current AIV.
+    UB is AIV-only and requires CTRL[49] to be enabled before maintenance.
 
     ``tla-lower-scalar-ops`` rewrites this into ``hivm.dcci`` with mode
     ``all_cache_lines`` and the matching data cache kind. There is no address to

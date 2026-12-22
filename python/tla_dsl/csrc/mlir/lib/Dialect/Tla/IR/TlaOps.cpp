@@ -943,13 +943,18 @@ mlir::LogicalResult ArchDcachePrefetchOp::verify()
     return verifyScalarArchPlacement(*this);
 }
 
+static mlir::LogicalResult verifyUbDcciPlacement(mlir::Operation* op);
+
 mlir::LogicalResult ArchDcciCachelinesOp::verify()
 {
     if (getTarget() == ::DcciTarget::ub)
-        return emitOpError(
-            "target 'ub' is not available: the native whole-UB form is AIV-only and "
-            "requires UB dcache enabled through CTRL[49]");
+        return verifyUbDcciPlacement(getOperation());
     return mlir::success();
+}
+
+mlir::LogicalResult ArchDcciUbCachelineOp::verify()
+{
+    return verifyUbDcciPlacement(getOperation());
 }
 
 // Before core-region flattening, the enclosing region identifies the issuer.
@@ -971,6 +976,18 @@ static std::optional<mlir::hivm::TFuncCoreType> getScalarArchCoreType(mlir::Oper
             return issuer.getFuncCoreType();
     }
     return std::nullopt;
+}
+
+static mlir::LogicalResult verifyUbDcciPlacement(mlir::Operation* op)
+{
+    if (op->getParentOfType<CubeOp>())
+        return op->emitOpError("UB DCCI is AIV-only and requires a scalar tla.vector region");
+    auto coreType = getScalarArchCoreType(op);
+    if (!coreType)
+        return op->emitOpError("requires one scalar tla.vector region outside tla.vec.func");
+    if (*coreType != mlir::hivm::TFuncCoreType::AIV)
+        return op->emitOpError("UB DCCI is AIV-only and requires a scalar tla.vector region");
+    return mlir::success();
 }
 
 mlir::LogicalResult ArchICachePrefetchOp::verify()
