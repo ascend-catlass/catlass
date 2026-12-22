@@ -64,10 +64,16 @@ from .compiler_bridge import (
 )
 from .frontend_diagnostics import verbose_errors_enabled
 from .types import dtype_size_bytes
+from .tla.runtime import _Tensor as _HostTensor
 from .compiler_metadata import (
     KernelRuntimeMetadata,
     PrintTensorMetadata as _PrintTensorMetadata,
 )
+
+#: Default address extraction of the built-in host Tensor.  A class-level
+#: replacement (subclass, monkeypatch) must keep going through the generic
+#: provider path instead of the direct-data_ptr fast path.
+_HOST_TENSOR_C_POINTERS = _HostTensor.__c_pointers__
 
 if TYPE_CHECKING:
     from .base_dsl.jit_executor import JitCompiledFunction
@@ -301,6 +307,10 @@ class _PreparedAbiPacker:
     host_size: int
     slots: tuple[_PreparedAbiSlot, ...]
     memref_runs: tuple[_PreparedMemrefRun, ...]
+    #: Logical indices that own exactly one POINTER slot.  Those can read a
+    #: built-in Tensor's address directly instead of resolving through the
+    #: generic provider path; repeated indices keep the provider cache.
+    single_pointer_indices: frozenset[int] = frozenset()
 
 
 _MEMORY_COMPILE_CACHE_LOCK = threading.RLock()
@@ -1084,16 +1094,64 @@ def _prepare_abi_packer(
                 value_indices=value_indices,
             )
         )
-    return _PreparedAbiPacker(logical_count, host_size, tuple(slots), tuple(memref_runs))
+    pointer_counts: dict[int, int] = {}
+    for slot in slots:
+        if slot.argument.kind is KernelAbiArgumentKind.POINTER:
+            pointer_counts[slot.logical_index] = pointer_counts.get(slot.logical_index, 0) + 1
+    single_pointer_indices = frozenset(logical_index for logical_index, count in pointer_counts.items() if count == 1)
+    return _PreparedAbiPacker(
+        logical_count,
+        host_size,
+        tuple(slots),
+        tuple(memref_runs),
+        single_pointer_indices,
+    )
 
 
-def _pack_launch_args_prepared(args: Sequence[Any], packer: _PreparedAbiPacker) -> bytes:
+def _pack_launch_args_prepared(
+    args: Sequence[Any],
+    packer: _PreparedAbiPacker,
+    *,
+    scratch: "_LaunchScratch | None" = None,
+) -> bytes:
+    """Pack ``args`` into the host launch payload.
+
+    ``scratch`` selects the steady-state incremental path: a persistent buffer
+    is reused, pointer slots are written with ``pack_into``, and scalar slots
+    whose value is unchanged since the last call are skipped.  Without
+    ``scratch`` a fresh ``bytearray`` is built and every slot is re-encoded.
+
+    A re-entrant call on the same scratch (a provider callback launches the
+    same kernel again) gets a private buffer for its own pack, leaving the
+    outer pack's slots intact.
+    """
     if len(args) != packer.logical_count:
         raise TlaUnsupportedAbiError(
             f"kernel launch argument count does not match ABI layout: got {len(args)}, expected {packer.logical_count}"
         )
-    payload = bytearray(packer.host_size)
-    pointer_values: dict[int, list[int]] = {}
+    if scratch is not None and scratch.in_use:
+        # A pointer/descriptor provider resolved while an outer pack is still
+        # writing this buffer re-entered the same executor on this thread.
+        # Pack into a private buffer instead of clobbering the outer slots.
+        scratch = _LaunchScratch(packer.host_size)
+    if scratch is not None:
+        scratch.in_use = True
+    try:
+        return _pack_launch_args_with_scratch(args, packer, scratch)
+    finally:
+        if scratch is not None:
+            scratch.in_use = False
+
+
+def _pack_launch_args_with_scratch(
+    args: Sequence[Any],
+    packer: _PreparedAbiPacker,
+    scratch: "_LaunchScratch | None",
+) -> bytes:
+    scalar_sig = scratch.scalar_sig if scratch is not None else None
+    payload = scratch.buffer if scratch is not None else bytearray(packer.host_size)
+    pointer_values: dict[int, list[int]] | None = None
+    single_pointer_indices = packer.single_pointer_indices
     for slot in packer.slots:
         argument = slot.argument
         logical_index = slot.logical_index
@@ -1101,21 +1159,61 @@ def _pack_launch_args_prepared(args: Sequence[Any], packer: _PreparedAbiPacker) 
         if argument.kind is KernelAbiArgumentKind.POINTER:
             if isinstance(value, Numeric) or type(value) in (bool, int, float):
                 raise TlaUnsupportedAbiError(f"kernel ABI argument {argument.index} requires a pointer")
-            values = pointer_values.get(logical_index)
-            if values is None:
-                values = _runtime_arg_values(value)
-                pointer_values[logical_index] = values
-            if len(values) != 1:
-                raise TlaUnsupportedAbiError("each logical launch argument must provide exactly one host value")
+            if (
+                type(value) is _HostTensor
+                and type(value).__c_pointers__ is _HOST_TENSOR_C_POINTERS
+                and "__c_pointers__" not in value.__dict__
+                and logical_index in single_pointer_indices
+            ):
+                # Built-in Tensor with no per-instance override: read the
+                # address directly instead of building the one-element list
+                # ``__c_pointers__`` returns and copying it again.
+                value._require_bound()
+                try:
+                    pointer = int(value.data_ptr)
+                except (TypeError, ValueError, OverflowError) as exc:
+                    raise TlaUnsupportedAbiError(
+                        "Launch argument cannot provide exactly one concrete host value."
+                    ) from exc
+            else:
+                if pointer_values is None:
+                    pointer_values = {}
+                values = pointer_values.get(logical_index)
+                if values is None:
+                    values = _runtime_arg_values(value)
+                    pointer_values[logical_index] = values
+                if len(values) != 1:
+                    raise TlaUnsupportedAbiError("each logical launch argument must provide exactly one host value")
+                pointer = int(values[0])
             if argument.storage_size != _POINTER_ABI_SIZE:
                 raise TlaUnsupportedAbiError(f"unsupported pointer storage size {argument.storage_size}")
-            pointer = int(values[0])
             if pointer < 0 or pointer >= (1 << (argument.storage_size * 8)):
                 raise TlaUnsupportedAbiError(f"pointer value does not fit in {argument.storage_size} bytes")
+            if scratch is not None:
+                # Write straight into the persistent buffer; no ``to_bytes`` + slice copy.
+                struct.pack_into("<Q", payload, slot.start, pointer)
+                continue
             encoded = pointer.to_bytes(argument.storage_size, byteorder="little", signed=False)
         elif argument.kind is KernelAbiArgumentKind.SCALAR:
             if argument.scalar is None:
                 raise TlaUnsupportedAbiError(f"kernel ABI scalar argument {argument.index} has no scalar descriptor")
+            if scalar_sig is not None:
+                signature = _scalar_value_signature(value)
+                if signature is not None and scalar_sig.get(slot.start) == signature:
+                    # Buffer already holds the correct bytes for this value.
+                    continue
+                encoded = _pack_scalar_argument(
+                    value,
+                    argument.scalar,
+                    argument.mlir_type,
+                    argument.storage_size,
+                )
+                payload[slot.start : slot.end] = encoded
+                if signature is None:
+                    scalar_sig.pop(slot.start, None)
+                else:
+                    scalar_sig[slot.start] = signature
+                continue
             encoded = _pack_scalar_argument(
                 value,
                 argument.scalar,
@@ -1141,6 +1239,94 @@ def _pack_launch_args_prepared(args: Sequence[Any], packer: _PreparedAbiPacker) 
             values = tuple(values[index] for index in run.value_indices)
         run.packer.pack_into(payload, run.start, *values)
     return bytes(payload)
+
+
+class _LaunchScratch:
+    """Per-thread reusable payload buffer for the steady-state launch path.
+
+    ``_pack_launch_args_prepared`` rebuilds the whole host-args ``bytearray`` on
+    every call and re-encodes every scalar slot.  On a decode loop the scalars
+    (shape/stride tails) are constant across calls while only the pointer slots
+    move, so a persistent buffer that re-encodes a scalar only when its value
+    changes produces byte-identical payloads for a fraction of the work.
+
+    One instance belongs to one ``JitExecutor`` (one ``abi_packer``, one
+    ``host_size``); it lives on a ``threading.local`` so concurrent launches
+    each get their own buffer.  ``in_use`` guards against re-entrant launches
+    on the same thread (e.g. a pointer provider that launches the same kernel):
+    a re-entrant pack falls back to a private buffer instead of reusing this
+    one.
+    """
+
+    __slots__ = ("buffer", "scalar_sig", "in_use")
+
+    def __init__(self, host_size: int) -> None:
+        # Padding between slots stays zero, exactly as a fresh ``bytearray``.
+        self.buffer = bytearray(host_size)
+        # slot.start -> signature of the scalar value last written there.
+        self.scalar_sig: dict[int, tuple] = {}
+        # True while a pack is writing this buffer. A provider callback can
+        # launch the same kernel again on this thread; the re-entrant pack must
+        # not reuse the buffer the outer pack is still filling.
+        self.in_use = False
+
+
+def _scalar_value_signature(value: Any) -> tuple | None:
+    """Cheap, comparable signature of a scalar launch argument.
+
+    Equality of signatures guarantees the same ``_pack_scalar_argument`` output,
+    so a scratch buffer can skip re-encoding an unchanged scalar slot.  The
+    concrete type is part of the signature so a change of declared width still
+    re-encodes.  Floats compare by their bit pattern: ``0.0 == -0.0`` but their
+    encodings differ.
+
+    Signatures follow the conversion the ABI encoding actually performs, on
+    plain values: a Python scalar subclass is reduced with ``int()`` /
+    ``float()`` (never its custom ``__eq__``/``__hash__``), and a ``Numeric``
+    wrapper is reduced per its family, matching ``IntegerMeta``'s
+    ``int(self.value)`` (``bool(self.value)`` for 1-bit) and ``Float``'s
+    ``float(self.value)``.  A custom numeric conversion (e.g. an ``int``
+    subclass with a scaling ``__float__``) therefore yields a distinct
+    signature per encoded value.  Values outside those rules, or whose
+    conversion raises, fall back to uncacheable (``None``) so the next call
+    re-encodes and reports the error.
+    """
+    if isinstance(value, Numeric):
+        value_type = type(value)
+        raw = getattr(value, "value", None)
+        try:
+            if getattr(value_type, "is_float", False):
+                if not isinstance(raw, (bool, int, float)):
+                    return None
+                # ``Float.__c_pointers__`` encodes ``float(self.value)``.
+                raw = struct.pack("<d", float(raw))
+            elif getattr(value_type, "is_integer", False):
+                if not isinstance(raw, (bool, int)):
+                    return None
+                # ``IntegerMeta`` encodes ``int(self.value)`` (or ``bool()``
+                # for 1-bit); the range check also works on ``int()``.
+                if getattr(value_type, "width", 0) == 1:
+                    raw = (int(raw), bool(raw))
+                else:
+                    raw = int(raw)
+            else:
+                return None
+        except (TypeError, ValueError, OverflowError):
+            return None
+    else:
+        value_type, raw = type(value), value
+        try:
+            if isinstance(raw, bool):
+                raw = bool(raw)
+            elif isinstance(raw, int):
+                raw = int(raw)
+            elif isinstance(raw, float):
+                raw = struct.pack("<d", float(raw))
+            elif type(raw) is not bytes:
+                return None
+        except (TypeError, ValueError, OverflowError):
+            return None
+    return (value_type, raw)
 
 
 def _pack_launch_args(args: Sequence[Any], layout: KernelAbiLayout | None = None) -> bytes:

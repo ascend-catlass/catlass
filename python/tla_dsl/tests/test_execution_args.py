@@ -5,6 +5,7 @@ from __future__ import annotations
 import inspect
 import struct
 from dataclasses import dataclass
+from pathlib import Path
 from types import SimpleNamespace
 from typing import ForwardRef
 
@@ -113,6 +114,83 @@ def test_launch_rejects_unbound_tensor_in_each_container(
     executor(value, stream=0)
     assert launched == [struct.pack("Q", 0x1000), struct.pack("Q", 0x2000)]
     assert checks == [tensor, tensor, tensor]
+
+
+def test_executor_call_uses_scratch_payload(monkeypatch):
+    """``JitExecutor.__call__`` must route through the incremental packer when its
+    scratch state is set, emit byte-identical payloads, and reuse one buffer.
+    """
+    import threading
+
+    from catlass.base_dsl.jit_executor import JitExecutor
+    from catlass.base_dsl.runtime import ascend_stream_adapter
+    from catlass.base_dsl.runtime.argument_tree import build_runtime_argument_tree
+
+    tensor = tla.runtime.make_fake_tensor(
+        tla.Float32, (8,), (1,), origin_shape=(8,), layout_tag=tla.arch.RowMajor
+    )
+    tensor._external_binding = True
+    tensor.data_ptr = 0x1000
+    layout = compiler_bridge.KernelAbiLayout(
+        schema_version=3,
+        entrypoint="kernel",
+        total_size=8,
+        arguments=(
+            compiler_bridge.KernelAbiArgument(
+                index=0,
+                kind=compiler_bridge.KernelAbiArgumentKind.POINTER,
+                scalar=None,
+                mlir_type="!llvm.ptr",
+                offset=0,
+                storage_size=8,
+                alignment=4,
+            ),
+        ),
+    )
+    packer = execution._prepare_abi_packer(layout)
+    executor = object.__new__(JitExecutor)
+    executor.device = executor.function_handle = executor.binary_handle = 0
+    executor._pack_host_size = packer.host_size
+    executor._pack_local = threading.local()
+    executor.jit_module = SimpleNamespace(
+        execution_args=ExecutionArgs(
+            kernel_abi=layout,
+            abi_packer=packer,
+            argument_trees=(build_runtime_argument_tree(tensor),),
+        ),
+        print_config=_PrintLaunchConfig(
+            print_argument_layout=(),
+            uses_scalar_print=False,
+            mixed_core=False,
+            print_metadata=None,
+            print_tensor_position=None,
+            simt_print_formats=None,
+            print_helper_core=None,
+        ),
+        ub_dynamic_base=-1,
+    )
+    calls = []
+    real_prepared = execution._pack_launch_args_prepared
+
+    def spy_prepared(args, pkr, *, scratch=None):
+        calls.append(scratch)
+        return real_prepared(args, pkr, scratch=scratch)
+
+    monkeypatch.setattr(execution, "_pack_launch_args_prepared", spy_prepared)
+    launched = []
+    monkeypatch.setattr(ascend_stream_adapter, "current_device", lambda: 0)
+    monkeypatch.setattr(ascend_stream_adapter, "as_stream", lambda *a, **kw: 0)
+    monkeypatch.setattr(
+        execution, "launch_kernel", lambda **kw: launched.append(kw["payload"])
+    )
+
+    tensor.data_ptr = 0x1000
+    executor(tensor, stream=0)
+    tensor.data_ptr = 0x2000
+    executor(tensor, stream=0)
+    # Incremental path used, same scratch buffer reused, byte-identical payloads.
+    assert len(calls) == 2 and calls[0] is not None and calls[0] is calls[1]
+    assert launched == [struct.pack("Q", 0x1000), struct.pack("Q", 0x2000)]
 
 
 @pytest.mark.parametrize(
@@ -626,6 +704,93 @@ def test_plain_launch_uses_packer_checks_without_tree_replay(monkeypatch):
         binder.generate_launch_payload((tensor, 3))
 
 
+def _one_pointer_layout() -> compiler_bridge.KernelAbiLayout:
+    return compiler_bridge.KernelAbiLayout(
+        schema_version=3,
+        entrypoint="kernel",
+        total_size=8,
+        arguments=(
+            compiler_bridge.KernelAbiArgument(
+                index=0,
+                kind=compiler_bridge.KernelAbiArgumentKind.POINTER,
+                scalar=None,
+                mlir_type="!llvm.ptr",
+                offset=0,
+                storage_size=8,
+                alignment=4,
+            ),
+        ),
+    )
+
+
+def test_tensor_pointer_fast_path_matches_generic_path() -> None:
+    """Built-in Tensor packing reads ``data_ptr`` directly; bytes must match."""
+    packer = execution._prepare_abi_packer(_one_pointer_layout())
+    scratch = execution._LaunchScratch(packer.host_size)
+    tensor = _structured_tensor()
+    tensor._external_binding = True
+    for pointer in (0x1000, 0x2000, 0):
+        tensor.data_ptr = pointer
+        if pointer == 0:
+            continue
+        assert execution._pack_launch_args_prepared(
+            (tensor,), packer, scratch=scratch
+        ) == pointer.to_bytes(8, "little")
+
+
+def test_tensor_pointer_fast_path_keeps_bound_and_range_checks() -> None:
+    packer = execution._prepare_abi_packer(_one_pointer_layout())
+    scratch = execution._LaunchScratch(packer.host_size)
+
+    unbound = _structured_tensor()
+    with pytest.raises(RuntimeError, match="not bound"):
+        execution._pack_launch_args_prepared((unbound,), packer, scratch=scratch)
+
+    tensor = _structured_tensor()
+    tensor._external_binding = True
+    tensor.data_ptr = -1
+    with pytest.raises(execution.TlaUnsupportedAbiError, match="does not fit"):
+        execution._pack_launch_args_prepared((tensor,), packer, scratch=scratch)
+
+
+def test_tensor_pointer_fast_path_skips_overridden_c_pointers(monkeypatch) -> None:
+    """An instance-level ``__c_pointers__`` override keeps the generic path."""
+    packer = execution._prepare_abi_packer(_one_pointer_layout())
+    scratch = execution._LaunchScratch(packer.host_size)
+    tensor = _structured_tensor()
+    tensor._external_binding = True
+    tensor.data_ptr = 0x1000
+    tensor.__c_pointers__ = lambda: [0xCAFE]
+    expected = (0xCAFE).to_bytes(8, "little")
+    assert (
+        execution._pack_launch_args_prepared((tensor,), packer, scratch=scratch)
+        == expected
+    )
+
+
+def test_tensor_pointer_fast_path_skips_when_c_pointers_patched_on_class(
+    monkeypatch,
+) -> None:
+    """A class-level ``__c_pointers__`` replacement must not be bypassed."""
+    packer = execution._prepare_abi_packer(_one_pointer_layout())
+    scratch = execution._LaunchScratch(packer.host_size)
+    tensor = _structured_tensor()
+    tensor._external_binding = True
+    tensor.data_ptr = 0x1000
+    called = []
+    monkeypatch.setattr(
+        type(tensor),
+        "__c_pointers__",
+        lambda self: called.append(self) or [0xBEEF],
+    )
+    expected = (0xBEEF).to_bytes(8, "little")
+    assert (
+        execution._pack_launch_args_prepared((tensor,), packer, scratch=scratch)
+        == expected
+    )
+    assert called == [tensor]
+
+
 def test_flat_launch_preserves_values_without_container_replay(monkeypatch) -> None:
     from catlass.base_dsl.runtime import argument_tree
 
@@ -709,3 +874,246 @@ def test_recursive_tree_launches_pointer_and_scalar_leaves_in_order() -> None:
     assert int.from_bytes(payload[0:8], "little") == 0x1234
     assert int.from_bytes(payload[8:12], "little", signed=True) == 3
     assert len(payload) == 16
+
+
+# --------------------------------------------------------------------------- #
+# Fast launch path (static plan downshift + raw stream/device getters).
+# --------------------------------------------------------------------------- #
+def _fast_launch_executor(monkeypatch, *, print_config=None, ub_dynamic_base=-1):
+    """A real ``__init__``-built ``JitExecutor`` on a stub ACL runtime.
+
+    Uses a one-pointer ABI so the payload is just the tensor address; the
+    loader and launcher are monkeypatched to record instead of touching ACL.
+    """
+
+    from catlass.base_dsl.jit_executor import JitExecutor
+
+    tensor = tla.runtime.make_fake_tensor(
+        tla.Float32, (8,), (1,), origin_shape=(8,), layout_tag=tla.arch.RowMajor
+    )
+    tensor._external_binding = True
+    tensor.data_ptr = 0x1000
+    layout = compiler_bridge.KernelAbiLayout(
+        schema_version=3,
+        entrypoint="kernel",
+        total_size=8,
+        arguments=(
+            compiler_bridge.KernelAbiArgument(
+                index=0,
+                kind=compiler_bridge.KernelAbiArgumentKind.POINTER,
+                scalar=None,
+                mlir_type="!llvm.ptr",
+                offset=0,
+                storage_size=8,
+                alignment=4,
+            ),
+        ),
+    )
+    packer = execution._prepare_abi_packer(layout)
+    pc = print_config if print_config is not None else _PrintLaunchConfig()
+    module = SimpleNamespace(
+        entrypoint="kernel",
+        kernel_mode="aiv",
+        kernel_binary_path=Path("kernel.o"),
+        execution_args=ExecutionArgs(
+            kernel_abi=layout,
+            abi_packer=packer,
+            argument_trees=(build_runtime_argument_tree(tensor),),
+        ),
+        print_config=pc,
+        ub_static_bytes=0,
+        ub_programmable_bytes=0,
+        ub_dynamic_base=ub_dynamic_base,
+    )
+    launched = []
+
+    def _load_binary(**kwargs):
+        return 11, 12
+
+    monkeypatch.setattr(execution, "load_acl", lambda: None)
+    monkeypatch.setattr(execution, "load_binary", _load_binary)
+    monkeypatch.setattr(execution, "launch_kernel", lambda **kw: launched.append(kw))
+    executor = JitExecutor(module)
+    return executor, tensor, launched, packer
+
+
+def test_fast_plan_builds_for_plain_non_print_executor(monkeypatch):
+    from catlass.base_dsl.runtime import ascend_stream_adapter
+
+    monkeypatch.setattr(ascend_stream_adapter, "current_device", lambda: 0)
+    executor, _tensor, _launched, _packer = _fast_launch_executor(monkeypatch)
+    assert executor._fast_plan is not None
+    assert executor._fast_plan.device == 0
+    assert executor._fast_plan.base_dyn_ubuf_bytes == 0
+
+
+@pytest.mark.parametrize(
+    "print_config",
+    [
+        _PrintLaunchConfig(print_argument_layout=("user", "fifo")),
+        _PrintLaunchConfig(uses_scalar_print=True),
+        _PrintLaunchConfig(print_metadata=()),
+    ],
+)
+def test_fast_plan_is_disabled_for_print_configs(monkeypatch, print_config):
+    from catlass.base_dsl.runtime import ascend_stream_adapter
+
+    monkeypatch.setattr(ascend_stream_adapter, "current_device", lambda: 0)
+    executor, _tensor, _launched, _packer = _fast_launch_executor(
+        monkeypatch, print_config=print_config
+    )
+    assert executor._fast_plan is None
+
+
+def test_fast_launch_reads_current_stream_every_call_and_honors_switch(monkeypatch):
+    """Stream handle is never cached: each call asks the adapter for the
+    current stream, so a switch (the engine's so_copy_stream) takes effect.
+    """
+    from catlass.base_dsl.runtime import ascend_stream_adapter
+
+    monkeypatch.setattr(ascend_stream_adapter, "current_device", lambda: 0)
+    streams = iter((41, 41, 42, 42))
+    calls = []
+
+    def _current_stream(device):
+        calls.append(device)
+        return next(streams)
+
+    monkeypatch.setattr(ascend_stream_adapter, "current_stream", _current_stream)
+    executor, tensor, launched, _ = _fast_launch_executor(monkeypatch)
+    assert executor._fast_plan is not None
+    for _ in range(4):
+        executor(tensor)
+    assert [kw["stream"] for kw in launched] == [41, 41, 42, 42]
+    assert calls == [0, 0, 0, 0]
+
+
+def test_fast_launch_rejects_device_switch(monkeypatch):
+    from catlass.base_dsl.runtime import ascend_stream_adapter
+
+    devices = [3]
+    monkeypatch.setattr(ascend_stream_adapter, "current_device", lambda: devices[0])
+    monkeypatch.setattr(ascend_stream_adapter, "current_stream", lambda _d: 7)
+    executor, tensor, launched, _ = _fast_launch_executor(monkeypatch)
+    executor(tensor)
+    devices[0] = 4
+    with pytest.raises(
+        execution.TlaUnsupportedAbiError,
+        match="loaded on device 3, but the current device is 4",
+    ):
+        executor(tensor)
+    assert len(launched) == 1
+
+
+def test_fast_launch_payload_matches_legacy_bytes(monkeypatch):
+    """The fast path's payload is byte-identical to the legacy full-recompute
+    path (the oracle) across a pointer change.
+    """
+    from catlass.base_dsl.runtime import ascend_stream_adapter
+
+    monkeypatch.setattr(ascend_stream_adapter, "current_device", lambda: 0)
+    monkeypatch.setattr(ascend_stream_adapter, "current_stream", lambda _d: 0)
+    executor, tensor, launched, _ = _fast_launch_executor(monkeypatch)
+    # Fast path (plan present).
+    tensor.data_ptr = 0x1000
+    executor(tensor)
+    tensor.data_ptr = 0x2000
+    executor(tensor)
+    fast_payloads = [kw["payload"] for kw in launched]
+    # Legacy path (plan removed and scratch disabled): same call, full recompute.
+    launched.clear()
+    executor._fast_plan = None
+    executor._pack_host_size = 0
+    tensor.data_ptr = 0x1000
+    executor(tensor)
+    tensor.data_ptr = 0x2000
+    executor(tensor)
+    legacy_payloads = [kw["payload"] for kw in launched]
+    assert (
+        fast_payloads
+        == legacy_payloads
+        == [
+            struct.pack("Q", 0x1000),
+            struct.pack("Q", 0x2000),
+        ]
+    )
+
+
+def test_fast_launch_falls_back_for_explicit_ub(monkeypatch):
+    """A non-zero ub= still goes through the legacy preflight (which validates
+    the request against the module's UB region).
+    """
+    from catlass.base_dsl.runtime import ascend_stream_adapter
+
+    monkeypatch.setattr(ascend_stream_adapter, "current_device", lambda: 0)
+    monkeypatch.setattr(ascend_stream_adapter, "current_stream", lambda _d: 0)
+    executor, tensor, launched, _ = _fast_launch_executor(
+        monkeypatch, ub_dynamic_base=4096
+    )
+    # Kernel declares no programmable ceiling: any ub>0 must be rejected by the
+    # legacy preflight (the fast path never runs for ub>0).
+    with pytest.raises(execution.TlaExecutionError, match="more than this kernel"):
+        executor(tensor, ub=64)
+    assert not launched
+    # ub=0 still uses the fast path and succeeds.
+    executor(tensor)
+    assert len(launched) == 1
+
+
+def test_hand_built_executor_without_plan_uses_legacy_path(monkeypatch):
+    """``object.__new__``-built executors (no ``_fast_plan`` attribute) still
+    work through the legacy path.
+    """
+    from catlass.base_dsl.jit_executor import JitExecutor
+    from catlass.base_dsl.runtime import ascend_stream_adapter
+
+    tensor = tla.runtime.make_fake_tensor(
+        tla.Float32, (8,), (1,), origin_shape=(8,), layout_tag=tla.arch.RowMajor
+    )
+    tensor._external_binding = True
+    tensor.data_ptr = 0x1000
+    layout = compiler_bridge.KernelAbiLayout(
+        schema_version=3,
+        entrypoint="kernel",
+        total_size=8,
+        arguments=(
+            compiler_bridge.KernelAbiArgument(
+                index=0,
+                kind=compiler_bridge.KernelAbiArgumentKind.POINTER,
+                scalar=None,
+                mlir_type="!llvm.ptr",
+                offset=0,
+                storage_size=8,
+                alignment=4,
+            ),
+        ),
+    )
+    executor = object.__new__(JitExecutor)
+    executor.device = executor.function_handle = executor.binary_handle = 0
+    executor.jit_module = SimpleNamespace(
+        execution_args=ExecutionArgs(
+            kernel_abi=layout,
+            argument_trees=(build_runtime_argument_tree(tensor),),
+        ),
+        print_config=_PrintLaunchConfig(),
+        ub_dynamic_base=-1,
+    )
+    launched = []
+    monkeypatch.setattr(ascend_stream_adapter, "current_device", lambda: 0)
+    monkeypatch.setattr(ascend_stream_adapter, "as_stream", lambda *a, **kw: 0)
+    monkeypatch.setattr(execution, "launch_kernel", lambda **kw: launched.append(kw))
+    assert not hasattr(executor, "_fast_plan")
+    executor(tensor, stream=0)
+    assert [kw["payload"] for kw in launched] == [struct.pack("Q", 0x1000)]
+
+
+def test_fast_launch_returns_same_result_object(monkeypatch):
+    from catlass.base_dsl.runtime import ascend_stream_adapter
+
+    monkeypatch.setattr(ascend_stream_adapter, "current_device", lambda: 0)
+    monkeypatch.setattr(ascend_stream_adapter, "current_stream", lambda _d: 0)
+    executor, tensor, _launched, _ = _fast_launch_executor(monkeypatch)
+    first = executor(tensor)
+    second = executor(tensor)
+    assert first is second
+    assert (first.binary_handle, first.function_handle, first.device) == (11, 12, 0)

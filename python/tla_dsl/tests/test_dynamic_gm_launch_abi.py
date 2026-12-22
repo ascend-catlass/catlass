@@ -3,6 +3,7 @@ from __future__ import annotations
 from catlass.tla.runtime import make_fake_tensor
 
 import struct
+import threading
 from dataclasses import dataclass, replace
 
 import pytest
@@ -350,6 +351,362 @@ def test_prepared_strided_memref_payload_uses_current_host_strides():
         assert execution._pack_launch_args_prepared((tensor,), packer) == struct.pack(
             "<7Q", pointer, pointer, 0, 2, 3, row_stride, 1
         )
+
+
+def test_incremental_pack_matches_prepared_across_reuse():
+    """The scratch path must stay byte-identical to the fresh packer.
+
+    Exercises a persistent scratch buffer across repeated calls where fields
+    vary, are constant, and change only in place — the steady-state reuse path.
+    """
+    packer = execution._prepare_abi_packer(_memref_field_layout())
+    scratch = execution._LaunchScratch(packer.host_size)
+    base = tuple(range(13))
+    # (a) first call, (b) all-constant repeat, (c) pointer change, (d) field change.
+    field_sets = (
+        base,
+        base,
+        (0x2000, 0x2000, 0) + base[3:],
+        (0x3000, 0x3000, 0) + tuple(value + 1 for value in base[3:]),
+    )
+    for fields in field_sets:
+        provider = _DescriptorProvider(fields)
+        assert execution._pack_launch_args_prepared(
+            (provider,), packer, scratch=scratch
+        ) == execution._pack_launch_args_prepared((provider,), packer)
+
+
+def test_incremental_pack_matches_prepared_for_changing_tensor_pointer():
+    """A rebound tensor (same shape, new ``data_ptr``) must repack identically."""
+    packer = execution._prepare_abi_packer(_static_layout(2))
+    scratch = execution._LaunchScratch(packer.host_size)
+    tensor = _bound_fake(
+        (2, 3),
+        tla.Float32,
+        stride_args=(6, 1),
+        coord_args=(0, 0),
+        data_ptr=0x1000,
+    )
+    for pointer in (0x1000, 0x1000, 0x2000, 0x3000):
+        tensor.data_ptr = pointer
+        assert execution._pack_launch_args_prepared(
+            (tensor,), packer, scratch=scratch
+        ) == execution._pack_launch_args_prepared((tensor,), packer)
+
+
+def _i32_scalar_layout():
+    descriptor = compiler_bridge.KernelAbiScalarDescriptor(
+        compiler_bridge.KernelAbiScalarCategory.INTEGER,
+        32,
+        compiler_bridge.KernelAbiIntegerSignedness.SIGNLESS,
+        None,
+    )
+    return compiler_bridge.KernelAbiLayout(
+        schema_version=3,
+        entrypoint="kernel",
+        total_size=8,
+        arguments=(
+            compiler_bridge.KernelAbiArgument(
+                index=0,
+                kind=compiler_bridge.KernelAbiArgumentKind.SCALAR,
+                scalar=descriptor,
+                mlir_type="i32",
+                offset=0,
+                storage_size=4,
+                alignment=4,
+            ),
+        ),
+    )
+
+
+def _i32_scalar_packer():
+    return execution._prepare_abi_packer(_i32_scalar_layout())
+
+
+def _f32_scalar_layout():
+    descriptor = compiler_bridge.KernelAbiScalarDescriptor(
+        compiler_bridge.KernelAbiScalarCategory.FLOAT,
+        32,
+        None,
+        compiler_bridge.KernelAbiFloatFormat("f32"),
+    )
+    return compiler_bridge.KernelAbiLayout(
+        schema_version=3,
+        entrypoint="kernel",
+        total_size=8,
+        arguments=(
+            compiler_bridge.KernelAbiArgument(
+                index=0,
+                kind=compiler_bridge.KernelAbiArgumentKind.SCALAR,
+                scalar=descriptor,
+                mlir_type="f32",
+                offset=0,
+                storage_size=4,
+                alignment=4,
+            ),
+        ),
+    )
+
+
+def _f32_scalar_packer():
+    return execution._prepare_abi_packer(_f32_scalar_layout())
+
+
+def _two_pointer_layout():
+    return compiler_bridge.KernelAbiLayout(
+        schema_version=3,
+        entrypoint="kernel",
+        total_size=16,
+        arguments=(
+            compiler_bridge.KernelAbiArgument(
+                index=0,
+                kind=compiler_bridge.KernelAbiArgumentKind.POINTER,
+                scalar=None,
+                mlir_type="!llvm.ptr",
+                offset=0,
+                storage_size=8,
+                alignment=4,
+            ),
+            compiler_bridge.KernelAbiArgument(
+                index=1,
+                kind=compiler_bridge.KernelAbiArgumentKind.POINTER,
+                scalar=None,
+                mlir_type="!llvm.ptr",
+                offset=8,
+                storage_size=8,
+                alignment=4,
+            ),
+        ),
+    )
+
+
+def test_incremental_pack_matches_prepared_for_changing_scalar():
+    """A changed scalar slot re-encodes; an unchanged one is skipped — same bytes."""
+    packer = _i32_scalar_packer()
+    scratch = execution._LaunchScratch(packer.host_size)
+    for value in (7, 7, 11, 11, 0):
+        scalar = tla.Int32(value)
+        assert execution._pack_launch_args_prepared(
+            (scalar,), packer, scratch=scratch
+        ) == execution._pack_launch_args_prepared((scalar,), packer)
+
+
+def test_incremental_pack_skips_reencoding_unchanged_scalar(monkeypatch):
+    """An unchanged scalar slot must not be re-encoded; a changed one must be."""
+    packer = _i32_scalar_packer()
+    scratch = execution._LaunchScratch(packer.host_size)
+    encoded = []
+    real_pack_scalar = execution._pack_scalar_argument
+
+    def spy_pack_scalar(*args, **kwargs):
+        encoded.append(args[0])
+        return real_pack_scalar(*args, **kwargs)
+
+    monkeypatch.setattr(execution, "_pack_scalar_argument", spy_pack_scalar)
+    for value in (7, 7, 11, 11, 0):
+        execution._pack_launch_args_prepared(
+            (tla.Int32(value),), packer, scratch=scratch
+        )
+    assert encoded == [7, 11, 0]
+
+
+def test_incremental_pack_distinguishes_signed_zero_float_scalar():
+    """``0.0`` and ``-0.0`` compare equal but encode to different bits."""
+    packer = _f32_scalar_packer()
+    scratch = execution._LaunchScratch(packer.host_size)
+    positive = tla.Float32(0.0)
+    negative = tla.Float32(-0.0)
+    for value in (positive, negative, positive, negative):
+        expected = execution._pack_launch_args_prepared((value,), packer)
+        assert (
+            execution._pack_launch_args_prepared((value,), packer, scratch=scratch)
+            == expected
+        )
+
+
+class _BucketLen(int):
+    """An int subclass whose equality deliberately ignores exact values."""
+
+    def __eq__(self, other):
+        return (int(self) + 63) // 64 == (int(other) + 63) // 64
+
+    def __hash__(self):
+        return hash((int(self) + 63) // 64)
+
+
+def test_incremental_pack_ignores_int_subclass_equality():
+    """A scalar subclass's custom ``__eq__`` must not cause a cache hit."""
+    packer = _i32_scalar_packer()
+    scratch = execution._LaunchScratch(packer.host_size)
+    for value in (33, 47, 65, 2147483647):
+        expected = execution._pack_launch_args_prepared((value,), packer)
+        assert expected == struct.pack("<i", value) + bytes(4)
+        assert (
+            execution._pack_launch_args_prepared(
+                (_BucketLen(value),), packer, scratch=scratch
+            )
+            == expected
+        )
+
+
+def test_incremental_pack_still_range_checks_int_subclass():
+    """A cached slot must not skip the range check for an out-of-range value."""
+    packer = _i32_scalar_packer()
+    scratch = execution._LaunchScratch(packer.host_size)
+    # 2147483647 and 2147483648 are in the same _BucketLen bucket.
+    execution._pack_launch_args_prepared(
+        (_BucketLen(2147483647),), packer, scratch=scratch
+    )
+    with pytest.raises(execution.TlaUnsupportedAbiError, match="does not fit"):
+        execution._pack_launch_args_prepared(
+            (_BucketLen(2147483648),), packer, scratch=scratch
+        )
+
+
+class _FixedPoint(int):
+    """An int subclass whose ``__float__`` applies an instance scale."""
+
+    def __new__(cls, raw, scale):
+        value = super().__new__(cls, raw)
+        value.scale = scale
+        return value
+
+    def __float__(self):
+        return int(self) * self.scale
+
+
+def test_incremental_pack_tracks_numeric_custom_float_conversion():
+    """A ``Numeric`` wrapper's encoding follows its custom ``__float__``."""
+    packer = _f32_scalar_packer()
+    scratch = execution._LaunchScratch(packer.host_size)
+    for raw, scale, expected in ((8, 0.5, 4.0), (8, 0.25, 2.0), (8, 0.5, 4.0)):
+        value = tla.Float32(_FixedPoint(raw, scale))
+        assert execution._pack_launch_args_prepared(
+            (value,), packer, scratch=scratch
+        ) == struct.pack("<f", expected) + bytes(4)
+
+
+def test_incremental_pack_reentrant_provider_uses_private_buffer():
+    """A provider callback that packs the same scratch must not clobber outer slots."""
+    packer = execution._prepare_abi_packer(_two_pointer_layout())
+    scratch = execution._LaunchScratch(packer.host_size)
+
+    class Ptr:
+        def __init__(self, value):
+            self.value = value
+
+        def __c_pointers__(self):
+            return [self.value]
+
+    class LazySource:
+        def __c_pointers__(self):
+            inner = execution._pack_launch_args_prepared(
+                (Ptr(0x1000), Ptr(0x2000)), packer, scratch=scratch
+            )
+            assert inner == struct.pack("<QQ", 0x1000, 0x2000)
+            return [0x3000]
+
+    payload = execution._pack_launch_args_prepared(
+        (Ptr(0x7000), LazySource()), packer, scratch=scratch
+    )
+    assert payload == struct.pack("<QQ", 0x7000, 0x3000)
+    # The scratch is usable again after the outer pack returns.
+    assert not scratch.in_use
+    assert execution._pack_launch_args_prepared(
+        (Ptr(0x4000), Ptr(0x5000)), packer, scratch=scratch
+    ) == struct.pack("<QQ", 0x4000, 0x5000)
+
+
+def test_incremental_pack_reentrant_provider_restores_scratch_on_error():
+    """A failing provider must restore the scratch's in-use state for the next launch."""
+    packer = execution._prepare_abi_packer(_static_layout(1))
+    scratch = execution._LaunchScratch(packer.host_size)
+
+    class Failing:
+        def build_memref_launch_fields(self):
+            raise ValueError("provider failed")
+
+    with pytest.raises(ValueError, match="provider failed"):
+        execution._pack_launch_args_prepared((Failing(),), packer, scratch=scratch)
+    assert not scratch.in_use
+    provider = _DescriptorProvider(tuple(range(13)))
+    assert execution._pack_launch_args_prepared(
+        (provider,), packer, scratch=scratch
+    ) == execution._pack_launch_args_prepared((provider,), packer)
+
+
+def test_incremental_pack_reentrant_through_executor(monkeypatch):
+    """A pointer provider launching the same executor must not corrupt its payload."""
+    from types import SimpleNamespace
+
+    from catlass.base_dsl.jit_executor import ExecutionArgs, JitExecutor
+    from catlass.base_dsl.runtime import ascend_stream_adapter
+    from catlass.base_dsl.runtime.print_config import _PrintLaunchConfig
+
+    tensor_y = _bound_fake(
+        (8,), tla.Float32, stride_args=(1,), coord_args=(0,), data_ptr=0x7000
+    )
+    tensor_second = _bound_fake(
+        (8,), tla.Float32, stride_args=(1,), coord_args=(0,), data_ptr=0x1000
+    )
+    layout = _two_pointer_layout()
+    packer = execution._prepare_abi_packer(layout)
+    executor = object.__new__(JitExecutor)
+    executor.device = executor.function_handle = executor.binary_handle = 0
+    executor._pack_host_size = packer.host_size
+    executor._pack_local = threading.local()
+    executor.jit_module = SimpleNamespace(
+        execution_args=ExecutionArgs(
+            kernel_abi=layout,
+            abi_packer=packer,
+            argument_trees=(
+                build_runtime_argument_tree(tensor_y),
+                build_runtime_argument_tree(tensor_second),
+            ),
+        ),
+        print_config=_PrintLaunchConfig(
+            print_argument_layout=(),
+            uses_scalar_print=False,
+            mixed_core=False,
+            print_metadata=None,
+            print_tensor_position=None,
+            simt_print_formats=None,
+            print_helper_core=None,
+        ),
+        ub_dynamic_base=-1,
+    )
+    launched = []
+    monkeypatch.setattr(ascend_stream_adapter, "current_device", lambda: 0)
+    monkeypatch.setattr(ascend_stream_adapter, "as_stream", lambda *a, **kw: 0)
+    monkeypatch.setattr(
+        execution, "launch_kernel", lambda **kw: launched.append(kw["payload"])
+    )
+
+    class Ptr:
+        def __init__(self, value):
+            self.value = value
+
+        def __c_pointers__(self):
+            return [self.value]
+
+    class LazySource:
+        def __c_pointers__(self):
+            # Re-enter the same executor while the outer pack is writing slot 0.
+            executor(Ptr(0x1000), Ptr(0x2000), stream=0)
+            return [0x3000]
+
+    executor(tensor_y, LazySource(), stream=0)
+    assert launched == [
+        struct.pack("<QQ", 0x1000, 0x2000),
+        struct.pack("<QQ", 0x7000, 0x3000),
+    ]
+
+
+def test_incremental_pack_rejects_wrong_argument_count():
+    packer = execution._prepare_abi_packer(_static_layout(1))
+    scratch = execution._LaunchScratch(packer.host_size)
+    with pytest.raises(execution.TlaUnsupportedAbiError, match="argument count"):
+        execution._pack_launch_args_prepared((), packer, scratch=scratch)
 
 
 @pytest.mark.parametrize(
