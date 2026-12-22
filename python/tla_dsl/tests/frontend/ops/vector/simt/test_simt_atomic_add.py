@@ -289,3 +289,25 @@ def test_atomic_add_rejects_unsigned_literal_out_of_range() -> None:
 
     with pytest.raises(Exception, match="out of range"):
         kernel.dump_mlir(type_args=(_tensor(tla.UInt32),))
+
+
+@pytest.mark.parametrize("dtype", [tla.Int32, tla.UInt32])
+def test_atomic_add_literal_error_reports_value_parameter(dtype) -> None:
+    @tla.kernel
+    def kernel(dst: tla.Tensor) -> None:
+        with tla.vector():
+            with tla.vec.func(mode="simt", thread_block_dim=32):
+                tla.arch.atomic_add(dst.ptr, 1.5)
+
+    with pytest.raises(Exception, match=r"invalid argument 'value' \(position 1\): expected integer scalar"):
+        kernel.dump_mlir(type_args=(_tensor(dtype),))
+
+
+def test_atomic_add_scalar_literal_error_reports_value_parameter() -> None:
+    @tla.kernel
+    def kernel(dst: tla.Tensor) -> None:
+        with tla.vector():
+            tla.arch.atomic_add(dst.ptr, 1.5)
+
+    with pytest.raises(Exception, match=r"invalid argument 'value' \(position 1\): expected integer scalar"):
+        kernel.dump_mlir(type_args=(_tensor(tla.Int32),))

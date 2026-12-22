@@ -340,3 +340,75 @@ def test_atomic_cas_rejects_unsigned_literal_out_of_range(compare, value) -> Non
 
     with pytest.raises(Exception, match="out of range"):
         kernel.dump_mlir(type_args=(_tensor(tla.UInt32),))
+
+
+@pytest.mark.parametrize("offset", ["zero", "thread"])
+def test_atomic_cas_rejects_outside_pointer_offset_inside_region(offset: str) -> None:
+    """An in-region ptr_add must not launder an outside non-inttoptr base."""
+
+    @tla.kernel
+    def kernel(dst: tla.Tensor) -> None:
+        with tla.vector():
+            p = dst.ptr + 1
+            with tla.vec.func(mode="simt", thread_block_dim=32):
+                if offset == "zero":
+                    tla.arch.atomic_cas(p + 0, tla.Int32(0), tla.Int32(1))
+                else:
+                    tid, _, _ = tla.arch.thread_idx()
+                    tla.arch.atomic_cas(p + tid, tla.Int32(0), tla.Int32(1))
+
+    ir = kernel.dump_mlir(type_args=(_tensor(tla.Int32),))
+    with pytest.raises(Exception, match="ptr must be built inside the SIMT region"):
+        _run_tla_compile(ir, "tla-vector-region-simt")
+
+
+def test_atomic_cas_rejects_recast_of_outside_pointer_inside_region() -> None:
+    @tla.kernel
+    def kernel(dst: tla.Tensor) -> None:
+        with tla.vector():
+            p = dst.ptr + 1
+            with tla.vec.func(mode="simt", thread_block_dim=32):
+                q = tla.recast_ptr(p, dtype=tla.Float32)
+                tla.arch.atomic_cas(q, tla.Float32(0), tla.Float32(1))
+
+    ir = kernel.dump_mlir(type_args=(_tensor(tla.Int32),))
+    with pytest.raises(Exception, match="ptr must be built inside the SIMT region"):
+        _run_tla_compile(ir, "tla-vector-region-simt")
+
+
+def test_atomic_cas_accepts_out_of_region_inttoptr_pointer_with_in_region_offset() -> None:
+    """The inttoptr exception still allows pointer arithmetic inside the region."""
+
+    @tla.kernel
+    def kernel(dst: tla.Tensor) -> None:
+        with tla.vector():
+            p = tla.make_ptr(tla.Int32, 0)
+            with tla.vec.func(mode="simt", thread_block_dim=32):
+                tid, _, _ = tla.arch.thread_idx()
+                tla.arch.atomic_cas(p + tid, tla.Int32(0), tla.Int32(1))
+
+    ir = _run_tla_compile(
+        kernel.dump_mlir(type_args=(_tensor(tla.Int32),)), "tla-vector-region-simt"
+    )
+    assert "llvm.hivm.atom.CAS.G.s32" in ir
+
+
+@pytest.mark.parametrize("dtype", [tla.Int32, tla.UInt32])
+@pytest.mark.parametrize(
+    ("compare", "value", "argument", "position"),
+    [(1.5, 1, "compare", 1), (1, 1.5, "value", 2)],
+)
+def test_atomic_cas_literal_error_reports_argument_and_position(
+    dtype, compare, value, argument, position
+) -> None:
+    @tla.kernel
+    def kernel(dst: tla.Tensor) -> None:
+        with tla.vector():
+            with tla.vec.func(mode="simt", thread_block_dim=32):
+                tla.arch.atomic_cas(dst.ptr, compare, value)
+
+    with pytest.raises(
+        Exception,
+        match=rf"invalid argument '{argument}' \(position {position}\): expected integer scalar",
+    ):
+        kernel.dump_mlir(type_args=(_tensor(dtype),))

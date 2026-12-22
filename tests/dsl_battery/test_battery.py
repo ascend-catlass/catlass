@@ -1024,6 +1024,18 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "simt-atomic-add",
         [["end_to_end/simt_atomic_add.py", *dev]],
     )
+    # tla.arch.atomic_cas: SIMT compare-and-swap contention, old-value chain and
+    # f32 raw-bit contract.
+    yield (
+        "simt-atomic-cas",
+        [["end_to_end/simt_atomic_cas.py", *dev]],
+    )
+    # tla.arch.atomic_sub / atomic_max: contention, per-thread old-value checks
+    # and special-value behavior on GM and UB.
+    yield (
+        "simt-atomic-sub-max",
+        [["end_to_end/simt_atomic_sub_max.py", *dev]],
+    )
     # floor: f32/f16/bf16 on the SIMT and whole-vector paths, including the
     # non-saturating and saturating f16/bf16 contracts and the -0.0 sign.
     yield (

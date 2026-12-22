@@ -29,6 +29,8 @@ Layout tags, vector length selection, and block helpers on `tla.arch`, pipe iden
 | [`tla.arch.store_bypass_dcache`](#tlaarchstore_bypass_dcache) | Write one GM integer scalar while bypassing DCache. |
 | [`tla.arch.atomic_add`](#tlaarchatomic_add) | Atomically add `value` to the element `ptr` addresses (`tla.arch.atomic_add(ptr, value)`), returning the old element. |
 | [`tla.arch.atomic_cas`](#tlaarchatomic_cas) | Atomically compare the element `ptr` addresses with `compare` and, when equal, replace it with `value` (`tla.arch.atomic_cas(ptr, compare, value)`), returning the element's old value. |
+| [`tla.arch.atomic_sub`](#tlaarchatomic_sub) | Atomically subtract `value` from the element `ptr` addresses (`tla.arch.atomic_sub(ptr, value)`), returning the old element: the element becomes `old - value`, and its previous contents are returned. |
+| [`tla.arch.atomic_max`](#tlaarchatomic_max) | Atomically replace the element `ptr` addresses with `max(old, value)` (`tla.arch.atomic_max(ptr, value)`), returning the old element. |
 | [`tla.arch.atomic_exch`](#tlaarchatomic_exch) | Atomically replace the element `ptr` addresses with `value` (`tla.arch.atomic_exch(ptr, value)`), returning the old element. |
 | [`tla.arch.get_saturation_mode`](#tlaarchget_saturation_mode) | Read the selected global saturation flag on the issuing Ascend 950 core. |
 | [`tla.arch.set_saturation_mode`](#tlaarchset_saturation_mode) | Set the selected global saturation flag on the issuing Ascend 950 core. |
@@ -647,9 +649,9 @@ with tla.vector():
     old = tla.arch.atomic_add(out.ptr_with_coord, 1)
     out[0] = old  # same type: u32 -> u32, i32 -> i32
 
-with tla.vec.func(mode="simt", thread_block_dim=32):
-    tid, _, _ = tla.arch.thread_idx()
-    tla.arch.atomic_add(hist.ptr + tid, 1)
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        tla.arch.atomic_add(hist.ptr + tid, 1)
 ```
 
 ---
@@ -743,11 +745,194 @@ Constraints:
 Example:
 
 ```python
-with tla.vec.func(mode="simt", thread_block_dim=32):
-    tid, _, _ = tla.arch.thread_idx()
-    compare = tla.Int32(0)
-    old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
-    won = old == compare
+with tla.vector():
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        compare = tla.Int32(0)
+        old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
+        won = old == compare
+```
+
+---
+
+### `tla.arch.atomic_sub`
+
+**Source:** [`catlass.core_api.arch_atomic_sub`](../../../../catlass/core_api.py)
+
+Description:
+
+Atomically subtract `value` from the element `ptr` addresses
+(`tla.arch.atomic_sub(ptr, value)`), returning the old element: the
+element becomes `old - value`, and its previous contents are returned.
+
+The pointer carries both the element type and the address space. The
+caller passes the element address -- `t.ptr` is the storage base, so
+`t.ptr + i` addresses element `i`; for a view, `t.ptr_with_coord`
+names its first element -- and the read-modify-write is atomic, so any
+number of cores or threads may target the same element without losing
+an update.
+
+The public entry is shared across execution regions. Currently only the
+SIMT form inside `tla.vec.func(mode="simt")` is supported: `i32`,
+`u32`, `i64`, `u64`, `f32`, `f16` and `bf16` in `gm` or `ub` (64-bit
+types in `gm` only), with `f16`/`bf16` returning `None`. Scalar PIPE_S
+`atomic_sub` is not implemented yet. `tla.vec.func(mode="simd")` and
+kernel top-level calls are not supported and raise an explicit error.
+
+SIMT form:
+
+- Supported pointee types: `i32`, `u32`, `i64`, `u64`, `f32`, `f16`,
+  `bf16`. The 64-bit types are only available in `gm`; the 32-bit and
+  floating-point types work in both `gm` and `ub`.
+- Packed x2 types (such as `i4x2`, `f4e2m1x2`, `f4e1m2x2`) are not
+  supported.
+- Unsigned subtraction uses the signed atom instruction (subtraction is
+  bit-identical), and wraps modulo `2**32`/`2**64` on underflow
+  (measured on Ascend 950, arch 3510: `5 - 10` yields `4294967291` as
+  `u32` and `18446744073709551611` as `u64`). The returned value is typed
+  like the pointee: a `u32` pointer returns `UInt32`, a `u64` pointer
+  returns `UInt64`.
+- The `f32` form follows IEEE 754 arithmetic for special values
+  (measured on Ascend 950, arch 3510: `NaN - 1 = NaN`,
+  `+Inf - 1 = +Inf`, `-Inf - 1 = -Inf`, `5 - (-Inf) = +Inf`).
+- The element's contents before the update are returned for the 32/64-bit
+  integer and `f32` forms. For `f16`/`bf16` the hardware return value is
+  not the original element, so the API returns `None`.
+
+Prototype:
+
+```python
+tla.arch.atomic_sub(ptr: Pointer, value: Any) -> Numeric | None
+```
+
+Parameters:
+
+- `ptr` (`Pointer`): pointer to the element that is updated. Required.
+- `value` (`Numeric | int | float`): subtrahend. A host literal is
+  converted to the pointer's pointee type; a `Numeric` must already be
+  that type. Required.
+
+Returns:
+
+- `Numeric | None`: the element's value before the update, typed like
+  the pointee. `None` for the SIMT `f16`/`bf16` forms.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Currently only the SIMT form inside `tla.vec.func(mode="simt")` is
+  supported; scalar PIPE_S forms are not implemented and
+  `tla.vec.func(mode="simd")` / kernel top-level calls raise an explicit
+  error.
+- SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
+  region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
+  `inttoptr`. A pointer built outside the region is rejected, except an
+  `inttoptr`-backed pointer (for example from `tla.make_ptr`), whose
+  integer address is captured and rebuilt inside the region. Pointee
+  type must be `i32`, `u32`, `i64`, `u64`, `f32`, `f16` or `bf16`, with
+  the 64-bit types only in `gm`. Packed x2 types are rejected.
+- Ascend 950 (arch 3510).
+
+Example:
+
+```python
+with tla.vector():
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        old = tla.arch.atomic_sub(counter.ptr + tid, 1)
+```
+
+---
+
+### `tla.arch.atomic_max`
+
+**Source:** [`catlass.core_api.arch_atomic_max`](../../../../catlass/core_api.py)
+
+Description:
+
+Atomically replace the element `ptr` addresses with `max(old, value)`
+(`tla.arch.atomic_max(ptr, value)`), returning the old element.
+
+The pointer carries both the element type and the address space. The
+caller passes the element address -- `t.ptr` is the storage base, so
+`t.ptr + i` addresses element `i`; for a view, `t.ptr_with_coord`
+names its first element -- and the read-modify-write is atomic, so any
+number of cores or threads may target the same element without losing
+an update.
+
+The public entry is shared across execution regions. Currently only the
+SIMT form inside `tla.vec.func(mode="simt")` is supported: `i32`,
+`u32`, `i64`, `u64`, `f32`, `f16` and `bf16` in `gm` or `ub` (64-bit
+types in `gm` only), with `f16`/`bf16` returning `None`. Scalar PIPE_S
+`atomic_max` will be wired in by the follow-up PR #2313; scalar PIPE_S
+`atomic_sub` is not implemented yet. `tla.vec.func(mode="simd")` and
+kernel top-level calls are not supported and raise an explicit error.
+
+SIMT form:
+
+- Supported pointee types: `i32`, `u32`, `i64`, `u64`, `f32`, `f16`,
+  `bf16`. The 64-bit types are only available in `gm`; the 32-bit and
+  floating-point types work in both `gm` and `ub`.
+- Packed x2 types (such as `i4x2`, `f4e2m1x2`, `f4e1m2x2`) are not
+  supported.
+- Signed and unsigned integers use distinct atom instructions: signed
+  types compare as signed (`i32`/`i64`), unsigned types compare as
+  unsigned (`u32`/`u64`), so values above `2**31 - 1` compare larger
+  than negative signed values.
+- For `f32` the result follows maxNum semantics (measured on Ascend 950,
+  arch 3510: NaN loses to any non-NaN operand, so `max(-3, NaN) = -3`
+  and `max(NaN, 1) = 1`; `max(+Inf, NaN) = +Inf`; when both operands are
+  NaN the result stays NaN). `+Inf`/`-Inf` compare by value like finite
+  operands.
+- A single interface covers integer and floating-point types; there is
+  no separate `atomic_fmax`. The returned value is typed like the
+  pointee: a `u32` pointer returns `UInt32`, a `u64` pointer returns
+  `UInt64`.
+- The element's contents before the update are returned for the 32/64-bit
+  integer and `f32` forms. For `f16`/`bf16` the hardware return value is
+  not the original element, so the API returns `None`.
+
+Prototype:
+
+```python
+tla.arch.atomic_max(ptr: Pointer, value: Any) -> Numeric | None
+```
+
+Parameters:
+
+- `ptr` (`Pointer`): pointer to the element that is updated. Required.
+- `value` (`Numeric | int | float`): candidate maximum. A host literal
+  is converted to the pointer's pointee type; a `Numeric` must already
+  be that type. Required.
+
+Returns:
+
+- `Numeric | None`: the element's value before the update, typed like
+  the pointee. `None` for the SIMT `f16`/`bf16` forms.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Currently only the SIMT form inside `tla.vec.func(mode="simt")` is
+  supported; scalar PIPE_S forms are not implemented (`atomic_max` will
+  be wired in by PR #2313) and `tla.vec.func(mode="simd")` / kernel
+  top-level calls raise an explicit error.
+- SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
+  region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
+  `inttoptr`. A pointer built outside the region is rejected, except an
+  `inttoptr`-backed pointer (for example from `tla.make_ptr`), whose
+  integer address is captured and rebuilt inside the region. Pointee
+  type must be `i32`, `u32`, `i64`, `u64`, `f32`, `f16` or `bf16`, with
+  the 64-bit types only in `gm`. Packed x2 types are rejected.
+- Ascend 950 (arch 3510).
+
+Example:
+
+```python
+with tla.vector():
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        old = tla.arch.atomic_max(peak.ptr + tid, score)
 ```
 
 ---

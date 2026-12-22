@@ -126,7 +126,7 @@ static void rebuildOutsideAtomicPtrsInside(::tla::VecFuncOp vecFuncOp)
     Region& region = vecFuncOp.getBody();
     SmallVector<Operation*, 8> atomics;
     region.walk([&](Operation* op) {
-        if (isa<::tla::SimtAtomicAddOp, ::tla::SimtAtomicCasOp>(op))
+        if (isa<::tla::SimtAtomicAddOp, ::tla::SimtAtomicSubOp, ::tla::SimtAtomicMaxOp, ::tla::SimtAtomicCasOp>(op))
             atomics.push_back(op);
     });
     for (Operation* op : atomics) {
@@ -773,9 +773,10 @@ static Value memrefToRawPointer(OpBuilder& builder, Location loc, Value memref, 
     return builder.create<LLVM::IntToPtrOp>(loc, ptrType, asI64);
 }
 
-// The suffix the atom unit's type takes in the intrinsic name. Unsigned adds use
-// the signed form: addition is bit-identical, and the atom unit has no separate
-// unsigned add.
+// The suffix the atom unit's type takes in the intrinsic name. Unsigned adds and
+// subtracts use the signed form: both operations are bit-identical, and the atom
+// unit has no separate unsigned add/sub. Max compares values, so unsigned max
+// must use the u32/u64 token.
 static std::optional<StringRef> simtAtomicAddTypeToken(Type elementType)
 {
     if (auto integer = dyn_cast<IntegerType>(elementType)) {
@@ -791,6 +792,42 @@ static std::optional<StringRef> simtAtomicAddTypeToken(Type elementType)
         return "fp16";
     if (elementType.isBF16())
         return "bf16";
+    return std::nullopt;
+}
+
+static std::optional<StringRef> simtAtomicMaxTypeToken(Type elementType)
+{
+    if (auto integer = dyn_cast<IntegerType>(elementType)) {
+        bool useUnsigned = integer.isUnsigned();
+        if (integer.getWidth() == 32)
+            return useUnsigned ? "u32" : "s32";
+        if (integer.getWidth() == 64)
+            return useUnsigned ? "u64" : "s64";
+        return std::nullopt;
+    }
+    if (elementType.isF32())
+        return "fp32";
+    if (elementType.isF16())
+        return "fp16";
+    if (elementType.isBF16())
+        return "bf16";
+    return std::nullopt;
+}
+
+// Compare-and-swap type suffixes carry both signed and unsigned integer forms
+// (s32/u32/s64/u64) plus fp32.
+static std::optional<StringRef> simtAtomicCasTypeToken(Type elementType)
+{
+    if (auto integer = dyn_cast<IntegerType>(elementType)) {
+        bool isUnsigned = integer.isUnsigned();
+        if (integer.getWidth() == 32)
+            return isUnsigned ? "u32" : "s32";
+        if (integer.getWidth() == 64)
+            return isUnsigned ? "u64" : "s64";
+        return std::nullopt;
+    }
+    if (elementType.isF32())
+        return "fp32";
     return std::nullopt;
 }
 
@@ -856,15 +893,19 @@ static FailureOr<Value> buildSimtAtomicPointer(
     return pointer;
 }
 
-// The atom instruction is fetching, so the old value rides the intrinsic result;
-// for f16/bf16 that hardware value is not the original element, and the frontend
-// drops it for those types.
-static LogicalResult lowerSimtAtomicAdd(OpBuilder& builder, ::tla::SimtAtomicAddOp op)
+// Every per-thread atomic becomes llvm.hivm.atom.<KIND>.<G|S>.<type> at the
+// address the caller computed. The atom instruction is fetching, so the old
+// value rides the intrinsic result; for f16/bf16 that hardware value is not the
+// original element, and the frontend drops it for those types. Unsigned
+// operand bits are carried in the signless storage type the LLVM dialect uses.
+static LogicalResult lowerSimtAtomicRmw(
+    OpBuilder& builder, Operation* op, Value ptr, ValueRange operands, StringRef opName, StringRef kindLabel,
+    StringRef intrinsicKind, std::optional<StringRef> (*typeTokenFn)(Type))
 {
-    Location loc = op.getLoc();
-    auto ptrType = dyn_cast<::tla::PtrType>(op.getPtr().getType());
+    Location loc = op->getLoc();
+    auto ptrType = dyn_cast<::tla::PtrType>(ptr.getType());
     if (!ptrType)
-        return op.emitOpError("tla.simt_atomic_add pointer did not survive as !tla.ptr"), failure();
+        return op->emitOpError() << opName << " pointer did not survive as !tla.ptr", failure();
 
     int addressSpace;
     switch (ptrType.getAddrspace()) {
@@ -875,18 +916,24 @@ static LogicalResult lowerSimtAtomicAdd(OpBuilder& builder, ::tla::SimtAtomicAdd
             addressSpace = kSimtUbAddressSpace;
             break;
         default:
-            return op.emitOpError("tla.simt_atomic_add pointer must be in gm or ub, got ")
-                       << stringifyAddressSpace(ptrType.getAddrspace()),
+            return op->emitOpError() << opName << " pointer must be in gm or ub, got "
+                                     << stringifyAddressSpace(ptrType.getAddrspace()),
                    failure();
     }
 
     Type elementType = ptrType.getPointee();
-    std::optional<StringRef> typeToken = simtAtomicAddTypeToken(elementType);
+    std::optional<StringRef> typeToken = typeTokenFn(elementType);
     if (!typeToken)
-        return op.emitOpError() << "unsupported atomic add element type " << elementType, failure();
+        return op->emitOpError() << "unsupported " << kindLabel << " element type " << elementType, failure();
+    // The UB (S) atom unit has no 64-bit forms; the verifier already rejects
+    // them, keep a fallback here.
+    if (auto integer = dyn_cast<IntegerType>(elementType);
+        integer && integer.getWidth() == 64 && addressSpace != kSimtGmAddressSpace)
+        return op->emitOpError() << "64-bit " << kindLabel << " is only supported on gm pointers", failure();
     int64_t elementBytes = getByteSizeOfFixedWidthScalarType(elementType);
     if (elementBytes <= 0)
-        return op.emitOpError() << "atomic add element type " << elementType << " has no fixed byte width", failure();
+        return op->emitOpError() << kindLabel << " element type " << elementType << " has no fixed byte width",
+               failure();
 
     // The LLVM dialect has no unsigned integers; carry the bits in the signless
     // storage type. arith.bitcast rejects unsigned operands, so this is the same
@@ -894,22 +941,29 @@ static LogicalResult lowerSimtAtomicAdd(OpBuilder& builder, ::tla::SimtAtomicAdd
     Type storageType = elementType;
     if (auto integer = dyn_cast<IntegerType>(elementType))
         storageType = builder.getIntegerType(integer.getWidth());
-    Value value = op.getValue();
-    if (value.getType() != storageType)
-        value = builder.create<mlir::UnrealizedConversionCastOp>(loc, TypeRange{storageType}, ValueRange{value})
-                    .getResult(0);
+    SmallVector<Value, 2> convertedOperands;
+    for (Value operand : operands) {
+        if (operand.getType() != storageType)
+            operand = builder.create<mlir::UnrealizedConversionCastOp>(loc, TypeRange{storageType}, ValueRange{operand})
+                          .getResult(0);
+        convertedOperands.push_back(operand);
+    }
 
-    FailureOr<Value> pointer =
-        buildSimtAtomicPointer(builder, op, op.getPtr(), addressSpace, elementBytes, "tla.simt_atomic_add");
+    FailureOr<Value> pointer = buildSimtAtomicPointer(builder, op, ptr, addressSpace, elementBytes, opName);
     if (failed(pointer))
         return failure();
     // 0 is L2_CACHE_HINT_NORMAL_FV, the cache hint the DPX lowering uses.
     Value cacheHint = builder.create<arith::ConstantOp>(loc, builder.getI32IntegerAttr(0));
-    std::string intrinsic =
-        ("llvm.hivm.atom.ADD." + Twine(addressSpace == kSimtGmAddressSpace ? "G" : "S") + "." + *typeToken).str();
+    std::string intrinsic = ("llvm.hivm.atom." + Twine(intrinsicKind) + "." +
+                             Twine(addressSpace == kSimtGmAddressSpace ? "G" : "S") + "." + *typeToken)
+                                .str();
+    SmallVector<Value, 4> intrinsicOperands;
+    intrinsicOperands.push_back(*pointer);
+    intrinsicOperands.append(convertedOperands.begin(), convertedOperands.end());
+    intrinsicOperands.push_back(cacheHint);
     Value oldValue = builder
                          .create<LLVM::CallIntrinsicOp>(
-                             loc, storageType, builder.getStringAttr(intrinsic), ValueRange{*pointer, value, cacheHint})
+                             loc, storageType, builder.getStringAttr(intrinsic), ValueRange(intrinsicOperands))
                          .getResult(0);
     // The intrinsic returns the signless storage type; consumers still expect the
     // declared pointee, so unsigned results need the bridge back, as in the
@@ -917,95 +971,36 @@ static LogicalResult lowerSimtAtomicAdd(OpBuilder& builder, ::tla::SimtAtomicAdd
     if (oldValue.getType() != elementType)
         oldValue = builder.create<mlir::UnrealizedConversionCastOp>(loc, TypeRange{elementType}, ValueRange{oldValue})
                        .getResult(0);
-    op.getResult().replaceAllUsesWith(oldValue);
+    op->getResult(0).replaceAllUsesWith(oldValue);
     return success();
 }
 
-// Compare-and-swap type suffixes differ from add: the atom CAS intrinsic has
-// both signed and unsigned integer forms (s32/u32/s64/u64) plus fp32.
-static std::optional<StringRef> simtAtomicCasTypeToken(Type elementType)
+static LogicalResult lowerSimtAtomicAdd(OpBuilder& builder, ::tla::SimtAtomicAddOp op)
 {
-    if (auto integer = dyn_cast<IntegerType>(elementType)) {
-        bool isUnsigned = integer.isUnsigned();
-        if (integer.getWidth() == 32)
-            return isUnsigned ? "u32" : "s32";
-        if (integer.getWidth() == 64)
-            return isUnsigned ? "u64" : "s64";
-        return std::nullopt;
-    }
-    if (elementType.isF32())
-        return "fp32";
-    return std::nullopt;
+    return lowerSimtAtomicRmw(
+        builder, op, op.getPtr(), ValueRange{op.getValue()}, "tla.simt_atomic_add", "atomic add", "ADD",
+        simtAtomicAddTypeToken);
 }
 
-// A per-thread compare-and-swap becomes llvm.hivm.atom.CAS.<G|S>.<type>:
-// (pointer, compare, value, cacheHint) -> old value. The pointer chain is
-// rebuilt by the same helper as atomic add, so both share the pointer rules.
+static LogicalResult lowerSimtAtomicSub(OpBuilder& builder, ::tla::SimtAtomicSubOp op)
+{
+    return lowerSimtAtomicRmw(
+        builder, op, op.getPtr(), ValueRange{op.getValue()}, "tla.simt_atomic_sub", "atomic sub", "SUB",
+        simtAtomicAddTypeToken);
+}
+
+static LogicalResult lowerSimtAtomicMax(OpBuilder& builder, ::tla::SimtAtomicMaxOp op)
+{
+    return lowerSimtAtomicRmw(
+        builder, op, op.getPtr(), ValueRange{op.getValue()}, "tla.simt_atomic_max", "atomic max", "MAX",
+        simtAtomicMaxTypeToken);
+}
+
 static LogicalResult lowerSimtAtomicCas(OpBuilder& builder, ::tla::SimtAtomicCasOp op)
 {
-    Location loc = op.getLoc();
-    auto ptrType = dyn_cast<::tla::PtrType>(op.getPtr().getType());
-    if (!ptrType)
-        return op.emitOpError("tla.simt_atomic_cas pointer did not survive as !tla.ptr"), failure();
-
-    int addressSpace;
-    switch (ptrType.getAddrspace()) {
-        case AddressSpace::gm:
-            addressSpace = kSimtGmAddressSpace;
-            break;
-        case AddressSpace::ub:
-            addressSpace = kSimtUbAddressSpace;
-            break;
-        default:
-            return op.emitOpError("tla.simt_atomic_cas pointer must be in gm or ub, got ")
-                       << stringifyAddressSpace(ptrType.getAddrspace()),
-                   failure();
-    }
-
-    Type elementType = ptrType.getPointee();
-    std::optional<StringRef> typeToken = simtAtomicCasTypeToken(elementType);
-    if (!typeToken)
-        return op.emitOpError() << "unsupported atomic cas element type " << elementType, failure();
-    // The UB (S) atom unit has no 64-bit forms; the verifier already rejects
-    // them, keep a fallback here.
-    if (auto integer = dyn_cast<IntegerType>(elementType);
-        integer && integer.getWidth() == 64 && addressSpace != kSimtGmAddressSpace)
-        return op.emitOpError("64-bit atomic cas is only supported on gm pointers"), failure();
-    int64_t elementBytes = getByteSizeOfFixedWidthScalarType(elementType);
-    if (elementBytes <= 0)
-        return op.emitOpError() << "atomic cas element type " << elementType << " has no fixed byte width", failure();
-
-    // Unsigned operands travel in the signless storage type, as in atomic add.
-    Type storageType = elementType;
-    if (auto integer = dyn_cast<IntegerType>(elementType))
-        storageType = builder.getIntegerType(integer.getWidth());
-    auto toStorageType = [&](Value operand) -> Value {
-        if (operand.getType() == storageType)
-            return operand;
-        return builder.create<mlir::UnrealizedConversionCastOp>(loc, TypeRange{storageType}, ValueRange{operand})
-            .getResult(0);
-    };
-    Value compare = toStorageType(op.getCompare());
-    Value value = toStorageType(op.getValue());
-
-    FailureOr<Value> pointer =
-        buildSimtAtomicPointer(builder, op, op.getPtr(), addressSpace, elementBytes, "tla.simt_atomic_cas");
-    if (failed(pointer))
-        return failure();
-    // 0 is L2_CACHE_HINT_NORMAL_FV, the cache hint the DPX lowering uses.
-    Value cacheHint = builder.create<arith::ConstantOp>(loc, builder.getI32IntegerAttr(0));
-    std::string intrinsic =
-        ("llvm.hivm.atom.CAS." + Twine(addressSpace == kSimtGmAddressSpace ? "G" : "S") + "." + *typeToken).str();
-    Value oldValue =
-        builder
-            .create<LLVM::CallIntrinsicOp>(
-                loc, storageType, builder.getStringAttr(intrinsic), ValueRange{*pointer, compare, value, cacheHint})
-            .getResult(0);
-    if (oldValue.getType() != elementType)
-        oldValue = builder.create<mlir::UnrealizedConversionCastOp>(loc, TypeRange{elementType}, ValueRange{oldValue})
-                       .getResult(0);
-    op.getResult().replaceAllUsesWith(oldValue);
-    return success();
+    return lowerSimtAtomicRmw(
+        builder, op, op.getPtr(), ValueRange{op.getCompare(), op.getValue()}, "tla.simt_atomic_cas", "atomic cas",
+        "CAS", simtAtomicCasTypeToken);
 }
 
 // tla.arch.sync_threads is a block-wide barrier between the threads of a SIMT
@@ -1594,7 +1589,8 @@ private:
     {
         SmallVector<Operation*, 8> stale;
         vf.walk([&](Operation* op) {
-            if (isa<::tla::SimtLoadOp, ::tla::SimtStoreOp, ::tla::SimtAtomicAddOp, ::tla::SimtAtomicCasOp>(op))
+            if (isa<::tla::SimtLoadOp, ::tla::SimtStoreOp, ::tla::SimtAtomicAddOp, ::tla::SimtAtomicSubOp,
+                    ::tla::SimtAtomicMaxOp, ::tla::SimtAtomicCasOp>(op))
                 stale.push_back(op);
         });
         for (Operation* op : stale) {
@@ -1613,6 +1609,12 @@ private:
                 load.getResult().replaceAllUsesWith(loaded);
             } else if (auto atomicAdd = dyn_cast<::tla::SimtAtomicAddOp>(op)) {
                 if (failed(lowerSimtAtomicAdd(builder, atomicAdd)))
+                    return failure();
+            } else if (auto atomicSub = dyn_cast<::tla::SimtAtomicSubOp>(op)) {
+                if (failed(lowerSimtAtomicSub(builder, atomicSub)))
+                    return failure();
+            } else if (auto atomicMax = dyn_cast<::tla::SimtAtomicMaxOp>(op)) {
+                if (failed(lowerSimtAtomicMax(builder, atomicMax)))
                     return failure();
             } else if (auto atomicCas = dyn_cast<::tla::SimtAtomicCasOp>(op)) {
                 if (failed(lowerSimtAtomicCas(builder, atomicCas)))

@@ -362,8 +362,8 @@ def Tla_SimtAtomicAddOp : Tla_Op<"simt_atomic_add", [MemoryEffects<[MemRead, Mem
     accumulators.
 
     The pointer carries the element type and address space, so this operation
-    has no coordinate: the caller computes the element address, exactly as
-    ``cute.arch.atomic_add(ptr, val)`` does. The pointee may be ``i32``/``ui32``/
+    has no coordinate: the caller computes the element address. The pointee
+    may be ``i32``/``ui32``/
     ``f32``/``f16``/``bf16`` in GM or UB; ``i64``/``ui64`` only in GM, which is
     what the hardware provides. The element is updated in place and the
     operation returns the value it replaced: the fetching form of the atom
@@ -411,5 +411,52 @@ def Tla_SimtAtomicCasOp : Tla_Op<"simt_atomic_cas", [MemoryEffects<[MemRead, Mem
   let hasVerifier = 1;
   let assemblyFormat = [{
     $ptr `,` $compare `,` $value attr-dict `:` qualified(type($ptr)) `,` type($compare) `,` type($value) `->` type($result)
+  }];
+}
+
+def Tla_SimtAtomicSubOp : Tla_Op<"simt_atomic_sub", [MemoryEffects<[MemRead, MemWrite]>]> {
+  let summary = "Per-thread atomic pointer subtract";
+  let description = [{
+    Atomically subtract one per-thread scalar from the element a ``!tla.ptr``
+    points at, from inside a ``tla.vec.func`` with ``mode = "simt"``: the
+    element becomes ``old - value`` and the operation returns ``old``. Any
+    number of threads may target the same address; the read-modify-write is
+    atomic, so no update is lost.
+
+    The pointee may be ``i32``/``ui32``/``f32``/``f16``/``bf16`` in GM or UB;
+    ``i64``/``ui64`` are only available in GM. Unsigned subtractions use the
+    signed intrinsic form because subtraction is bit-identical. For
+    ``f16``/``bf16`` the hardware return value is not the original element, so
+    the frontend API returns nothing for those types.
+  }];
+  let arguments = (ins Tla_PtrType:$ptr, Tla_ScalarValueType:$value);
+  let results = (outs Tla_ScalarValueType:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = [{
+    $ptr `,` $value attr-dict `:` qualified(type($ptr)) `,` type($value) `->` type($result)
+  }];
+}
+
+def Tla_SimtAtomicMaxOp : Tla_Op<"simt_atomic_max", [MemoryEffects<[MemRead, MemWrite]>]> {
+  let summary = "Per-thread atomic pointer maximum";
+  let description = [{
+    Atomically replace the element a ``!tla.ptr`` points at with
+    ``max(old, value)``, from inside a ``tla.vec.func`` with ``mode = "simt"``,
+    returning ``old``. Any number of threads may target the same address; the
+    read-modify-write is atomic, so no update is lost.
+
+    The pointee may be ``i32``/``ui32``/``f32``/``f16``/``bf16`` in GM or UB;
+    ``i64``/``ui64`` are only available in GM. Signed and unsigned integers use
+    distinct intrinsic tokens (``s32``/``s64`` vs ``u32``/``u64``) because the
+    comparison differs. For ``f32`` the result follows maxNum semantics (NaN
+    loses to any non-NaN operand). For ``f16``/``bf16`` the hardware return
+    value is not the original element, so the frontend API returns nothing for
+    those types.
+  }];
+  let arguments = (ins Tla_PtrType:$ptr, Tla_ScalarValueType:$value);
+  let results = (outs Tla_ScalarValueType:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = [{
+    $ptr `,` $value attr-dict `:` qualified(type($ptr)) `,` type($value) `->` type($result)
   }];
 }

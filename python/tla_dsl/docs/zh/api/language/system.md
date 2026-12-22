@@ -36,6 +36,8 @@ Do not regenerate this file from a glossary.
 | [`tla.arch.store_bypass_dcache`](#tlaarchstore_bypass_dcache) | 绕过 DCache，向 GM 写入一个整数标量。 |
 | [`tla.arch.atomic_add`](#tlaarchatomic_add) | 对 `ptr` 指向的元素执行原子加（`tla.arch.atomic_add(ptr, value)`），返回该元素的旧值。 |
 | [`tla.arch.atomic_cas`](#tlaarchatomic_cas) | 对 `ptr` 指向的元素执行原子比较交换（`tla.arch.atomic_cas(ptr, compare, value)`），返回该元素的旧值。 |
+| [`tla.arch.atomic_sub`](#tlaarchatomic_sub) | 对 `ptr` 指向的元素原子减去 `value`（`tla.arch.atomic_sub(ptr, value)`），返回该元素的旧值：元素变为 `old - value`，并返回更新前的内容。 |
+| [`tla.arch.atomic_max`](#tlaarchatomic_max) | 对 `ptr` 指向的元素原子替换为 `max(old, value)`（`tla.arch.atomic_max(ptr, value)`），返回该元素的旧值。 |
 | [`tla.arch.atomic_exch`](#tlaarchatomic_exch) | 把 `ptr` 指向的元素原子替换为 `value`（`tla.arch.atomic_exch(ptr, value)`），返回该元素的旧值。 |
 | [`tla.arch.get_ctrl`](#tlaarchget_ctrl) | 读取本核 CTRL 寄存器。 |
 | [`tla.arch.set_ctrl`](#tlaarchset_ctrl) | 更新一个公开字段，或通过一次读改写更新 `tla.params.CTRLValue` 指定的多个字段。 |
@@ -743,9 +745,9 @@ with tla.vector():
     old = tla.arch.atomic_add(out.ptr_with_coord, 1)
     out[0] = old  # 同类型直写：u32 -> u32，i32 -> i32
 
-with tla.vec.func(mode="simt", thread_block_dim=32):
-    tid, _, _ = tla.arch.thread_idx()
-    tla.arch.atomic_add(hist.ptr + tid, 1)
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        tla.arch.atomic_add(hist.ptr + tid, 1)
 ```
 
 ---
@@ -818,11 +820,123 @@ tla.arch.atomic_cas(ptr: Pointer, compare: Any, value: Any) -> Numeric
 调用示例：
 
 ```python
-with tla.vec.func(mode="simt", thread_block_dim=32):
-    tid, _, _ = tla.arch.thread_idx()
-    compare = tla.Int32(0)
-    old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
-    won = old == compare
+with tla.vector():
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        compare = tla.Int32(0)
+        old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
+        won = old == compare
+```
+
+---
+
+### `tla.arch.atomic_sub`
+
+**源码：** [`catlass.core_api.arch_atomic_sub`](../../../../catlass/core_api.py)
+
+功能说明：
+
+对 `ptr` 指向的元素原子减去 `value`（`tla.arch.atomic_sub(ptr, value)`），返回该元素的旧值：元素变为 `old - value`，并返回更新前的内容。
+
+指针同时携带元素类型与地址空间。元素地址由调用方给出：`t.ptr` 是存储基址，
+`t.ptr + i` 指向第 `i` 个元素；对视图，`t.ptr_with_coord` 指向它的首元素。
+读-改-写是原子的，任意多个核或线程同时命中同一元素都不会丢失更新。
+
+该公共入口在各执行区域间共享。当前仅支持 `tla.vec.func(mode="simt")` 内的 SIMT 形态：支持 `i32`、`u32`、`i64`、`u64`、`f32`、`f16`、`bf16`，可用 `gm`/`ub`（64 位类型仅支持 `gm`），`f16`/`bf16` 返回 `None`。标量 PIPE_S `atomic_sub` 暂未实现；`tla.vec.func(mode="simd")` 与 kernel 顶层调用不支持，会抛出明确错误。
+
+SIMT 形态：
+
+- 支持的元素类型：`i32`、`u32`、`i64`、`u64`、`f32`、`f16`、`bf16`。64 位类型仅支持 `gm`；32 位与浮点类型在 `gm` 与 `ub` 均可用。
+- 不支持 x2 packed 类型（如 `i4x2`、`f4e2m1x2`、`f4e1m2x2`）。
+- 无符号减法使用有符号原子指令（减法按位等价），下溢时按 `2**32`/`2**64` 取模回绕（在 Ascend 950（架构 3510）实测：`u32` 下 `5 - 10` 得到 `4294967291`，`u64` 下得到 `18446744073709551611`）。返回值类型与指针元素一致：`u32` 指针返回 `UInt32`，`u64` 指针返回 `UInt64`。
+- `f32` 形态的特殊值遵循 IEEE 754 算术（在 Ascend 950（架构 3510）实测：`NaN - 1 = NaN`、`+Inf - 1 = +Inf`、`-Inf - 1 = -Inf`、`5 - (-Inf) = +Inf`）。
+- 32/64 位整型与 `f32` 形态返回更新前元素的内容；`f16`/`bf16` 的硬件返回值不是原始元素，接口返回 `None`。
+
+函数原型：
+
+```python
+tla.arch.atomic_sub(ptr: Pointer, value: Any) -> Numeric | None
+```
+
+参数说明：
+
+- `ptr`（`Pointer`）：指向被更新元素的指针。必填。
+- `value`（`Numeric | int | float`）：减数。宿主字面量会转换为指针的元素类型；`Numeric` 必须已是该类型。必填。
+
+返回值：
+
+- `Numeric | None`：更新前该元素的值，类型同元素类型。SIMT 的 `f16`/`bf16` 形态返回 `None`。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 当前仅支持 `tla.vec.func(mode="simt")` 内的 SIMT 形态；标量 PIPE_S 形态暂未实现，`tla.vec.func(mode="simd")` 与 kernel 顶层调用会抛出明确错误。
+- SIMT 形态：`ptr` 须指向 `gm` 或 `ub`。应在区域内通过 `tensor.ptr` / `tensor.ptr_with_coord` 或 `tla.make_ptr` / `inttoptr` 构造；区域外构造的指针会被拒绝，但由 `inttoptr` 产生的指针（例如在区域外通过 `tla.make_ptr` 构造）除外：其整数地址会被捕获，并由 SIMT pass 在区域内重建。元素类型须为 `i32`、`u32`、`i64`、`u64`、`f32`、`f16` 或 `bf16`，64 位类型仅支持 `gm`。x2 packed 类型会被拒绝。
+- 仅 Ascend 950（架构 3510）。
+
+调用示例：
+
+```python
+with tla.vector():
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        old = tla.arch.atomic_sub(counter.ptr + tid, 1)
+```
+
+---
+
+### `tla.arch.atomic_max`
+
+**源码：** [`catlass.core_api.arch_atomic_max`](../../../../catlass/core_api.py)
+
+功能说明：
+
+对 `ptr` 指向的元素原子替换为 `max(old, value)`（`tla.arch.atomic_max(ptr, value)`），返回该元素的旧值。
+
+指针同时携带元素类型与地址空间。元素地址由调用方给出：`t.ptr` 是存储基址，
+`t.ptr + i` 指向第 `i` 个元素；对视图，`t.ptr_with_coord` 指向它的首元素。
+读-改-写是原子的，任意多个核或线程同时命中同一元素都不会丢失更新。
+
+该公共入口在各执行区域间共享。当前仅支持 `tla.vec.func(mode="simt")` 内的 SIMT 形态：支持 `i32`、`u32`、`i64`、`u64`、`f32`、`f16`、`bf16`，可用 `gm`/`ub`（64 位类型仅支持 `gm`），`f16`/`bf16` 返回 `None`。标量 PIPE_S `atomic_max` 将由后续 PR #2313 接入，标量 PIPE_S `atomic_sub` 暂未实现；`tla.vec.func(mode="simd")` 与 kernel 顶层调用不支持，会抛出明确错误。
+
+SIMT 形态：
+
+- 支持的元素类型：`i32`、`u32`、`i64`、`u64`、`f32`、`f16`、`bf16`。64 位类型仅支持 `gm`；32 位与浮点类型在 `gm` 与 `ub` 均可用。
+- 不支持 x2 packed 类型（如 `i4x2`、`f4e2m1x2`、`f4e1m2x2`）。
+- 有符号与无符号整数使用不同的原子指令：有符号类型按有符号比较（`i32`/`i64`），无符号类型按无符号比较（`u32`/`u64`），因此大于 `2**31 - 1` 的值会大于负的有符号值。
+- `f32` 结果遵循 maxNum 语义（在 Ascend 950（架构 3510）实测：NaN 输给任意非 NaN 操作数，因此 `max(-3, NaN) = -3`、`max(NaN, 1) = 1`；`max(+Inf, NaN) = +Inf`；两个操作数均为 NaN 时结果保持 NaN）。`+Inf`/`-Inf` 与有限操作数一样按值比较。
+- 单接口覆盖整型与浮点类型，不另设 `atomic_fmax`。返回值类型与指针元素一致：`u32` 指针返回 `UInt32`，`u64` 指针返回 `UInt64`。
+- 32/64 位整型与 `f32` 形态返回更新前元素的内容；`f16`/`bf16` 的硬件返回值不是原始元素，接口返回 `None`。
+
+函数原型：
+
+```python
+tla.arch.atomic_max(ptr: Pointer, value: Any) -> Numeric | None
+```
+
+参数说明：
+
+- `ptr`（`Pointer`）：指向被更新元素的指针。必填。
+- `value`（`Numeric | int | float`）：候选最大值。宿主字面量会转换为指针的元素类型；`Numeric` 必须已是该类型。必填。
+
+返回值：
+
+- `Numeric | None`：更新前该元素的值，类型同元素类型。SIMT 的 `f16`/`bf16` 形态返回 `None`。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 当前仅支持 `tla.vec.func(mode="simt")` 内的 SIMT 形态；标量 PIPE_S 形态暂未实现（`atomic_max` 将由后续 PR #2313 接入），`tla.vec.func(mode="simd")` 与 kernel 顶层调用会抛出明确错误。
+- SIMT 形态：`ptr` 须指向 `gm` 或 `ub`。应在区域内通过 `tensor.ptr` / `tensor.ptr_with_coord` 或 `tla.make_ptr` / `inttoptr` 构造；区域外构造的指针会被拒绝，但由 `inttoptr` 产生的指针（例如在区域外通过 `tla.make_ptr` 构造）除外：其整数地址会被捕获，并由 SIMT pass 在区域内重建。元素类型须为 `i32`、`u32`、`i64`、`u64`、`f32`、`f16` 或 `bf16`，64 位类型仅支持 `gm`。x2 packed 类型会被拒绝。
+- 仅 Ascend 950（架构 3510）。
+
+调用示例：
+
+```python
+with tla.vector():
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        old = tla.arch.atomic_max(peak.ptr + tid, score)
 ```
 
 ---

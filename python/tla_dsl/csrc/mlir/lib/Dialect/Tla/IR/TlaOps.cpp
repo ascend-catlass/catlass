@@ -4464,6 +4464,28 @@ mlir::LogicalResult SimtAtomicAddOp::verify()
     return mlir::success();
 }
 
+static bool hasValidSimtAtomicPointerSource(mlir::Value ptr, mlir::Region& simtRegion)
+{
+    // Follow the pointer transform chain back to its root. Checking only the
+    // outer pointer's region would let an in-region ptr_add / recast_ptr launder
+    // a non-inttoptr pointer built outside the SIMT region.
+    mlir::Value root = ptr;
+    while (true) {
+        if (auto add = root.getDefiningOp<PtrAddOp>()) {
+            root = add.getPtr();
+            continue;
+        }
+        if (auto recast = root.getDefiningOp<RecastPtrOp>()) {
+            root = recast.getSrc();
+            continue;
+        }
+        break;
+    }
+    if (simtRegion.isAncestor(root.getParentRegion()))
+        return true;
+    return root.getDefiningOp<IntToPtrOp>() != nullptr;
+}
+
 mlir::LogicalResult SimtAtomicCasOp::verify()
 {
     if (failed(requireSimtVecFunc(getOperation())))
@@ -4475,13 +4497,10 @@ mlir::LogicalResult SimtAtomicCasOp::verify()
     // whose i64 address is captured and the pointer rebuilt inside by the SIMT
     // pass before lowering.
     mlir::Region& simtRegion = getOperation()->getParentOfType<VecFuncOp>().getBody();
-    if (!simtRegion.isAncestor(getPtr().getParentRegion())) {
-        mlir::Operation* ptrDef = getPtr().getDefiningOp();
-        if (!ptrDef || !mlir::isa<IntToPtrOp>(ptrDef))
-            return emitOpError(
-                "ptr must be built inside the SIMT region; a pointer value cannot be "
-                "captured from outside it");
-    }
+    if (!hasValidSimtAtomicPointerSource(getPtr(), simtRegion))
+        return emitOpError(
+            "ptr must be built inside the SIMT region; a pointer value cannot be "
+            "captured from outside it");
     auto ptrType = mlir::dyn_cast<PtrType>(getPtr().getType());
     if (!ptrType)
         return emitOpError("ptr must be a !tla.ptr");
@@ -4508,6 +4527,55 @@ mlir::LogicalResult SimtAtomicCasOp::verify()
     if (intType && intType.getWidth() == 64 && ptrType.getAddrspace() != AddressSpace::gm)
         return emitOpError("64-bit atomic cas is only supported on gm pointers");
     return mlir::success();
+}
+
+static mlir::LogicalResult verifySimtAtomicRmw(
+    mlir::Operation* op, mlir::Value ptr, mlir::Value value, mlir::Value result, llvm::StringRef label)
+{
+    if (failed(requireSimtVecFunc(op)))
+        return mlir::failure();
+    // The pointer must be built inside the SIMT region, from tensor.ptr /
+    // tensor.ptr_with_coord / make_ptr / inttoptr (possibly through ptr_add /
+    // recast_ptr). A pointer value cannot be captured from outside; the only
+    // exception is an inttoptr-backed pointer (materialized by tla-lower-ptr or
+    // written outside with tla.make_ptr), whose i64 address is captured and the
+    // pointer rebuilt inside by the SIMT pass before lowering.
+    mlir::Region& simtRegion = op->getParentOfType<VecFuncOp>().getBody();
+    if (!hasValidSimtAtomicPointerSource(ptr, simtRegion))
+        return op->emitOpError(
+            "ptr must be built inside the SIMT region; a pointer value cannot be captured from outside it");
+    auto ptrType = mlir::dyn_cast<PtrType>(ptr.getType());
+    if (!ptrType)
+        return op->emitOpError("ptr must be a !tla.ptr");
+    mlir::Type elemType = ptrType.getPointee();
+    if (value.getType() != elemType)
+        return op->emitOpError() << "value type " << value.getType() << " must match the pointer's pointee type "
+                                 << elemType;
+    if (result.getType() != elemType)
+        return op->emitOpError() << "result type " << result.getType() << " must match the pointer's pointee type "
+                                 << elemType;
+
+    auto intType = mlir::dyn_cast<mlir::IntegerType>(elemType);
+    bool supported = intType ? (intType.getWidth() == 32 || intType.getWidth() == 64) :
+                               mlir::isa<mlir::Float32Type, mlir::Float16Type, mlir::BFloat16Type>(elemType);
+    if (!supported)
+        return op->emitOpError() << "unsupported " << label << " element type " << elemType
+                                 << " (expected i32, ui32, i64, ui64, f32, f16 or bf16)";
+
+    // The hardware atom unit has 64-bit forms only for GM.
+    if (intType && intType.getWidth() == 64 && ptrType.getAddrspace() != AddressSpace::gm)
+        return op->emitOpError() << "64-bit " << label << " is only supported on gm pointers";
+    return mlir::success();
+}
+
+mlir::LogicalResult SimtAtomicSubOp::verify()
+{
+    return verifySimtAtomicRmw(getOperation(), getPtr(), getValue(), getResult(), "atomic sub");
+}
+
+mlir::LogicalResult SimtAtomicMaxOp::verify()
+{
+    return verifySimtAtomicRmw(getOperation(), getPtr(), getValue(), getResult(), "atomic max");
 }
 
 mlir::LogicalResult CmpOp::verify()

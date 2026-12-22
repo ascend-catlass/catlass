@@ -10641,6 +10641,7 @@ def _scalar_constant_for_element_type(
     element_type: mlir_ir.Type,
     *,
     normalize_unsigned: bool = False,
+    argument_name: str = "rhs",
     loc: mlir_ir.Location | None = None,
 ) -> mlir_ir.Value:
     """Emit ``arith.constant`` from a host scalar literal only."""
@@ -10649,19 +10650,19 @@ def _scalar_constant_for_element_type(
         if isinstance(resolved.value, mlir_ir.Value):
             _op_error(
                 op_name,
-                "invalid argument 'rhs' (position 1): expected scalar literal, got Numeric SSA",
+                f"invalid argument '{argument_name}' (position 1): expected scalar literal, got Numeric SSA",
             )
         resolved = resolved.value
     if isinstance(resolved, bool) or not isinstance(resolved, (int, float)):
         _op_error(
             op_name,
-            f"invalid argument 'rhs' (position 1): expected scalar, got {_type_name(scalar)}",
+            f"invalid argument '{argument_name}' (position 1): expected scalar, got {_type_name(scalar)}",
         )
     if isinstance(element_type, mlir_ir.IndexType) or mlir_ir.IntegerType.isinstance(element_type):
         if isinstance(resolved, float) and not resolved.is_integer():
             _op_error(
                 op_name,
-                f"invalid argument 'rhs' (position 1): expected integer scalar for {element_type}, got {resolved!r}",
+                f"invalid argument '{argument_name}' (position 1): expected integer scalar for {element_type}, got {resolved!r}",
             )
         int_value = int(resolved)
         # Check the logical dtype range before emitting the literal.
@@ -15114,68 +15115,19 @@ def gather(
     return VectorSSA(result)
 
 
-@dsl_user_op
-def _arch_atomic_add_simt(
+def _simt_atomic_prepare(
+    op_name: str,
     ptr: Pointer,
-    value: Any,
+    supported: tuple[str, ...],
     *,
-    loc: mlir_ir.Location | None = None,
-) -> Numeric | None:
-    """Directory: System Variable Access / Architecture Helpers
-    Description:
-        Atomically add a scalar to the element `ptr` addresses
-        (`tla.arch.atomic_add(ptr, value)`).
-
-        The pointer carries the element type and address space, so the caller
-        computes the element address. `t.ptr` is the storage base, so
-        `t.ptr + i` addresses element `i` from the base; for a view, use
-        `t.ptr_with_coord + i` (the view's first element plus `i`) or
-        `t.ptr + element_offset`. Any pointer built with `tla.make_ptr` /
-        `tla.arch.get_dyn_ub` / `tla.allocate` is accepted too.
-
-        The read-modify-write is atomic, so any number of threads may target
-        the same element without losing an update. Typical uses are counters,
-        histogram bins and reduction accumulators.
-
-        Parameters:
-        - `ptr` (`Pointer`): Pointer to the element that is updated. Required.
-        - `value` (`Numeric | int | float | mlir.ir.Value`): Addend. A Python
-          literal is converted to the pointer's pointee type; a `Numeric` value
-          must match it exactly. Required.
-
-        Returns:
-        - The element's value before the update, as a `Numeric`, for every
-          supported type except `f16`/`bf16`: for those the hardware return
-          value is not the original element, so nothing is returned.
-        - When the return value is unused the compiler can emit the better
-          instruction for the 32-bit integer and floating-point types; the
-          64-bit forms have no such choice. Ignore it when only the accumulate
-          matters.
-
-        Constraints:
-        - Must be called inside a `@tla.kernel`-decorated kernel function.
-        - Only available inside `tla.vec.func(mode="simt")`.
-        - The pointer must be in `gm` or `ub`, and must be built inside the
-          region: from `tensor.ptr` / `tensor.ptr_with_coord` or
-          `tla.make_ptr`. A pointer value cannot be captured from outside the
-          region.
-        - Pointee type must be `i32`, `u32`, `i64`, `u64`, `f32`, `f16` or
-          `bf16`; the 64-bit types are only available in `gm`.
-
-        Example:
-        ```python
-        with tla.vec.func(mode="simt", thread_block_dim=256):
-            tid, _, _ = tla.arch.thread_idx()
-            tla.arch.atomic_add(gm_histogram.ptr + tid, 1.0)
-        ```
-    """
-    from .base_dsl.typing import as_numeric
-
-    _require_category("atomic_add", "ptr", ptr, "pointer", 0)
-    _require_frontend_state("atomic_add")
+    loc: mlir_ir.Location | None,
+) -> tuple[Any, mlir_ir.Type, str]:
+    """Validate the pointer operand shared by the SIMT atomic read-modify-writes."""
+    _require_category(op_name, "ptr", ptr, "pointer", 0)
+    _require_frontend_state(op_name)
     if not _runtime._in_simt_vec_func():
         _op_error(
-            "atomic_add",
+            op_name,
             "is only available inside a tla.vec.func with mode='simt'",
         )
 
@@ -15184,7 +15136,7 @@ def _arch_atomic_add_simt(
     addrspace = ptr_ty.addrspace.lower()
     if addrspace not in ("gm", "ub"):
         _op_error(
-            "atomic_add",
+            op_name,
             f"invalid argument 'ptr' (position 0): expected a gm or ub pointer, got {addrspace}",
         )
 
@@ -15194,110 +15146,170 @@ def _arch_atomic_add_simt(
         element_token = ("u" if integer_type.is_unsigned else "i") + str(integer_type.width)
     else:
         element_token = str(elem_type)
-    supported = ("i32", "u32", "i64", "u64", "f32", "f16", "bf16")
     if element_token not in supported:
         _op_error(
-            "atomic_add",
+            op_name,
             f"unsupported pointee type {element_token}; supported types are {', '.join(supported)}",
         )
     # The atom unit's 64-bit forms exist only for GM.
     if element_token in ("i64", "u64") and addrspace != "gm":
+        op_label = op_name.removeprefix("atomic_")
         _op_error(
-            "atomic_add",
-            f"invalid argument 'ptr' (position 0): 64-bit atomic add is only supported on gm pointers, got {addrspace}",
+            op_name,
+            f"invalid argument 'ptr' (position 0): 64-bit atomic {op_label} is only supported on gm pointers, got {addrspace}",
         )
+    return p, elem_type, element_token
 
-    def _atomic_addend(literal):
-        """``arith.constant`` of the pointee type for a host scalar literal.
 
-        arith only carries signless integers, so an unsigned pointee gets a
-        signless constant of the same width and the cast below lifts it back.
-        The literal is range-checked against the unsigned bounds here.
-        """
-        if mlir_ir.IntegerType.isinstance(elem_type):
-            integer_type = mlir_ir.IntegerType(elem_type)
-            if integer_type.is_unsigned:
-                if isinstance(literal, float) and not literal.is_integer():
-                    _op_error(
-                        "atomic_add",
-                        f"invalid argument 'value' (position 1): expected integer "
-                        f"scalar for {elem_type}, got {literal!r}",
-                    )
-                width = int(integer_type.width)
-                number = int(literal)
-                if not 0 <= number <= 2**width - 1:
-                    _op_error(
-                        "atomic_add",
-                        f"invalid argument 'value' (position 1): integer scalar "
-                        f"{number} out of range for {elem_type} (valid range "
-                        f"[0, {2**width - 1}])",
-                    )
-                signless = mlir_ir.IntegerType.get_signless(width)
-                # arith constants are signless: the same bits read as two's
-                # complement. A uint64 literal past 2**63 therefore arrives as
-                # its negative bit pattern, not as an out-of-range attribute.
-                bits = number - (1 << width) if number >= 1 << (width - 1) else number
-                return mlir_ir.Operation.create(
-                    "arith.constant",
-                    results=[signless],
-                    attributes={"value": mlir_ir.IntegerAttr.get(signless, bits)},
-                    loc=loc,
-                ).results[0]
-        return _scalar_constant_for_element_type("atomic_add", literal, elem_type, loc=loc)
+def _simt_atomic_literal(
+    op_name: str,
+    elem_type: mlir_ir.Type,
+    literal: int | float,
+    argument: str,
+    position: int,
+    *,
+    loc: mlir_ir.Location | None,
+) -> mlir_ir.Value:
+    """``arith.constant`` of the pointee type for a host scalar literal.
 
-    resolved = _resolve_bound_value(value)
-    if isinstance(resolved, (int, float)) and not isinstance(resolved, bool):
-        add_value = _atomic_addend(resolved)
-    else:
-        try:
-            if isinstance(resolved, Numeric):
-                num = resolved
-            elif isinstance(resolved, mlir_ir.Value):
-                num = as_numeric(resolved)
-            elif isinstance(value, Numeric):
-                num = value
-            elif isinstance(value, mlir_ir.Value):
-                num = as_numeric(value)
-            else:
-                raise TypeError(type(value).__name__)
-        except (TypeError, ValueError, KeyError):
+    The literal is range-checked against the pointee bounds here, then emitted
+    through the shared integer/float literal helpers. Unsigned pointees carry a
+    signless constant of the same width and the bridge below lifts it back.
+    """
+    if isinstance(literal, bool):
+        _op_error(
+            op_name,
+            f"invalid argument '{argument}' (position {position}): expected scalar, got {_type_name(literal)}",
+        )
+    if mlir_ir.IntegerType.isinstance(elem_type):
+        if isinstance(literal, float) and not literal.is_integer():
             _op_error(
-                "atomic_add",
-                f"invalid argument 'value' (position 1): expected Numeric or scalar literal, got {_type_name(value)}",
+                op_name,
+                f"invalid argument '{argument}' (position {position}): expected integer "
+                f"scalar for {elem_type}, got {literal!r}",
             )
-        dest_cls = Numeric.from_mlir_type(elem_type)
-        if not isinstance(num, dest_cls):
-            _op_error(
-                "atomic_add",
-                f"type mismatch, atomic_add {type(num).dtype} to a pointer whose "
-                f"pointee is {dest_cls.dtype}; cast explicitly with "
-                f".to({dest_cls.__name__}) before atomic_add",
-            )
-        if isinstance(num.value, (bool, int, float)):
-            add_value = _atomic_addend(num.value)
+        integer_type = mlir_ir.IntegerType(elem_type)
+        int_value = int(literal)
+        width = int(integer_type.width)
+        if integer_type.is_unsigned or width == 1:
+            lo, hi = 0, 2**width - 1
         else:
-            add_value = num.ir_value(loc=loc)
-    # A ui32/ui64 pointer's op operand is the unsigned type; the conversion
-    # helpers produce the signless one.
+            lo, hi = -(2 ** (width - 1)), 2 ** (width - 1) - 1
+        if not lo <= int_value <= hi:
+            _op_error(
+                op_name,
+                f"invalid argument '{argument}' (position {position}): integer scalar "
+                f"{int_value} out of range for {elem_type} (valid range [{lo}, {hi}])",
+            )
+        return _emit_integer_literal(elem_type, int_value, normalize_unsigned=True, loc=loc)
+    if (
+        mlir_ir.F16Type.isinstance(elem_type)
+        or mlir_ir.F32Type.isinstance(elem_type)
+        or mlir_ir.F64Type.isinstance(elem_type)
+        or mlir_ir.BF16Type.isinstance(elem_type)
+        or isinstance(elem_type, mlir_ir.Float8E4M3FNType)
+        or isinstance(elem_type, mlir_ir.Float8E5M2Type)
+    ):
+        return mlir_ir.Operation.create(
+            "arith.constant",
+            results=[elem_type],
+            attributes={"value": _float_literal_attr(elem_type, float(literal))},
+            loc=loc,
+        ).results[0]
+    _op_error(
+        op_name,
+        f"invalid argument '{argument}' (position {position}): unsupported scalar literal for {elem_type}",
+    )
+
+
+def _simt_atomic_operand(
+    op_name: str,
+    elem_type: mlir_ir.Type,
+    operand: Any,
+    argument: str,
+    position: int,
+    *,
+    loc: mlir_ir.Location | None,
+) -> mlir_ir.Value:
+    """Coerce a scalar literal or ``Numeric`` operand to the pointer's pointee type."""
+    resolved = _resolve_bound_value(operand)
+    if isinstance(resolved, (int, float)) and not isinstance(resolved, bool):
+        return _simt_atomic_literal(op_name, elem_type, resolved, argument, position, loc=loc)
+    try:
+        if isinstance(resolved, Numeric):
+            num = resolved
+        elif isinstance(resolved, mlir_ir.Value):
+            num = as_numeric(resolved)
+        elif isinstance(operand, Numeric):
+            num = operand
+        elif isinstance(operand, mlir_ir.Value):
+            num = as_numeric(operand)
+        else:
+            raise TypeError(type(operand).__name__)
+    except (TypeError, ValueError, KeyError):
+        _op_error(
+            op_name,
+            f"invalid argument '{argument}' (position {position}): expected Numeric or scalar literal, got {_type_name(operand)}",
+        )
+    dest_cls = Numeric.from_mlir_type(elem_type)
+    if not isinstance(num, dest_cls):
+        _op_error(
+            op_name,
+            f"type mismatch, {op_name} {argument} has type {type(num).dtype} but the pointer whose "
+            f"pointee is {dest_cls.dtype}; cast explicitly with "
+            f".to({dest_cls.__name__}) before {op_name}",
+        )
+    if isinstance(num.value, (bool, int, float)):
+        return _simt_atomic_literal(op_name, elem_type, num.value, argument, position, loc=loc)
+    return num.ir_value(loc=loc)
+
+
+def _simt_atomic_bridge_operand(
+    elem_type: mlir_ir.Type,
+    operand: mlir_ir.Value,
+    *,
+    loc: mlir_ir.Location | None,
+) -> mlir_ir.Value:
+    """Lift a signless constant to the ui32/ui64 op operand type."""
     if (
         mlir_ir.IntegerType.isinstance(elem_type)
         and mlir_ir.IntegerType(elem_type).is_unsigned
-        and add_value.type == mlir_ir.IntegerType.get_signless(mlir_ir.IntegerType(elem_type).width)
+        and operand.type == mlir_ir.IntegerType.get_signless(mlir_ir.IntegerType(elem_type).width)
     ):
-        add_value = mlir_ir.Operation.create(
+        return mlir_ir.Operation.create(
             "builtin.unrealized_conversion_cast",
-            operands=[add_value],
+            operands=[operand],
             results=[elem_type],
             loc=loc,
         ).results[0]
-    if str(add_value.type) != str(elem_type):
-        raise TlaLoweringError(f"tla.atomic_add value type mismatch: expected {elem_type}, got {add_value.type}")
-    old_value = _tla_ops_gen.simt_atomic_add(elem_type, p.value, add_value, loc=loc)
+    return operand
+
+
+def _simt_atomic_check_operand_type(
+    op_name: str,
+    elem_type: mlir_ir.Type,
+    operand: mlir_ir.Value,
+    argument: str,
+) -> None:
+    if str(operand.type) != str(elem_type):
+        raise TlaLoweringError(f"tla.{op_name} {argument} type mismatch: expected {elem_type}, got {operand.type}")
+
+
+def _simt_atomic_finish(
+    op_name: str,
+    elem_type: mlir_ir.Type,
+    old_value: Any,
+    element_token: str,
+    *,
+    return_none_types: tuple[str, ...] = (),
+    loc: mlir_ir.Location | None,
+) -> Numeric | None:
+    """Check the atom result and bridge an unsigned result back to ``Numeric``."""
     if str(old_value.type) != str(elem_type):
-        raise TlaLoweringError(f"tla.atomic_add result type mismatch: expected {elem_type}, got {old_value.type}")
+        raise TlaLoweringError(f"tla.{op_name} result type mismatch: expected {elem_type}, got {old_value.type}")
     # f16/bf16: the hardware return value is not the original element, so the
     # API returns nothing rather than hand out an unusable value.
-    if element_token in ("f16", "bf16"):
+    if element_token in return_none_types:
         return None
     dtype = Numeric.from_mlir_type(elem_type)
     if dtype.is_integer and not dtype.signed:
@@ -15310,7 +15322,85 @@ def _arch_atomic_add_simt(
     return dtype(old_value)
 
 
-@dsl_user_op
+_RMW_ATOMIC_TOKENS = ("i32", "u32", "i64", "u64", "f32", "f16", "bf16")
+_CAS_ATOMIC_TOKENS = ("i32", "u32", "i64", "u64", "f32")
+
+
+def _arch_atomic_add_simt(
+    ptr: Pointer,
+    value: Any,
+    *,
+    loc: mlir_ir.Location | None = None,
+) -> Numeric | None:
+    """Per-thread atomic add from the SIMT entry of `tla.arch.atomic_add`."""
+    p, elem_type, element_token = _simt_atomic_prepare("atomic_add", ptr, _RMW_ATOMIC_TOKENS, loc=loc)
+    add_value = _simt_atomic_bridge_operand(
+        elem_type,
+        _simt_atomic_operand("atomic_add", elem_type, value, "value", 1, loc=loc),
+        loc=loc,
+    )
+    _simt_atomic_check_operand_type("atomic_add", elem_type, add_value, "value")
+    old_value = _tla_ops_gen.simt_atomic_add(elem_type, p.value, add_value, loc=loc)
+    return _simt_atomic_finish(
+        "atomic_add",
+        elem_type,
+        old_value,
+        element_token,
+        return_none_types=("f16", "bf16"),
+        loc=loc,
+    )
+
+
+def _arch_atomic_sub_simt(
+    ptr: Pointer,
+    value: Any,
+    *,
+    loc: mlir_ir.Location | None = None,
+) -> Numeric | None:
+    """Per-thread atomic subtract from the SIMT entry of `tla.arch.atomic_sub`."""
+    p, elem_type, element_token = _simt_atomic_prepare("atomic_sub", ptr, _RMW_ATOMIC_TOKENS, loc=loc)
+    sub_value = _simt_atomic_bridge_operand(
+        elem_type,
+        _simt_atomic_operand("atomic_sub", elem_type, value, "value", 1, loc=loc),
+        loc=loc,
+    )
+    _simt_atomic_check_operand_type("atomic_sub", elem_type, sub_value, "value")
+    old_value = _tla_ops_gen.simt_atomic_sub(elem_type, p.value, sub_value, loc=loc)
+    return _simt_atomic_finish(
+        "atomic_sub",
+        elem_type,
+        old_value,
+        element_token,
+        return_none_types=("f16", "bf16"),
+        loc=loc,
+    )
+
+
+def _arch_atomic_max_simt(
+    ptr: Pointer,
+    value: Any,
+    *,
+    loc: mlir_ir.Location | None = None,
+) -> Numeric | None:
+    """Per-thread atomic maximum from the SIMT entry of `tla.arch.atomic_max`."""
+    p, elem_type, element_token = _simt_atomic_prepare("atomic_max", ptr, _RMW_ATOMIC_TOKENS, loc=loc)
+    max_value = _simt_atomic_bridge_operand(
+        elem_type,
+        _simt_atomic_operand("atomic_max", elem_type, value, "value", 1, loc=loc),
+        loc=loc,
+    )
+    _simt_atomic_check_operand_type("atomic_max", elem_type, max_value, "value")
+    old_value = _tla_ops_gen.simt_atomic_max(elem_type, p.value, max_value, loc=loc)
+    return _simt_atomic_finish(
+        "atomic_max",
+        elem_type,
+        old_value,
+        element_token,
+        return_none_types=("f16", "bf16"),
+        loc=loc,
+    )
+
+
 def _arch_atomic_cas_simt(
     ptr: Pointer,
     compare: Any,
@@ -15318,164 +15408,28 @@ def _arch_atomic_cas_simt(
     *,
     loc: mlir_ir.Location | None = None,
 ) -> Numeric:
-    """Directory: System Variable Access / Architecture Helpers
-    Description:
-        SIMT form of `tla.arch.atomic_cas(ptr, compare, value)`.
-
-        Atomically compare the element `ptr` addresses with `compare`; when they
-        are equal, store `value`, otherwise leave the element unchanged. Returns
-        the element's value before the operation.
-
-        Parameters:
-        - `ptr` (`Pointer`): Pointer to the element compared and updated.
-        - `compare` (`Numeric | int | float`): Value expected in the element.
-        - `value` (`Numeric | int | float`): Replacement value.
-
-        Constraints:
-        - Only available inside `tla.vec.func(mode="simt")`.
-        - `ptr` must be in `gm` or `ub` and built inside the region.
-        - Pointee type must be `i32`, `u32`, `i64`, `u64` or `f32`; the 64-bit
-          types are only available in `gm`.
-    """
-    from .base_dsl.typing import as_numeric
-
-    _require_category("atomic_cas", "ptr", ptr, "pointer", 0)
-    _require_frontend_state("atomic_cas")
-    if not _runtime._in_simt_vec_func():
-        _op_error(
-            "atomic_cas",
-            "is only available inside a tla.vec.func with mode='simt'",
-        )
-
-    p = _coerce_pointer_arg(ptr)
-    ptr_ty = p._ptr_ty
-    addrspace = ptr_ty.addrspace.lower()
-    if addrspace not in ("gm", "ub"):
-        _op_error(
-            "atomic_cas",
-            f"invalid argument 'ptr' (position 0): expected a gm or ub pointer, got {addrspace}",
-        )
-
-    elem_type = ptr_ty.pointee
-    if mlir_ir.IntegerType.isinstance(elem_type):
-        integer_type = mlir_ir.IntegerType(elem_type)
-        element_token = ("u" if integer_type.is_unsigned else "i") + str(integer_type.width)
-    else:
-        element_token = str(elem_type)
-    supported = ("i32", "u32", "i64", "u64", "f32")
-    if element_token not in supported:
-        _op_error(
-            "atomic_cas",
-            f"unsupported pointee type {element_token}; supported types are {', '.join(supported)}",
-        )
-    # The atom unit's 64-bit forms exist only for GM.
-    if element_token in ("i64", "u64") and addrspace != "gm":
-        _op_error(
-            "atomic_cas",
-            f"invalid argument 'ptr' (position 0): 64-bit atomic cas is only supported on gm pointers, got {addrspace}",
-        )
-
-    def _atomic_cas_literal(literal, argument, position):
-        """``arith.constant`` of the pointee type for a host scalar literal.
-
-        arith only carries signless integers, so an unsigned pointee gets a
-        signless constant of the same width and the bridge below lifts it back.
-        The literal is range-checked against the unsigned bounds here.
-        """
-        if mlir_ir.IntegerType.isinstance(elem_type):
-            integer_type = mlir_ir.IntegerType(elem_type)
-            if integer_type.is_unsigned:
-                if isinstance(literal, float) and not literal.is_integer():
-                    _op_error(
-                        "atomic_cas",
-                        f"invalid argument '{argument}' (position {position}): expected integer "
-                        f"scalar for {elem_type}, got {literal!r}",
-                    )
-                width = int(integer_type.width)
-                number = int(literal)
-                if not 0 <= number <= 2**width - 1:
-                    _op_error(
-                        "atomic_cas",
-                        f"invalid argument '{argument}' (position {position}): integer scalar "
-                        f"{number} out of range for {elem_type} (valid range "
-                        f"[0, {2**width - 1}])",
-                    )
-                signless = mlir_ir.IntegerType.get_signless(width)
-                bits = number - (1 << width) if number >= 1 << (width - 1) else number
-                return mlir_ir.Operation.create(
-                    "arith.constant",
-                    results=[signless],
-                    attributes={"value": mlir_ir.IntegerAttr.get(signless, bits)},
-                    loc=loc,
-                ).results[0]
-        return _scalar_constant_for_element_type("atomic_cas", literal, elem_type, loc=loc)
-
-    def _atomic_cas_operand(operand, argument, position):
-        resolved = _resolve_bound_value(operand)
-        if isinstance(resolved, (int, float)) and not isinstance(resolved, bool):
-            return _atomic_cas_literal(resolved, argument, position)
-        try:
-            if isinstance(resolved, Numeric):
-                num = resolved
-            elif isinstance(resolved, mlir_ir.Value):
-                num = as_numeric(resolved)
-            elif isinstance(operand, Numeric):
-                num = operand
-            elif isinstance(operand, mlir_ir.Value):
-                num = as_numeric(operand)
-            else:
-                raise TypeError(type(operand).__name__)
-        except (TypeError, ValueError, KeyError):
-            _op_error(
-                "atomic_cas",
-                f"invalid argument '{argument}' (position {position}): expected Numeric or scalar literal, got {_type_name(operand)}",
-            )
-        dest_cls = Numeric.from_mlir_type(elem_type)
-        if not isinstance(num, dest_cls):
-            _op_error(
-                "atomic_cas",
-                f"type mismatch, atomic_cas {argument} has type {type(num).dtype} but the pointer whose "
-                f"pointee is {dest_cls.dtype}; cast explicitly with "
-                f".to({dest_cls.__name__}) before atomic_cas",
-            )
-        if isinstance(num.value, (bool, int, float)):
-            return _atomic_cas_literal(num.value, argument, position)
-        return num.ir_value(loc=loc)
-
-    def _bridge_unsigned(operand):
-        # A ui32/ui64 pointer's op operand is the unsigned type; the conversion
-        # helpers produce the signless one.
-        if (
-            mlir_ir.IntegerType.isinstance(elem_type)
-            and mlir_ir.IntegerType(elem_type).is_unsigned
-            and operand.type == mlir_ir.IntegerType.get_signless(mlir_ir.IntegerType(elem_type).width)
-        ):
-            return mlir_ir.Operation.create(
-                "builtin.unrealized_conversion_cast",
-                operands=[operand],
-                results=[elem_type],
-                loc=loc,
-            ).results[0]
-        return operand
-
-    compare_value = _bridge_unsigned(_atomic_cas_operand(compare, "compare", 1))
-    value_value = _bridge_unsigned(_atomic_cas_operand(value, "value", 2))
-    if str(compare_value.type) != str(elem_type):
-        raise TlaLoweringError(f"tla.atomic_cas compare type mismatch: expected {elem_type}, got {compare_value.type}")
-    if str(value_value.type) != str(elem_type):
-        raise TlaLoweringError(f"tla.atomic_cas value type mismatch: expected {elem_type}, got {value_value.type}")
+    """Per-thread atomic compare-and-swap from the SIMT entry of `tla.arch.atomic_cas`."""
+    p, elem_type, element_token = _simt_atomic_prepare("atomic_cas", ptr, _CAS_ATOMIC_TOKENS, loc=loc)
+    compare_value = _simt_atomic_bridge_operand(
+        elem_type,
+        _simt_atomic_operand("atomic_cas", elem_type, compare, "compare", 1, loc=loc),
+        loc=loc,
+    )
+    value_value = _simt_atomic_bridge_operand(
+        elem_type,
+        _simt_atomic_operand("atomic_cas", elem_type, value, "value", 2, loc=loc),
+        loc=loc,
+    )
+    _simt_atomic_check_operand_type("atomic_cas", elem_type, compare_value, "compare")
+    _simt_atomic_check_operand_type("atomic_cas", elem_type, value_value, "value")
     old_value = _tla_ops_gen.simt_atomic_cas(elem_type, p.value, compare_value, value_value, loc=loc)
-    if str(old_value.type) != str(elem_type):
-        raise TlaLoweringError(f"tla.atomic_cas result type mismatch: expected {elem_type}, got {old_value.type}")
-    dtype = Numeric.from_mlir_type(elem_type)
-    if dtype.is_integer and not dtype.signed:
-        old_value = mlir_ir.Operation.create(
-            "builtin.unrealized_conversion_cast",
-            operands=[old_value],
-            results=[mlir_ir.IntegerType.get_signless(dtype.width)],
-            loc=loc,
-        ).results[0]
-    return dtype(old_value)
+    return _simt_atomic_finish(
+        "atomic_cas",
+        elem_type,
+        old_value,
+        element_token,
+        loc=loc,
+    )
 
 
 @dsl_user_op
@@ -16226,7 +16180,7 @@ def _atomic_scalar_operand(
         # A host literal is range-checked and emitted as the pointee type; for an
         # unsigned pointee the literal is a signless constant bridged by the cast
         # the op's operand type requires.
-        return _scalar_constant_for_element_type(op_name, resolved, element_type, loc=loc)
+        return _scalar_constant_for_element_type(op_name, resolved, element_type, argument_name="value", loc=loc)
     if isinstance(resolved, Numeric):
         num = resolved
     elif isinstance(resolved, mlir_ir.Value):
@@ -16339,9 +16293,9 @@ def arch_atomic_add(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = 
             old = tla.arch.atomic_add(out.ptr_with_coord, 1)
             out[0] = old  # same type: u32 -> u32, i32 -> i32
 
-        with tla.vec.func(mode="simt", thread_block_dim=32):
-            tid, _, _ = tla.arch.thread_idx()
-            tla.arch.atomic_add(hist.ptr + tid, 1)
+            with tla.vec.func(mode="simt", thread_block_dim=32):
+                tid, _, _ = tla.arch.thread_idx()
+                tla.arch.atomic_add(hist.ptr + tid, 1)
         ```
     """
     if _runtime._in_simt_vec_func():
@@ -16440,11 +16394,12 @@ def arch_atomic_cas(
 
         Example:
         ```python
-        with tla.vec.func(mode="simt", thread_block_dim=32):
-            tid, _, _ = tla.arch.thread_idx()
-            compare = tla.Int32(0)
-            old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
-            won = old == compare
+        with tla.vector():
+            with tla.vec.func(mode="simt", thread_block_dim=32):
+                tid, _, _ = tla.arch.thread_idx()
+                compare = tla.Int32(0)
+                old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
+                won = old == compare
         ```
     """
     if _runtime._in_simt_vec_func():
@@ -16452,6 +16407,178 @@ def arch_atomic_cas(
     _op_error(
         "atomic_cas",
         "SIMD/scalar form of atomic_cas is not implemented yet; current support is inside tla.vec.func(mode='simt')",
+    )
+
+
+@dsl_user_op
+def arch_atomic_sub(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = None) -> Numeric | None:
+    """Directory: System Variable Access / Architecture Helpers
+    Description:
+        Atomically subtract `value` from the element `ptr` addresses
+        (`tla.arch.atomic_sub(ptr, value)`), returning the old element: the
+        element becomes `old - value`, and its previous contents are returned.
+
+        The pointer carries both the element type and the address space. The
+        caller passes the element address -- `t.ptr` is the storage base, so
+        `t.ptr + i` addresses element `i`; for a view, `t.ptr_with_coord`
+        names its first element -- and the read-modify-write is atomic, so any
+        number of cores or threads may target the same element without losing
+        an update.
+
+        The public entry is shared across execution regions. Currently only the
+        SIMT form inside `tla.vec.func(mode="simt")` is supported: `i32`,
+        `u32`, `i64`, `u64`, `f32`, `f16` and `bf16` in `gm` or `ub` (64-bit
+        types in `gm` only), with `f16`/`bf16` returning `None`. Scalar PIPE_S
+        `atomic_sub` is not implemented yet. `tla.vec.func(mode="simd")` and
+        kernel top-level calls are not supported and raise an explicit error.
+
+        SIMT form:
+
+        - Supported pointee types: `i32`, `u32`, `i64`, `u64`, `f32`, `f16`,
+          `bf16`. The 64-bit types are only available in `gm`; the 32-bit and
+          floating-point types work in both `gm` and `ub`.
+        - Packed x2 types (such as `i4x2`, `f4e2m1x2`, `f4e1m2x2`) are not
+          supported.
+        - Unsigned subtraction uses the signed atom instruction (subtraction is
+          bit-identical), and wraps modulo `2**32`/`2**64` on underflow
+          (measured on Ascend 950, arch 3510: `5 - 10` yields `4294967291` as
+          `u32` and `18446744073709551611` as `u64`). The returned value is typed
+          like the pointee: a `u32` pointer returns `UInt32`, a `u64` pointer
+          returns `UInt64`.
+        - The `f32` form follows IEEE 754 arithmetic for special values
+          (measured on Ascend 950, arch 3510: `NaN - 1 = NaN`,
+          `+Inf - 1 = +Inf`, `-Inf - 1 = -Inf`, `5 - (-Inf) = +Inf`).
+        - The element's contents before the update are returned for the 32/64-bit
+          integer and `f32` forms. For `f16`/`bf16` the hardware return value is
+          not the original element, so the API returns `None`.
+
+        Parameters:
+        - `ptr` (`Pointer`): pointer to the element that is updated. Required.
+        - `value` (`Numeric | int | float`): subtrahend. A host literal is
+          converted to the pointer's pointee type; a `Numeric` must already be
+          that type. Required.
+
+        Returns:
+
+        - `Numeric | None`: the element's value before the update, typed like
+          the pointee. `None` for the SIMT `f16`/`bf16` forms.
+
+        Constraints:
+        - Must be called inside a `@tla.kernel`-decorated kernel function.
+        - Currently only the SIMT form inside `tla.vec.func(mode="simt")` is
+          supported; scalar PIPE_S forms are not implemented and
+          `tla.vec.func(mode="simd")` / kernel top-level calls raise an explicit
+          error.
+        - SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
+          region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
+          `inttoptr`. A pointer built outside the region is rejected, except an
+          `inttoptr`-backed pointer (for example from `tla.make_ptr`), whose
+          integer address is captured and rebuilt inside the region. Pointee
+          type must be `i32`, `u32`, `i64`, `u64`, `f32`, `f16` or `bf16`, with
+          the 64-bit types only in `gm`. Packed x2 types are rejected.
+        - Ascend 950 (arch 3510).
+
+        Example:
+        ```python
+        with tla.vector():
+            with tla.vec.func(mode="simt", thread_block_dim=32):
+                tid, _, _ = tla.arch.thread_idx()
+                old = tla.arch.atomic_sub(counter.ptr + tid, 1)
+        ```
+    """
+    if _runtime._in_simt_vec_func():
+        return _arch_atomic_sub_simt(ptr, value, loc=loc)
+    _op_error(
+        "atomic_sub",
+        "SIMD/scalar form of atomic_sub is not implemented yet; current support is inside tla.vec.func(mode='simt')",
+    )
+
+
+@dsl_user_op
+def arch_atomic_max(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = None) -> Numeric | None:
+    """Directory: System Variable Access / Architecture Helpers
+    Description:
+        Atomically replace the element `ptr` addresses with `max(old, value)`
+        (`tla.arch.atomic_max(ptr, value)`), returning the old element.
+
+        The pointer carries both the element type and the address space. The
+        caller passes the element address -- `t.ptr` is the storage base, so
+        `t.ptr + i` addresses element `i`; for a view, `t.ptr_with_coord`
+        names its first element -- and the read-modify-write is atomic, so any
+        number of cores or threads may target the same element without losing
+        an update.
+
+        The public entry is shared across execution regions. Currently only the
+        SIMT form inside `tla.vec.func(mode="simt")` is supported: `i32`,
+        `u32`, `i64`, `u64`, `f32`, `f16` and `bf16` in `gm` or `ub` (64-bit
+        types in `gm` only), with `f16`/`bf16` returning `None`. Scalar PIPE_S
+        `atomic_max` will be wired in by the follow-up PR #2313; scalar PIPE_S
+        `atomic_sub` is not implemented yet. `tla.vec.func(mode="simd")` and
+        kernel top-level calls are not supported and raise an explicit error.
+
+        SIMT form:
+
+        - Supported pointee types: `i32`, `u32`, `i64`, `u64`, `f32`, `f16`,
+          `bf16`. The 64-bit types are only available in `gm`; the 32-bit and
+          floating-point types work in both `gm` and `ub`.
+        - Packed x2 types (such as `i4x2`, `f4e2m1x2`, `f4e1m2x2`) are not
+          supported.
+        - Signed and unsigned integers use distinct atom instructions: signed
+          types compare as signed (`i32`/`i64`), unsigned types compare as
+          unsigned (`u32`/`u64`), so values above `2**31 - 1` compare larger
+          than negative signed values.
+        - For `f32` the result follows maxNum semantics (measured on Ascend 950,
+          arch 3510: NaN loses to any non-NaN operand, so `max(-3, NaN) = -3`
+          and `max(NaN, 1) = 1`; `max(+Inf, NaN) = +Inf`; when both operands are
+          NaN the result stays NaN). `+Inf`/`-Inf` compare by value like finite
+          operands.
+        - A single interface covers integer and floating-point types; there is
+          no separate `atomic_fmax`. The returned value is typed like the
+          pointee: a `u32` pointer returns `UInt32`, a `u64` pointer returns
+          `UInt64`.
+        - The element's contents before the update are returned for the 32/64-bit
+          integer and `f32` forms. For `f16`/`bf16` the hardware return value is
+          not the original element, so the API returns `None`.
+
+        Parameters:
+        - `ptr` (`Pointer`): pointer to the element that is updated. Required.
+        - `value` (`Numeric | int | float`): candidate maximum. A host literal
+          is converted to the pointer's pointee type; a `Numeric` must already
+          be that type. Required.
+
+        Returns:
+
+        - `Numeric | None`: the element's value before the update, typed like
+          the pointee. `None` for the SIMT `f16`/`bf16` forms.
+
+        Constraints:
+        - Must be called inside a `@tla.kernel`-decorated kernel function.
+        - Currently only the SIMT form inside `tla.vec.func(mode="simt")` is
+          supported; scalar PIPE_S forms are not implemented (`atomic_max` will
+          be wired in by PR #2313) and `tla.vec.func(mode="simd")` / kernel
+          top-level calls raise an explicit error.
+        - SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
+          region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
+          `inttoptr`. A pointer built outside the region is rejected, except an
+          `inttoptr`-backed pointer (for example from `tla.make_ptr`), whose
+          integer address is captured and rebuilt inside the region. Pointee
+          type must be `i32`, `u32`, `i64`, `u64`, `f32`, `f16` or `bf16`, with
+          the 64-bit types only in `gm`. Packed x2 types are rejected.
+        - Ascend 950 (arch 3510).
+
+        Example:
+        ```python
+        with tla.vector():
+            with tla.vec.func(mode="simt", thread_block_dim=32):
+                tid, _, _ = tla.arch.thread_idx()
+                old = tla.arch.atomic_max(peak.ptr + tid, score)
+        ```
+    """
+    if _runtime._in_simt_vec_func():
+        return _arch_atomic_max_simt(ptr, value, loc=loc)
+    _op_error(
+        "atomic_max",
+        "SIMD/scalar form of atomic_max is not implemented yet; current support is inside tla.vec.func(mode='simt')",
     )
 
 
@@ -18856,6 +18983,8 @@ _require_generated("simt_load")
 _require_generated("simt_store")
 _require_generated("simt_atomic_add")
 _require_generated("simt_atomic_cas")
+_require_generated("simt_atomic_sub")
+_require_generated("simt_atomic_max")
 _require_generated("arch_sync_threads")
 _require_generated("arch_dcci_cacheline")
 _require_generated("arch_dcci_ub_cacheline")
@@ -18927,6 +19056,8 @@ arch._set("shuffle_sync_bfly", arch_shuffle_sync_bfly)
 arch._set("inplace_mul_add", arch_inplace_mul_add)
 arch._set("atomic_add", arch_atomic_add)
 arch._set("atomic_cas", arch_atomic_cas)
+arch._set("atomic_sub", arch_atomic_sub)
+arch._set("atomic_max", arch_atomic_max)
 arch._set("mul_inplace_add", arch_mul_inplace_add)
 arch._set("get_capacity_in_bytes", arch_get_capacity_in_bytes)
 arch._set("get_vec_len_in_bytes", arch_get_vec_len_in_bytes)

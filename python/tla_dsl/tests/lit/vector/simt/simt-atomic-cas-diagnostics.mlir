@@ -143,3 +143,55 @@
 //   }
 // }
 // END_POINTER
+
+// In-region pointer transforms must not launder an outside non-inttoptr base.
+// RUN: sed -n '/^\/\/ BEGIN_PTR_ADD_OUTSIDE$/,/^\/\/ END_PTR_ADD_OUTSIDE$/p' %s | sed '1d;$d;s|^// ||' > %t.PTR_ADD_OUTSIDE.mlir && not %tla_compile %t.PTR_ADD_OUTSIDE.mlir -o %t 2>&1 | %filecheck %s --check-prefix=PTR_ADD_OUTSIDE
+// PTR_ADD_OUTSIDE: error:
+// PTR_ADD_OUTSIDE-SAME: 'tla.simt_atomic_cas' op ptr must be built inside the SIMT region; a pointer value cannot be captured from outside it
+// BEGIN_PTR_ADD_OUTSIDE
+// !gm_i32 = !tla.tensor<!tla.layout<!tla.shape<16>, !tla.stride<1>, !tla.shape<16>, RowMajor>, !tla.coord<0>, !tla.ptr<i32, gm, 4>>
+// module {
+//   func.func @offset_outside_pointer_inside(%gm_memref: memref<16xi32, #hivm.address_space<gm>>) {
+//     %c0 = arith.constant 0 : index
+//     %c1 = arith.constant 1 : index
+//     %c16 = arith.constant 16 : index
+//     %gm = tla.tensor_desc %gm_memref shape [%c16, %c1, %c1, %c1] stride [%c1, %c1, %c1, %c1] origin_shape [%c16, %c1] coord [%c0, %c0] : memref<16xi32, #hivm.address_space<gm>> -> !gm_i32
+//     "tla.vector"() ({
+//       %p = tla.tensor_ptr %gm : !gm_i32 -> !tla.ptr<i32, gm, 4>
+//       %q = tla.ptr_add %p, %c1 : !tla.ptr<i32, gm, 4>, index -> !tla.ptr<i32, gm, 4>
+//       "tla.vec.func"() ({
+//         %zero = arith.constant 0 : i32
+//         %one = arith.constant 1 : i32
+//         %r = tla.ptr_add %q, %c0 : !tla.ptr<i32, gm, 4>, index -> !tla.ptr<i32, gm, 4>
+//         %old = tla.simt_atomic_cas %r, %zero, %one : !tla.ptr<i32, gm, 4>, i32, i32 -> i32
+//       }) {mode = "simt", thread_block_dim = array<i64: 32, 1, 1>} : () -> ()
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_PTR_ADD_OUTSIDE
+
+// RUN: sed -n '/^\/\/ BEGIN_RECAST_OUTSIDE$/,/^\/\/ END_RECAST_OUTSIDE$/p' %s | sed '1d;$d;s|^// ||' > %t.RECAST_OUTSIDE.mlir && not %tla_compile %t.RECAST_OUTSIDE.mlir -o %t 2>&1 | %filecheck %s --check-prefix=RECAST_OUTSIDE
+// RECAST_OUTSIDE: error:
+// RECAST_OUTSIDE-SAME: 'tla.simt_atomic_cas' op ptr must be built inside the SIMT region; a pointer value cannot be captured from outside it
+// BEGIN_RECAST_OUTSIDE
+// !gm_i32 = !tla.tensor<!tla.layout<!tla.shape<16>, !tla.stride<1>, !tla.shape<16>, RowMajor>, !tla.coord<0>, !tla.ptr<i32, gm, 4>>
+// module {
+//   func.func @recast_outside_pointer_inside(%gm_memref: memref<16xi32, #hivm.address_space<gm>>) {
+//     %c0 = arith.constant 0 : index
+//     %c1 = arith.constant 1 : index
+//     %c16 = arith.constant 16 : index
+//     %gm = tla.tensor_desc %gm_memref shape [%c16, %c1, %c1, %c1] stride [%c1, %c1, %c1, %c1] origin_shape [%c16, %c1] coord [%c0, %c0] : memref<16xi32, #hivm.address_space<gm>> -> !gm_i32
+//     "tla.vector"() ({
+//       %p = tla.tensor_ptr %gm : !gm_i32 -> !tla.ptr<i32, gm, 4>
+//       "tla.vec.func"() ({
+//         %zero = arith.constant 0.000000e+00 : f32
+//         %one = arith.constant 1.000000e+00 : f32
+//         %r = tla.recast_ptr %p : !tla.ptr<i32, gm, 4> -> !tla.ptr<f32, gm, 4>
+//         %old = tla.simt_atomic_cas %r, %zero, %one : !tla.ptr<f32, gm, 4>, f32, f32 -> f32
+//       }) {mode = "simt", thread_block_dim = array<i64: 32, 1, 1>} : () -> ()
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_RECAST_OUTSIDE
