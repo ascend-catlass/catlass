@@ -2,7 +2,7 @@
 // RUN: %tla_compile %s --emit=mlir --mlir-print-ir-after=tla-vector-region-simd -o /dev/null 2>&1 | %filecheck %s --check-prefix=BEFORE
 // RUN: %tla_compile %s --emit=mlir -o - | %filecheck %s --check-prefix=FINAL
 
-// A SIMD atomic is an architecture op: tla-lower-ptr only turns its !tla.ptr
+// A scalar PIPE_S atomic is an architecture op: tla-lower-ptr only turns its !tla.ptr
 // operand into an i64 byte address, and the arch-op lowering pass
 // (tla-lower-block-idx) rewrites it into llvm.inttoptr + one atom intrinsic.
 // The old value stays in the pointee type so a u32/u64 result can be written
@@ -38,15 +38,15 @@
 // LOWER-SAME: hivm.func_core_type = #hivm.func_core_type<AIC>
 // LOWER: llvm.call_intrinsic "llvm.hivm.atom.ADD.G.s32"({{.*}}) : (!llvm.ptr<1>, i32, i32) -> i32
 
-// LOWER-NOT: tla.simd_atomic
+// LOWER-NOT: tla.arch.atomic
 
 // The SIMD region pass does not lower the atom; it stays a tla op until the
 // arch-op pass consumes it.
 // BEFORE-LABEL: func.func @atomic_add_u32
-// BEFORE: tla.simd_atomic_add
+// BEFORE: tla.arch.atomic_add
 // BEFORE-NOT: llvm.call_intrinsic
 
-// FINAL-NOT: tla.simd_atomic
+// FINAL-NOT: tla.arch.atomic
 // FINAL-NOT: "tla.vector"
 
 !gm_i32 = !tla.tensor<!tla.layout<!tla.shape<8>, !tla.stride<1>, !tla.shape<8>, RowMajor>, !tla.coord<0>, !tla.ptr<i32, gm, 4>>
@@ -63,7 +63,7 @@ module {
     "tla.vector"() ({
       %p = tla.tensor_ptr %dst : !gm_i32 -> !tla.ptr<i32, gm, 4>
       %one = arith.constant 1 : i32
-      %old = tla.simd_atomic_add %p, %one : !tla.ptr<i32, gm, 4>, i32 -> i32
+      %old = tla.arch.atomic_add %p, %one : !tla.ptr<i32, gm, 4>, i32 -> i32
       tla.scalar_store %dst[%c0], %old : !gm_i32, i32
     }) : () -> ()
     return
@@ -78,7 +78,7 @@ module {
       %p = tla.tensor_ptr %dst : !gm_u32 -> !tla.ptr<ui32, gm, 4>
       %three = arith.constant 3 : i32
       %three_u32 = builtin.unrealized_conversion_cast %three : i32 to ui32
-      %old = tla.simd_atomic_add %p, %three_u32 : !tla.ptr<ui32, gm, 4>, ui32 -> ui32
+      %old = tla.arch.atomic_add %p, %three_u32 : !tla.ptr<ui32, gm, 4>, ui32 -> ui32
       tla.scalar_store %dst[%c0], %old : !gm_u32, ui32
     }) : () -> ()
     return
@@ -92,7 +92,7 @@ module {
     "tla.vector"() ({
       %p = tla.tensor_ptr %dst : !gm_f32 -> !tla.ptr<f32, gm, 4>
       %half = arith.constant 5.000000e-01 : f32
-      %old = tla.simd_atomic_add %p, %half : !tla.ptr<f32, gm, 4>, f32 -> f32
+      %old = tla.arch.atomic_add %p, %half : !tla.ptr<f32, gm, 4>, f32 -> f32
       tla.scalar_store %dst[%c0], %old : !gm_f32, f32
     }) : () -> ()
     return
@@ -109,7 +109,7 @@ module {
       %p = tla.ptr_add %base, %c2 : !tla.ptr<ui64, gm, 8>, index -> !tla.ptr<ui64, gm, 8>
       %one = arith.constant 1 : i64
       %one_u64 = builtin.unrealized_conversion_cast %one : i64 to ui64
-      %old = tla.simd_atomic_add %p, %one_u64 : !tla.ptr<ui64, gm, 8>, ui64 -> ui64
+      %old = tla.arch.atomic_add %p, %one_u64 : !tla.ptr<ui64, gm, 8>, ui64 -> ui64
       tla.scalar_store %dst[%c2], %old : !gm_u64, ui64
     }) : () -> ()
     return
@@ -124,7 +124,7 @@ module {
       %p = tla.tensor_ptr %dst : !gm_u32 -> !tla.ptr<ui32, gm, 4>
       %seven = arith.constant 7 : i32
       %seven_u32 = builtin.unrealized_conversion_cast %seven : i32 to ui32
-      %old = tla.simd_atomic_exch %p, %seven_u32 : !tla.ptr<ui32, gm, 4>, ui32 -> ui32
+      %old = tla.arch.atomic_exch %p, %seven_u32 : !tla.ptr<ui32, gm, 4>, ui32 -> ui32
       tla.scalar_store %dst[%c0], %old : !gm_u32, ui32
     }) : () -> ()
     return
@@ -139,7 +139,7 @@ module {
       %p = tla.tensor_ptr %dst : !gm_u64 -> !tla.ptr<ui64, gm, 8>
       %five = arith.constant 5 : i64
       %five_u64 = builtin.unrealized_conversion_cast %five : i64 to ui64
-      %old = tla.simd_atomic_exch %p, %five_u64 : !tla.ptr<ui64, gm, 8>, ui64 -> ui64
+      %old = tla.arch.atomic_exch %p, %five_u64 : !tla.ptr<ui64, gm, 8>, ui64 -> ui64
       tla.scalar_store %dst[%c0], %old : !gm_u64, ui64
     }) : () -> ()
     return
@@ -151,7 +151,7 @@ module {
       %p = tla.tensor_ptr %dst : !gm_u32 -> !tla.ptr<ui32, gm, 4>
       %one = arith.constant 1 : i32
       %one_u32 = builtin.unrealized_conversion_cast %one : i32 to ui32
-      %old = tla.simd_atomic_add %p, %one_u32 : !tla.ptr<ui32, gm, 4>, ui32 -> ui32
+      %old = tla.arch.atomic_add %p, %one_u32 : !tla.ptr<ui32, gm, 4>, ui32 -> ui32
     }) : () -> ()
     "tla.return"() : () -> ()
   }) {function_type = (!gm_u32) -> (), sym_name = "atomic_add_u32_cube"} : () -> ()

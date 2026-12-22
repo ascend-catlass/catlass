@@ -359,3 +359,32 @@ def Tla_SimtAtomicAddOp : Tla_Op<"simt_atomic_add", [MemoryEffects<[MemRead, Mem
     $ptr `,` $value attr-dict `:` qualified(type($ptr)) `,` type($value) `->` type($result)
   }];
 }
+
+def Tla_SimtAtomicCasOp : Tla_Op<"simt_atomic_cas", [MemoryEffects<[MemRead, MemWrite]>]> {
+  let summary = "Per-thread atomic pointer compare-and-swap";
+  let description = [{
+    Atomically compare the element a ``!tla.ptr`` points at with ``compare`` and,
+    when equal, replace it with ``value``, from inside a ``tla.vec.func`` with
+    ``mode = "simt"``. Returns the element's value before the operation so the
+    caller can tell whether the swap happened.
+
+    The pointer carries the element type and address space, so this operation
+    has no coordinate: the caller computes the element address. The pointee may
+    be ``i32``/``ui32``/``f32`` in GM or UB; ``i64``/``ui64`` only in GM, which
+    is what the hardware provides. Scalar ``f16``/``bf16`` and packed x2 types
+    are not supported.
+
+    The pointer chain must be built inside the region -- from ``tla.tensor_ptr``
+    (with ``tla.ptr_add`` for the element offset) or ``tla.inttoptr``. A
+    ``!tla.ptr`` value cannot cross the region boundary, so ``tla-lower-ptr``
+    folds the chain to its i64 address and ``tla-vector-region-simt`` rebuilds
+    the pointer inside before lowering it to the
+    ``llvm.hivm.atom.CAS.{G,S}.<type>`` intrinsic.
+  }];
+  let arguments = (ins Tla_PtrType:$ptr, Tla_ScalarValueType:$compare, Tla_ScalarValueType:$value);
+  let results = (outs Tla_ScalarValueType:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = [{
+    $ptr `,` $compare `,` $value attr-dict `:` qualified(type($ptr)) `,` type($compare) `,` type($value) `->` type($result)
+  }];
+}

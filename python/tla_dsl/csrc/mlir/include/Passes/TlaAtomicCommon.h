@@ -10,9 +10,9 @@
 
 //===- TlaAtomicCommon.h - shared atomic intrinsic naming -----*- C++ -*-===//
 //
-// Helpers shared by the SIMD atomic lowering. The atomic intrinsics are named
-// ``llvm.hivm.atom.<ADD|EXCH>.<G|S>.<token>``; the token depends on the
-// element type and, for EXCH, on the signedness the instruction accepts.
+// Helpers shared by the scalar PIPE_S atomic lowering. The atomic intrinsics
+// are named ``llvm.hivm.atom.<ADD|EXCH>.<G|S>.<token>``; the token depends on
+// the element type and, for EXCH, on the signedness the instruction accepts.
 //
 //===----------------------------------------------------------------------===//
 

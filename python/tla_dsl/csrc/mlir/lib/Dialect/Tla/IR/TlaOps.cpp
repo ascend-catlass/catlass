@@ -3601,16 +3601,17 @@ static mlir::LogicalResult verifyConstantScalarIndexInBounds(mlir::Operation* op
     return mlir::success();
 }
 
-// Shared checks for the SIMD scalar atomics: element address in GM, value and
-// result matching the pointee, the v1 type matrix, and the SIMD region.
-static mlir::LogicalResult verifySimdAtomicOp(
+// Shared checks for the scalar PIPE_S atomics: element address in GM, value and
+// result matching the pointee, the v1 type matrix, and placement outside any
+// tla.vec.func.
+static mlir::LogicalResult verifyScalarAtomicOp(
     mlir::Operation* op, mlir::Value ptr, mlir::Value value, mlir::Value result, bool isExch)
 {
     auto ptrType = mlir::dyn_cast<PtrType>(ptr.getType());
     if (!ptrType)
         return op->emitOpError() << "address must be a !tla.ptr, got " << ptr.getType();
     if (ptrType.getAddrspace() != AddressSpace::gm)
-        return op->emitOpError() << "SIMD atomic operations require a gm pointer, got "
+        return op->emitOpError() << "scalar PIPE_S atomic operations require a gm pointer, got "
                                  << stringifyAddressSpace(ptrType.getAddrspace());
 
     mlir::Type elementType = ptrType.getPointee();
@@ -3634,19 +3635,19 @@ static mlir::LogicalResult verifySimdAtomicOp(
 
     if (op->getParentOfType<VecFuncOp>())
         return op->emitOpError(
-            "SIMD atomic operations must not be nested inside a tla.vec.func: "
-            "the atom unit is a scalar instruction");
+            "scalar PIPE_S atomic operations must not be nested inside a tla.vec.func: "
+            "the atom unit runs on PIPE_S");
     return mlir::success();
 }
 
-mlir::LogicalResult SimdAtomicAddOp::verify()
+mlir::LogicalResult ArchAtomicAddOp::verify()
 {
-    return verifySimdAtomicOp(getOperation(), getPtr(), getValue(), getResult(), /*isExch=*/false);
+    return verifyScalarAtomicOp(getOperation(), getPtr(), getValue(), getResult(), /*isExch=*/false);
 }
 
-mlir::LogicalResult SimdAtomicExchOp::verify()
+mlir::LogicalResult ArchAtomicExchOp::verify()
 {
-    return verifySimdAtomicOp(getOperation(), getPtr(), getValue(), getResult(), /*isExch=*/true);
+    return verifyScalarAtomicOp(getOperation(), getPtr(), getValue(), getResult(), /*isExch=*/true);
 }
 
 mlir::LogicalResult BitwiseNotOp::verify()
@@ -4421,6 +4422,52 @@ mlir::LogicalResult SimtAtomicAddOp::verify()
     // The hardware atom unit has 64-bit forms only for GM.
     if (intType && intType.getWidth() == 64 && ptrType.getAddrspace() != AddressSpace::gm)
         return emitOpError("64-bit atomic add is only supported on gm pointers");
+    return mlir::success();
+}
+
+mlir::LogicalResult SimtAtomicCasOp::verify()
+{
+    if (failed(requireSimtVecFunc(getOperation())))
+        return mlir::failure();
+    // The pointer must be built inside the SIMT region, from tensor.ptr /
+    // tensor.ptr_with_coord / make_ptr / inttoptr. A pointer value cannot be
+    // captured from outside; the only exception is an inttoptr-backed pointer
+    // (materialized by tla-lower-ptr or written outside with tla.make_ptr),
+    // whose i64 address is captured and the pointer rebuilt inside by the SIMT
+    // pass before lowering.
+    mlir::Region& simtRegion = getOperation()->getParentOfType<VecFuncOp>().getBody();
+    if (!simtRegion.isAncestor(getPtr().getParentRegion())) {
+        mlir::Operation* ptrDef = getPtr().getDefiningOp();
+        if (!ptrDef || !mlir::isa<IntToPtrOp>(ptrDef))
+            return emitOpError(
+                "ptr must be built inside the SIMT region; a pointer value cannot be "
+                "captured from outside it");
+    }
+    auto ptrType = mlir::dyn_cast<PtrType>(getPtr().getType());
+    if (!ptrType)
+        return emitOpError("ptr must be a !tla.ptr");
+    mlir::Type elemType = ptrType.getPointee();
+    if (getCompare().getType() != elemType)
+        return emitOpError() << "compare type " << getCompare().getType() << " must match the pointer's pointee type "
+                             << elemType;
+    if (getValue().getType() != elemType)
+        return emitOpError() << "value type " << getValue().getType() << " must match the pointer's pointee type "
+                             << elemType;
+    if (getResult().getType() != elemType)
+        return emitOpError() << "result type " << getResult().getType() << " must match the pointer's pointee type "
+                             << elemType;
+
+    auto intType = mlir::dyn_cast<mlir::IntegerType>(elemType);
+    bool supported =
+        intType ? (intType.getWidth() == 32 || intType.getWidth() == 64) : mlir::isa<mlir::Float32Type>(elemType);
+    if (!supported)
+        return emitOpError() << "unsupported atomic cas element type " << elemType
+                             << " (expected i32, ui32, i64, ui64 or f32)";
+
+    // The hardware atom unit has 64-bit forms only for GM, and the UB (S)
+    // forms only exist for 32-bit and f32.
+    if (intType && intType.getWidth() == 64 && ptrType.getAddrspace() != AddressSpace::gm)
+        return emitOpError("64-bit atomic cas is only supported on gm pointers");
     return mlir::success();
 }
 

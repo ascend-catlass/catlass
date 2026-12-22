@@ -135,9 +135,9 @@ def test_atomic_add_outside_simt_uses_scalar_form() -> None:
             tla.arch.atomic_add(dst.ptr, 1.0)
 
     # Outside a SIMT region the shared entry takes the scalar form and emits the
-    # SIMD atomic op instead of the per-thread simt op.
+    # scalar PIPE_S atomic op instead of the per-thread simt op.
     ir = kernel.dump_mlir(type_args=(_tensor(tla.Float32),))
-    assert "tla.simd_atomic_add" in ir
+    assert "tla.arch.atomic_add" in ir
     assert "tla.simt_atomic_add" not in ir
 
 

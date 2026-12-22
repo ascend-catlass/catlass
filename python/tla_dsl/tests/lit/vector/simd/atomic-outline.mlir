@@ -6,14 +6,14 @@
 // pass lowers it afterwards in the parent function -- never inside the helper.
 
 // OUTLINE-LABEL: func.func @atomic_with_vector_store
-// OUTLINE: tla.simd_atomic_add
+// OUTLINE: tla.arch.atomic_add
 // OUTLINE-LABEL: func.func private @vector_region_
-// OUTLINE-NOT: tla.simd_atomic_add
+// OUTLINE-NOT: tla.arch.atomic_add
 // OUTLINE-NOT: llvm.call_intrinsic
 
 // FINAL-LABEL: func.func @atomic_with_vector_store
 // FINAL: llvm.hivm.atom.ADD.G.s32
-// FINAL-NOT: tla.simd_atomic
+// FINAL-NOT: tla.arch.atomic
 
 !gm_i32 = !tla.tensor<!tla.layout<!tla.shape<8>, !tla.stride<1>, !tla.shape<8>, RowMajor>, !tla.coord<0>, !tla.ptr<i32, gm, 4>>
 !ub_f32 = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<f32, ub, 4>>
@@ -31,7 +31,7 @@ module {
     "tla.vector"() ({
       %p = tla.tensor_ptr %dst : !gm_i32 -> !tla.ptr<i32, gm, 4>
       %one = arith.constant 1 : i32
-      %old = tla.simd_atomic_add %p, %one : !tla.ptr<i32, gm, 4>, i32 -> i32
+      %old = tla.arch.atomic_add %p, %one : !tla.ptr<i32, gm, 4>, i32 -> i32
       tla.scalar_store %dst[%c0], %old : !gm_i32, i32
       "tla.vec.func"() ({
         %shape = "tla.make_shape"() : () -> !tla.shape<64>

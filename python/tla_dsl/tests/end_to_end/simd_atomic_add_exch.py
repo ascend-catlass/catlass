@@ -1,4 +1,4 @@
-"""SIMD atomic add / exch on real global memory (Ascend 950).
+"""Scalar PIPE_S atomic add / exch on real global memory (Ascend 950).
 
 Checks the v1 contract on hardware:
 

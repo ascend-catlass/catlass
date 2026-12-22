@@ -10,7 +10,7 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -------------------------------------------------------------------------------------------------
 
-"""Frontend surface of tla.arch.atomic_add / atomic_exch in SIMD regions.
+"""Frontend surface of tla.arch.atomic_add / atomic_exch in scalar regions.
 
 v1 scope: pure pointer form, gm only, and the old value is only promised to be
 writable straight back into a same-type tensor. No uint->int conversion and no
@@ -60,15 +60,15 @@ def _dump_add(dtype: type[tla.Numeric]) -> str:
 
 
 @pytest.mark.parametrize("dtype", _ADD_DTYPES)
-def test_atomic_add_emits_simd_atomic_op(dtype: type[tla.Numeric]) -> None:
+def test_atomic_add_emits_arch_atomic_op(dtype: type[tla.Numeric]) -> None:
     mlir = _dump_add(dtype)
-    assert "tla.simd_atomic_add" in mlir
+    assert "tla.arch.atomic_add" in mlir
     assert f"!tla.ptr<{_mlir_elem(dtype)}, gm" in mlir
     assert "tla.vector" in mlir
 
 
 @pytest.mark.parametrize("dtype", _EXCH_DTYPES)
-def test_atomic_exch_emits_simd_atomic_op(dtype: type[tla.Numeric]) -> None:
+def test_atomic_exch_emits_arch_atomic_op(dtype: type[tla.Numeric]) -> None:
     @tla.kernel
     def k(out: tla.Tensor) -> None:
         with tla.vector():
@@ -76,7 +76,7 @@ def test_atomic_exch_emits_simd_atomic_op(dtype: type[tla.Numeric]) -> None:
             out[0] = old
 
     mlir = k.dump_mlir(type_args=(_tensor(dtype),))
-    assert "tla.simd_atomic_exch" in mlir
+    assert "tla.arch.atomic_exch" in mlir
     assert f"!tla.ptr<{_mlir_elem(dtype)}, gm" in mlir
 
 
@@ -102,7 +102,7 @@ def test_atomic_add_old_value_is_stored_straight_back(
     """
     elem = _mlir_elem(dtype)
     mlir = _dump_add(dtype)
-    atomic_lines = [line for line in mlir.splitlines() if "tla.simd_atomic_add" in line]
+    atomic_lines = [line for line in mlir.splitlines() if "tla.arch.atomic_add" in line]
     assert len(atomic_lines) == 1
     assert f"{elem} -> {elem}" in atomic_lines[0]
     assert "tla.scalar_store" in mlir
@@ -117,7 +117,7 @@ def test_atomic_exch_old_value_is_stored_straight_back() -> None:
             out[0] = old
 
     mlir = k.dump_mlir(type_args=(_tensor(tla.UInt32),))
-    atomic_lines = [line for line in mlir.splitlines() if "tla.simd_atomic_exch" in line]
+    atomic_lines = [line for line in mlir.splitlines() if "tla.arch.atomic_exch" in line]
     assert len(atomic_lines) == 1
     assert "ui32 -> ui32" in atomic_lines[0]
     assert "tla.scalar_store" in mlir
@@ -132,7 +132,7 @@ def test_atomic_add_accepts_matching_numeric_value() -> None:
             out[0] = old
 
     mlir = k.dump_mlir(type_args=(_tensor(tla.UInt32),))
-    assert "tla.simd_atomic_add" in mlir
+    assert "tla.arch.atomic_add" in mlir
 
 
 # --- placement -------------------------------------------------------------
@@ -146,7 +146,7 @@ def test_atomic_add_accepts_cube_region() -> None:
             tla.arch.atomic_add(out.ptr, 1)
 
     mlir = k.dump_mlir(type_args=(_tensor(tla.Int32),))
-    assert "tla.simd_atomic_add" in mlir
+    assert "tla.arch.atomic_add" in mlir
     assert "tla.cube" in mlir
 
 
@@ -157,7 +157,7 @@ def test_atomic_exch_accepts_cube_region() -> None:
             tla.arch.atomic_exch(out.ptr, 1)
 
     mlir = k.dump_mlir(type_args=(_tensor(tla.UInt32),))
-    assert "tla.simd_atomic_exch" in mlir
+    assert "tla.arch.atomic_exch" in mlir
     assert "tla.cube" in mlir
 
 
@@ -191,10 +191,10 @@ def test_atomic_add_accepts_simt_vec_func() -> None:
                 tla.arch.atomic_add(out.ptr, 1)
 
     # The shared entry dispatches to the per-thread SIMT form inside a SIMT
-    # region; the scalar SIMD form only owns the code outside vec.func.
+    # region; the scalar PIPE_S form only owns the code outside vec.func.
     ir = k.dump_mlir(type_args=(_tensor(tla.Int32),))
     assert "tla.simt_atomic_add" in ir
-    assert "tla.simd_atomic_add" not in ir
+    assert "tla.arch.atomic_add" not in ir
 
 
 def test_atomic_add_rejects_simd_vec_func() -> None:

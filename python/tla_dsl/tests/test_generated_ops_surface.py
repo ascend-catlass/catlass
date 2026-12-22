@@ -112,6 +112,7 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
         "simt_load",
         "simt_store",
         "simt_atomic_add",
+        "simt_atomic_cas",
         "arch_sync_threads",
         "recast_ptr",
         "adds",

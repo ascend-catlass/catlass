@@ -124,17 +124,20 @@ static bool isDefinedOutside(Value value, Region& region)
 static void rebuildOutsideAtomicPtrsInside(::tla::VecFuncOp vecFuncOp)
 {
     Region& region = vecFuncOp.getBody();
-    SmallVector<::tla::SimtAtomicAddOp, 8> atomics;
-    region.walk([&](::tla::SimtAtomicAddOp op) { atomics.push_back(op); });
-    for (::tla::SimtAtomicAddOp op : atomics) {
-        Value pointer = op.getPtr();
+    SmallVector<Operation*, 8> atomics;
+    region.walk([&](Operation* op) {
+        if (isa<::tla::SimtAtomicAddOp, ::tla::SimtAtomicCasOp>(op))
+            atomics.push_back(op);
+    });
+    for (Operation* op : atomics) {
+        Value pointer = op->getOperand(0);
         if (!isDefinedOutside(pointer, region))
             continue;
         auto intToPtr = pointer.getDefiningOp<::tla::IntToPtrOp>();
         if (!intToPtr)
             continue;
         OpBuilder builder(op);
-        Value rebuilt = builder.create<::tla::IntToPtrOp>(op.getLoc(), pointer.getType(), intToPtr.getAddr());
+        Value rebuilt = builder.create<::tla::IntToPtrOp>(op->getLoc(), pointer.getType(), intToPtr.getAddr());
         op->setOperand(0, rebuilt);
     }
 }
@@ -790,14 +793,68 @@ static std::optional<StringRef> simtAtomicAddTypeToken(Type elementType)
     return std::nullopt;
 }
 
-// A per-thread atomic add becomes llvm.hivm.atom.ADD.<G|S>.<type> at the address
+// A per-thread atomic becomes llvm.hivm.atom.<KIND>.<G|S>.<type> at the address
 // the caller computed. The address is rebuilt here rather than carried across the
 // launch: a !tla.ptr cannot cross the region boundary, so the chain's root is
 // either a captured tensor (tensor_ptr, whose memref parameter is the very
 // pointer the launch passes) or a captured integer address (inttoptr). The
 // offsets between the root and the atomic are folded into one byte offset, each
 // ptr_add scaled by the pointee type it was written against.
-//
+static FailureOr<Value> buildSimtAtomicPointer(
+    OpBuilder& builder, Operation* op, Value ptr, int addressSpace, int64_t elementBytes, StringRef opName)
+{
+    Location loc = op->getLoc();
+    // Walk the chain back to its root, summing the offsets on the way as bytes:
+    // a recast in the middle changes the element unit, so each ptr_add is scaled
+    // by the pointee type it was written against.
+    Value base = ptr;
+    Value byteOffset;
+    while (true) {
+        if (auto add = base.getDefiningOp<::tla::PtrAddOp>()) {
+            int64_t addBytes = elementBytes;
+            if (auto addPtrType = dyn_cast<::tla::PtrType>(add.getPtr().getType()))
+                addBytes = getByteSizeOfFixedWidthScalarType(addPtrType.getPointee());
+            if (addBytes <= 0)
+                return op->emitOpError("tla.ptr_add pointee has no fixed byte width"), failure();
+            Value step = castValueToI64(builder, loc, add.getOffset());
+            if (addBytes != 1) {
+                Value scale = builder.create<arith::ConstantIntOp>(loc, addBytes, 64);
+                step = builder.createOrFold<arith::MulIOp>(loc, step, scale);
+            }
+            byteOffset = byteOffset ? builder.createOrFold<arith::AddIOp>(loc, byteOffset, step) : step;
+            base = add.getPtr();
+            continue;
+        }
+        if (auto recast = base.getDefiningOp<::tla::RecastPtrOp>()) {
+            base = recast.getSrc();
+            continue;
+        }
+        break;
+    }
+
+    auto pointerType = LLVM::LLVMPointerType::get(builder.getContext(), addressSpace);
+    Value pointer;
+    if (auto ptrWithCoord = base.getDefiningOp<::tla::TensorPtrWithCoordOp>()) {
+        // ptr_with_coord is the view-start address. The source tensor was
+        // captured as a buffer parameter whose launch pointer already carries
+        // the view start, so read that parameter directly.
+        Value param = ptrWithCoord->getOperand(0);
+        if (!isa<MemRefType>(param.getType()))
+            return op->emitOpError() << opName << " ptr_with_coord source did not map to a memref parameter", failure();
+        pointer = memrefToRawPointer(builder, loc, param, addressSpace);
+    } else if (auto intToPtr = base.getDefiningOp<::tla::IntToPtrOp>()) {
+        pointer = builder.create<LLVM::IntToPtrOp>(loc, pointerType, intToPtr.getAddr());
+    } else {
+        return op->emitOpError()
+                   << opName << " pointer must come from tla.tensor_ptr_with_coord or tla.inttoptr inside the region",
+               failure();
+    }
+
+    if (byteOffset)
+        pointer = builder.create<LLVM::GEPOp>(loc, pointerType, builder.getI8Type(), pointer, ValueRange{byteOffset});
+    return pointer;
+}
+
 // The atom instruction is fetching, so the old value rides the intrinsic result;
 // for f16/bf16 that hardware value is not the original element, and the frontend
 // drops it for those types.
@@ -841,67 +898,108 @@ static LogicalResult lowerSimtAtomicAdd(OpBuilder& builder, ::tla::SimtAtomicAdd
         value = builder.create<mlir::UnrealizedConversionCastOp>(loc, TypeRange{storageType}, ValueRange{value})
                     .getResult(0);
 
-    // Walk the chain back to its root, summing the offsets on the way as bytes:
-    // a recast in the middle changes the element unit, so each ptr_add is scaled
-    // by the pointee type it was written against.
-    Value base = op.getPtr();
-    Value byteOffset;
-    while (true) {
-        if (auto add = base.getDefiningOp<::tla::PtrAddOp>()) {
-            int64_t addBytes = elementBytes;
-            if (auto addPtrType = dyn_cast<::tla::PtrType>(add.getPtr().getType()))
-                addBytes = getByteSizeOfFixedWidthScalarType(addPtrType.getPointee());
-            if (addBytes <= 0)
-                return op.emitOpError("tla.ptr_add pointee has no fixed byte width"), failure();
-            Value step = castValueToI64(builder, loc, add.getOffset());
-            if (addBytes != 1) {
-                Value scale = builder.create<arith::ConstantIntOp>(loc, addBytes, 64);
-                step = builder.createOrFold<arith::MulIOp>(loc, step, scale);
-            }
-            byteOffset = byteOffset ? builder.createOrFold<arith::AddIOp>(loc, byteOffset, step) : step;
-            base = add.getPtr();
-            continue;
-        }
-        if (auto recast = base.getDefiningOp<::tla::RecastPtrOp>()) {
-            base = recast.getSrc();
-            continue;
-        }
-        break;
-    }
-
-    auto pointerType = LLVM::LLVMPointerType::get(builder.getContext(), addressSpace);
-    Value pointer;
-    if (auto ptrWithCoord = base.getDefiningOp<::tla::TensorPtrWithCoordOp>()) {
-        // ptr_with_coord is the view-start address. The source tensor was
-        // captured as a buffer parameter whose launch pointer already carries
-        // the view start, so read that parameter directly.
-        Value param = ptrWithCoord->getOperand(0);
-        if (!isa<MemRefType>(param.getType()))
-            return op.emitOpError("tla.simt_atomic_add ptr_with_coord source did not map to a memref parameter"),
-                   failure();
-        pointer = memrefToRawPointer(builder, loc, param, addressSpace);
-    } else if (auto intToPtr = base.getDefiningOp<::tla::IntToPtrOp>()) {
-        pointer = builder.create<LLVM::IntToPtrOp>(loc, pointerType, intToPtr.getAddr());
-    } else {
-        return op.emitOpError(
-                   "tla.simt_atomic_add pointer must come from tla.tensor_ptr_with_coord or "
-                   "tla.inttoptr inside the region"),
-               failure();
-    }
-
-    if (byteOffset)
-        pointer = builder.create<LLVM::GEPOp>(loc, pointerType, builder.getI8Type(), pointer, ValueRange{byteOffset});
+    FailureOr<Value> pointer =
+        buildSimtAtomicPointer(builder, op, op.getPtr(), addressSpace, elementBytes, "tla.simt_atomic_add");
+    if (failed(pointer))
+        return failure();
     // 0 is L2_CACHE_HINT_NORMAL_FV, the cache hint the DPX lowering uses.
     Value cacheHint = builder.create<arith::ConstantOp>(loc, builder.getI32IntegerAttr(0));
     std::string intrinsic =
         ("llvm.hivm.atom.ADD." + Twine(addressSpace == kSimtGmAddressSpace ? "G" : "S") + "." + *typeToken).str();
     Value oldValue = builder
                          .create<LLVM::CallIntrinsicOp>(
-                             loc, storageType, builder.getStringAttr(intrinsic), ValueRange{pointer, value, cacheHint})
+                             loc, storageType, builder.getStringAttr(intrinsic), ValueRange{*pointer, value, cacheHint})
                          .getResult(0);
     // The intrinsic returns the signless storage type; consumers still expect the
     // declared pointee, so unsigned results need the bridge back, as in the
     // scalar atomic lowering.
+    if (oldValue.getType() != elementType)
+        oldValue = builder.create<mlir::UnrealizedConversionCastOp>(loc, TypeRange{elementType}, ValueRange{oldValue})
+                       .getResult(0);
+    op.getResult().replaceAllUsesWith(oldValue);
+    return success();
+}
+
+// Compare-and-swap type suffixes differ from add: the atom CAS intrinsic has
+// both signed and unsigned integer forms (s32/u32/s64/u64) plus fp32.
+static std::optional<StringRef> simtAtomicCasTypeToken(Type elementType)
+{
+    if (auto integer = dyn_cast<IntegerType>(elementType)) {
+        bool isUnsigned = integer.isUnsigned();
+        if (integer.getWidth() == 32)
+            return isUnsigned ? "u32" : "s32";
+        if (integer.getWidth() == 64)
+            return isUnsigned ? "u64" : "s64";
+        return std::nullopt;
+    }
+    if (elementType.isF32())
+        return "fp32";
+    return std::nullopt;
+}
+
+// A per-thread compare-and-swap becomes llvm.hivm.atom.CAS.<G|S>.<type>:
+// (pointer, compare, value, cacheHint) -> old value. The pointer chain is
+// rebuilt by the same helper as atomic add, so both share the pointer rules.
+static LogicalResult lowerSimtAtomicCas(OpBuilder& builder, ::tla::SimtAtomicCasOp op)
+{
+    Location loc = op.getLoc();
+    auto ptrType = dyn_cast<::tla::PtrType>(op.getPtr().getType());
+    if (!ptrType)
+        return op.emitOpError("tla.simt_atomic_cas pointer did not survive as !tla.ptr"), failure();
+
+    int addressSpace;
+    switch (ptrType.getAddrspace()) {
+        case AddressSpace::gm:
+            addressSpace = kSimtGmAddressSpace;
+            break;
+        case AddressSpace::ub:
+            addressSpace = kSimtUbAddressSpace;
+            break;
+        default:
+            return op.emitOpError("tla.simt_atomic_cas pointer must be in gm or ub, got ")
+                       << stringifyAddressSpace(ptrType.getAddrspace()),
+                   failure();
+    }
+
+    Type elementType = ptrType.getPointee();
+    std::optional<StringRef> typeToken = simtAtomicCasTypeToken(elementType);
+    if (!typeToken)
+        return op.emitOpError() << "unsupported atomic cas element type " << elementType, failure();
+    // The UB (S) atom unit has no 64-bit forms; the verifier already rejects
+    // them, keep a fallback here.
+    if (auto integer = dyn_cast<IntegerType>(elementType);
+        integer && integer.getWidth() == 64 && addressSpace != kSimtGmAddressSpace)
+        return op.emitOpError("64-bit atomic cas is only supported on gm pointers"), failure();
+    int64_t elementBytes = getByteSizeOfFixedWidthScalarType(elementType);
+    if (elementBytes <= 0)
+        return op.emitOpError() << "atomic cas element type " << elementType << " has no fixed byte width", failure();
+
+    // Unsigned operands travel in the signless storage type, as in atomic add.
+    Type storageType = elementType;
+    if (auto integer = dyn_cast<IntegerType>(elementType))
+        storageType = builder.getIntegerType(integer.getWidth());
+    auto toStorageType = [&](Value operand) -> Value {
+        if (operand.getType() == storageType)
+            return operand;
+        return builder.create<mlir::UnrealizedConversionCastOp>(loc, TypeRange{storageType}, ValueRange{operand})
+            .getResult(0);
+    };
+    Value compare = toStorageType(op.getCompare());
+    Value value = toStorageType(op.getValue());
+
+    FailureOr<Value> pointer =
+        buildSimtAtomicPointer(builder, op, op.getPtr(), addressSpace, elementBytes, "tla.simt_atomic_cas");
+    if (failed(pointer))
+        return failure();
+    // 0 is L2_CACHE_HINT_NORMAL_FV, the cache hint the DPX lowering uses.
+    Value cacheHint = builder.create<arith::ConstantOp>(loc, builder.getI32IntegerAttr(0));
+    std::string intrinsic =
+        ("llvm.hivm.atom.CAS." + Twine(addressSpace == kSimtGmAddressSpace ? "G" : "S") + "." + *typeToken).str();
+    Value oldValue =
+        builder
+            .create<LLVM::CallIntrinsicOp>(
+                loc, storageType, builder.getStringAttr(intrinsic), ValueRange{*pointer, compare, value, cacheHint})
+            .getResult(0);
     if (oldValue.getType() != elementType)
         oldValue = builder.create<mlir::UnrealizedConversionCastOp>(loc, TypeRange{elementType}, ValueRange{oldValue})
                        .getResult(0);
@@ -1490,7 +1588,7 @@ private:
     {
         SmallVector<Operation*, 8> stale;
         vf.walk([&](Operation* op) {
-            if (isa<::tla::SimtLoadOp, ::tla::SimtStoreOp, ::tla::SimtAtomicAddOp>(op))
+            if (isa<::tla::SimtLoadOp, ::tla::SimtStoreOp, ::tla::SimtAtomicAddOp, ::tla::SimtAtomicCasOp>(op))
                 stale.push_back(op);
         });
         for (Operation* op : stale) {
@@ -1509,6 +1607,9 @@ private:
                 load.getResult().replaceAllUsesWith(loaded);
             } else if (auto atomicAdd = dyn_cast<::tla::SimtAtomicAddOp>(op)) {
                 if (failed(lowerSimtAtomicAdd(builder, atomicAdd)))
+                    return failure();
+            } else if (auto atomicCas = dyn_cast<::tla::SimtAtomicCasOp>(op)) {
+                if (failed(lowerSimtAtomicCas(builder, atomicCas)))
                     return failure();
             } else {
                 auto store = cast<::tla::SimtStoreOp>(op);

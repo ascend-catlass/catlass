@@ -35,6 +35,7 @@ Do not regenerate this file from a glossary.
 | [`tla.arch.load_bypass_dcache`](#tlaarchload_bypass_dcache) | 绕过 DCache，从 GM 读取一个整数标量。 |
 | [`tla.arch.store_bypass_dcache`](#tlaarchstore_bypass_dcache) | 绕过 DCache，向 GM 写入一个整数标量。 |
 | [`tla.arch.atomic_add`](#tlaarchatomic_add) | 对 `ptr` 指向的元素执行原子加（`tla.arch.atomic_add(ptr, value)`），返回该元素的旧值。 |
+| [`tla.arch.atomic_cas`](#tlaarchatomic_cas) | 对 `ptr` 指向的元素执行原子比较交换（`tla.arch.atomic_cas(ptr, compare, value)`），返回该元素的旧值。 |
 | [`tla.arch.atomic_exch`](#tlaarchatomic_exch) | 把 `ptr` 指向的元素原子替换为 `value`（`tla.arch.atomic_exch(ptr, value)`），返回该元素的旧值。 |
 | [`tla.arch.get_ctrl`](#tlaarchget_ctrl) | 读取本核 CTRL 寄存器。 |
 | [`tla.arch.set_ctrl`](#tlaarchset_ctrl) | 更新一个公开字段，或通过一次读改写更新 `tla.params.CTRLValue` 指定的多个字段。 |
@@ -743,6 +744,83 @@ with tla.vector():
 with tla.vec.func(mode="simt", thread_block_dim=32):
     tid, _, _ = tla.arch.thread_idx()
     tla.arch.atomic_add(hist.ptr + tid, 1)
+```
+
+---
+
+### `tla.arch.atomic_cas`
+
+**源码：** [`catlass.core_api.arch_atomic_cas`](../../../../catlass/core_api.py)
+
+功能说明：
+
+对 `ptr` 指向的元素执行原子比较交换（`tla.arch.atomic_cas(ptr, compare, value)`）：
+读取元素旧值，旧值等于 `compare` 时写入 `value`，否则保持不变，并返回旧值。
+
+指针同时携带元素类型与地址空间。元素地址由调用方给出：`t.ptr` 是存储基址，
+`t.ptr + i` 指向第 `i` 个元素；对视图，`t.ptr_with_coord` 指向它的首元素。
+比较交换是原子的。多个线程或核以相同 `compare` 竞争同一元素时，只有在成功写入后
+元素值变为与 `compare` 不同、且在本轮竞争结束前保持不同时，才保证至多一个成功
+（例如用 `线程编号 + 1` 作为占用值，而不是 `线程编号`）。若 `value` 与 `compare`
+相同，所有竞争者都可能读到旧值并看起来成功。对整数指针，可用 `old == compare`
+（`compare` 须为元素类型）判断是否发生了替换；对 `f32`，请按原始 32 位位模式比较，
+因为特殊值在这里不遵循 IEEE 相等语义（见下文）。
+
+目前只实现了 SIMT 形态；在 `tla.vec.func(mode="simt")` 之外调用会明确报错，
+不会静默回退为标量或 SIMD op。SIMT 覆盖 `gm` 上的
+`i32`/`u32`/`i64`/`u64`/`f32` 以及 `ub` 上的 `i32`/`u32`/`f32`，其中 64 位
+类型仅支持 `gm`。标量 PIPE_S 形态（仅 `gm` 上的 `u32`/`u64`）由后续 PR 接入同一
+公共入口；`tla.vec.func(mode="simd")` 与 kernel 顶层不支持。
+
+在当前 SIMT lowering 中，`f32` 操作数按原始 32 位位模式比较，而不是 IEEE 数值相等：
+位模式完全相同的 `NaN` 比较相等并会替换，`+0.0` 与 `-0.0` 则不相等。
+返回的旧值与写入的 `NaN` 都会保持原始位模式不变。
+
+函数原型：
+
+```python
+tla.arch.atomic_cas(ptr: Pointer, compare: Any, value: Any) -> Numeric
+```
+
+参数说明：
+
+- `ptr`（`Pointer`）：指向被比较和更新元素的指针。必填。
+- `compare`（`Numeric | int | float`）：元素期望值。宿主字面量会转换为指针的
+  元素类型；`Numeric` 必须已是该类型。必填。
+- `value`（`Numeric | int | float`）：旧元素等于 `compare` 时写入的替换值。
+  类型规则同 `compare`。必填。
+
+返回值：
+
+- `Numeric`：操作前该元素的值，类型同元素类型：`u32` 指针返回 `UInt32`，
+  `u64` 指针返回 `UInt64`。对整数指针，可将返回值与同元素类型的 `compare` 值比较以判断
+  是否发生替换（见示例）。Python 字面量会被推断为 `Int32` 或 `Int64`（例如 `0` 为
+  `Int32`、`2**40` 为 `Int64`）；`==` 要求两侧类型相同，因此当字面量推断出的类型与
+  元素类型不同时会比较失败：例如 `u32`/`u64` 返回 `UInt32`/`UInt64`，`i64` 与 `0`
+  比较失败，而 `2**40` 可以编译。对 `f32`，请按原始 32 位位模式比较。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 目前仅支持在 `tla.vec.func(mode="simt")` 内调用；标量 `tla.vector()` / `tla.cube()`
+  区域、kernel 顶层或 SIMD `tla.vec.func` 中调用会报错（标量 PIPE_S 形态由后续
+  PR 补充）。
+- SIMT 形态：`ptr` 须指向 `gm` 或 `ub`。应在区域内通过 `tensor.ptr` /
+  `tensor.ptr_with_coord` 或 `tla.make_ptr` / `inttoptr` 构造；区域外构造的
+  指针会被拒绝，但由 `inttoptr` 产生的指针（例如在区域外通过 `tla.make_ptr`
+  构造）除外：其整数地址会被捕获，并由 SIMT pass 在区域内重建。元素类型须为
+  `i32`、`u32`、`i64`、`u64` 或 `f32`，其中 64 位类型仅支持 `gm`；不支持标量
+  `f16` / `bf16` 以及 packed x2 类型。
+- 仅 Ascend 950（架构 3510）。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=32):
+    tid, _, _ = tla.arch.thread_idx()
+    compare = tla.Int32(0)
+    old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
+    won = old == compare
 ```
 
 ---

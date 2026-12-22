@@ -136,11 +136,11 @@ static Value peelUnsignedBridge(Value value)
     return source;
 }
 
-// SIMD atomics are GM-only scalar read-modify-writes: the architecture op
+// Scalar PIPE_S atomics are GM-only read-modify-writes: the architecture op
 // becomes one atom intrinsic. Arch-op lowering owns the rewrite; tla-lower-ptr
 // only turns !tla.ptr into i64 byte addresses.
 template <typename AtomicOp, AtomicOpKind kKind>
-struct LowerSimdAtomicOp : public OpRewritePattern<AtomicOp> {
+struct LowerScalarAtomicOp : public OpRewritePattern<AtomicOp> {
     using OpRewritePattern<AtomicOp>::OpRewritePattern;
 
     LogicalResult matchAndRewrite(AtomicOp op, PatternRewriter& rewriter) const override
@@ -149,7 +149,7 @@ struct LowerSimdAtomicOp : public OpRewritePattern<AtomicOp> {
         if (!ptrType)
             return rewriter.notifyMatchFailure(op, "address is not !tla.ptr");
         if (ptrType.getAddrspace() != AddressSpace::gm)
-            return rewriter.notifyMatchFailure(op, "SIMD atomics are gm-only");
+            return rewriter.notifyMatchFailure(op, "scalar atomics are gm-only");
         Type elementType = ptrType.getPointee();
         Type storageType = elementType;
         if (auto integer = dyn_cast<IntegerType>(elementType))
@@ -373,13 +373,13 @@ public:
         target.markUnknownOpDynamicallyLegal([](Operation*) { return true; });
         target.addIllegalOp<
             ::tla::BlockNumOp, ::tla::BlockIdxOp, ::tla::SubBlockIdxOp, ::tla::SubBlockNumOp, ::tla::GetSystemCycleOp,
-            ::tla::SimdAtomicAddOp, ::tla::SimdAtomicExchOp>();
+            ::tla::ArchAtomicAddOp, ::tla::ArchAtomicExchOp>();
 
         RewritePatternSet patterns(&getContext());
         patterns.add<
             LowerBlockNumOp, LowerBlockIdxOp, LowerSubBlockIdxOp, LowerSubBlockNumOp, LowerGetSystemCycleOp,
-            LowerSimdAtomicOp<::tla::SimdAtomicAddOp, AtomicOpKind::Add>,
-            LowerSimdAtomicOp<::tla::SimdAtomicExchOp, AtomicOpKind::Exch>>(&getContext());
+            LowerScalarAtomicOp<::tla::ArchAtomicAddOp, AtomicOpKind::Add>,
+            LowerScalarAtomicOp<::tla::ArchAtomicExchOp, AtomicOpKind::Exch>>(&getContext());
 
         if (failed(applyPartialConversion(module, target, std::move(patterns)))) {
             signalPassFailure();

@@ -28,6 +28,7 @@ Layout tags, vector length selection, and block helpers on `tla.arch`, pipe iden
 | [`tla.arch.load_bypass_dcache`](#tlaarchload_bypass_dcache) | Read one GM integer scalar while bypassing DCache. |
 | [`tla.arch.store_bypass_dcache`](#tlaarchstore_bypass_dcache) | Write one GM integer scalar while bypassing DCache. |
 | [`tla.arch.atomic_add`](#tlaarchatomic_add) | Atomically add `value` to the element `ptr` addresses (`tla.arch.atomic_add(ptr, value)`), returning the old element. |
+| [`tla.arch.atomic_cas`](#tlaarchatomic_cas) | Atomically compare the element `ptr` addresses with `compare` and, when equal, replace it with `value` (`tla.arch.atomic_cas(ptr, compare, value)`), returning the element's old value. |
 | [`tla.arch.atomic_exch`](#tlaarchatomic_exch) | Atomically replace the element `ptr` addresses with `value` (`tla.arch.atomic_exch(ptr, value)`), returning the old element. |
 | [`tla.arch.get_saturation_mode`](#tlaarchget_saturation_mode) | Read the selected global saturation flag on the issuing Ascend 950 core. |
 | [`tla.arch.set_saturation_mode`](#tlaarchset_saturation_mode) | Set the selected global saturation flag on the issuing Ascend 950 core. |
@@ -647,6 +648,104 @@ with tla.vector():
 with tla.vec.func(mode="simt", thread_block_dim=32):
     tid, _, _ = tla.arch.thread_idx()
     tla.arch.atomic_add(hist.ptr + tid, 1)
+```
+
+---
+
+### `tla.arch.atomic_cas`
+
+**Source:** [`catlass.core_api.arch_atomic_cas`](../../../../catlass/core_api.py)
+
+Description:
+
+Atomically compare the element `ptr` addresses with `compare` and, when
+equal, replace it with `value` (`tla.arch.atomic_cas(ptr, compare, value)`),
+returning the element's old value.
+
+The pointer carries both the element type and the address space. The
+caller passes the element address -- `t.ptr` is the storage base, so
+`t.ptr + i` addresses element `i`; for a view, `t.ptr_with_coord` names
+its first element. The compare-and-swap is atomic. When several threads
+or cores contend on the same element with the same `compare` value, at
+most one succeeds, provided a successful write changes the element to a
+value different from `compare` and it stays different until the
+contention ends (for example, write `tid + 1` as an owner token rather
+than `tid`). If `value` equals `compare`, every contender can observe
+the old value and appear to succeed. For integer pointers, compare the
+returned old value with `compare` (of the pointee type) to tell whether
+the swap happened; for `f32`, compare the raw 32-bit patterns instead,
+because special values do not follow IEEE equality here (see below).
+
+Only the SIMT form is implemented today; a call outside
+`tla.vec.func(mode="simt")` is rejected with an error instead of
+silently falling back to a scalar or SIMD op. SIMT coverage is
+`i32`/`u32`/`i64`/`u64`/`f32` on `gm` plus `i32`/`u32`/`f32` on
+`ub`, with the 64-bit types only on `gm`. A scalar PIPE_S form
+(`u32`/`u64` on `gm` only) will reuse this entry point in a follow-up
+pull request; `tla.vec.func(mode="simd")` and kernel top-level calls
+are not supported.
+
+On the current SIMT lowering, `f32` operands are compared by their raw
+32-bit pattern rather than IEEE numeric equality: identical `NaN` bit
+patterns compare equal and swap, while `+0.0` and `-0.0` do not compare
+equal. The returned old value and any stored `NaN` preserve the exact
+input bit pattern.
+
+Prototype:
+
+```python
+tla.arch.atomic_cas(ptr: Pointer, compare: Any, value: Any) -> Numeric
+```
+
+Parameters:
+
+- `ptr` (`Pointer`): pointer to the element that is compared and
+  updated. Required.
+- `compare` (`Numeric | int | float`): value expected in the element. A
+  host literal is converted to the pointer's pointee type; a `Numeric`
+  must already be that type. Required.
+- `value` (`Numeric | int | float`): replacement value written when the
+  old element equals `compare`. Same type rules as `compare`. Required.
+
+Returns:
+
+- `Numeric`: the element's value before the operation, typed like the
+  pointee: a `u32` pointer returns `UInt32`, a `u64` pointer returns
+  `UInt64`. For integer pointers, compare it with a `compare` value of
+  the pointee type to tell whether the store happened (see the
+  example). A Python literal is inferred as `Int32` or `Int64` (for
+  example `0` is `Int32` and `2**40` is `Int64`); `==` requires both
+  sides to have the same type, so comparing with a literal whose
+  inferred type differs from the pointee type fails. For example,
+  `u32`/`u64` return `UInt32`/`UInt64`, and `i64` compared with `0`
+  fails while `2**40` works. For `f32`, compare the raw 32-bit
+  patterns instead.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Currently only implemented inside `tla.vec.func(mode="simt")`; calls
+  in scalar `tla.vector()` / `tla.cube()` code, at kernel top level,
+  or in a SIMD `tla.vec.func` raise an error until the scalar PIPE_S
+  form is added.
+- SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
+  region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
+  `inttoptr`. A pointer built outside the region is rejected, except an
+  `inttoptr`-backed pointer (for example from `tla.make_ptr`), whose
+  integer address is captured and rebuilt inside the region. Pointee
+  type must be `i32`, `u32`, `i64`, `u64` or `f32`; the 64-bit types
+  are only available in `gm`. Scalar `f16` / `bf16` and packed x2 types
+  are not supported.
+- Ascend 950 (arch 3510).
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=32):
+    tid, _, _ = tla.arch.thread_idx()
+    compare = tla.Int32(0)
+    old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
+    won = old == compare
 ```
 
 ---
