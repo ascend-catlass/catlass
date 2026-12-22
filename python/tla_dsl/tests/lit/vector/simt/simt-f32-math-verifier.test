@@ -1,0 +1,43 @@
+// RUN: sed -n '/^\/\/ BEGIN$/,/^\/\/ END$/p' %s | sed '1d;$d;s|^// ||' > %t.mlir
+// RUN: sed 's/log1p/rsqrt/g' %t.mlir > %t.rsqrt.mlir
+// RUN: %tla_compile %t.rsqrt.mlir --emit=tlair --allow-unregistered-dialect=false -o - | %filecheck %s --check-prefix=RSQRT-VALID
+// RUN: sed 's/mode = "simt", thread_block_dim = array<i64: 1, 1, 1>/mode = "simd"/' %t.rsqrt.mlir | not %tla_compile - --emit=tlair 2>&1 | %filecheck %s --check-prefix=RSQRT-REGION
+// RUN: sed 's/f32/f16/g' %t.rsqrt.mlir | %tla_compile - --emit=tlair -o - | %filecheck %s --check-prefix=RSQRT-F16
+// RUN: sed 's/f32/bf16/g' %t.rsqrt.mlir | %tla_compile - --emit=tlair -o - | %filecheck %s --check-prefix=RSQRT-BF16
+// RUN: sed 's/1.0 : f32/1 : i32/;s/(f32) -> f32/(i32) -> i32/' %t.rsqrt.mlir | not %tla_compile - --emit=tlair 2>&1 | %filecheck %s --check-prefix=RSQRT-TYPE
+// RUN: sed 's/(f32) -> f32/(f32) -> f16/' %t.rsqrt.mlir | not %tla_compile - --emit=tlair 2>&1 | %filecheck %s --check-prefix=RSQRT-TYPE
+// RUN: sed '/tla.vec.func/d; /thread_block_dim/d' %t.rsqrt.mlir | not %tla_compile - --emit=tlair 2>&1 | %filecheck %s --check-prefix=RSQRT-REGION
+// RUN: %tla_compile %t.mlir --emit=tlair --allow-unregistered-dialect=false -o - | %filecheck %s --check-prefix=VALID
+// RUN: sed 's/mode = "simt", thread_block_dim = array<i64: 1, 1, 1>/mode = "simd"/' %t.mlir | not %tla_compile - --emit=tlair 2>&1 | %filecheck %s --check-prefix=REGION
+// RUN: sed 's/f32/f16/g' %t.mlir | not %tla_compile - --emit=tlair 2>&1 | %filecheck %s --check-prefix=TYPE
+// RUN: sed 's/f32/bf16/g' %t.mlir | not %tla_compile - --emit=tlair 2>&1 | %filecheck %s --check-prefix=TYPE
+// RUN: sed 's/1.0 : f32/1 : i32/;s/(f32) -> f32/(i32) -> i32/' %t.mlir | not %tla_compile - --emit=tlair 2>&1 | %filecheck %s --check-prefix=TYPE
+// RUN: sed 's/(f32) -> f32/(f32) -> f16/' %t.mlir | not %tla_compile - --emit=tlair 2>&1 | %filecheck %s --check-prefix=TYPE
+// RUN: sed '/tla.vec.func/d; /thread_block_dim/d' %t.mlir | not %tla_compile - --emit=tlair 2>&1 | %filecheck %s --check-prefix=REGION
+
+// VALID: tla.simt_log1p
+// VALID-SAME: f32
+// REGION: error: 'tla.simt_log1p' op must be nested inside a tla.vec.func with mode='simt'
+// TYPE: error: 'tla.simt_log1p' op
+
+// BEGIN
+// module {
+//   func.func @log1p() {
+//     "tla.vector"() ({
+//       "tla.vec.func"() ({
+//         %x = arith.constant 1.0 : f32
+//         %y = "tla.simt_log1p"(%x) : (f32) -> f32
+//       }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END
+// RSQRT-VALID: tla.simt_rsqrt
+// RSQRT-VALID-SAME: f32
+// RSQRT-F16: tla.simt_rsqrt
+// RSQRT-F16-SAME: f16
+// RSQRT-BF16: tla.simt_rsqrt
+// RSQRT-BF16-SAME: bf16
+// RSQRT-REGION: error: 'tla.simt_rsqrt' op must be nested inside a tla.vec.func with mode='simt'
+// RSQRT-TYPE: error: 'tla.simt_rsqrt' op

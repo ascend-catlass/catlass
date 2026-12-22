@@ -140,6 +140,8 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
     )
     for symbol in required:
         assert hasattr(tla_ops_gen, symbol)
+    assert callable(tla_ops_gen.simt_log1p)
+    assert callable(tla_ops_gen.simt_rsqrt)
     assert not hasattr(tla_ops_gen, "hivm_memref_as_ptr")
     assert not hasattr(tla_ops_gen, "HivmMemrefAsPtrOp")
 
@@ -212,6 +214,13 @@ def test_math_namespace_exposes_floor_alias() -> None:
     assert "math" in dir(tla)
     assert callable(tla.math.floor)
     assert tla.math.floor is tla.floor
+
+
+def test_math_namespace_exposes_log1p_and_rsqrt_aliases() -> None:
+    assert callable(tla.math.log1p)
+    assert callable(tla.math.rsqrt)
+    assert tla.math.log1p is tla.log1p
+    assert tla.math.rsqrt is tla.rsqrt
 
 
 def test_public_api_exports_representative_helpers() -> None:

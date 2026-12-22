@@ -1105,6 +1105,16 @@ mlir::LogicalResult ArchVoteAnyOp::verify()
     return requireSimtVecFunc(getOperation());
 }
 
+mlir::LogicalResult SimtLog1pOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
+mlir::LogicalResult SimtRsqrtOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
 mlir::LogicalResult ArchLanemaskOp::verify()
 {
     if (failed(requireSimtVecFunc(getOperation())))

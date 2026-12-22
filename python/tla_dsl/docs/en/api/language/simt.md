@@ -31,6 +31,8 @@ The subsections below follow the same order as **SIMD Vector Compute**: what the
 | Symbol | Description |
 |--------|-------------|
 | [`tla.arch.mul_hi`](#tlaarchmul_hi) | Return the high half of the full product of two per-thread integers in the input type. |
+| [`tla.math.log1p`](#tlamathlog1p) | Compute the natural logarithm of one plus a per-thread scalar. |
+| [`tla.math.rsqrt`](#tlamathrsqrt) | Compute the reciprocal square root of a per-thread scalar. |
 | [`tla.math.erfc`](#tlamatherfc) | Complementary error function of a per-thread f32 scalar. |
 | [`tla.math.erfinv`](#tlamatherfinv) | Inverse error function of a per-thread f32 scalar. |
 | [`tla.math.expm1`](#tlamathexpm1) | Computes `e**x - 1` for a per-thread f32 scalar `x`. |
@@ -96,7 +98,7 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
 
 Arithmetic and unary math on `Numeric` values keep their SIMD spelling inside a SIMT region but emit the per-thread op: `+` / `-` / `*` / `/` become `tla.simt_add` / `simt_sub` / `simt_mul` / `simt_div`, and `tla.exp` / `log` / `abs` / `sqrt` / `floor` / `tla.math.trunc` / `max` / `min` become their `simt_` forms. `tla.math.ceil` and its alias `tla.ceil` both emit `tla.simt_ceil`. The entries are shared with **SIMD Vector Compute / Basic Arithmetic**, where each one states its SIMT form under `Constraints:`.
 
-The scalar forms of `tla.exp`, `tla.log`, `tla.math.floor` (alias `tla.floor`), `tla.math.ceil` (alias `tla.ceil`), and `tla.math.trunc` (alias `tla.trunc`) are only supported inside `tla.vec.func(mode="simt")`. `tla.math.sin`, `tla.math.cos`, and `tla.math.tan` also require a SIMT region.
+The scalar forms of `tla.exp`, `tla.log`, `tla.math.floor` (alias `tla.floor`), `tla.math.ceil` (alias `tla.ceil`), `tla.math.trunc` (alias `tla.trunc`), `tla.math.log1p`, and `tla.math.rsqrt` are only supported inside `tla.vec.func(mode="simt")`. `tla.math.sin`, `tla.math.cos`, and `tla.math.tan` also require a SIMT region.
 
 `tla.math.erfc`, `tla.math.erfinv`, and `tla.math.expm1` require a SIMT region and take and return a `Float32` scalar per thread.
 
@@ -143,6 +145,77 @@ with tla.vector():
     with tla.vec.func(mode="simt", thread_block_dim=128):
         tid, _, _ = tla.arch.thread_idx()
         dst[tid] = tla.arch.mul_hi(lhs[tid], rhs[tid])
+```
+
+---
+
+### `tla.math.log1p`
+
+**Source:** [`catlass.core_api.log1p`](../../../../catlass/core_api.py)
+
+Description:
+
+Compute the natural logarithm of one plus a per-thread scalar.
+
+`tla.math.log1p` is the preferred name. The alias `tla.log1p` refers to the same function.
+
+Prototype:
+
+```python
+tla.math.log1p(x: Float32 | float) -> Float32
+```
+
+Parameters:
+
+- `x` (`Float32 | float`): Input scalar. Required.
+
+Constraints:
+
+- Call inside a `@tla.kernel` and a `tla.vec.func(mode="simt")` region.
+- The scalar operand and result are Float32. Python float literals are converted to Float32.
+- VectorSSA operands and execution masks are not supported.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.log1p(gm_in[tid])
+```
+
+---
+
+### `tla.math.rsqrt`
+
+**Source:** [`catlass.core_api.rsqrt`](../../../../catlass/core_api.py)
+
+Description:
+
+Compute the reciprocal square root of a per-thread scalar.
+
+`tla.math.rsqrt` is the preferred name. The alias `tla.rsqrt` refers to the same function.
+
+Prototype:
+
+```python
+tla.math.rsqrt(x: Float16 | BFloat16 | Float32 | float) -> Float16 | BFloat16 | Float32
+```
+
+Parameters:
+
+- `x` (`Float16 | BFloat16 | Float32 | float`): Input scalar. Required.
+
+Constraints:
+
+- Call inside a `@tla.kernel` and a `tla.vec.func(mode="simt")` region.
+- The result preserves the scalar input type. Python float literals are converted to Float32.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.rsqrt(gm_in[tid])
 ```
 
 ---

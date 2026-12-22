@@ -1036,6 +1036,18 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "simt-trunc",
         [["end_to_end/simt_trunc.py", *dev]],
     )
+    # log1p and rsqrt: formal tla.math.* names and top-level aliases for
+    # f32 SIMT scalars, including subnormal and special inputs.
+    for op in ("log1p", "rsqrt"):
+        yield (
+            f"simt-{op}",
+            [["end_to_end/simt_f32_math.py", "--op", op, *dev]],
+        )
+    for dtype in ("f16", "bf16"):
+        yield (
+            f"simt-rsqrt-{dtype}",
+            [["end_to_end/simt_f32_math.py", "--op", "rsqrt", "--dtype", dtype, *dev]],
+        )
 
     yield "dcache-prefetch", [["end_to_end/dcache_prefetch.py", *dev]]
     yield "system-cycle", [[

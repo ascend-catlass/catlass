@@ -218,18 +218,33 @@ def test_math_namespace_floor_is_generated() -> None:
     assert "## `tla.floor`" not in page
 
 
-def test_math_namespace_ceil_is_generated() -> None:
-    """Both spellings share the ``tla.math.ceil`` reference section."""
+@pytest.mark.parametrize(
+    ("api_name", "qualified_name", "relative", "alias"),
+    [
+        ("tla.math.ceil", "catlass.core_api.ceil", "language/simd/arithmetic.md", "tla.ceil"),
+        ("tla.math.log1p", "catlass.core_api.log1p", "language/simt.md", "tla.log1p"),
+        (
+            "tla.math.rsqrt",
+            "catlass.core_api.rsqrt",
+            "language/simt.md",
+            "tla.rsqrt",
+        ),
+    ],
+)
+def test_new_math_namespace_apis_are_generated(
+    api_name: str, qualified_name: str, relative: str, alias: str
+) -> None:
     package_root = pathlib.Path(__file__).resolve().parents[1]
     sys.path.insert(0, str(package_root / "tools"))
     generator = importlib.import_module("generate_kernel_api_reference")
     entries = generator.parse_core_api(package_root / "catlass" / "core_api.py")
 
-    assert entries["tla.math.ceil"].qualified_name == "catlass.core_api.ceil"
-    assert "tla.ceil" not in entries
-    section = _generated_kernel_section("language/simd/arithmetic.md", "tla.math.ceil")
-    assert "tla.math.ceil" in section
-    assert "tla.ceil" in section
+    assert entries[api_name].qualified_name == qualified_name
+    assert alias not in entries
+
+    section = _generated_kernel_section(relative, api_name)
+    assert api_name in section
+    assert alias in section
 
 
 def test_math_namespace_trig_is_generated(monkeypatch) -> None:

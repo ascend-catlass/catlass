@@ -3283,6 +3283,8 @@ def test_bc_build_identity_invalidates_counter_b64_and_simt_math_kernels(
         assert execution._cache_key(tlair_mlir=ir, **kwargs) != key, ir
 
     for name, ir in (
+        ("log1p", '"tla.simt_log1p"(%x) : (f32) -> f32'),
+        ("rsqrt", '"tla.simt_rsqrt"(%x) : (f32) -> f32'),
         ("fma", '"tla.simt_fma"(%x, %y, %z) : (f32, f32, f32) -> f32'),
         ("rem", '"tla.simt_rem"(%x, %y) : (f32, f32) -> f32'),
     ):

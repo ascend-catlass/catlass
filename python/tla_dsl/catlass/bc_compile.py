@@ -248,9 +248,11 @@ _CACHE_SOURCE_FILES = (
     "Vector/muls_cast.cpp",
     "Vector/pack_reg.cpp",
     "Vector/simt_log_bases.cpp",
+    "Vector/simt_log1p.cpp",
     "Vector/simt_math.cpp",
     "Vector/simt_fma.cpp",
     "Vector/simt_rem.cpp",
+    "Vector/simt_rsqrt.cpp",
     "Vector/sub_abs.cpp",
     "Vector/system_counter.cpp",
     "Vector/vec_b64_2xvl.cpp",
@@ -317,6 +319,9 @@ def compile_stub(cpp: Path, out_bc: Path, core_type: str, cfg: BCConfig) -> None
 
     if cfg.paths.bc_include.is_dir():
         args.append(f"-I{cfg.paths.bc_include}")
+
+    if cpp.name == "simt_rsqrt.cpp":
+        args.append("--cce-use-fast-math=false")
 
     if cpp.name in {"vf_print.cpp", "simt_print.cpp"}:
         asc = cfg.toolchain.ascend_home / "asc"

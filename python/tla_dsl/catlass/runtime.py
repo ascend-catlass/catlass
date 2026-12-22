@@ -447,6 +447,8 @@ _CORE_API_EXPORTS = (
     "log",
     "log2",
     "log10",
+    "log1p",
+    "rsqrt",
     "sqrt",
     "floor",
     "ceil",

@@ -227,7 +227,6 @@ def Tla_SimtLog2Op : Tla_SimtBasedLogOp<"simt_log2", "Per-thread scalar base-2 l
 def Tla_SimtLog10Op : Tla_SimtBasedLogOp<"simt_log10", "Per-thread scalar base-10 logarithm">;
 
 // Keep the scalar unary assembly format, but restrict types to the helper ABI.
-// Lowering promotes bf16 to f32 and uses native half helpers for f16 sin/cos.
 class Tla_SimtHelperUnaryOp<string mnemonic, string opSummary, Type valueType>
     : Tla_SimtUnaryOp<mnemonic, opSummary, "an AIV bitcode helper"> {
   let arguments = (ins valueType:$operand);
@@ -235,6 +234,11 @@ class Tla_SimtHelperUnaryOp<string mnemonic, string opSummary, Type valueType>
   let hasVerifier = 1;
 }
 
+def Tla_SimtLog1pOp : Tla_SimtHelperUnaryOp<"simt_log1p", "Per-thread log(1 + x)", F32>;
+def Tla_SimtRsqrtOp : Tla_SimtHelperUnaryOp<"simt_rsqrt", "Per-thread reciprocal square root",
+    AnyTypeOf<[F16, BF16, F32]>>;
+
+// Trig lowering promotes bf16 to f32 and uses native half helpers for f16 sin/cos.
 def Tla_SimtSinOp : Tla_SimtHelperUnaryOp<"simt_sin", "Per-thread scalar sine",
     AnyTypeOf<[F16, BF16, F32]>>;
 def Tla_SimtCosOp : Tla_SimtHelperUnaryOp<"simt_cos", "Per-thread scalar cosine",

@@ -35,6 +35,8 @@ with tla.vector():
 | 符号 | 说明 |
 |------|------|
 | [`tla.arch.mul_hi`](#tlaarchmul_hi) | 返回同一线程中两个整数的完整乘积的高半部分，结果类型与输入相同。 |
+| [`tla.math.log1p`](#tlamathlog1p) | 计算逐线程标量加一后的自然对数。 |
+| [`tla.math.rsqrt`](#tlamathrsqrt) | 计算逐线程标量的平方根倒数。 |
 | [`tla.math.erfc`](#tlamatherfc) | 计算逐线程 f32 标量的互补误差函数值。 |
 | [`tla.math.erfinv`](#tlamatherfinv) | 计算逐线程 f32 标量的逆误差函数值。 |
 | [`tla.math.expm1`](#tlamathexpm1) | 对逐线程 f32 标量 `x` 计算 `e**x - 1`。 |
@@ -139,7 +141,7 @@ op：`+` / `-` / `*` / `/` 变为 `tla.simt_add` / `simt_sub` / `simt_mul` /
 `simt_` 形态。`tla.math.ceil` 及其兼容别名 `tla.ceil` 均生成 `tla.simt_ceil`。条目与 [SIMD 向量计算 / 基础算术](simd/arithmetic.md#基础算术) 共用，各条约束说明中写明
 SIMT 形态。
 
-`tla.exp`、`tla.log`、`tla.math.floor`（兼容别名 `tla.floor`）、`tla.math.ceil`（兼容别名 `tla.ceil`）和 `tla.math.trunc`（兼容别名 `tla.trunc`）的标量形态仅支持在 `tla.vec.func(mode="simt")` 内调用。`tla.math.sin`、`tla.math.cos` 和 `tla.math.tan` 也仅支持在 SIMT 区域内调用。
+`tla.exp`、`tla.log`、`tla.math.floor`（兼容别名 `tla.floor`）、`tla.math.ceil`（兼容别名 `tla.ceil`）、`tla.math.trunc`（兼容别名 `tla.trunc`）、`tla.math.log1p` 和 `tla.math.rsqrt` 的标量形态仅支持在 `tla.vec.func(mode="simt")` 内调用。`tla.math.sin`、`tla.math.cos` 和 `tla.math.tan` 也仅支持在 SIMT 区域内调用。
 
 `tla.math.erfc`、`tla.math.erfinv` 和 `tla.math.expm1` 仅支持在 SIMT 区域内调用，每个线程接收并返回一个 `Float32` 标量。
 
@@ -189,6 +191,75 @@ with tla.vector():
     with tla.vec.func(mode="simt", thread_block_dim=128):
         tid, _, _ = tla.arch.thread_idx()
         dst[tid] = tla.arch.mul_hi(lhs[tid], rhs[tid])
+```
+
+---
+
+### `tla.math.log1p`
+
+**源码：** [`catlass.core_api.log1p`](../../../../catlass/core_api.py)
+
+功能说明：
+
+计算逐线程标量加一后的自然对数。
+
+`tla.math.log1p` 是推荐名称，别名 `tla.log1p` 指向同一个函数。
+
+函数原型：
+
+```python
+tla.math.log1p(x: Float32 | float) -> Float32
+```
+
+参数说明：
+
+- `x`（`Float32 | float`）：必填。输入标量。
+
+约束说明：
+
+- 在 `@tla.kernel` 和 `tla.vec.func(mode="simt")` 区域内调用。
+- 标量操作数和结果均为 Float32。Python float 字面量会转换为 Float32。
+- 不支持 VectorSSA 操作数和执行掩码。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.log1p(gm_in[tid])
+```
+
+### `tla.math.rsqrt`
+
+**源码：** [`catlass.core_api.rsqrt`](../../../../catlass/core_api.py)
+
+功能说明：
+
+计算逐线程标量的平方根倒数。生成逐线程的 `tla.simt_rsqrt` 操作。
+
+`tla.math.rsqrt` 是推荐名称，别名 `tla.rsqrt` 指向同一个函数。
+
+函数原型：
+
+```python
+tla.math.rsqrt(x: Float16 | BFloat16 | Float32 | float) -> Float16 | BFloat16 | Float32
+```
+
+参数说明：
+
+- `x`（`Float16 | BFloat16 | Float32 | float`）：必填。输入标量。
+
+约束说明：
+
+- 在 `@tla.kernel` 和 `tla.vec.func(mode="simt")` 区域内调用。
+- 结果类型与标量输入类型相同。Python float 字面量会转换为 Float32。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.rsqrt(gm_in[tid])
 ```
 
 ---

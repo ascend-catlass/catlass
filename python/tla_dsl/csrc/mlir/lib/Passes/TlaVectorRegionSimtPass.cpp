@@ -745,8 +745,9 @@ static void lowerSimtBitcodeUnaryIn(func::FuncOp vf, StringRef stem)
     }
 }
 
+// Call the helper with the operand's original floating-point type.
 template <typename OpTy>
-static void lowerSimtBasedLogIn(func::FuncOp vf, StringRef stem)
+static void lowerSimtNativeBitcodeUnaryIn(func::FuncOp vf, StringRef stem)
 {
     auto module = vf->getParentOfType<ModuleOp>();
     SmallVector<OpTy, 4> ops;
@@ -1518,6 +1519,8 @@ public:
             hivm_regbaseintrins::BlockDimZOp>(vf);
         if (failed(lowerSimtArithmeticIn(vf)))
             return failure();
+        lowerSimtNativeBitcodeUnaryIn<::tla::SimtLog1pOp>(vf, "_mlir_ciface_tla_simt_log1p");
+        lowerSimtNativeBitcodeUnaryIn<::tla::SimtRsqrtOp>(vf, "_mlir_ciface_tla_simt_rsqrt");
         lowerSimtMulHiIn(vf);
         lowerSimtFastDivIn(vf);
         lowerSimtTypedMathIn<::tla::SimtFmaOp>(vf, "_mlir_ciface_tla_simt_fma");
@@ -1528,8 +1531,8 @@ public:
         lowerSimtBitcodeUnaryIn<::tla::SimtErfcOp>(vf, "_mlir_ciface_tla_simt_erfc");
         lowerSimtBitcodeUnaryIn<::tla::SimtErfinvOp>(vf, "_mlir_ciface_tla_simt_erfinv");
         lowerSimtBitcodeUnaryIn<::tla::SimtExpm1Op>(vf, "_mlir_ciface_tla_simt_expm1");
-        lowerSimtBasedLogIn<::tla::SimtLog2Op>(vf, "_mlir_ciface_tla_simt_log2");
-        lowerSimtBasedLogIn<::tla::SimtLog10Op>(vf, "_mlir_ciface_tla_simt_log10");
+        lowerSimtNativeBitcodeUnaryIn<::tla::SimtLog2Op>(vf, "_mlir_ciface_tla_simt_log2");
+        lowerSimtNativeBitcodeUnaryIn<::tla::SimtLog10Op>(vf, "_mlir_ciface_tla_simt_log10");
         if (failed(lowerSimtWarpOpsIn(vf, blockDimX, blockDimY, blockDimZ)))
             return failure();
         lowerSimtSyncThreadsIn(vf);

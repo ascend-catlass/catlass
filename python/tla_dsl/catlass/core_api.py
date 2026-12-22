@@ -11126,6 +11126,8 @@ _SIMT_UNARY_OPS = {
     "trunc": "tla.simt_trunc",
     "math.log2": "tla.simt_log2",
     "math.log10": "tla.simt_log10",
+    "log1p": "tla.simt_log1p",
+    "rsqrt": "tla.simt_rsqrt",
 }
 
 
@@ -11152,10 +11154,10 @@ def _emit_simt_unary(mnemonic: str, operand: Any, *, loc: mlir_ir.Location | Non
     _require_frontend_state(mnemonic)
     in_simt = _runtime._in_simt_vec_func()
     if not in_simt and mnemonic not in _SCALAR_UNARY_OPS:
+        vector_hint = "" if mnemonic in ("log1p", "rsqrt") else "; pass a VectorSSA for the whole-vector form"
         _op_error(
             mnemonic,
-            "on a scalar is only available inside a tla.vec.func with mode='simt'; "
-            "pass a VectorSSA for the whole-vector form",
+            f"on a scalar is only available inside a tla.vec.func with mode='simt'{vector_hint}",
         )
     num = operand if isinstance(operand, Numeric) else as_numeric(operand)
     if not type(num).is_float:
@@ -11165,7 +11167,9 @@ def _emit_simt_unary(mnemonic: str, operand: Any, *, loc: mlir_ir.Location | Non
             mnemonic,
             f"requires f16, f32, or bf16 element type, got {type(num).dtype}",
         )
-    if mnemonic in {"math.log2", "math.log10"} and type(num) not in (Float16, BFloat16, Float32):
+    if mnemonic == "log1p" and type(num) is not Float32:
+        _op_error(mnemonic, f"requires a Float32 scalar, got {type(num).__name__}")
+    if mnemonic in {"rsqrt", "math.log2", "math.log10"} and type(num) not in (Float16, BFloat16, Float32):
         _op_error(mnemonic, f"requires a Float16, BFloat16 or Float32 scalar, got {type(num).__name__}")
     if not in_simt and type(num) is not _SCALAR_UNARY_ELEMENT_TYPE:
         _op_error(
@@ -11647,6 +11651,61 @@ def _emit_log(
         extra_attrs=extra_attrs,
         loc=loc,
     )
+
+
+@dsl_user_op
+def log1p(x: Float32 | float, *, loc: mlir_ir.Location | None = None) -> Float32:
+    """Directory: SIMT Vector Compute / Basic Arithmetic
+
+    Description:
+        Compute the natural logarithm of one plus a per-thread scalar.
+
+        `tla.math.log1p` is the preferred name. The alias `tla.log1p` refers to the same function.
+
+    Parameters:
+        - `x` (`Float32 | float`): Input scalar. Required.
+
+    Constraints:
+        - Call inside a `@tla.kernel` and a `tla.vec.func(mode="simt")` region.
+        - The scalar operand and result are Float32. Python float literals are converted to Float32.
+        - VectorSSA operands and execution masks are not supported.
+
+    Example:
+        ```python
+        with tla.vec.func(mode="simt", thread_block_dim=256):
+            tid, _, _ = tla.arch.thread_idx()
+            gm_out[tid] = tla.math.log1p(gm_in[tid])
+        ```
+    """
+    return _emit_simt_unary("log1p", x, loc=loc)
+
+
+@dsl_user_op
+def rsqrt(
+    x: Float16 | BFloat16 | Float32 | float, *, loc: mlir_ir.Location | None = None
+) -> Float16 | BFloat16 | Float32:
+    """Directory: SIMT Vector Compute / Basic Arithmetic
+
+    Description:
+        Compute the reciprocal square root of a per-thread scalar.
+
+        `tla.math.rsqrt` is the preferred name. The alias `tla.rsqrt` refers to the same function.
+
+    Parameters:
+        - `x` (`Float16 | BFloat16 | Float32 | float`): Input scalar. Required.
+
+    Constraints:
+        - Call inside a `@tla.kernel` and a `tla.vec.func(mode="simt")` region.
+        - The result preserves the scalar input type. Python float literals are converted to Float32.
+
+    Example:
+        ```python
+        with tla.vec.func(mode="simt", thread_block_dim=256):
+            tid, _, _ = tla.arch.thread_idx()
+            gm_out[tid] = tla.math.rsqrt(gm_in[tid])
+        ```
+    """
+    return _emit_simt_unary("rsqrt", x, loc=loc)
 
 
 @dsl_user_op
@@ -19254,6 +19313,8 @@ __all__ = [
     "log",
     "log2",
     "log10",
+    "log1p",
+    "rsqrt",
     "sqrt",
     "floor",
     "ceil",
@@ -19354,6 +19415,8 @@ _math_namespace._set("log10", log10)
 _math_namespace._set("floor", floor)
 _math_namespace._set("ceil", ceil)
 _math_namespace._set("trunc", trunc)
+_math_namespace._set("log1p", log1p)
+_math_namespace._set("rsqrt", rsqrt)
 _math_namespace._set("fma", fma)
 _math_namespace._set("rem", rem)
 _math_namespace._set("sin", sin)

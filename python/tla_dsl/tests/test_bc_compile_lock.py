@@ -42,6 +42,8 @@ def fake_build(tmp_path: Path, monkeypatch):
     (stubs / "Vector" / "log.cpp").write_text("log")
     (stubs / "Vector" / "log_bases.cpp").write_text("log_bases")
     (stubs / "Vector" / "simt_log_bases.cpp").write_text("simt_log_bases")
+    (stubs / "Vector" / "simt_log1p.cpp").write_text("simt_log1p")
+    (stubs / "Vector" / "simt_rsqrt.cpp").write_text("simt_rsqrt")
     (stubs / "Vector" / "simt_math.cpp").write_text("simt_math")
     (stubs / "Vector" / "simt_fma.cpp").write_text("simt_fma")
     (stubs / "Vector" / "simt_rem.cpp").write_text("simt_rem")
@@ -391,6 +393,8 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "log",
         "log_bases",
         "simt_log_bases",
+        "simt_log1p",
+        "simt_rsqrt",
         "nop",
         "mul_inplace_add",
         "muls_cast",
