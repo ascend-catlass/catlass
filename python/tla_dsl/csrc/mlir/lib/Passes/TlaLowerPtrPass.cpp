@@ -30,6 +30,69 @@
 namespace tla {
 namespace {
 
+static bool isSsbufKernel(ModuleOp module, func::FuncOp function)
+{
+    if (getFunctionCoreType(function) != hivm::TFuncCoreType::MIX || !hasC310TargetAttrs(module))
+        return false;
+    auto ratio = function->getAttrOfType<DenseI64ArrayAttr>(kCoreRatioAttrName);
+    return ratio && ratio.size() == 2 && ratio[0] == 1 && ratio[1] == 2;
+}
+
+static bool isSsbufScalarRegion(Operation* op)
+{
+    return !op->getParentOfType<::tla::VecFuncOp>() &&
+           (op->getParentOfType<::tla::CubeOp>() || op->getParentOfType<::tla::VectorOp>());
+}
+
+static LogicalResult validateSsbuf(ModuleOp module)
+{
+    auto result = module.walk([&](Operation* op) -> WalkResult {
+        if (auto alloc = dyn_cast<::tla::AllocPtrOp>(op)) {
+            if (alloc.getPtr().getType().getAddrspace() != ::AddressSpace::ssbuf)
+                return WalkResult::advance();
+            auto function = dyn_cast<func::FuncOp>(op->getParentOp());
+            if (!function || op->getBlock() != &function.front() || !isSsbufKernel(module, function))
+                return op->emitOpError("SSBuf allocation requires the top level of an Ascend 950 C1V2 MIX kernel"),
+                       WalkResult::interrupt();
+            if (!llvm::all_of(
+                    alloc.getPtr().getUsers(), [](Operation* user) { return isa<::tla::MakeTensorOp>(user); }))
+                return op->emitOpError("SSBuf pointers can only be used by tla.make_tensor"), WalkResult::interrupt();
+        } else if (auto view = dyn_cast<::tla::MakeTensorOp>(op)) {
+            auto pointerType = view.getPtr().getType();
+            auto resultType = view.getResult().getType();
+            if (pointerType.getAddrspace() != ::AddressSpace::ssbuf &&
+                resultType.getPtr().getAddrspace() != ::AddressSpace::ssbuf)
+                return WalkResult::advance();
+            auto alloc = view.getPtr().getDefiningOp<::tla::AllocPtrOp>();
+            if (pointerType != resultType.getPtr() || !alloc)
+                return op->emitOpError("SSBuf tensor must directly reference a matching SSBuf allocation"),
+                       WalkResult::interrupt();
+            auto info = parseTensorInfo(resultType);
+            const int64_t one = 1;
+            const int64_t zero = 0;
+            if (failed(info) || info->layoutTag != ::LayoutTag::VectorLayout || info->shape.size() != 1 ||
+                info->shape.front() <= 0 || info->originShape != info->shape ||
+                ArrayRef<int64_t>(info->strides) != ArrayRef<int64_t>(one) ||
+                ArrayRef<int64_t>(info->coord) != ArrayRef<int64_t>(zero) ||
+                view.getLayout().getType() != resultType.getLayout() ||
+                view.getCoord().getType() != resultType.getCoord())
+                return op->emitOpError(
+                           "SSBuf requires a static rank-1 VectorLayout with unit stride, matching origin shape and "
+                           "zero coordinate"),
+                       WalkResult::interrupt();
+            if (info->shape.front() > alloc.getSizeBytesAttr().getInt() / kSsbufSlotBytes)
+                return op->emitOpError("SSBuf view exceeds its allocation"), WalkResult::interrupt();
+            for (Operation* user : view.getResult().getUsers()) {
+                if (!isa<::tla::ScalarLoadOp, ::tla::ScalarStoreOp>(user) || !isSsbufScalarRegion(user))
+                    return user->emitOpError("SSBuf tensors only support scalar access inside tla.cube or tla.vector"),
+                           WalkResult::interrupt();
+            }
+        }
+        return WalkResult::advance();
+    });
+    return failure(result.wasInterrupted());
+}
+
 static LogicalResult resolveTensorPtrOps(ModuleOp module)
 {
     SmallVector<::tla::TensorPtrOp, 8> tensorPtrOps;
@@ -621,6 +684,10 @@ public:
         ModuleOp module = getOperation();
         MLIRContext* context = &getContext();
 
+        if (failed(validateSsbuf(module))) {
+            signalPassFailure();
+            return;
+        }
         FailureOr<TlaScratchAllocationPlan> allocationPlan = planTlaScratchAllocations(module);
         if (failed(allocationPlan)) {
             signalPassFailure();

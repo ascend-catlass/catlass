@@ -527,6 +527,8 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
         "| `tla.AddressSpace.ub` | UB |\n"
         "| `tla.AddressSpace.biasbuf` | Bias table (C2) for `mmad` / `mmad_mx` "
         "`bias` |\n"
+        "| `tla.AddressSpace.ssbuf` | "
+        "[Scalar handoff storage for Ascend 950 C1V2 MIX kernels](language/resources.md#tlaallocate) |\n"
         "\n"
         "Constraints:\n"
         "\n"

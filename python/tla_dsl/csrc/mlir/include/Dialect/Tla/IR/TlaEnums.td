@@ -71,6 +71,7 @@ def Tla_AddressSpace_L0a : I32EnumAttrCase<"l0a", 3>;
 def Tla_AddressSpace_L0b : I32EnumAttrCase<"l0b", 4>;
 def Tla_AddressSpace_L0c : I32EnumAttrCase<"l0c", 5>;
 def Tla_AddressSpace_Ub : I32EnumAttrCase<"ub", 6>;
+def Tla_AddressSpace_Ssbuf : I32EnumAttrCase<"ssbuf", 11>;
 def Tla_AddressSpace_Biasbuf : I32EnumAttrCase<"biasbuf", 12>;
 def Tla_AddressSpace_Rmem : I32EnumAttrCase<"rmem", 13>;
 def Tla_AddressSpaceEnum : Tla_I32Enum<"AddressSpace", "Tla pointer/tensor/memref address space.", [
@@ -81,6 +82,7 @@ def Tla_AddressSpaceEnum : Tla_I32Enum<"AddressSpace", "Tla pointer/tensor/memre
   Tla_AddressSpace_L0b,
   Tla_AddressSpace_L0c,
   Tla_AddressSpace_Ub,
+  Tla_AddressSpace_Ssbuf,
   Tla_AddressSpace_Biasbuf,
   Tla_AddressSpace_Rmem
 ]>;

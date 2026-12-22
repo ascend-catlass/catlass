@@ -279,6 +279,13 @@ mlir::LogicalResult AllocPtrOp::verify()
     // In bits: a packed fp4 buffer has an i4 pointee, which has no whole-byte
     // width but is still a fixed-width scalar. The allocation itself is always a
     // whole number of bytes, which the divisibility check below still enforces.
+    if (ms == AddressSpace::ssbuf) {
+        if (!getSsbufStorageType(resTy.getPointee()))
+            return emitOpError("unsupported SSBuf element type: ") << resTy.getPointee();
+        if (sizeBytes % kSsbufSlotBytes != 0 || resTy.getAlignment() != kSsbufSlotBytes)
+            return emitOpError("SSBuf requires size_bytes to be a multiple of 32 and alignment=32");
+        return mlir::success();
+    }
     int64_t elemBits = getBitSizeOfFixedWidthScalarType(resTy.getPointee());
     if (elemBits <= 0)
         return emitOpError("alloc_ptr pointee must be a fixed-width scalar type");
@@ -4958,8 +4965,9 @@ static mlir::LogicalResult verifyScalarTensorAccess(
 {
     PtrType ptrType = tensorType.getPtr();
     AddressSpace addrspace = ptrType.getAddrspace();
-    if (addrspace != AddressSpace::gm && addrspace != AddressSpace::ub && addrspace != AddressSpace::rmem)
-        return op->emitOpError() << tensorRole << " must be in gm, ub, or rmem address space";
+    if (addrspace != AddressSpace::gm && addrspace != AddressSpace::ub && addrspace != AddressSpace::rmem &&
+        addrspace != AddressSpace::ssbuf)
+        return op->emitOpError() << tensorRole << " must be in gm, ub, rmem, or ssbuf address space";
 
     if (addrspace == AddressSpace::ub) {
         if (!hasEnclosing<VectorOp>(op))
@@ -4988,6 +4996,13 @@ static mlir::LogicalResult verifyScalarTensorAccess(
             return op->emitOpError("scalar access indices must be index-typed");
     }
 
+    if (addrspace == AddressSpace::ssbuf) {
+        if (hasEnclosing<VecFuncOp>(op))
+            return op->emitOpError("SSBuf scalar access must be outside tla.vec.func");
+        if (rank != 1 || shapeLeaves.front() <= 0)
+            return op->emitOpError("SSBuf scalar access requires a static, non-empty rank-1 view");
+        return verifyConstantScalarIndexInBounds(op, indices.front(), shapeLeaves.front());
+    }
     if (addrspace == AddressSpace::rmem) {
         for (auto [index, length] : llvm::zip_equal(indices, shapeLeaves)) {
             if (failed(verifyConstantScalarIndexInBounds(op, index, length)))

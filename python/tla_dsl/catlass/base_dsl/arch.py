@@ -87,6 +87,7 @@ _LOCALMEM_CAPACITY_BYTES_c310 = {
     "L0C": 256 * 1024,
     "UB": 256 * 1024,
     "BIASBUF": 4 * 1024,
+    "SSBUF": 3 * 1024,
 }
 
 LOCALMEM_CAPACITY_BYTES: dict[Arch, dict[str, int]] = {
@@ -129,6 +130,7 @@ _LOCALMEM_ALIGN_BYTES_c310 = {
     "L0C": 1024,
     "UB": 32,
     "BIASBUF": 64,
+    "SSBUF": 32,
 }
 
 _LOCALMEM_ALIGN_BYTES: dict[Arch, dict[str, int]] = {

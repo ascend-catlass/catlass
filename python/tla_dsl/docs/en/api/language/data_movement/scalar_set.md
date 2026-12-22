@@ -22,7 +22,7 @@ The index is in [Data Movement](index.md). This page covers only **scalar write*
 
 ## Description
 
-Write one scalar into one element on `gm`, `ub`, or `rmem` (`tensor[i] = value`).
+Write one scalar into one element on `gm`, `ub`, `rmem`, or `ssbuf` (`tensor[i] = value`).
 
 ## Parameters
 
@@ -32,9 +32,10 @@ Write one scalar into one element on `gm`, `ub`, or `rmem` (`tensor[i] = value`)
 ## Constraints
 
 - Call it inside a kernel function body decorated with `@tla.kernel`.
-- The tensor must be in `gm`, `ub`, or `rmem`. A `ub` tensor must be accessed inside `tla.vector()`.
+- The tensor must be in `gm`, `ub`, `rmem`, or `ssbuf`. A `ub` tensor must be accessed inside `tla.vector()`.
 - The layout must be `RowMajor`, `ColumnMajor`, or `VectorLayout`.
 - The logical rank of `gm` and `ub` must be 1 or 2, and the number of indices must match the rank. The number of `rmem` indices must match the logical dimensions.
+- Access SSBuf through a rank-1 `VectorLayout` in Scalar code inside `tla.cube()` or `tla.vector()`. Keep runtime indices within the view's bounds.
 - For GM scalar stores, callers must keep signed index arithmetic within the range of its integer type. Behavior on overflow is unspecified. For a wider range, convert the operands to `tla.Int64` before the arithmetic.
 - Sub-byte element types are not supported, except `Bool`.
 - A `Numeric` type must match the tensor element type exactly, with no implicit promotion. Convert with `.to(...)` first.

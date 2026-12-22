@@ -22,7 +22,7 @@ tla.Tensor.__setitem__(crd: Any, data: Any) -> None
 
 ## 功能说明
 
-把一个标量写入 `gm`、`ub` 或 `rmem` 上的一个元素（`tensor[i] = value`）。
+把一个标量写入 `gm`、`ub`、`rmem` 或 `ssbuf` 上的一个元素（`tensor[i] = value`）。
 
 ## 参数
 
@@ -32,9 +32,10 @@ tla.Tensor.__setitem__(crd: Any, data: Any) -> None
 ## 约束
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- tensor 须位于 `gm`、`ub` 或 `rmem`；`ub` tensor 须在 `tla.vector()` 内访问。
+- tensor 须位于 `gm`、`ub`、`rmem` 或 `ssbuf`。`ub` tensor 须在 `tla.vector()` 内访问。
 - 布局须为 `RowMajor`、`ColumnMajor` 或 `VectorLayout`。
 - `gm` 与 `ub` 的逻辑秩须为 1 或 2，且下标个数与秩一致。`rmem` 的下标个数与逻辑维一致。
+- 在 `tla.cube()` 或 `tla.vector()` 的 Scalar 代码中通过一维 `VectorLayout` 访问 SSBuf。调用方须保证运行时下标处于视图范围内。
 - 对于 GM 标量写回，调用方须保证有符号下标运算的结果在其整数类型的可表示范围内。溢出时的行为未规定。需要更大范围时，在运算前将操作数转换为 `tla.Int64`。
 - 除 `Bool` 外不支持亚字节元素类型。
 - `Numeric` 类型须与 tensor 元素类型完全一致，无隐式提升；先用 `.to(...)` 转换。

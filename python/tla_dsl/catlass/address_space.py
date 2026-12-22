@@ -36,6 +36,7 @@ class AddressSpace(enum.IntEnum):
     l0b = 4
     l0c = 5
     ub = 6
+    ssbuf = 11
     biasbuf = 12
     rmem = 13
 

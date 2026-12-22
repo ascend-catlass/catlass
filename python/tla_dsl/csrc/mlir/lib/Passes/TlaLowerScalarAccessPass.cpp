@@ -15,6 +15,7 @@
 #include "mlir/Dialect/ControlFlow/IR/ControlFlowOps.h"
 #include "mlir/Dialect/Func/IR/FuncOps.h"
 #include "mlir/Dialect/Func/Transforms/FuncConversions.h"
+#include "mlir/Dialect/LLVMIR/LLVMDialect.h"
 #include "mlir/Dialect/MemRef/IR/MemRef.h"
 #include "mlir/Dialect/SCF/Transforms/Patterns.h"
 #include "llvm/ADT/TypeSwitch.h"
@@ -86,6 +87,25 @@ static FailureOr<Value> materializeScalarView(
         .getResult();
 }
 
+static FailureOr<Value> materializeSsbufAddress(OpBuilder& builder, Operation* op, Value tensor, Value index)
+{
+    auto desc = tensor.getDefiningOp<::tla::TensorDescOp>();
+    auto pointer = desc ? desc.getBase().getDefiningOp<::tla::IntToPtrOp>() : ::tla::IntToPtrOp();
+    if (!pointer || !getConstantIntValue(pointer.getAddr()))
+        return op->emitOpError("SSBuf scalar access requires a static allocation"), failure();
+
+    // LowerPtr assigns the allocation's byte offset before splitting the MIX function.
+    // Address zero in this address space is the hardware SSBuf base.
+    Location loc = op->getLoc();
+    Value slotIndex = builder.createOrFold<arith::IndexCastOp>(loc, builder.getI64Type(), index);
+    Value slotBytes = builder.create<arith::ConstantIntOp>(loc, kSsbufSlotBytes, 64);
+    Value slotOffset = builder.createOrFold<arith::MulIOp>(loc, slotIndex, slotBytes);
+    Value byteOffset = builder.createOrFold<arith::AddIOp>(loc, pointer.getAddr(), slotOffset);
+    auto pointerType =
+        LLVM::LLVMPointerType::get(builder.getContext(), static_cast<unsigned>(hivm::AddressSpace::SSBUF));
+    return builder.create<LLVM::IntToPtrOp>(loc, pointerType, byteOffset).getResult();
+}
+
 struct LowerScalarLoad : OpConversionPattern<::tla::ScalarLoadOp> {
     LowerScalarLoad(TypeConverter& converter, MLIRContext* context, llvm::DenseMap<Value, Value>& baseMemrefCache)
         : OpConversionPattern(converter, context), baseMemrefCache(baseMemrefCache)
@@ -97,6 +117,29 @@ struct LowerScalarLoad : OpConversionPattern<::tla::ScalarLoadOp> {
         auto rawInfo = parseTensorInfo(adaptor.getSource().getType());
         if (failed(rawInfo) || adaptor.getIndices().size() != rawInfo->shape.size())
             return op.emitOpError("index count must match logical tensor rank");
+
+        if (rawInfo->addressSpace == ::AddressSpace::ssbuf) {
+            auto pointer = materializeSsbufAddress(rewriter, op, adaptor.getSource(), adaptor.getIndices().front());
+            if (failed(pointer))
+                return failure();
+            Location loc = op.getLoc();
+            Type elementType = rawInfo->elementType;
+            Type storageType = getSsbufStorageType(elementType);
+            if (!storageType)
+                return op.emitOpError("unsupported SSBuf element type: ") << elementType;
+            Value loaded = rewriter.create<LLVM::LoadOp>(loc, storageType, *pointer, kSsbufSlotBytes, true);
+            if (storageType != elementType) {
+                Type bitsType = rewriter.getIntegerType(elementType.getIntOrFloatBitWidth());
+                if (storageType != bitsType)
+                    loaded = rewriter.create<LLVM::TruncOp>(loc, bitsType, loaded);
+                if (isa<FloatType>(elementType))
+                    loaded = rewriter.create<LLVM::BitcastOp>(loc, elementType, loaded);
+                else if (bitsType != elementType)
+                    loaded = rewriter.create<UnrealizedConversionCastOp>(loc, elementType, loaded).getResult(0);
+            }
+            rewriter.replaceOp(op, loaded);
+            return success();
+        }
 
         FailureOr<Value> view = materializeScalarView(rewriter, op, adaptor.getSource(), baseMemrefCache);
         if (failed(view))
@@ -222,6 +265,29 @@ struct LowerScalarStore : OpConversionPattern<::tla::ScalarStoreOp> {
         if (failed(rawInfo) || adaptor.getIndices().size() != rawInfo->shape.size())
             return op.emitOpError("index count must match logical tensor rank");
 
+        if (rawInfo->addressSpace == ::AddressSpace::ssbuf) {
+            auto pointer = materializeSsbufAddress(rewriter, op, adaptor.getDest(), adaptor.getIndices().front());
+            if (failed(pointer))
+                return failure();
+            Location loc = op.getLoc();
+            Type storageType = getSsbufStorageType(rawInfo->elementType);
+            if (!storageType)
+                return op.emitOpError("unsupported SSBuf element type: ") << rawInfo->elementType;
+            Value value = adaptor.getValue();
+            Type valueType = value.getType();
+            if (valueType != storageType) {
+                Type bitsType = rewriter.getIntegerType(valueType.getIntOrFloatBitWidth());
+                if (isa<FloatType>(valueType))
+                    value = rewriter.create<LLVM::BitcastOp>(loc, bitsType, value);
+                else if (valueType != bitsType)
+                    value = rewriter.create<UnrealizedConversionCastOp>(loc, bitsType, value).getResult(0);
+                if (bitsType != storageType)
+                    value = rewriter.create<LLVM::ZExtOp>(loc, storageType, value);
+            }
+            rewriter.replaceOpWithNewOp<LLVM::StoreOp>(op, value, *pointer, kSsbufSlotBytes, true);
+            return success();
+        }
+
         FailureOr<Value> view = materializeScalarView(rewriter, op, adaptor.getDest(), baseMemrefCache);
         if (failed(view))
             return failure();
@@ -292,7 +358,7 @@ public:
     void getDependentDialects(DialectRegistry& registry) const override
     {
         registry.insert<
-            arith::ArithDialect, cf::ControlFlowDialect, func::FuncDialect, hivm::HIVMDialect,
+            arith::ArithDialect, cf::ControlFlowDialect, func::FuncDialect, hivm::HIVMDialect, LLVM::LLVMDialect,
             mlir::memref::MemRefDialect, scf::SCFDialect, ::tla::TlaDialect>();
     }
 

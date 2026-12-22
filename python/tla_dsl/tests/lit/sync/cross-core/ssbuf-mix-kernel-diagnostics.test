@@ -1,0 +1,67 @@
+// RUN: split-file %s %t
+// RUN: not %tla_compile %t/aiv-only.mlir -o - 2>&1 | %filecheck %s --check-prefix=ALLOC
+// RUN: not %tla_compile %t/c1v1-alloc.mlir -o - 2>&1 | %filecheck %s --check-prefix=ALLOC
+// RUN: not %tla_compile %t/unsupported-type.mlir -o - 2>&1 | %filecheck %s --check-prefix=DTYPE
+// RUN: not %tla_compile %t/overlarge-view.mlir -o - 2>&1 | %filecheck %s --check-prefix=VIEW
+
+// ALLOC: SSBuf allocation requires the top level of an Ascend 950 C1V2 MIX kernel
+// DTYPE: unsupported SSBuf element type: 'f8E4M3FN'
+// VIEW: SSBuf view exceeds its allocation
+
+//--- aiv-only.mlir
+module {
+  tla.func @aiv_only() {
+    %ptr = tla.alloc_ptr {size_bytes = 32} -> !tla.ptr<i32, ssbuf, 32>
+    "tla.vector"() ({
+      tla.pipe_barrier [#tla.pipe<all>]
+    }) : () -> ()
+    tla.return
+  }
+}
+
+//--- c1v1-alloc.mlir
+module {
+  tla.func @c1v1_alloc() attributes {tla.core_ratio = array<i64: 1, 1>} {
+    %ptr = tla.alloc_ptr {size_bytes = 32} -> !tla.ptr<i32, ssbuf, 32>
+    "tla.cube"() ({
+      tla.pipe_barrier [#tla.pipe<all>]
+    }) : () -> ()
+    "tla.vector"() ({
+      tla.pipe_barrier [#tla.pipe<all>]
+    }) : () -> ()
+    tla.return
+  }
+}
+
+//--- unsupported-type.mlir
+module {
+  tla.func @unsupported_type() attributes {tla.core_ratio = array<i64: 1, 2>} {
+    %ptr = tla.alloc_ptr {size_bytes = 32} -> !tla.ptr<f8E4M3FN, ssbuf, 32>
+    tla.return
+  }
+}
+
+//--- overlarge-view.mlir
+!ptr = !tla.ptr<i32, ssbuf, 32>
+!layout = !tla.layout<!tla.shape<2>, !tla.stride<1>, !tla.shape<2>, VectorLayout>
+!slots = !tla.tensor<!layout, !tla.coord<0>, !ptr>
+
+module {
+  tla.func @overlarge_view() attributes {tla.core_ratio = array<i64: 1, 2>} {
+    %ptr = tla.alloc_ptr {size_bytes = 32} -> !ptr
+    %shape = tla.make_shape -> !tla.shape<2>
+    %stride = tla.make_stride -> !tla.stride<1>
+    %layout = tla.make_layout %shape, %stride : !tla.shape<2>, !tla.stride<1> -> !layout
+    %coord = tla.make_coord -> !tla.coord<0>
+    %slots = tla.make_tensor %ptr, %layout, %coord : !ptr, !layout, !tla.coord<0> -> !slots
+    %zero = arith.constant 0 : index
+    %value = arith.constant 42 : i32
+    "tla.vector"() ({
+      tla.scalar_store %slots[%zero], %value : !slots, i32
+    }) : () -> ()
+    "tla.cube"() ({
+      %read = tla.scalar_load %slots[%zero] : !slots -> i32
+    }) : () -> ()
+    tla.return
+  }
+}

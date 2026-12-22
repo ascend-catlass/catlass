@@ -316,6 +316,7 @@ static unsigned addressSpaceRank(::AddressSpace space)
             return 6;
         case AddressSpace::generic:
         case AddressSpace::gm:
+        case AddressSpace::ssbuf:
         case AddressSpace::rmem:
             return 7;
     }
@@ -342,6 +343,7 @@ static FailureOr<::Pipe> inferCopyPipe(Value src)
         case AddressSpace::l0a:
         case AddressSpace::l0b:
         case AddressSpace::biasbuf:
+        case AddressSpace::ssbuf:
         case AddressSpace::rmem:
             return failure();
     }

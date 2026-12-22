@@ -756,6 +756,22 @@ class _Tensor(TensorABC):
 
         indices = crd if isinstance(crd, tuple) else (crd,)
         shape = _flatten_tla_tuple(desc.shape)
+        if addrspace == "ssbuf":
+            from ..core_api import _const_index, _const_int_value, _require_index
+
+            _runtime._require_enclosing_cube_or_vector(f"scalar_{action}")
+            if _runtime._has_enclosing_region("vec.func"):
+                raise TlaLoweringError("SSBuf scalar access must be outside tla.vec.func")
+            if len(indices) != 1:
+                raise TlaLoweringError("SSBuf scalar access requires one index")
+            index = indices[0]
+            _require_index(f"scalar_{action}", "index", index, 1)
+            constant = _const_int_value(index)
+            if constant is None:
+                return [_as_index_value(index)]
+            if not 0 <= constant < shape[0]:
+                raise TlaLoweringError(f"SSBuf scalar index {constant} is out of bounds for length {shape[0]}")
+            return [_const_index(constant)]
         if addrspace == "rmem":
             from ..core_api import _const_index, _const_int_value, _require_index
             from ..types import _tree_structure_mask
@@ -1531,7 +1547,7 @@ class _Tensor(TensorABC):
 
     def _check_can_scalar_load_store(self) -> None:
         """Check the address space and layout for scalar access."""
-        if self.addrspace not in ("gm", "ub", "rmem"):
+        if self.addrspace not in ("gm", "ub", "rmem", "ssbuf"):
             raise ValueError(f"{self!r} doesn't support scalar_load/store")
         if self.layout_tag not in ("RowMajor", "ColumnMajor", "VectorLayout"):
             raise ValueError(f"{self!r} doesn't support scalar_load/store (layout={self.layout_tag!r})")
@@ -1709,7 +1725,7 @@ class _Tensor(TensorABC):
         # Canonicalize to Numeric, then _cvt_to_dest → ir_value.
         # Bare Python numbers stay dest-typed constants (range / fraction checks).
         resolved = _resolve_bound_value(data)
-        if addrspace == "rmem" and parent.element_type == "i1" and isinstance(resolved, (bool, Bool)):
+        if addrspace in ("rmem", "ssbuf") and parent.element_type == "i1" and isinstance(resolved, (bool, Bool)):
             boolean = resolved if isinstance(resolved, Bool) else Bool(resolved)
             store_value = boolean.ir_value(loc=loc)
         elif isinstance(resolved, (int, float)) and not isinstance(resolved, bool):

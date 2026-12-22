@@ -52,6 +52,7 @@ from .base_dsl.typing import (
     Bool,
     Float16,
     Float32,
+    Float64,
     Int8,
     Int16,
     Int32,
@@ -957,6 +958,8 @@ class _Pointer(Pointer):
         """
         _require_frontend_state("ptr_add")
         _require_category("ptr_add", "ptr", self, "pointer", 0)
+        if self.addrspace is AddressSpace.ssbuf:
+            _op_error("ptr_add", "SSBuf pointers only support tla.make_tensor")
         loc = _capture_user_loc()
         ctx = loc.context if loc is not None else mlir_ir.Context()
         alloc_size_bytes = getattr(self, "_alloc_size_bytes", None)
@@ -6099,14 +6102,15 @@ def make_tensor(
         or (dtype in _B64_STAGING_DTYPES and addr == "gm" and layout._layout_tag == "RowMajor")
         or (
             dtype in _B64_STAGING_DTYPES
-            and addr in _B64_STAGING_ADDRSPACES
+            and (addr in _B64_STAGING_ADDRSPACES or addr == "ssbuf")
             and layout._layout_tag == _B64_STAGING_LAYOUT_TAG
         )
     ):
         raise TlaLoweringError(
             f"tla.make_tensor expects a supported element type, got [{dtype}]"
             + (
-                "; i64/u64/f64 are accepted in UB and RowMajor GM tiles, and i64/u64/f64 as GM/L1 VectorLayout tiles"
+                "; i64/u64/f64 are accepted in UB and RowMajor GM tiles, and as GM/L1 VectorLayout tiles"
+                " or SSBuf VectorLayout scalar views"
                 if dtype in _B64_STAGING_DTYPES
                 else ""
             )
@@ -6193,6 +6197,24 @@ def make_tensor(
         else shape_type_tree
     )
     coord_type_tree = _components_to_type_tree(coord._components)
+
+    if addr == "ssbuf":
+        slot_count = shape_type_tree[0] if len(shape_type_tree) == 1 else None
+        if (
+            layout._layout_tag != "VectorLayout"
+            or not isinstance(slot_count, int)
+            or slot_count <= 0
+            or stride_type_tree != (1,)
+            or origin_type_tree != shape_type_tree
+            or coord_type_tree != (0,)
+        ):
+            _op_error(
+                "make_tensor",
+                "SSBuf requires a static rank-1 VectorLayout with unit stride, matching origin shape and zero coordinate",
+            )
+        allocation_bytes = getattr(ptr, "_alloc_size_bytes", None)
+        if allocation_bytes is not None and slot_count * _SSBUF_SLOT_BYTES > allocation_bytes:
+            _op_error("make_tensor", "SSBuf view exceeds its allocation")
 
     result_desc = TlaTensorTypeDescriptor(
         layout=TlaLayoutDescriptor(
@@ -17521,6 +17543,24 @@ _ON_CHIP_SCOPES = (
     AddressSpace.l0c,
     AddressSpace.ub,
     AddressSpace.biasbuf,
+    AddressSpace.ssbuf,
+)
+
+_SSBUF_SLOT_BYTES = 32
+_SSBUF_DTYPES = (
+    Bool,
+    Int8,
+    UInt8,
+    Int16,
+    UInt16,
+    Int32,
+    UInt32,
+    Int64,
+    UInt64,
+    Float16,
+    BFloat16,
+    Float32,
+    Float64,
 )
 
 
@@ -17581,7 +17621,28 @@ def allocate(
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - `mem_scope` must be on-chip (`l1` / `l0a` / `l0b` / `l0c` / `ub` /
-          `biasbuf`), not `gm` / `generic`; `shape` must be fully static.
+          `biasbuf` / `ssbuf`). Provide a fully static `shape`.
+        - Allocate SSBuf at the top level of a C1V2 MIX kernel on Ascend 950PR
+          and 950DT (`dav-3510`). Each block has a separate 3 KiB region shared
+          by its AIC and two AIVs. A positive, static rank-1 shape reserves
+          one 32-byte slot per element. Set `byte_alignment=32`. Supported types
+          are `Bool`, `Int8`, `UInt8`, `Int16`, `UInt16`, `Int32`, `UInt32`,
+          `Int64`, `UInt64`, `Float16`, `BFloat16`, `Float32`, and `Float64`.
+          Scalar access uses 32-bit or 64-bit storage and preserves the
+          logical dtype and bit pattern.
+        - Use `tla.make_tensor` with a static rank-1 `VectorLayout` that fits
+          the allocation, unit logical stride, matching origin shape, and zero
+          coordinate. Each index advances by 32 bytes. Access `slots[i]` from
+          Scalar code in `tla.cube()` or `tla.vector()`. The caller must keep
+          a runtime index within the view's bounds.
+        - Set a mode 4 cross-core flag on the `SCALAR` pipe after writing and
+          wait for the flag before reading. Before reusing a slot, wait for the
+          consumer to acknowledge that it has read the value.
+          [SSBuf scalar handoff example](../../../tests/end_to_end/ssbuf_scalar_handoff.py)
+        - To manage SSBuf within a kernel, use either `tla.allocate` or a
+          `tla.extern` implementation that manages its own SSBuf. Mixing them can
+          cause overlapping SSBuf byte ranges or conflicting cross-core flag IDs.
+          A kernel that allocates SSBuf with `tla.allocate` can call `tla.mmad`.
         - `byte_alignment` must be a whole multiple of the space's local-memory
           alignment, since a buffer cannot start mid-block: 32 bytes for `l1` / `ub`, 512 for
           `l0a` / `l0b`, 1024 for `l0c`, 64 for `biasbuf`. L0C is stricter than
@@ -17629,8 +17690,18 @@ def allocate(
     if mem_scope not in _ON_CHIP_SCOPES:
         _op_error(
             "allocate",
-            "invalid argument 'mem_scope' (position 2): expected on-chip AddressSpace (l1, l0a, l0b, l0c, ub, biasbuf)",
+            "invalid argument 'mem_scope' (position 2): expected on-chip AddressSpace (l1, l0a, l0b, l0c, ub, biasbuf, ssbuf)",
         )
+    if mem_scope is AddressSpace.ssbuf:
+        if mlir_ir.InsertionPoint.current.block.owner.name != "tla.func":
+            _op_error("allocate", "SSBuf allocation must be at the top level of a MIX kernel")
+        if len(_flatten_tla_tuple(shape)) != 1:
+            _op_error("allocate", "SSBuf requires a rank-1 allocation shape")
+        if dtype not in _SSBUF_DTYPES:
+            _op_error("allocate", f"unsupported SSBuf dtype: {dtype.__name__}")
+        if align != _SSBUF_SLOT_BYTES:
+            _op_error("allocate", "SSBuf slots require byte_alignment=32")
+        element_bits = _SSBUF_SLOT_BYTES * _BITS_PER_BYTE
     align = _resolve_allocation_alignment("allocate", mem_scope, align)
     size_bytes = _round_up(
         _static_allocation_size_bytes("allocate", shape, dtype, element_bits),
@@ -18334,6 +18405,8 @@ def make_ptr(
         _op_error("make_ptr", f"expects dtype to be a type of Numeric, but got {dtype}")
     if mem_space is AddressSpace.rmem:
         _op_error("make_ptr", "rmem storage is created with tla.make_rmem_tensor")
+    if mem_space is AddressSpace.ssbuf:
+        _op_error("make_ptr", "SSBuf storage is created with tla.allocate")
     dt = Int8 if dtype is None else dtype
 
     if _runtime._current_frontend_state() is None:
@@ -18400,6 +18473,8 @@ def recast_ptr(
     alloc_size_bytes = getattr(ptr, "_alloc_size_bytes", None)
     p = _coerce_pointer_arg(ptr)
     src_ty = p._ptr_ty
+    if src_ty.addrspace == "ssbuf":
+        _op_error("recast_ptr", "SSBuf pointers only support tla.make_tensor")
     new_pointee = dtype.mlir_type(ctx)
     out_ptr_ty = PtrType.get(new_pointee, src_ty.addrspace, src_ty.alignment, context=ctx)
     return _Pointer(
@@ -18419,6 +18494,8 @@ def _emit_tensor_ptr(source: mlir_ir.Value, loc: mlir_ir.Location | None = None)
     ptr_ty = _tla_type_bridge.tensor_ptr_type_get(source.type)
     if _tla_type_bridge.ptr_addrspace(ptr_ty) == "rmem":
         _op_error("tensor_ptr", "rmem tensors support only scalar element access")
+    if _tla_type_bridge.ptr_addrspace(ptr_ty) == "ssbuf":
+        _op_error("tensor_ptr", "SSBuf tensors support only scalar element access")
     op = mlir_ir.Operation.create(
         "tla.tensor_ptr",
         operands=[source],
@@ -18446,6 +18523,8 @@ def _emit_tensor_ptr_with_coord(source: mlir_ir.Value, loc: mlir_ir.Location | N
     ptr_ty = _tla_type_bridge.tensor_ptr_type_get(source.type)
     if _tla_type_bridge.ptr_addrspace(ptr_ty) == "rmem":
         _op_error("tensor_ptr_with_coord", "rmem tensors support only scalar element access")
+    if _tla_type_bridge.ptr_addrspace(ptr_ty) == "ssbuf":
+        _op_error("tensor_ptr_with_coord", "SSBuf tensors support only scalar element access")
     op = mlir_ir.Operation.create(
         "tla.tensor_ptr_with_coord",
         operands=[source],

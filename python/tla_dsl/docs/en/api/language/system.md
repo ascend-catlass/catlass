@@ -162,6 +162,7 @@ On-chip members of `tla.AddressSpace`, used by `allocate` / `get_capacity_in_byt
 | `tla.AddressSpace.l0c` | L0C |
 | `tla.AddressSpace.ub` | UB |
 | `tla.AddressSpace.biasbuf` | Bias table (C2) for `mmad` / `mmad_mx` `bias` |
+| `tla.AddressSpace.ssbuf` | [Scalar handoff storage for Ascend 950 C1V2 MIX kernels](../language/resources.md#tlaallocate) |
 
 Constraints:
 

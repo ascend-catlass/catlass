@@ -559,6 +559,10 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "sync-data-sync-barrier",
         [["end_to_end/data_sync_barrier.py", *dev]],
     )
+    yield (
+        "sync-ssbuf-scalar-handoff",
+        [["end_to_end/ssbuf_scalar_handoff.py", *dev]],
+    )
 
     # --- reduce_mean_batch_invariant: axis x dtype over the ragged paths ---
     for axis, shapes in REDUCE_MEAN_SHAPES:

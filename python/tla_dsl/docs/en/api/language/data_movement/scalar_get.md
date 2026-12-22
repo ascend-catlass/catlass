@@ -22,18 +22,19 @@ The index is in [Data Movement](index.md). This page covers only **scalar read**
 
 ## Description
 
-Read one element on `gm`, `ub`, or `rmem` into a scalar by coordinate (`tensor[i]` / `tensor[i, j]`).
+Read one element on `gm`, `ub`, `rmem`, or `ssbuf` into a scalar by coordinate (`tensor[i]` / `tensor[i, j]`).
 
 ## Parameters
 
-- `crd` (`int | Int32 | tuple`): Element coordinate, one index per logical dimension. Required.
+- `crd` (`int | Int32 | Int64 | tuple`): Element coordinate, one index per logical dimension. Required.
 
 ## Constraints
 
 - Call it inside a kernel function body decorated with `@tla.kernel`.
-- The tensor must be in `gm`, `ub`, or `rmem`. A `ub` tensor must be accessed inside `tla.vector()`.
+- The tensor must be in `gm`, `ub`, `rmem`, or `ssbuf`. A `ub` tensor must be accessed inside `tla.vector()`.
 - The layout must be `RowMajor`, `ColumnMajor`, or `VectorLayout`.
 - The logical rank of `gm` and `ub` must be 1 or 2, and the number of indices must match the rank. The number of `rmem` indices must match the logical dimensions.
+- Access SSBuf through a rank-1 `VectorLayout` in Scalar code inside `tla.cube()` or `tla.vector()`. Keep runtime indices within the view's bounds.
 - Sub-byte element types are not supported, except `Bool`.
 - `None` and `_` coordinates are rejected. Take a sub-tensor of `gm` or `ub` with `tile_view`. The current `rmem` tensor does not support `tile_view`.
 

@@ -450,6 +450,7 @@ static bool isOnChipAddressSpace(::AddressSpace addressSpace)
             return true;
         case ::AddressSpace::generic:
         case ::AddressSpace::gm:
+        case ::AddressSpace::ssbuf:
         case ::AddressSpace::rmem:
             return false;
     }

@@ -114,6 +114,22 @@ inline bool isImg2colElementType(::mlir::Type type)
            ::llvm::isa<::tla::HiFloat8Type>(type);
 }
 
+inline constexpr int64_t kSsbufSlotBytes = 32;
+
+/// Native storage for one SSBuf scalar. Narrow values use the low bits of a
+/// 32-bit word because 8- and 16-bit Scalar accesses to SSBuf fault on 950DT.
+inline ::mlir::Type getSsbufStorageType(::mlir::Type type)
+{
+    if (type.isF32() || type.isF64())
+        return type;
+    if (type.isInteger(64))
+        return ::mlir::IntegerType::get(type.getContext(), 64);
+    if (type.isInteger(1) || type.isInteger(8) || type.isInteger(16) || type.isInteger(32) || type.isF16() ||
+        type.isBF16())
+        return ::mlir::IntegerType::get(type.getContext(), 32);
+    return {};
+}
+
 inline int64_t getByteSizeOfFixedWidthScalarType(::mlir::Type type)
 {
     if (type.isBF16() || type.isF16())

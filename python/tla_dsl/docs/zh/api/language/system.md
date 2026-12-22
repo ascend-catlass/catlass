@@ -171,6 +171,7 @@ pipe = tla.pipes.MTE2
 | `tla.AddressSpace.l0c` | L0C |
 | `tla.AddressSpace.ub` | UB |
 | `tla.AddressSpace.biasbuf` | Bias 表（C2），供 `mmad` / `mmad_mx` 的 `bias` |
+| `tla.AddressSpace.ssbuf` | [Ascend 950 C1V2 MIX kernel 的标量交接存储区](resources.md#tlaallocate) |
 
 约束说明：
 

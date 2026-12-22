@@ -42,7 +42,28 @@ Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - `mem_scope` must be on-chip (`l1` / `l0a` / `l0b` / `l0c` / `ub` /
-  `biasbuf`), not `gm` / `generic`; `shape` must be fully static.
+  `biasbuf` / `ssbuf`). Provide a fully static `shape`.
+- Allocate SSBuf at the top level of a C1V2 MIX kernel on Ascend 950PR
+  and 950DT (`dav-3510`). Each block has a separate 3 KiB region shared
+  by its AIC and two AIVs. A positive, static rank-1 shape reserves
+  one 32-byte slot per element. Set `byte_alignment=32`. Supported types
+  are `Bool`, `Int8`, `UInt8`, `Int16`, `UInt16`, `Int32`, `UInt32`,
+  `Int64`, `UInt64`, `Float16`, `BFloat16`, `Float32`, and `Float64`.
+  Scalar access uses 32-bit or 64-bit storage and preserves the
+  logical dtype and bit pattern.
+- Use `tla.make_tensor` with a static rank-1 `VectorLayout` that fits
+  the allocation, unit logical stride, matching origin shape, and zero
+  coordinate. Each index advances by 32 bytes. Access `slots[i]` from
+  Scalar code in `tla.cube()` or `tla.vector()`. The caller must keep
+  a runtime index within the view's bounds.
+- Set a mode 4 cross-core flag on the `SCALAR` pipe after writing and
+  wait for the flag before reading. Before reusing a slot, wait for the
+  consumer to acknowledge that it has read the value.
+  [SSBuf scalar handoff example](../../../../tests/end_to_end/ssbuf_scalar_handoff.py)
+- To manage SSBuf within a kernel, use either `tla.allocate` or a
+  `tla.extern` implementation that manages its own SSBuf. Mixing them can
+  cause overlapping SSBuf byte ranges or conflicting cross-core flag IDs.
+  A kernel that allocates SSBuf with `tla.allocate` can call `tla.mmad`.
 - `byte_alignment` must be a whole multiple of the space's local-memory
   alignment, since a buffer cannot start mid-block: 32 bytes for `l1` / `ub`, 512 for
   `l0a` / `l0b`, 1024 for `l0c`, 64 for `biasbuf`. L0C is stricter than

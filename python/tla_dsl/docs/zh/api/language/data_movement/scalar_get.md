@@ -22,18 +22,19 @@ tla.Tensor.__getitem__(crd: Any) -> Any
 
 ## 功能说明
 
-按坐标把 `gm`、`ub` 或 `rmem` 上的一个元素读成标量（`tensor[i]` / `tensor[i, j]`）。
+按坐标把 `gm`、`ub`、`rmem` 或 `ssbuf` 上的一个元素读成标量（`tensor[i]` / `tensor[i, j]`）。
 
 ## 参数
 
-- `crd`（`int | Int32 | tuple`）：元素坐标；每个逻辑维一个下标。必填。
+- `crd`（`int | Int32 | Int64 | tuple`）：元素坐标；每个逻辑维一个下标。必填。
 
 ## 约束
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- tensor 须位于 `gm`、`ub` 或 `rmem`；`ub` tensor 须在 `tla.vector()` 内访问。
+- tensor 须位于 `gm`、`ub`、`rmem` 或 `ssbuf`。`ub` tensor 须在 `tla.vector()` 内访问。
 - 布局须为 `RowMajor`、`ColumnMajor` 或 `VectorLayout`。
 - `gm` 与 `ub` 的逻辑秩须为 1 或 2，且下标个数与秩一致。`rmem` 的下标个数与逻辑维一致。
+- 在 `tla.cube()` 或 `tla.vector()` 的 Scalar 代码中通过一维 `VectorLayout` 访问 SSBuf。调用方须保证运行时下标处于视图范围内。
 - 除 `Bool` 外不支持亚字节元素类型。
 - 拒绝 `None` / `_` 坐标。取 `gm` 或 `ub` 的子 tensor 用 `tile_view`。当前 `rmem` tensor 不支持 `tile_view`。
 
