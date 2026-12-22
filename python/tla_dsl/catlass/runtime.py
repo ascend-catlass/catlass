@@ -452,6 +452,8 @@ _CORE_API_EXPORTS = (
     "ceil",
     "trunc",
     "abs",
+    "fma",
+    "rem",
     "sin",
     "cos",
     "tan",

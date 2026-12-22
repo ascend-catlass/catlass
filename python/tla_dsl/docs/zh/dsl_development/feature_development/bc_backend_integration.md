@@ -219,7 +219,7 @@ compile_module_to_kernel(
 python -m catlass.bc_compile --force
 ```
 
-1. `compile_stub` 调用 `${ASCEND_HOME_PATH}/bin/ccec`。每次编译均传入 `-O2 -x cce`、`--cce-auto-sync=off`、`--cce-aicore-only`、`--cce-generic-addrspace=off`、`-DCATLASS_ARCH=3510`、`-DTILING_KEY_VAR`、`-Wno-ignored-attributes`、`-std=c++17` 和 `-emit-llvm -c`。该函数解析 CANN、CATLASS 和 stub 的头文件路径。AIC 使用 `dav-c310-cube`，AIV 使用 `dav-c310-vec`，两侧均传入 `--cce-enable-print`。仅 `addc_subc.cpp`、`vf_print.cpp` 和 `simt_print.cpp` 额外传入 `-Xclang -disable-llvm-passes`。`print_tensor.cpp` 使用 `-DASCENDC_DUMP` 和 `-DONE_CORE_DUMP_SIZE=1048576`。
+1. `compile_stub` 调用 `${ASCEND_HOME_PATH}/bin/ccec`。每次编译均传入 `-O2 -x cce`、`--cce-auto-sync=off`、`--cce-aicore-only`、`--cce-generic-addrspace=off`、`-DCATLASS_ARCH=3510`、`-DTILING_KEY_VAR`、`-Wno-ignored-attributes`、`-std=c++17` 和 `-emit-llvm -c`。该函数解析 CANN、CATLASS 和 stub 的头文件路径。AIC 使用 `dav-c310-cube`，AIV 使用 `dav-c310-vec`，两侧均传入 `--cce-enable-print`。仅 `addc_subc.cpp`、`vf_print.cpp`、`simt_print.cpp` 和 `simt_rem.cpp` 额外传入 `-Xclang -disable-llvm-passes`。对于 `simt_rem.cpp`，该选项将 `fmodf` 的 LLVM 优化推迟到内联至 SIMT 入口函数之后，避免重复优化引入额外的选择和分支指令。`simt_fma.cpp` 沿用默认优化流程。`print_tensor.cpp` 使用 `-DASCENDC_DUMP` 和 `-DONE_CORE_DUMP_SIZE=1048576`。
 2. AIC 使用 `Cube/*.cpp`，AIV 使用 `Vector/*.cpp`，两侧分别编译 `Scalar/*.cpp`。每个 core 的组件可在聚合变体之间复用。
 3. `llvm-link` 为 AIC、AIV 各生成四个聚合文件。编译器按整个 kernel 是否使用打印或调试通道，以及目标核是否使用 I-cache 预取来选文件。混合核分别选择 AIC 和 AIV 的文件。
 

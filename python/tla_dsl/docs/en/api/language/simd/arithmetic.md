@@ -28,6 +28,8 @@ Element-wise arithmetic and unary math ops. `VectorSSA` overloads `+` / `-` / `*
 | [`tla.math.floor`](#tlamathfloor) | Round toward negative infinity of a vector or of a scalar, i.e. the largest integer less than or equal to the input. |
 | [`tla.math.trunc`](#tlamathtrunc) | Round toward zero of a vector or of a scalar, returning a floating-point value of the same type. |
 | [`tla.abs`](#tlaabs) | Absolute value of a vector, or of a per-thread scalar. |
+| [`tla.math.fma`](#tlamathfma) | Compute `x * y + z` for each thread with a single rounding to the operand type. |
+| [`tla.math.rem`](#tlamathrem) | Compute the `tla.Float32` remainder of `x` divided by `y` using `fmodf`. |
 | [`tla.math.sin`](#tlamathsin) | Sine of a per-thread scalar, in radians. |
 | [`tla.math.cos`](#tlamathcos) | Cosine of a per-thread scalar, in radians. |
 | [`tla.math.tan`](#tlamathtan) | Tangent of a per-thread f32 scalar, in radians. |
@@ -537,6 +539,87 @@ Example:
 ```python
 with tla.vec.func(mode="simd"):
     y = tla.abs(x_reg)
+```
+
+---
+
+## `tla.math.fma`
+
+**Source:** [`catlass.core_api.fma`](../../../../../catlass/core_api.py)
+
+Description:
+
+Compute `x * y + z` for each thread with a single rounding to the operand type.
+The operation uses `__hfma` for f16 and bf16 and `fmaf` for f32.
+Rounding the product before addition can give a different result.
+
+`tla.math.fma` (preferred name) and `tla.fma` (alias) refer to the same function.
+
+Prototype:
+
+```python
+tla.math.fma(x: Float16 | BFloat16 | Float32 | float, y: Float16 | BFloat16 | Float32 | float, z: Float16 | BFloat16 | Float32 | float) -> Float16 | BFloat16 | Float32
+```
+
+Parameters:
+
+- `x`: First factor. Required.
+- `y`: Second factor. Required.
+- `z`: Addend. Required.
+
+Constraints:
+
+- Must be called inside a `tla.vec.func(mode="simt")` region in a `@tla.kernel` function.
+- All three operands must have the same type: `tla.Float16`, `tla.BFloat16` or `tla.Float32`.
+  The result has that type. Mixed types and integers are not supported.
+- A Python `float` maps to `tla.Float32`. Use explicitly typed constants for f16 or bf16.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.fma(gm_x[tid], gm_y[tid], gm_z[tid])
+```
+
+---
+
+## `tla.math.rem`
+
+**Source:** [`catlass.core_api.rem`](../../../../../catlass/core_api.py)
+
+Description:
+
+Compute the `tla.Float32` remainder of `x` divided by `y` using `fmodf`.
+The quotient is truncated toward zero. The remainder has the sign of `x`, including zero.
+For example, `tla.math.rem(-5.5, 2.0)` returns `-1.5`, whereas Python `-5.5 % 2.0` returns `0.5`.
+A zero divisor or an infinite dividend produces NaN.
+
+`tla.math.rem` (preferred name) and `tla.rem` (alias) refer to the same function.
+
+Prototype:
+
+```python
+tla.math.rem(x: Float32 | float, y: Float32 | float) -> Float32
+```
+
+Parameters:
+
+- `x` (`Float32 | float`): Dividend. Required.
+- `y` (`Float32 | float`): Divisor. Required.
+
+Constraints:
+
+- Must be called inside a `tla.vec.func(mode="simt")` region in a `@tla.kernel` function.
+- Each operand must be a `tla.Float32` scalar or a Python `float` converted to `tla.Float32`.
+  Integer, `tla.Float16` and `tla.BFloat16` operands are not supported.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.rem(gm_in[tid], 2.0)
 ```
 
 ---

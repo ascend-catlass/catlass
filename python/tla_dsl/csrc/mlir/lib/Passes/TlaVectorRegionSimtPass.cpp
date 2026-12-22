@@ -704,6 +704,22 @@ static void lowerSimtFastDivIn(func::FuncOp vf)
             ValueRange{op.getDividend(), op.getDivisor(), op.getMagic(), op.getShift()}, op.getResult());
 }
 
+template <typename OpTy>
+static void lowerSimtTypedMathIn(func::FuncOp vf, StringRef stem)
+{
+    auto module = vf->getParentOfType<ModuleOp>();
+    vf.walk([&](OpTy op) {
+        Type type = op.getResult().getType();
+        StringRef suffix = type.isBF16() ? "_bf16" : type.isF16() ? "_f16" : "_f32";
+        auto name = (stem + suffix).str();
+        auto callee = getOrCreateSimtCallee(module, name, op->getOperandTypes(), op->getResultTypes());
+        OpBuilder builder(op);
+        auto call = builder.create<func::CallOp>(op.getLoc(), callee, op->getOperands());
+        op.getResult().replaceAllUsesWith(call.getResult(0));
+        op.erase();
+    });
+}
+
 // Use the native half helper for f16 and the f32 helper for bf16 and f32.
 template <typename OpTy>
 static void lowerSimtBitcodeUnaryIn(func::FuncOp vf, StringRef stem)
@@ -1406,6 +1422,8 @@ public:
             return failure();
         lowerSimtMulHiIn(vf);
         lowerSimtFastDivIn(vf);
+        lowerSimtTypedMathIn<::tla::SimtFmaOp>(vf, "_mlir_ciface_tla_simt_fma");
+        lowerSimtTypedMathIn<::tla::SimtRemOp>(vf, "_mlir_ciface_tla_simt_rem");
         lowerSimtBitcodeUnaryIn<::tla::SimtSinOp>(vf, "_mlir_ciface_tla_simt_sin");
         lowerSimtBitcodeUnaryIn<::tla::SimtCosOp>(vf, "_mlir_ciface_tla_simt_cos");
         lowerSimtBitcodeUnaryIn<::tla::SimtTanOp>(vf, "_mlir_ciface_tla_simt_tan");

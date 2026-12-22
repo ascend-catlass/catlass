@@ -1,0 +1,42 @@
+// RUN: split-file %s %t
+// RUN: not %tla_compile %t/rem.mlir -o %t/rem.out 2>&1 | %filecheck %s --check-prefix=REM
+// RUN: not %tla_compile %t/rem_type.mlir -o %t/rem_type.out 2>&1 | %filecheck %s --check-prefix=REM-TYPE
+// RUN: not %tla_compile %t/rem_divisor.mlir -o %t/divisor.out 2>&1 | %filecheck %s --check-prefix=DIVISOR
+// RUN: not %tla_compile %t/rem_result.mlir -o %t/result.out 2>&1 | %filecheck %s --check-prefix=RESULT
+
+// REM: 'tla.simt_rem' op must be nested inside a tla.vec.func with mode='simt'
+// REM-TYPE: 'tla.simt_rem' op operand #0 must be 32-bit float
+// DIVISOR: 'tla.simt_rem' op operand #1 must be 32-bit float
+// RESULT: 'tla.simt_rem' op result #0 must be 32-bit float
+
+//--- rem.mlir
+module {
+  func.func @bad(%x: f32) -> f32 {
+    %r = tla.simt_rem %x, %x : f32
+    return %r : f32
+  }
+}
+
+//--- rem_type.mlir
+module {
+  func.func @bad(%x: i32) -> i32 {
+    %r = "tla.simt_rem"(%x, %x) : (i32, i32) -> i32
+    return %r : i32
+  }
+}
+
+//--- rem_divisor.mlir
+module {
+  func.func @bad(%x: f32, %y: f16) -> f32 {
+    %r = "tla.simt_rem"(%x, %y) : (f32, f16) -> f32
+    return %r : f32
+  }
+}
+
+//--- rem_result.mlir
+module {
+  func.func @bad(%x: f32, %y: f32) -> bf16 {
+    %r = "tla.simt_rem"(%x, %y) : (f32, f32) -> bf16
+    return %r : bf16
+  }
+}

@@ -45,6 +45,24 @@ def Tla_SimtDivOp : Tla_SimtBinaryOp<"simt_div", "Per-thread scalar divide",
 def Tla_SimtPowOp : Tla_SimtBinaryOp<"simt_pow", "Per-thread scalar power",
     "``math.powf``">;
 
+def Tla_SimtFmaType : AnyTypeOf<[F16, BF16, F32]>;
+
+def Tla_SimtFmaOp : Tla_Op<"simt_fma", [Pure, AllTypesMatch<["x", "y", "z", "result"]>]> {
+  let summary = "Per-thread fused multiply-add with one rounding";
+  let arguments = (ins Tla_SimtFmaType:$x, Tla_SimtFmaType:$y, Tla_SimtFmaType:$z);
+  let results = (outs Tla_SimtFmaType:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = "$x `,` $y `,` $z attr-dict `:` type($result)";
+}
+
+def Tla_SimtRemOp : Tla_Op<"simt_rem", [Pure, AllTypesMatch<["x", "y", "result"]>]> {
+  let summary = "Per-thread floating remainder with quotient truncated toward zero";
+  let arguments = (ins F32:$x, F32:$y);
+  let results = (outs F32:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = "$x `,` $y attr-dict `:` type($result)";
+}
+
 def Tla_SimtMulHiOp : Tla_Op<"simt_mul_hi", [Pure, AllTypesMatch<["lhs", "rhs", "result"]>]> {
   let summary = "High half of a per-thread integer product";
   let arguments = (ins AnyTypeOf<[I32, I64]>:$lhs, AnyTypeOf<[I32, I64]>:$rhs, UnitAttr:$isUnsigned);

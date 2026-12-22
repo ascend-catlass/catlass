@@ -1,0 +1,22 @@
+// RUN: split-file %s %t
+// RUN: not %tla_compile %t/fma.mlir -o %t/fma.out 2>&1 | %filecheck %s --check-prefix=FMA
+// RUN: not %tla_compile %t/fma_type.mlir -o %t/fma_type.out 2>&1 | %filecheck %s --check-prefix=FMA-TYPE
+
+// FMA: 'tla.simt_fma' op must be nested inside a tla.vec.func with mode='simt'
+// FMA-TYPE: 'tla.simt_fma' op operand #0 must be 16-bit float or bfloat16 type or 32-bit float
+
+//--- fma.mlir
+module {
+  func.func @bad(%x: f32) -> f32 {
+    %r = tla.simt_fma %x, %x, %x : f32
+    return %r : f32
+  }
+}
+
+//--- fma_type.mlir
+module {
+  func.func @bad(%x: f64) -> f64 {
+    %r = tla.simt_fma %x, %x, %x : f64
+    return %r : f64
+  }
+}

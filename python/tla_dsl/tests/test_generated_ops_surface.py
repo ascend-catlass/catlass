@@ -107,6 +107,8 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
         "simt_erfc",
         "simt_erfinv",
         "simt_expm1",
+        "simt_fma",
+        "simt_rem",
         "simt_load",
         "simt_store",
         "simt_atomic_add",

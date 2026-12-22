@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import sys
+from unittest.mock import patch
 
 import pytest
 
@@ -40,6 +41,8 @@ def helper_sources():
             "log_bases",
             "simt_log_bases",
             "simt_math",
+            "simt_fma",
+            "simt_rem",
             "basic_arithmetic",
             "vec_b64_2xvl",
         ),
@@ -50,7 +53,7 @@ def helper_sources():
 
 
 @pytest.fixture
-def helper_build(tmp_path: Path, monkeypatch, helper_sources):
+def helper_config(tmp_path: Path, helper_sources):
     source_root = tmp_path / "stubs"
     for subdir, names in helper_sources.items():
         directory = source_root / subdir
@@ -59,13 +62,18 @@ def helper_build(tmp_path: Path, monkeypatch, helper_sources):
             (directory / f"{name}.cpp").write_text(name)
     ccec = tmp_path / "ccec"
     ccec.write_bytes(b"test compiler")
-    cfg = bc_compile.BCConfig(
+    return bc_compile.BCConfig(
         paths=bc_compile.BCPaths(source_root, tmp_path, source_root),
         toolchain=bc_compile.BCToolchain(ccec, tmp_path / "llvm-link", tmp_path),
         cce_arch="c310",
         catlass_arch=3510,
         cache_dir=tmp_path / "bc",
     )
+
+
+@pytest.fixture
+def helper_build(helper_config, monkeypatch):
+    cfg = helper_config
     compiled = []
 
     def compile_stub(cpp, output, core_type, config):
@@ -136,6 +144,8 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
         "Scalar/store_bypass_dcache.cpp",
         "Vector/system_counter.cpp",
         "Vector/simt_math.cpp",
+        "Vector/simt_fma.cpp",
+        "Vector/simt_rem.cpp",
         "Vector/sub_abs.cpp",
         "Vector/axpy.cpp",
         "Vector/gather_block.cpp",
@@ -159,6 +169,60 @@ def test_helper_edit_invalidates_helper_cache(helper_build, relative_path):
     assert len(compiled) == 2 * compiled_once
     assert (second / "meta_op.aic.c310.bc").is_file()
     assert (second / "meta_op.aiv.c310.bc").is_file()
+
+
+@pytest.mark.parametrize("source", ["simt_fma.cpp", "simt_log_bases.cpp", "simt_rem.cpp"])
+@pytest.mark.parametrize("has_header", [False, True])
+def test_simt_asc_include_paths(helper_config, tmp_path, source, has_header):
+    asc = helper_config.toolchain.ascend_home / "asc"
+    headers = asc / "include" / "simt_api"
+    headers.mkdir(parents=True)
+    if has_header:
+        (headers / "asc_fp16.h").touch()
+        (headers / "asc_bf16.h").touch()
+
+    cpp = helper_config.paths.bc_stubs / "Vector" / source
+    with patch.object(bc_compile.subprocess, "run") as run:
+        bc_compile.compile_stub(cpp, tmp_path / "out.bc", "aiv", helper_config)
+    run.assert_called_once()
+    args = run.call_args.args[0]
+    extra = [f"-I{asc / 'include'}", f"-I{asc}"]
+    if has_header and source != "simt_rem.cpp":
+        # Keep the SDK's existing header search order ahead of the fallback.
+        default = f"-I{helper_config.toolchain.ascend_home}/compiler/tikcpp/tikcfw/interface"
+        assert args.index(default) < args.index(extra[0]) < args.index(extra[1])
+    else:
+        assert not set(extra).intersection(args)
+
+
+@pytest.mark.parametrize("source, defer", [("simt_rem.cpp", True), ("simt_fma.cpp", False)])
+def test_simt_math_compile_flags(helper_config, tmp_path, source, defer):
+    cpp = helper_config.paths.bc_stubs / "Vector" / source
+    with patch.object(bc_compile.subprocess, "run") as run:
+        bc_compile.compile_stub(cpp, tmp_path / "out.bc", "aiv", helper_config)
+    run.assert_called_once()
+    args = run.call_args.args[0]
+    flag = "-disable-llvm-passes"
+    if defer:
+        assert args.count(flag) == 1
+        index = args.index(flag)
+        assert index > 0 and args[index - 1] == "-Xclang"
+    else:
+        assert flag not in args
+
+
+def test_simt_rem_compile_revision_invalidates_helper_cache(helper_build, monkeypatch):
+    _, compiled = helper_build
+    first = bc_compile.init()
+    compiled.clear()
+    monkeypatch.setattr(bc_compile, "_SIMT_REM_COMPILE_REVISION", "simt-rem-test-revision")
+    second = bc_compile.init()
+    assert first != second
+    assert ("aiv", "simt_rem") in compiled
+
+    compiled.clear()
+    assert bc_compile.init() == second
+    assert not compiled
 
 
 @pytest.mark.parametrize("variant", ["normal", "print"])

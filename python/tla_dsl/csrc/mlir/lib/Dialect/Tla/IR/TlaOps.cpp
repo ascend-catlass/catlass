@@ -1139,6 +1139,16 @@ mlir::LogicalResult SimtFastModOp::verify()
     return requireSimtVecFunc(getOperation());
 }
 
+mlir::LogicalResult SimtFmaOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
+mlir::LogicalResult SimtRemOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
 mlir::LogicalResult SimtSinOp::verify()
 {
     return requireSimtVecFunc(getOperation());

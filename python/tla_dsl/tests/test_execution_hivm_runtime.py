@@ -3281,6 +3281,19 @@ def test_bc_build_identity_invalidates_counter_b64_and_simt_math_kernels(
     (stubs / "Vector" / "simt_math.cpp").write_text("changed simt math")
     for ir, key in simt_math_keys.items():
         assert execution._cache_key(tlair_mlir=ir, **kwargs) != key, ir
+
+    for name, ir in (
+        ("fma", '"tla.simt_fma"(%x, %y, %z) : (f32, f32, f32) -> f32'),
+        ("rem", '"tla.simt_rem"(%x, %y) : (f32, f32) -> f32'),
+    ):
+        key = execution._cache_key(tlair_mlir=ir, **kwargs)
+        (stubs / "Vector" / f"simt_{name}.cpp").write_text(f"changed {name}")
+        assert execution._cache_key(tlair_mlir=ir, **kwargs) != key, ir
+
+    rem = '"tla.simt_rem"(%x, %y) : (f32, f32) -> f32'
+    rem_key = execution._cache_key(tlair_mlir=rem, **kwargs)
+    monkeypatch.setattr(bc_compile, "_SIMT_REM_COMPILE_REVISION", "simt-rem-test-revision")
+    assert execution._cache_key(tlair_mlir=rem, **kwargs) != rem_key
     assert execution._cache_key(tlair_mlir=load, **kwargs) == before[load]
     assert execution._cache_key(tlair_mlir="module {}", **kwargs) == ordinary
 

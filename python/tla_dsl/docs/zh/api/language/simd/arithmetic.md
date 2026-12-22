@@ -28,6 +28,8 @@ Do not regenerate this file from a glossary.
 | [`tla.math.floor`](#tlamathfloor) | vector 或标量的向负无穷取整，即小于或等于输入数据的最大整数。 |
 | [`tla.math.trunc`](#tlamathtrunc) | vector 或标量的向零取整，返回同类型的浮点值。 |
 | [`tla.abs`](#tlaabs) | vector 逐元素绝对值。 |
+| [`tla.math.fma`](#tlamathfma) | 每个线程计算 `x * y + z`，仅在最后将结果舍入到操作数的类型。 |
+| [`tla.math.rem`](#tlamathrem) | 使用 `fmodf` 计算 `x` 除以 `y` 的 `tla.Float32` 余数。 |
 | [`tla.math.sin`](#tlamathsin) | 逐线程标量的正弦值，角度单位为弧度。 |
 | [`tla.math.cos`](#tlamathcos) | 逐线程标量的余弦值，角度单位为弧度。 |
 | [`tla.math.tan`](#tlamathtan) | 逐线程 f32 标量的正切值，角度单位为弧度。 |
@@ -493,6 +495,86 @@ tla.abs(operand: VectorSSA | Numeric, *, mask: MaskSSA | None = None) -> VectorS
 ```python
 with tla.vec.func(mode="simd"):
     y = tla.abs(x_reg)
+```
+
+---
+
+## `tla.math.fma`
+
+**源码：** [`catlass.core_api.fma`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+每个线程计算 `x * y + z`，只在最后将结果舍入到操作数的类型。
+f16 和 bf16 调用 `__hfma`，f32 调用 `fmaf`。
+若先对乘积舍入再加上 `z`，结果可能不同。
+
+`tla.math.fma`（推荐名称）和 `tla.fma`（别名）指向同一个函数。
+
+函数原型：
+
+```python
+tla.math.fma(x: Float16 | BFloat16 | Float32 | float, y: Float16 | BFloat16 | Float32 | float, z: Float16 | BFloat16 | Float32 | float) -> Float16 | BFloat16 | Float32
+```
+
+参数说明：
+
+- `x`：第一个乘数。必填。
+- `y`：第二个乘数。必填。
+- `z`：加数。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的函数体内的 `tla.vec.func(mode="simt")` 区域中调用。
+- 三个操作数须同为 `tla.Float16`、`tla.BFloat16` 或 `tla.Float32`，结果与操作数同类型。不支持混合类型或整数。
+- Python `float` 会转换为 `tla.Float32`。使用 f16 或 bf16 时，常量也须显式指定为对应类型。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.fma(gm_x[tid], gm_y[tid], gm_z[tid])
+```
+
+---
+
+## `tla.math.rem`
+
+**源码：** [`catlass.core_api.rem`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+调用 `fmodf` 计算 `x` 除以 `y` 的余数，返回 `tla.Float32` 标量。
+商向零截断。余数与被除数 `x` 同号，余数为零时也保留该符号。
+例如，`tla.math.rem(-5.5, 2.0)` 返回 `-1.5`，Python 表达式 `-5.5 % 2.0` 返回 `0.5`。
+除数为零或被除数为无穷大时，结果为 NaN。
+
+`tla.math.rem`（推荐名称）和 `tla.rem`（别名）指向同一个函数。
+
+函数原型：
+
+```python
+tla.math.rem(x: Float32 | float, y: Float32 | float) -> Float32
+```
+
+参数说明：
+
+- `x`（`Float32 | float`）：被除数。必填。
+- `y`（`Float32 | float`）：除数。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的函数体内的 `tla.vec.func(mode="simt")` 区域中调用。
+- 操作数须为 `tla.Float32` 标量或 Python `float`，后者会自动转换为 `tla.Float32`。
+  不支持整数、`tla.Float16` 和 `tla.BFloat16` 操作数。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.rem(gm_in[tid], 2.0)
 ```
 
 ---

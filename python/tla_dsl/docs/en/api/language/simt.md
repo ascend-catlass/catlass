@@ -100,6 +100,8 @@ The scalar forms of `tla.exp`, `tla.log`, `tla.math.floor` (alias `tla.floor`), 
 
 `tla.math.erfc`, `tla.math.erfinv`, and `tla.math.expm1` require a SIMT region and take and return a `Float32` scalar per thread.
 
+[`tla.math.fma`](../language/simd/arithmetic.md#tlamathfma) computes a fused multiply-add on three scalars of the same type (f16, bf16 or f32) and returns that type. [`tla.math.rem`](../language/simd/arithmetic.md#tlamathrem) computes an f32 remainder with the sign of the dividend. Both require a SIMT region. Their top-level aliases are `tla.fma` and `tla.rem`, respectively.
+
 The scalar forms of [`tla.math.log2`](../language/simd/arithmetic.md#tlamathlog2) and [`tla.math.log10`](../language/simd/arithmetic.md#tlamathlog10) require a SIMT region. They accept f16, bf16 or f32 and return the same type. Omit `mask` and use the default `mode`. The compatibility aliases are `tla.log2` and `tla.log10`, respectively.
 
 ```python

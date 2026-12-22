@@ -11886,6 +11886,93 @@ def _make_simt_helper_unary_op(
     return _unary
 
 
+def _simt_math_args(op_name: str, *args: Any, allowed_types: tuple[type[Numeric], ...]) -> list[Numeric]:
+    _require_frontend_state(op_name)
+    if not _runtime._in_simt_vec_func():
+        _op_error(op_name, "only available inside a tla.vec.func with mode='simt'")
+    operands = [as_numeric(arg) for arg in args]
+    for index, num in enumerate(operands, start=1):
+        if type(num) not in allowed_types:
+            expected = " or ".join(f"tla.{dtype.__name__}" for dtype in allowed_types)
+            _op_error(op_name, f"operand {index} requires {expected}; got {type(num).__name__}")
+        if type(num) is not type(operands[0]):
+            _op_error(op_name, "all operands must have the same type")
+    return operands
+
+
+@dsl_user_op
+def fma(
+    x: Float16 | BFloat16 | Float32 | float,
+    y: Float16 | BFloat16 | Float32 | float,
+    z: Float16 | BFloat16 | Float32 | float,
+    *,
+    loc: mlir_ir.Location | None = None,
+) -> Float16 | BFloat16 | Float32:
+    """Directory: SIMD Vector Compute / Basic Arithmetic
+
+    Description:
+    Compute `x * y + z` for each thread with a single rounding to the operand type.
+    The operation uses `__hfma` for f16 and bf16 and `fmaf` for f32.
+    Rounding the product before addition can give a different result.
+
+    `tla.math.fma` (preferred name) and `tla.fma` (alias) refer to the same function.
+
+    Parameters:
+    - `x`: First factor. Required.
+    - `y`: Second factor. Required.
+    - `z`: Addend. Required.
+
+    Constraints:
+    - Must be called inside a `tla.vec.func(mode="simt")` region in a `@tla.kernel` function.
+    - All three operands must have the same type: `tla.Float16`, `tla.BFloat16` or `tla.Float32`.
+      The result has that type. Mixed types and integers are not supported.
+    - A Python `float` maps to `tla.Float32`. Use explicitly typed constants for f16 or bf16.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        tid, _, _ = tla.arch.thread_idx()
+        gm_out[tid] = tla.math.fma(gm_x[tid], gm_y[tid], gm_z[tid])
+    ```
+    """
+    operands = _simt_math_args("math.fma", x, y, z, allowed_types=(Float16, BFloat16, Float32))
+    a, b, c = (num.ir_value(loc=loc) for num in operands)
+    return type(operands[0])(_tla_ops_gen.simt_fma(a.type, a, b, c, loc=loc))
+
+
+@dsl_user_op
+def rem(x: Float32 | float, y: Float32 | float, *, loc: mlir_ir.Location | None = None) -> Float32:
+    """Directory: SIMD Vector Compute / Basic Arithmetic
+
+    Description:
+    Compute the `tla.Float32` remainder of `x` divided by `y` using `fmodf`.
+    The quotient is truncated toward zero. The remainder has the sign of `x`, including zero.
+    For example, `tla.math.rem(-5.5, 2.0)` returns `-1.5`, whereas Python `-5.5 % 2.0` returns `0.5`.
+    A zero divisor or an infinite dividend produces NaN.
+
+    `tla.math.rem` (preferred name) and `tla.rem` (alias) refer to the same function.
+
+    Parameters:
+    - `x` (`Float32 | float`): Dividend. Required.
+    - `y` (`Float32 | float`): Divisor. Required.
+
+    Constraints:
+    - Must be called inside a `tla.vec.func(mode="simt")` region in a `@tla.kernel` function.
+    - Each operand must be a `tla.Float32` scalar or a Python `float` converted to `tla.Float32`.
+      Integer, `tla.Float16` and `tla.BFloat16` operands are not supported.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        tid, _, _ = tla.arch.thread_idx()
+        gm_out[tid] = tla.math.rem(gm_in[tid], 2.0)
+    ```
+    """
+    operands = _simt_math_args("math.rem", x, y, allowed_types=(Float32,))
+    a, b = (num.ir_value(loc=loc) for num in operands)
+    return Float32(_tla_ops_gen.simt_rem(a.type, a, b, loc=loc))
+
+
 sin = _make_simt_helper_unary_op(
     "sin",
     doc="""Directory: SIMD Vector Compute / Basic Arithmetic
@@ -18191,6 +18278,8 @@ _require_generated("simt_log10")
 _require_generated("simt_sqrt")
 _require_generated("simt_floor")
 _require_generated("simt_trunc")
+_require_generated("simt_fma")
+_require_generated("simt_rem")
 _require_generated("simt_sin")
 _require_generated("simt_cos")
 _require_generated("simt_tan")
@@ -18822,6 +18911,8 @@ __all__ = [
     "ceil",
     "trunc",
     "abs",
+    "fma",
+    "rem",
     "sin",
     "cos",
     "tan",
@@ -18915,6 +19006,8 @@ _math_namespace._set("log10", log10)
 _math_namespace._set("floor", floor)
 _math_namespace._set("ceil", ceil)
 _math_namespace._set("trunc", trunc)
+_math_namespace._set("fma", fma)
+_math_namespace._set("rem", rem)
 _math_namespace._set("sin", sin)
 _math_namespace._set("cos", cos)
 _math_namespace._set("tan", tan)

@@ -143,6 +143,8 @@ SIMT 形态。
 
 `tla.math.erfc`、`tla.math.erfinv` 和 `tla.math.expm1` 仅支持在 SIMT 区域内调用，每个线程接收并返回一个 `Float32` 标量。
 
+[`tla.math.fma`](simd/arithmetic.md#tlamathfma) 对三个同类型标量（f16、bf16 或 f32）执行融合乘加，返回值与输入同类型。[`tla.math.rem`](simd/arithmetic.md#tlamathrem) 计算与被除数同号的 f32 余数。两个接口均仅支持在 SIMT 区域内调用。两个接口的顶层别名分别为 `tla.fma` 和 `tla.rem`。
+
 [`tla.math.log2`](simd/arithmetic.md#tlamathlog2) 和 [`tla.math.log10`](simd/arithmetic.md#tlamathlog10) 的标量形态仅在 SIMT 区域内可用。输入支持 f16、bf16、f32，返回值与输入同类型。标量调用省略 `mask` 并使用默认的 `mode`。对应的兼容别名分别为 `tla.log2` 和 `tla.log10`。
 
 ```python

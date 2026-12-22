@@ -230,6 +230,9 @@ def _ccec_id(ccec: Path) -> str:
     return f"stat:{stat.st_size}:{stat.st_mtime_ns}"
 
 
+# Bump when changing the compile flags for simt_rem.cpp without editing its source.
+_SIMT_REM_COMPILE_REVISION = "simt-rem-v1"
+
 _CACHE_SOURCE_FILES = (
     "Cube/system_counter.cpp",
     "Scalar/nop.cpp",
@@ -246,6 +249,8 @@ _CACHE_SOURCE_FILES = (
     "Vector/pack_reg.cpp",
     "Vector/simt_log_bases.cpp",
     "Vector/simt_math.cpp",
+    "Vector/simt_fma.cpp",
+    "Vector/simt_rem.cpp",
     "Vector/sub_abs.cpp",
     "Vector/system_counter.cpp",
     "Vector/vec_b64_2xvl.cpp",
@@ -265,7 +270,7 @@ def _bc_source_id(relative_paths: tuple[str, ...]) -> str:
 
 def compute_cache_key(ccec: Path) -> str:
     """Key helper aggregates by version, compiler and tracked source identity."""
-    revision = f"ar-spr-v1:b32-carry-v1:dma-copy-v3:{_bc_source_id(_CACHE_SOURCE_FILES)}"
+    revision = f"ar-spr-v1:b32-carry-v1:dma-copy-v3:{_SIMT_REM_COMPILE_REVISION}:{_bc_source_id(_CACHE_SOURCE_FILES)}"
     return hashlib.sha256(
         f"{_catlass_version_id()}:{_ccec_id(ccec)}:{revision}:icache-prefetch-v1".encode()
     ).hexdigest()[:16]
@@ -320,14 +325,16 @@ def compile_stub(cpp: Path, out_bc: Path, core_type: str, cfg: BCConfig) -> None
     if cpp.name == "log_bases.cpp":
         # The half FTZ wrapper uses the default SDK mode in this translation unit.
         args.append("--cce-ftz=true")
-    if cpp.name == "simt_log_bases.cpp":
+    if cpp.name in {"simt_log_bases.cpp", "simt_fma.cpp"}:
         asc = cfg.toolchain.ascend_home / "asc"
         if (asc / "include" / "simt_api" / "asc_fp16.h").is_file():
             args.extend([f"-I{asc / 'include'}", f"-I{asc}"])
     # Defer CANN's UB address lowering until these helpers are linked into
     # their vector function. This lets the final O2 pipeline promote the carry
     # out parameter before it materializes virtual UB addresses.
-    if cpp.name in {"addc_subc.cpp", "vf_print.cpp", "simt_print.cpp"}:
+    # Optimize fmodf only after inlining into the SIMT entry to avoid extra
+    # selects and branches from running the optimization pipeline twice.
+    if cpp.name in {"addc_subc.cpp", "vf_print.cpp", "simt_print.cpp", "simt_rem.cpp"}:
         args.extend(["-Xclang", "-disable-llvm-passes"])
 
     if aicore_arch is not None:
