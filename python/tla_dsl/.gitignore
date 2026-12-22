@@ -3,3 +3,6 @@ artifacts/
 
 # BC cache lock inside tests/.cache (kept on purpose, never unlinked)
 tests/.cache/bc.lock
+
+# Generated with the optional communication plugin
+catlass/tla_dist/RemoteCopyTypes.inc

@@ -294,7 +294,7 @@ def system_counter_build_id() -> str:
 # ---------------------------------------------------------------------------
 
 
-def compile_stub(cpp: Path, out_bc: Path, core_type: str, cfg: BCConfig) -> None:
+def compile_stub(cpp: Path, out_bc: Path, core_type: str, cfg: BCConfig, *, extra_flags: tuple[str, ...] = ()) -> None:
     """Compile a single stub ``.cpp`` to ``.bc`` via ``ccec``."""
     aicore_arch = _CCE_AICORE_ARCH.get((cfg.cce_arch, core_type))
 
@@ -348,7 +348,7 @@ def compile_stub(cpp: Path, out_bc: Path, core_type: str, cfg: BCConfig) -> None
         if cpp.name == "print_tensor.cpp":
             args.extend(["-DASCENDC_DUMP", "-DONE_CORE_DUMP_SIZE=1048576"])
 
-    args.extend([str(cpp), "-emit-llvm", "-c", "-o", str(out_bc)])
+    args.extend([*extra_flags, str(cpp), "-emit-llvm", "-c", "-o", str(out_bc)])
     try:
         subprocess.run(args, check=True, capture_output=True, text=True)
     except subprocess.CalledProcessError as exc:

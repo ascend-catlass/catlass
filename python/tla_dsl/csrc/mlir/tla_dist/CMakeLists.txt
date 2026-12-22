@@ -65,3 +65,8 @@ set_target_properties(_pipeline PROPERTIES
   BUILD_WITH_INSTALL_RPATH ON
 )
 install(TARGETS _pipeline LIBRARY DESTINATION catlass/tla_dist COMPONENT catlass_wheel)
+# The device compiler uses the same type table as the lowering pass.
+install(FILES "${CMAKE_CURRENT_BINARY_DIR}/RemoteCopyTypes.inc"
+  DESTINATION catlass/tla_dist COMPONENT catlass_wheel)
+install(DIRECTORY bc/Vector DESTINATION catlass/csrc/mlir/tla_dist/bc COMPONENT catlass_wheel
+  FILES_MATCHING PATTERN "*.cpp")

@@ -222,14 +222,20 @@ class CMakeBuild(build_ext):
         # The install prefix can still contain a plugin from an earlier ON build.
         # Only publish files installed by this invocation of CMake.
         plugin = Path("tla_dist") / f"_pipeline{sysconfig.get_config_var('EXT_SUFFIX')}"
-        plugin_dst = (PROJECT_ROOT / "catlass" if self._inplace else extension_dir) / plugin
+        dist_files = (plugin, Path("tla_dist/RemoteCopyTypes.inc"))
+        package_dir = PROJECT_ROOT / "catlass" if self._inplace else extension_dir
         installed_files = (build_dir / "install_manifest.txt").read_text().splitlines()
         if str(installed_catlass / plugin) in installed_files:
-            self._install(installed_catlass / plugin, plugin_dst)
+            for file in dist_files:
+                self._install(installed_catlass / file, package_dir / file)
         else:
-            plugin_dst.unlink(missing_ok=True)
-            (installed_catlass / plugin).unlink(missing_ok=True)
+            for file in dist_files:
+                (package_dir / file).unlink(missing_ok=True)
+                (installed_catlass / file).unlink(missing_ok=True)
             (build_dir / "python" / "catlass" / plugin).unlink(missing_ok=True)
+            dist_sources = installed_catlass / "csrc/mlir/tla_dist"
+            if dist_sources.is_dir():
+                shutil.rmtree(dist_sources)
 
         if not self._inplace:
             # Copy cmake install artifacts INTO the setuptools wheel staging dir.

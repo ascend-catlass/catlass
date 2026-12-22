@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import sys
+import sysconfig
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +23,12 @@ if str(_EXAMPLES_ROOT) not in sys.path:
 
 # On-device scripts; covered by dsl_battery, not unit pytest collection.
 collect_ignore_glob = ["end_to_end/*"]
+# Only collect communication-specific tests for the active Python build.
+_dist_plugin = (
+    Path(__file__).resolve().parents[1] / "catlass/tla_dist" / f"_pipeline{sysconfig.get_config_var('EXT_SUFFIX')}"
+)
+if not _dist_plugin.is_file():
+    collect_ignore_glob.append("tla_dist/*")
 
 _CACHE_ROOT = Path(__file__).resolve().parent / ".cache"
 

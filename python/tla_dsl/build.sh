@@ -66,7 +66,7 @@ if [[ $do_clean -eq 1 ]]; then
   echo "==> Cleaning build artifacts..."
   rm -rf build/ csrc/mlir/build/ dist/ *.egg-info .pytest_cache/
   rm -rf catlass/_mlir
-  rm -f catlass/tla_dist/_pipeline*.so
+  rm -f catlass/tla_dist/_pipeline*.so catlass/tla_dist/RemoteCopyTypes.inc
   echo "Clean complete."
 fi
 

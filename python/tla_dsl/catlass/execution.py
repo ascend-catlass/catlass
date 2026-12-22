@@ -402,6 +402,23 @@ def _compile_kernel(
     cache_dir = compile_option.cache_dir or _default_cache_dir()
     lowered_argument_trees = lowered.argument_trees
     original_signature = BaseDSL()._get_signature(fn)
+
+    # Only a specialized module with communication ops needs the optional plugin and SHMEM BC.
+    pipeline_extension = None
+    dist_bitcodes = {}
+    communication_inputs = ()
+    plugin = sys.modules.get(f"{__package__}.tla_dist._pipeline")
+    if plugin is not None and '"tla_dist.' in tlair_mlir and plugin.contains_communication(lowered.module):
+        from .tla_dist._bc_compile import get_bitcodes
+
+        pipeline_extension = plugin.extension
+        try:
+            dist_bitcodes = get_bitcodes()
+        except (OSError, RuntimeError, subprocess.SubprocessError) as exc:
+            raise TlaKernelCompileError(f"Failed to prepare SHMEM bitcode: {exc}") from exc
+        # The final kernel mode is determined by lowering after cache lookup.
+        communication_inputs = (Path(plugin.__file__), *dist_bitcodes.values())
+
     cache_key = _cache_key(
         tlair_mlir=tlair_mlir,
         entrypoint=entrypoint,
@@ -409,6 +426,7 @@ def _compile_kernel(
         compiler_bridge_path=compiler_bridge_path,
         target=target,
         extern_compile_specs=extern_compile_specs,
+        communication_inputs=communication_inputs,
     )
     artifact_dir = cache_dir / cache_key
     manifest = artifact_dir / "manifest.json"
@@ -494,6 +512,7 @@ def _compile_kernel(
             lowered_module=lowered.module,
             mlir_path=mlir_path,
             compile_option=compile_option,
+            pipeline_extension=pipeline_extension,
         )
     except TlaKernelCompileError as exc:
         if exc.pass_ir_dump:
@@ -551,6 +570,8 @@ def _compile_kernel(
         template_bitcodes = _resolve_hivm_template_bitcode(resolved_option, variant=variant, icache_cores=icache_cores)
     else:
         template_bitcodes = _resolve_hivm_template_bitcode(resolved_option, variant=variant)
+    if dist_bitcodes:
+        template_bitcodes += f",{dist_bitcodes[resolved_option.kernel_mode]}"
     helper_bitcode_files = template_bitcodes.split(",")
     user_bitcodes: list[Path] = []
     # Group dependencies by source content and compile target, because even if
@@ -1699,6 +1720,7 @@ def _cache_key(
     compiler_bridge_path: Path | None,
     target: TlaKernelTarget,
     extern_compile_specs: Sequence[ExternCompileSpec] = (),
+    communication_inputs: Sequence[Path] = (),
 ) -> str:
     extern_compile_environment = None if not extern_compile_specs else _ascendc_compile_environment_identity()
     extern_compile_identities = sorted(
@@ -1731,6 +1753,8 @@ def _cache_key(
         "extern_compile_specs": extern_compile_identities,
         "extern_compile_environment": extern_compile_environment,
     }
+    if communication_inputs:
+        key_payload["communication_inputs"] = [(str(path), _tool_fingerprint(path)) for path in communication_inputs]
     if compile_option.debug_info:
         key_payload["debug_info"] = True
     if "tla.arch.get_system_cycle" in tlair_mlir:
@@ -2384,11 +2408,13 @@ def _run_tla_lowering_to_mlir(
     lowered_module: Any | None,
     mlir_path: Path,
     compile_option: TlaCompileOption | None = None,
+    pipeline_extension: Any = None,
 ) -> Any:
     return _run_typed_bridge_to_mlir(
         lowered_module=lowered_module,
         mlir_path=mlir_path,
         compile_option=compile_option,
+        pipeline_extension=pipeline_extension,
     )
 
 

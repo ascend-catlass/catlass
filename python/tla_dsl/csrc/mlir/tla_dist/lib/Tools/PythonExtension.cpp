@@ -6,6 +6,7 @@
 // INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 // See LICENSE in the root of the software repository for the full text of the License.
 
+#include "Dialect/TlaDist/IR/TlaDistDialect.h"
 #include "Passes/PipelineExtension.h"
 #include "Tools/TlaDistCompilePipeline.h"
 #include "mlir-c/Bindings/Python/Interop.h"
@@ -24,7 +25,21 @@ static PyObject* loadDistDialect(PyObject*, PyObject* context)
     Py_RETURN_NONE;
 }
 
+static PyObject* containsCommunication(PyObject*, PyObject* module)
+{
+    PyObject* capsule = PyObject_GetAttrString(module, MLIR_PYTHON_CAPI_PTR_ATTR);
+    if (!capsule)
+        return nullptr;
+    MlirModule mod = mlirPythonCapsuleToModule(capsule);
+    Py_DECREF(capsule);
+    if (mlirModuleIsNull(mod))
+        return nullptr;
+    return PyBool_FromLong(tla_dist::containsCommunication(unwrap(mod)));
+}
+
 static PyMethodDef methods[] = {
+    {"contains_communication", containsCommunication, METH_O,
+     "Check the specialized module for communication operations."},
     {"load_dist_dialect", loadDistDialect, METH_O, "Load TlaDistDialect into the given MLIR context."},
     {nullptr, nullptr, 0, nullptr},
 };

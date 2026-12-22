@@ -14,3 +14,13 @@ if _find_spec(f"{__name__}._pipeline") is None:
     raise ImportError(
         "Distributed support is disabled in this CATLASS build. Run 'bash build.sh --enable-dist' in python/tla_dsl."
     )
+
+from ._bc_compile import autobuild_on_import as _autobuild_on_import
+
+from . import params
+from .rma import get_nbi, put_nbi
+
+__all__ = ["get_nbi", "params", "put_nbi"]
+
+_autobuild_on_import()
+del _autobuild_on_import
