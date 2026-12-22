@@ -19,6 +19,15 @@ nav_order: 2
 executor。缓存 / 架构 / IR dump 等非函数参数见
 [环境变量](../../kernel_development/core_concepts/env_vars.md)。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.compile`](#tlacompile) | 编译 `@tla.kernel` 函数，返回可调用的 `JitCompiledFunction`。 |
+| [`tla.TlaJitFunction.compile`](#tlatlajitfunctioncompile) | 编译当前 `@tla.kernel` 函数并返回 `JitCompiledFunction`。 |
+| [`tla.JitCompiledFunction.__call__`](#tlajitcompiledfunction__call__) | 在 NPU 上启动已编译 kernel，传入运行时入参与 `block_num`、`stream` 等启动参数。 |
+| [`tla.TlaJitFunction.dump_mlir`](#tlatlajitfunctiondump_mlir) | 返回该 kernel 的 TLA IR（`tlair`）MLIR 文本。 |
+
 ## 编译
 
 生成设备二进制。日常入口是 `tla.compile`；

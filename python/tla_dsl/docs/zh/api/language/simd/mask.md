@@ -16,6 +16,14 @@ Do not regenerate this file from a glossary.
 
 Mask 创建与尾块更新。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.VectorSSA.generate_mask`](#tlavectorssagenerate_mask) | 从本寄存器的一个 DataBlock 生成 predicate 掩码。 |
+| [`tla.create_mask`](#tlacreate_mask) | 按固定 pattern（`tla.mask.*` token）创建 vector mask。 |
+| [`tla.update_mask`](#tlaupdate_mask) | 创建尾部 mask，并返回剩余元素计数。 |
+
 ## `tla.VectorSSA.generate_mask`
 
 **源码：** [`catlass.core_api.VectorSSA.generate_mask`](../../../../../catlass/core_api.py)

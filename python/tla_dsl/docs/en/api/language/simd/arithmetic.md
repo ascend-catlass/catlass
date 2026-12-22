@@ -14,6 +14,41 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Element-wise arithmetic and unary math ops. `VectorSSA` overloads `+` / `-` / `*` / `/` for `add` / `sub` / `mul` / `div` when no `mask=` is needed.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.exp`](#tlaexp) | Exponential of a vector (requires f16/f32), or of a per-thread scalar. |
+| [`tla.arch.sub_exp`](#tlaarchsub_exp) | Use the native ExpSub instruction to subtract and then take the natural exponential. |
+| [`tla.math.log2`](#tlamathlog2) | Compute the base-2 logarithm of a vector or per-thread scalar. |
+| [`tla.math.log10`](#tlamathlog10) | Compute the base-10 logarithm of a vector or per-thread scalar. |
+| [`tla.log`](#tlalog) | Logarithm of a vector (requires f16/f32), or of a per-thread scalar. |
+| [`tla.math.ceil`](#tlamathceil) | Round each input element toward positive infinity and preserve its dtype. |
+| [`tla.sqrt`](#tlasqrt) | Square root of a vector or of a scalar. |
+| [`tla.math.floor`](#tlamathfloor) | Round toward negative infinity of a vector or of a scalar, i.e. the largest integer less than or equal to the input. |
+| [`tla.abs`](#tlaabs) | Absolute value of a vector, or of a per-thread scalar. |
+| [`tla.math.sin`](#tlamathsin) | Sine of a per-thread scalar, in radians. |
+| [`tla.math.cos`](#tlamathcos) | Cosine of a per-thread scalar, in radians. |
+| [`tla.math.tan`](#tlamathtan) | Tangent of a per-thread f32 scalar, in radians. |
+| [`tla.neg`](#tlaneg) | Element-wise negation on a vector. |
+| [`tla.addc`](#tlaaddc) | Add the operand bit patterns and the carry-in per active lane. |
+| [`tla.subc`](#tlasubc) | Compute `lhs - rhs - (1 - carry_in)` per active lane. |
+| [`tla.mull`](#tlamull) | Return the low and high 32-bit halves `(low, high)` of each active lane's product. |
+| [`tla.add`](#tlaadd) | Element-wise vector addition (supports vector–vector and vector–scalar). |
+| [`tla.sub`](#tlasub) | Element-wise vector subtraction. |
+| [`tla.arch.inplace_mul_add`](#tlaarchinplace_mul_add) | Return a new register containing `dst * multiplier + addend` in each active lane, with a single rounding to the input element type. |
+| [`tla.mul`](#tlamul) | Element-wise vector multiplication. |
+| [`tla.arch.axpy`](#tlaarchaxpy) | Compute `alpha * x + y` using Ascend C Reg Axpy and return a full register of the input element type. |
+| [`tla.arch.sub_abs`](#tlaarchsub_abs) | Compute `abs(lhs - rhs)` and return a full register of the input element type. |
+| [`tla.arch.muls_cast`](#tlaarchmuls_cast) | Multiply an FP32 register by an FP32 scalar using Ascend C Reg MulsCast and narrow each selected product to FP16 with `CAST_ROUND`. |
+| [`tla.arch.mul_inplace_add`](#tlaarchmul_inplace_add) | Return a new register containing `accumulator + lhs * rhs` in each active lane. |
+| [`tla.relu`](#tlarelu) | Compute ReLU per lane and return a vector of the same type as `src`. |
+| [`tla.prelu`](#tlaprelu) | Apply PReLU per lane using the native VPRELU instruction. |
+| [`tla.leaky_relu`](#tlaleaky_relu) | Apply Leaky ReLU per lane using the native VLRELU instruction. |
+| [`tla.max`](#tlamax) | SIMD vector maximum, or SIMT scalar maximum. |
+| [`tla.min`](#tlamin) | SIMD vector minimum, or SIMT scalar minimum. |
+| [`tla.div`](#tladiv) | Element-wise vector division. |
+
 ## `tla.exp`
 
 **Source:** [`catlass.core_api.exp`](../../../../../catlass/core_api.py)

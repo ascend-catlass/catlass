@@ -14,6 +14,14 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Mask creation and tail-mask updates.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.VectorSSA.generate_mask`](#tlavectorssagenerate_mask) | Build a predicate mask from one data block of this register. |
+| [`tla.create_mask`](#tlacreate_mask) | Create a vector mask from a fixed pattern (`tla.mask.*` tokens). |
+| [`tla.update_mask`](#tlaupdate_mask) | Create a tail mask and return the remaining element count. |
+
 ## `tla.VectorSSA.generate_mask`
 
 **Source:** [`catlass.core_api.VectorSSA.generate_mask`](../../../../../catlass/core_api.py)

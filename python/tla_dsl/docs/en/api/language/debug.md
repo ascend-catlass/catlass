@@ -14,6 +14,16 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 In-kernel scalar / tensor debug printing and exception termination.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.print`](#tlaprint) | Print scalars, formatted strings, Tensor prefixes, or SIMD register values from a kernel. |
+| [`tla.trap`](#tlatrap) | Terminate the AI Core with a trap exception: on device the core stops and the kernel launch fails, and every output of the running kernel is undefined. |
+| [`tla.prof_start`](#tlaprof_start) | Start best-effort device profiling at this position. |
+| [`tla.prof_end`](#tlaprof_end) | End the interval opened by `tla.prof_start()`. |
+| [`tla.prof_scope`](#tlaprof_scope) | Emit the same profiling start/end pair around the body without moving or widening it. |
+
 ## `tla.print`
 
 **Source:** [`catlass.core_api.print`](../../../../catlass/core_api.py)

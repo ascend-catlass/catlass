@@ -17,6 +17,62 @@ Do not regenerate this file from a glossary.
 `tla.arch` 提供布局标签、向量长度选项和 block 辅助接口，`tla.pipes` 提供 pipe 标识，
 `tla.AddressSpace` 提供片上地址空间。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.arch.block_idx`](#tlaarchblock_idx) | 返回当前 AI 核在本次 launch 中的 block 索引（`Int32`）。 |
+| [`tla.arch.sub_block_idx`](#tlaarchsub_block_idx) | 返回当前 block 内的 sub-block 索引（`Int32`）。 |
+| [`tla.arch.warp_reduce_sync`](#tlaarchwarp_reduce_sync) | 对活跃 warp 线程执行标量归约，包括不足 32 个线程的 warp。 |
+| [`tla.arch.dcache_prefetch`](#tlaarchdcache_prefetch) | 在 Ascend 950 的标量 AIV 或 AIC 上，请求包含目标 GM 地址的一条数据缓存行。 |
+| [`tla.arch.dcci_cacheline`](#tlaarchdcci_cacheline) | 清理并失效持有 `address` 的那一条 dcache 行。 |
+| [`tla.arch.dcci_cachelines`](#tlaarchdcci_cachelines) | 清理并失效本核上某一个域内所有有效的 dcache 行。 |
+| [`tla.arch.get_saturation_mode`](#tlaarchget_saturation_mode) | 读取当前执行核上指定的全局饱和标志，返回 `tla.Bool`。 |
+| [`tla.arch.set_saturation_mode`](#tlaarchset_saturation_mode) | 设置当前执行核上指定的全局饱和标志。 |
+| [`tla.arch.get_saturation_strategy`](#tlaarchget_saturation_strategy) | 读取当前执行核的饱和策略，返回 `StagedOverrideStrategy`。 |
+| [`tla.arch.set_saturation_strategy`](#tlaarchset_saturation_strategy) | 将当前执行核的饱和策略设为 `USE_API` 或 `USE_GLOBAL`。 |
+| [`tla.arch.dci`](#tlaarchdci) | 失效本核整个 dcache，**不**写回。 |
+| [`tla.arch.load_bypass_dcache`](#tlaarchload_bypass_dcache) | 绕过 DCache，从 GM 读取一个整数标量。 |
+| [`tla.arch.store_bypass_dcache`](#tlaarchstore_bypass_dcache) | 绕过 DCache，向 GM 写入一个整数标量。 |
+| [`tla.arch.atomic_add`](#tlaarchatomic_add) | 对 `ptr` 指向的元素执行原子加（`tla.arch.atomic_add(ptr, value)`），返回该元素的旧值。 |
+| [`tla.arch.atomic_exch`](#tlaarchatomic_exch) | 把 `ptr` 指向的元素原子替换为 `value`（`tla.arch.atomic_exch(ptr, value)`），返回该元素的旧值。 |
+| [`tla.arch.get_ctrl`](#tlaarchget_ctrl) | 读取本核 CTRL 寄存器。 |
+| [`tla.arch.set_ctrl`](#tlaarchset_ctrl) | 更新一个公开字段，或通过一次读改写更新 `tla.params.CTRLValue` 指定的多个字段。 |
+| [`tla.arch.warpsize`](#tlaarchwarpsize) | 返回 SIMT warp 大小，即 `Int32` 常量 32。 |
+| [`tla.arch.lane_idx`](#tlaarchlane_idx) | 返回调用线程在其 warp 内的 lane 索引，类型为 `Int32`。 |
+| [`tla.arch.activemask`](#tlaarchactivemask) | 查询当前 Warp 中执行到此指令的活跃 Lane。 |
+| [`tla.arch.vote_ballot_sync`](#tlaarchvote_ballot_sync) | 返回 Warp 投票掩码。 |
+| [`tla.arch.vote_all_sync`](#tlaarchvote_all_sync) | 判断当前执行指令的所有 Lane 的谓词是否均非零。 |
+| [`tla.arch.vote_any_sync`](#tlaarchvote_any_sync) | 判断当前执行指令的 Lane 中是否有任一谓词非零。 |
+| [`tla.arch.lanemask_eq`](#tlaarchlanemask_eq) | 返回 `UInt32` 掩码，当 `j == lane_idx()` 时第 `j` 位置位。 |
+| [`tla.arch.lanemask_lt`](#tlaarchlanemask_lt) | 返回 `UInt32` 掩码，当 `j < lane_idx()` 时第 `j` 位置位。 |
+| [`tla.arch.lanemask_le`](#tlaarchlanemask_le) | 返回 `UInt32` 掩码，当 `j <= lane_idx()` 时第 `j` 位置位。 |
+| [`tla.arch.lanemask_gt`](#tlaarchlanemask_gt) | 返回 `UInt32` 掩码，当 `j > lane_idx()` 时第 `j` 位置位。 |
+| [`tla.arch.lanemask_ge`](#tlaarchlanemask_ge) | 返回 `UInt32` 掩码，当 `j >= lane_idx()` 时第 `j` 位置位。 |
+| [`tla.arch.thread_idx`](#tlaarchthread_idx) | 返回调用线程在 thread block 内的索引 `(x, y, z)`。 |
+| [`tla.arch.sync_threads`](#tlaarchsync_threads) | 对当前 SIMT `tla.vec.func` 内线程做 barrier。 |
+| [`tla.arch.get_ar`](#tlaarchget_ar) | 读取当前 AIV 的 AR 特殊寄存器（`Int64`）。 |
+| [`tla.arch.clear_ar`](#tlaarchclear_ar) | 将当前 AIV 的 AR 特殊寄存器清零。 |
+| [`tla.arch.sub_block_num`](#tlaarchsub_block_num) | 返回当前配置中每个逻辑 AI Core 上与调用者同类型的核数。 |
+| [`tla.arch.block_num`](#tlaarchblock_num) | 返回本次 launch 的 block（AI 核）数量（`Int32`）。 |
+| [`tla.arch.thread_block_dim`](#tlaarchthread_block_dim) | 返回当前 thread block 的 `(x, y, z)` 规模。 |
+| [`tla.arch.get_vec_len_in_bytes`](#tlaarchget_vec_len_in_bytes) | 以字节为单位返回向量寄存器的长度，返回类型为 Python `int`。 |
+| [`tla.arch.get_datablock_size_in_bytes`](#tlaarchget_datablock_size_in_bytes) | 以字节为单位返回一个 DataBlock 的大小，返回类型为 Python `int`。 |
+| [`tla.arch.get_capacity_in_bytes`](#tlaarchget_capacity_in_bytes) | 返回编译目标上某片上存储空间的字节容量。 |
+| [`tla.arch.get_dyn_ub`](#tlaarchget_dyn_ub) | 返回动态 UB 区域指针（长度由 launch 的 `ub=` 指定）。 |
+| [`tla.arch.bcnt0`](#tlaarchbcnt0) | 统计 `UInt64` 值二进制表示中 `0` 位的个数。 |
+| [`tla.arch.bcnt1`](#tlaarchbcnt1) | 统计 `UInt64` 值二进制表示中 `1` 位的个数。 |
+| [`tla.arch.clz`](#tlaarchclz) | 统计 `UInt64` 值的前导 `0` 位数，即从最高有效位到首个 `1` 位的 `0` 的个数。 |
+| [`tla.arch.sff0`](#tlaarchsff0) | 从最低有效位开始，查找 `UInt64` 值中首个 `0` 位的位置。 |
+| [`tla.arch.sff1`](#tlaarchsff1) | 从最低有效位开始，查找 `UInt64` 值中首个 `1` 位的位置。 |
+| [`tla.arch.icache_prefetch`](#tlaarchicache_prefetch) | 从调用点的程序计数器地址预取指令。 |
+| [`tla.arch.get_icache_prefetch_status`](#tlaarchget_icache_prefetch_status) | 读取发起指令预取请求的当前核的状态。 |
+| [`tla.arch.shuffle_sync`](#tlaarchshuffle_sync) | 返回同一 warp 内 lane `src_lane` 所持有的 `value`，类型与 `value` 相同。 |
+| [`tla.arch.shuffle_sync_up`](#tlaarchshuffle_sync_up) | 返回比当前 lane 低 `delta` 个位置的 lane 所持有的 `value`，类型与 `value` 相同。 |
+| [`tla.arch.shuffle_sync_down`](#tlaarchshuffle_sync_down) | 返回比当前 lane 高 `delta` 个位置的 lane 所持有的 `value`，类型与 `value` 相同。 |
+| [`tla.arch.shuffle_sync_bfly`](#tlaarchshuffle_sync_bfly) | 返回 lane id 为当前 lane 异或 `lane_mask` 的那个 lane 所持有的 `value`，类型与 `value` 相同。 |
+| [`tla.arch.get_system_cycle`](#tlaarchget_system_cycle) | 读取当前核的系统周期计数器，返回保留 64 位位模式的 `Int64`。 |
+
 ## 布局标签
 
 `tla.arch` 上的布局标签（`_LayoutTag`），供 `make_layout` / `make_tensor` /

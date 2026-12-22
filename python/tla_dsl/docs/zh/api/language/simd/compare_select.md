@@ -14,6 +14,13 @@ Do not regenerate this file from a glossary.
 
 [语言参考](../index.md) | [API 速查](../../quick_reference.md)
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.where`](#tlawhere) | 按 mask 在两路 vector 或 predicate mask 间逐元素选择；在 SIMT 区域内也可在两路 per-thread 标量间选择。 |
+| [`tla.cmp`](#tlacmp) | 逐元素比较操作数并返回 `MaskSSA`。 |
+
 ## `tla.where`
 
 **源码：** [`catlass.core_api.where`](../../../../../catlass/core_api.py)

@@ -16,6 +16,14 @@ Do not regenerate this file from a glossary.
 
 按索引 gather、将寄存器数据 scatter 到 UB，以及带 mask 的归约（`VectorSSA.reduce`）。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.VectorSSA.reduce`](#tlavectorssareduce) | 在 mask 下对本寄存器驻留 vector 做归约。 |
+| [`tla.gather`](#tlagather) | 按元素或按 32 字节数据块收集数据到寄存器。 |
+| [`tla.scatter`](#tlascatter) | 将寄存器数据按相对于 `dst` 基地址的元素偏移离散写入 UB。 |
+
 ## `tla.VectorSSA.reduce`
 
 **源码：** [`catlass.core_api.VectorSSA.reduce`](../../../../../catlass/core_api.py)

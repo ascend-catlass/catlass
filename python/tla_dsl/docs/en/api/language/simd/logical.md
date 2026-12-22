@@ -14,6 +14,17 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Bitwise and logical ops on Mask / Vector.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.shift_left`](#tlashift_left) | Element-wise left shift of a vector by per-lane or scalar shift amounts. |
+| [`tla.shift_right`](#tlashift_right) | Element-wise right shift of a vector by per-lane or scalar shift amounts. |
+| [`tla.bitwise_not`](#tlabitwise_not) | Element-wise bitwise/logical not (Mask or Vector). |
+| [`tla.bitwise_and`](#tlabitwise_and) | Element-wise bitwise and (Mask or Vector). |
+| [`tla.bitwise_or`](#tlabitwise_or) | Element-wise bitwise or (Mask or Vector). |
+| [`tla.bitwise_xor`](#tlabitwise_xor) | Element-wise bitwise xor (Mask or Vector). |
+
 ## `tla.shift_left`
 
 **Source:** [`catlass.core_api.shift_left`](../../../../../catlass/core_api.py)

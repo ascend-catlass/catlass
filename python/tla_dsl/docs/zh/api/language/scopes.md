@@ -18,6 +18,16 @@ Cube / Vector / `vec.func` 区域以及 kernel 侧循环范围。
 
 从这些 region 内调用的外层 `def`、`tla.Constexpr` 函数入参与 `@tla.jit` helper，须遵守本节各 region 约束，以及所用算子条目的「约束说明」。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.range`](#tlarange) | 创建前端动态循环范围（支持 Python `range` 形态）。 |
+| [`tla.range_constexpr`](#tlarange_constexpr) | 创建前端静态范围，用于可展开的 Python 循环。 |
+| [`tla.cube`](#tlacube) | 进入 cube 核区域（矩阵乘与相关搬运）。 |
+| [`tla.vector`](#tlavector) | 进入 vector 核区域（vector 搬运与同步）。 |
+| [`tla.vec.func`](#tlavecfunc) | 进入 vector 函数区域（`tla.vec.func`），模式为 `simd` 或 `simt`。 |
+
 ## `tla.range`
 
 **源码：** [`catlass.core_api.range`](../../../../catlass/core_api.py)

@@ -16,6 +16,23 @@ Do not regenerate this file from a glossary.
 
 Shape / Coord / Stride / Layout / Tensor 等前端结构化值的构造与视图，以及指针相关辅助接口。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.make_shape`](#tlamake_shape) | 构造 shape；分量可为嵌套 tuple。 |
+| [`tla.make_coord`](#tlamake_coord) | 构造坐标树。 |
+| [`tla.make_stride`](#tlamake_stride) | 构造 stride（嵌套规则与 `make_shape` 相同）。 |
+| [`tla.make_layout`](#tlamake_layout) | 由 shape / stride 合成 layout。 |
+| [`tla.make_layout_with_tag`](#tlamake_layout_with_tag) | 由扁平的矩阵或批矩阵 shape、元素类型与 layout tag 构造片上 `!tla.layout`。 |
+| [`tla.tile_view`](#tlatile_view) | 在 `!tla.tensor` 源上按 tile 坐标粒度创建 tile 视图。 |
+| [`tla.get_tile`](#tlaget_tile) | 从 tensor 提取扁平二维或三维子 tile（共享源缓冲）。 |
+| [`tla.make_tensor`](#tlamake_tensor) | 由显式指针、layout 与可选 coord 构造 tensor。 |
+| [`tla.make_rmem_tensor`](#tlamake_rmem_tensor) | 按指定的元素类型和布局（或形状）在 `rmem` 中分配张量。 |
+| [`tla.make_tensor_like`](#tlamake_tensor_like) | 按参考 tile 的结构化元数据，在给定指针上构造同形态 tensor。 |
+| [`tla.make_ptr`](#tlamake_ptr) | 由地址值构造指针。 |
+| [`tla.recast_ptr`](#tlarecast_ptr) | 仅改变 `!tla.ptr` 的逻辑元素类型（不做 swizzle）。 |
+
 ## `tla.make_shape`
 
 **源码：** [`catlass.core_api.make_shape`](../../../../catlass/core_api.py)

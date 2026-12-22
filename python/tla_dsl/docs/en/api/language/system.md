@@ -14,6 +14,62 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Layout tags, vector length selection, and block helpers on `tla.arch`, pipe identifiers on `tla.pipes`, and on-chip address spaces on `tla.AddressSpace`.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.arch.block_idx`](#tlaarchblock_idx) | Return the block index of the current AI core in the launch (`Int32`). |
+| [`tla.arch.sub_block_idx`](#tlaarchsub_block_idx) | Return the sub-block index within the current block (`Int32`). |
+| [`tla.arch.warp_reduce_sync`](#tlaarchwarp_reduce_sync) | Reduce a scalar over active warp lanes, including partial warps. |
+| [`tla.arch.dcache_prefetch`](#tlaarchdcache_prefetch) | Request the data-cache line containing the effective GM address plus `byte_offset` bytes on the issuing Ascend 950 scalar core. |
+| [`tla.arch.dcci_cacheline`](#tlaarchdcci_cacheline) | Clean and invalidate the one dcache line that holds `address`. |
+| [`tla.arch.dcci_cachelines`](#tlaarchdcci_cachelines) | Clean and invalidate every valid dcache line of one domain on this core. |
+| [`tla.arch.dci`](#tlaarchdci) | Invalidate this core's whole dcache **without** writing it back. |
+| [`tla.arch.load_bypass_dcache`](#tlaarchload_bypass_dcache) | Read one GM integer scalar while bypassing DCache. |
+| [`tla.arch.store_bypass_dcache`](#tlaarchstore_bypass_dcache) | Write one GM integer scalar while bypassing DCache. |
+| [`tla.arch.atomic_add`](#tlaarchatomic_add) | Atomically add `value` to the element `ptr` addresses (`tla.arch.atomic_add(ptr, value)`), returning the old element. |
+| [`tla.arch.atomic_exch`](#tlaarchatomic_exch) | Atomically replace the element `ptr` addresses with `value` (`tla.arch.atomic_exch(ptr, value)`), returning the old element. |
+| [`tla.arch.get_saturation_mode`](#tlaarchget_saturation_mode) | Read the selected global saturation flag on the issuing Ascend 950 core. |
+| [`tla.arch.set_saturation_mode`](#tlaarchset_saturation_mode) | Set the selected global saturation flag on the issuing Ascend 950 core. |
+| [`tla.arch.get_saturation_strategy`](#tlaarchget_saturation_strategy) | Read the issuing Ascend 950 core's live saturation strategy. |
+| [`tla.arch.set_saturation_strategy`](#tlaarchset_saturation_strategy) | Select `USE_API` or `USE_GLOBAL` on the issuing Ascend 950 core. |
+| [`tla.arch.get_ctrl`](#tlaarchget_ctrl) | Read the local Ascend 950 CTRL register as UInt64. |
+| [`tla.arch.set_ctrl`](#tlaarchset_ctrl) | Update one documented field or apply a multi-field `tla.params.CTRLValue` patch in a single read-modify-write. |
+| [`tla.arch.warpsize`](#tlaarchwarpsize) | Return the SIMT warp size as the `Int32` constant 32. |
+| [`tla.arch.lane_idx`](#tlaarchlane_idx) | Return the calling thread's lane index within its warp as `Int32`. |
+| [`tla.arch.activemask`](#tlaarchactivemask) | Return the currently active lanes in this SIMT warp as `UInt32`. |
+| [`tla.arch.vote_ballot_sync`](#tlaarchvote_ballot_sync) | Return a `UInt32` mask with bit `j` set when executing lane `j` has a nonzero predicate. |
+| [`tla.arch.vote_all_sync`](#tlaarchvote_all_sync) | Return `Bool` indicating whether all currently executing lanes have a nonzero predicate. |
+| [`tla.arch.vote_any_sync`](#tlaarchvote_any_sync) | Return `Bool` indicating whether any currently executing lanes have a nonzero predicate. |
+| [`tla.arch.lanemask_eq`](#tlaarchlanemask_eq) | Return a `UInt32` mask with bit `j` set when `j == lane_idx()`. |
+| [`tla.arch.lanemask_lt`](#tlaarchlanemask_lt) | Return a `UInt32` mask with bit `j` set when `j < lane_idx()`. |
+| [`tla.arch.lanemask_le`](#tlaarchlanemask_le) | Return a `UInt32` mask with bit `j` set when `j <= lane_idx()`. |
+| [`tla.arch.lanemask_gt`](#tlaarchlanemask_gt) | Return a `UInt32` mask with bit `j` set when `j > lane_idx()`. |
+| [`tla.arch.lanemask_ge`](#tlaarchlanemask_ge) | Return a `UInt32` mask with bit `j` set when `j >= lane_idx()`. |
+| [`tla.arch.thread_idx`](#tlaarchthread_idx) | Return the calling thread's index `(x, y, z)` inside its thread block. |
+| [`tla.arch.sync_threads`](#tlaarchsync_threads) | Barrier across the threads of the enclosing SIMT `tla.vec.func`. |
+| [`tla.arch.get_ar`](#tlaarchget_ar) | Read this AIV's AR special register (`Int64`). |
+| [`tla.arch.clear_ar`](#tlaarchclear_ar) | Clear this AIV's AR special register to zero. |
+| [`tla.arch.sub_block_num`](#tlaarchsub_block_num) | Return the configured count of this core type per logical AI Core. |
+| [`tla.arch.block_num`](#tlaarchblock_num) | Return the number of blocks (AI cores) in the launch (`Int32`). |
+| [`tla.arch.thread_block_dim`](#tlaarchthread_block_dim) | Return the enclosing thread block's `(x, y, z)` extents. |
+| [`tla.arch.get_vec_len_in_bytes`](#tlaarchget_vec_len_in_bytes) | Return the vector register length in bytes as a Python `int`. |
+| [`tla.arch.get_datablock_size_in_bytes`](#tlaarchget_datablock_size_in_bytes) | Return the size of one DataBlock in bytes as a Python `int`. |
+| [`tla.arch.get_capacity_in_bytes`](#tlaarchget_capacity_in_bytes) | Return the byte capacity of an on-chip memory space for the compile target. |
+| [`tla.arch.get_dyn_ub`](#tlaarchget_dyn_ub) | Return a pointer to the dynamic UB region (size set at launch via `ub=`). |
+| [`tla.arch.bcnt0`](#tlaarchbcnt0) | Count the `0` bits in the binary representation of a `UInt64` value. |
+| [`tla.arch.bcnt1`](#tlaarchbcnt1) | Count the `1` bits in the binary representation of a `UInt64` value. |
+| [`tla.arch.clz`](#tlaarchclz) | Count the leading `0` bits of a `UInt64` value, from the most significant bit down to the first `1`. |
+| [`tla.arch.sff0`](#tlaarchsff0) | Find the position of the first `0` bit of a `UInt64` value, starting from the least significant bit. |
+| [`tla.arch.sff1`](#tlaarchsff1) | Find the position of the first `1` bit of a `UInt64` value, starting from the least significant bit. |
+| [`tla.arch.icache_prefetch`](#tlaarchicache_prefetch) | Request instruction prefetch from the current call-site PC on Ascend 950. |
+| [`tla.arch.get_icache_prefetch_status`](#tlaarchget_icache_prefetch_status) | Observe the issuing core's instruction-prefetch status on Ascend 950. |
+| [`tla.arch.shuffle_sync`](#tlaarchshuffle_sync) | Return the `value` held by lane `src_lane` of the calling thread's warp. |
+| [`tla.arch.shuffle_sync_up`](#tlaarchshuffle_sync_up) | Return the `value` held by the lane `delta` positions below this one. |
+| [`tla.arch.shuffle_sync_down`](#tlaarchshuffle_sync_down) | Return the `value` held by the lane `delta` positions above this one. |
+| [`tla.arch.shuffle_sync_bfly`](#tlaarchshuffle_sync_bfly) | Return the `value` held by the lane whose id is this one's XOR `lane_mask`. |
+| [`tla.arch.get_system_cycle`](#tlaarchget_system_cycle) | Read the issuing core's 64-bit system counter as an Int64 bit pattern. |
+
 ## Layout Tags
 
 Layout tags under `tla.arch` (`_LayoutTag`), used by `make_layout` / `make_tensor` / `make_tensor_like` / `copy`. Pass as `layoutTag=` / `layout_tag=`.

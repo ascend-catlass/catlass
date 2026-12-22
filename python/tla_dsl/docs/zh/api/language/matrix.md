@@ -16,6 +16,13 @@ Do not regenerate this file from a glossary.
 
 Cube 侧矩阵乘加（`tla.mmad` / `tla.mmad_mx`）。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.mmad`](#tlammad) | 在 TLA tile 上执行矩阵乘累加。 |
+| [`tla.mmad_mx`](#tlammad_mx) | 在 L0 tile 上做 microscaling（MX）矩阵乘累加。 |
+
 ## `tla.mmad`
 
 **源码：** [`catlass.core_api.mmad`](../../../../catlass/core_api.py)

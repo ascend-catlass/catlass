@@ -19,6 +19,27 @@ Do not regenerate this file from a glossary.
 > 何时需要同步、如何选择接口、常见卡死 / 结果错误如何排查，见
 > [同步使用指南](../../kernel_development/core_concepts/sync.md)。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.flag`](#tlaflag) | 在两条 pipe 之间创建管内同步 flag。 |
+| [`tla.cross_flag`](#tlacross_flag) | 创建命名的跨核同步 flag。 |
+| [`tla.cross_core_set_flag`](#tlacross_core_set_flag) | 从指定 `pipe` 置位跨核 flag。 |
+| [`tla.cross_core_wait_flag`](#tlacross_core_wait_flag) | 在指定 `pipe` 上等待跨核 flag。 |
+| [`tla.set_flag`](#tlaset_flag) | 置位同核同步 flag。 |
+| [`tla.wait_flag`](#tlawait_flag) | 等待同核同步 flag。 |
+| [`tla.pipe_barrier`](#tlapipe_barrier) | 插入指定硬件 pipe 的屏障。 |
+| [`tla.nop`](#tlanop) | 在 2 个 `PIPE_ALL` 屏障之间发射 `count` 条标量 NOP 指令。 |
+| [`tla.sync_all_aiv`](#tlasync_all_aiv) | 同步参与本 kernel 的全部 AIV。 |
+| [`tla.sync_all`](#tlasync_all) | 同步 MIX kernel 的 cube 与 vector 核。 |
+| [`tla.mutex`](#tlamutex) | 创建与语义资源关联的 mutex 句柄。 |
+| [`tla.mutex_guard`](#tlamutex_guard) | 创建上下文管理器，对代码块自动推断 mutex 访问。 |
+| [`tla.mutex_lock`](#tlamutex_lock) | 从指定 pipe 获取 mutex。 |
+| [`tla.mutex_unlock`](#tlamutex_unlock) | 从指定 pipe 释放 mutex。 |
+| [`tla.local_mem_bar`](#tlalocal_mem_bar) | 在 `vec.func` 内插入本地内存屏障（按 `MemType` 对编码）。 |
+| [`tla.data_sync_barrier`](#tladata_sync_barrier) | 按存储域插入数据同步屏障。 |
+
 ## `tla.flag`
 
 **源码：** [`catlass.core_api.flag`](../../../../catlass/core_api.py)
@@ -98,7 +119,7 @@ cf = tla.cross_flag("aic_aiv", mode=2)
 
 功能说明：
 
-从指定 `pipe` 置位跨核 flag；`mode=4` 时必须提供编译期 `aiv_id`（0 或 1）；`mode` 为 0/1/2 时不得传入 `aiv_id`。
+从指定 `pipe` 置位跨核 flag。`mode=4` 时必须提供编译期 `aiv_id`（0 或 1）；`mode` 为 0/1/2 时不得传入 `aiv_id`。
 
 函数原型：
 
@@ -135,7 +156,7 @@ with tla.cube():
 
 功能说明：
 
-在指定 `pipe` 上等待跨核 flag；`mode=4` 时必须提供编译期 `aiv_id`（0 或 1）；`mode` 为 0/1/2 时不得传入 `aiv_id`。
+在指定 `pipe` 上等待跨核 flag。`mode=4` 时必须提供编译期 `aiv_id`（0 或 1）；`mode` 为 0/1/2 时不得传入 `aiv_id`。
 
 函数原型：
 

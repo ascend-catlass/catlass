@@ -14,6 +14,13 @@ Do not regenerate this file from a glossary.
 
 [语言参考](../index.md) | [API 速查](../../quick_reference.md)
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.squeeze`](#tlasqueeze) | 按 mask 将选中元素压缩到结果低位。 |
+| [`tla.unsqueeze`](#tlaunsqueeze) | 按 mask 展开每个 lane 的压缩前缀索引。 |
+
 ## `tla.squeeze`
 
 **源码：** [`catlass.core_api.squeeze`](../../../../../catlass/core_api.py)

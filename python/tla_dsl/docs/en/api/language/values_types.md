@@ -28,6 +28,20 @@ Constraints:
 - Must be used inside a `@tla.kernel` body when the value participates in device-side control flow or computation.
 - A name reassigned under runtime `if` / `tla.range` / `while` must hold a `Numeric` (from `as_numeric` or a concrete type such as `tla.Int32(...)`). Plain Python `int` / `float` / `bool` cannot be carried as runtime state across that control flow.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.cast`](#tlacast) | Construct a concrete `Numeric` of type `type_` from `obj`. |
+| [`tla.Numeric.to`](#tlanumericto) | Convert a CATLASS Python `Numeric` to the type specified by `dtype`. |
+| [`tla.Numeric.bitcast`](#tlanumericbitcast) | Reinterpret the bit pattern of a scalar `Numeric` as another concrete type of the **same bit width** (no numeric conversion). |
+| [`tla.as_numeric`](#tlaas_numeric) | Convert a Python scalar to a CATLASS Python `Numeric`. |
+| [`tla.Integer.__invert__`](#tlainteger__invert__) | Bitwise NOT of an integer `Numeric`: write `~Integer`. |
+| [`tla.Float.sqrt`](#tlafloatsqrt) | Square root of a scalar float. |
+| [`tla.Float.floor`](#tlafloatfloor) | Round a scalar float toward negative infinity. |
+| [`tla.ceil_div`](#tlaceil_div) | Divide two integers and round the quotient up. |
+| [`tla.fast_div_get_divisor`](#tlafast_div_get_divisor) | Precompute a `FastDivDivisor` for unsigned fast division by a fixed `divisor`. |
+
 ## `tla.cast`
 
 **Source:** [`catlass.base_dsl.typing.cast`](../../../../catlass/base_dsl/typing.py)

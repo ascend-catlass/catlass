@@ -33,7 +33,6 @@ def test_generated_comparison_keeps_mask_outside_the_mode_table() -> None:
 @pytest.mark.parametrize(
     ("relative", "api_name"),
     [
-        ("language/data_movement.md", "tla.Tensor.__getitem__"),
         ("language/system.md", "tla.arch.thread_idx"),
         ("language/system.md", "tla.arch.thread_block_dim"),
         ("language/system.md", "tla.arch.load_bypass_dcache"),
@@ -75,6 +74,26 @@ def _assert_generated_pages_are_current(module_name: str, regen_hint: str) -> No
             f"  cd python/tla_dsl && {regen_hint}\n"
             f"{diff}"
         )
+
+
+def test_data_movement_trees_match() -> None:
+    """Chinese and English data-movement pages are a hand-maintained pair."""
+    package_root = pathlib.Path(__file__).resolve().parents[1]
+    zh = package_root / "docs" / "zh" / "api" / "language" / "data_movement"
+    en = package_root / "docs" / "en" / "api" / "language" / "data_movement"
+    assert sorted(p.name for p in zh.glob("*.md")) == sorted(p.name for p in en.glob("*.md"))
+    assert (zh / "l1_to_ub.md").is_file()
+    for path in (package_root / "catlass" / "core_api.py", package_root / "catlass" / "tla" / "tensor.py"):
+        text = path.read_text(encoding="utf-8")
+        assert "docs/zh/api/language/data_movement/" in text
+        assert "docs/en/api/language/data_movement/" in text
+        assert "Supported routes and dtypes are listed" not in text
+    stale_links = [
+        str(path.relative_to(package_root))
+        for path in (package_root / "docs").rglob("*.md")
+        if re.search(r"\]\([^)]*data_movement\.md(?:#[^)]*)?\)", path.read_text(encoding="utf-8"))
+    ]
+    assert stale_links == []
 
 
 def test_generated_api_reference_is_current() -> None:

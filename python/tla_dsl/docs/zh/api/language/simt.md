@@ -76,10 +76,10 @@ with tla.vector():
 
 ## 元素访问
 
-线程通过对 `gm` / `ub` tensor 的元素访问搬数：`value = tensor[i]` 与
+线程通过对 `gm`、`ub` 或 `rmem` tensor 的元素访问搬数：`value = tensor[i]` 与
 `tensor[i] = value`，生成逐线程 `tla.simt_load` / `tla.simt_store`。布局须为
 `RowMajor`、`ColumnMajor` 或 `VectorLayout`，逻辑秩为 1 或 2；除 `Bool` 外不支持亚字节元素类型。
-二者文档见 [数据搬运](data_movement.md#数据搬运) 中的 `tensor[i]` / `tensor[i] = value`。
+二者文档见 [标量读](data_movement/scalar_get.md) 与 [标量写](data_movement/scalar_set.md)。
 
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):

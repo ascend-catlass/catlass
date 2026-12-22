@@ -14,6 +14,41 @@ Do not regenerate this file from a glossary.
 
 [语言参考](../index.md) | [API 速查](../../quick_reference.md)
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.exp`](#tlaexp) | vector 逐元素指数（需 f16/f32），或逐线程标量指数。 |
+| [`tla.arch.sub_exp`](#tlaarchsub_exp) | 使用原生 ExpSub 指令逐元素计算差值的自然指数。 |
+| [`tla.math.log2`](#tlamathlog2) | 计算向量或逐线程标量以 2 为底的对数。 |
+| [`tla.math.log10`](#tlamathlog10) | 计算向量或逐线程标量以 10 为底的对数。 |
+| [`tla.log`](#tlalog) | vector 逐元素对数（需 f16/f32），或逐线程标量对数。 |
+| [`tla.math.ceil`](#tlamathceil) | 将输入的每个元素向正无穷取整，并保留其数据类型。 |
+| [`tla.sqrt`](#tlasqrt) | vector 或标量的平方根。 |
+| [`tla.math.floor`](#tlamathfloor) | vector 或标量的向负无穷取整，即小于或等于输入数据的最大整数。 |
+| [`tla.abs`](#tlaabs) | vector 逐元素绝对值。 |
+| [`tla.math.sin`](#tlamathsin) | 逐线程标量的正弦值，角度单位为弧度。 |
+| [`tla.math.cos`](#tlamathcos) | 逐线程标量的余弦值，角度单位为弧度。 |
+| [`tla.math.tan`](#tlamathtan) | 逐线程 f32 标量的正切值，角度单位为弧度。 |
+| [`tla.neg`](#tlaneg) | vector 逐元素取负。 |
+| [`tla.addc`](#tlaaddc) | 在每个有效 lane 上将操作数的位模式与输入进位相加，返回 `(sum, carry_out)`，即和的低 32 位与进位。 |
+| [`tla.subc`](#tlasubc) | 在每个有效 lane 上计算 `lhs - rhs - (1 - carry_in)`，返回 `(diff, carry_out)`，即差的低 32 位与进位。 |
+| [`tla.mull`](#tlamull) | 返回每个有效 lane 的 64 位乘积的低、高 32 位 `(low, high)`。 |
+| [`tla.add`](#tlaadd) | vector 逐元素加法（支持 vector–vector 与 vector–scalar）。 |
+| [`tla.sub`](#tlasub) | vector 逐元素减法。 |
+| [`tla.arch.inplace_mul_add`](#tlaarchinplace_mul_add) | 返回新的寄存器，每个有效 lane 计算 `dst * multiplier + addend`，在最后舍入一次到输入元素类型。 |
+| [`tla.mul`](#tlamul) | vector 逐元素乘法。 |
+| [`tla.arch.axpy`](#tlaarchaxpy) | 使用 Ascend C Reg Axpy 逐元素计算 `alpha * x + y`，返回与输入元素类型相同的完整寄存器。 |
+| [`tla.arch.sub_abs`](#tlaarchsub_abs) | 逐元素计算 `abs(lhs - rhs)`，返回与输入元素类型相同的完整寄存器。 |
+| [`tla.arch.muls_cast`](#tlaarchmuls_cast) | 使用 Ascend C Reg MulsCast 将 FP32 向量与 FP32 标量相乘，按 `CAST_ROUND` 转为 FP16，返回包含 128 个 lane 的 FP16 寄存器。 |
+| [`tla.arch.mul_inplace_add`](#tlaarchmul_inplace_add) | 返回新的寄存器，每个有效 lane 计算 `accumulator + lhs * rhs`。 |
+| [`tla.relu`](#tlarelu) | 逐元素计算 ReLU，返回与 `src` 相同类型的向量。 |
+| [`tla.prelu`](#tlaprelu) | 使用原生 `VPRELU` 指令逐元素计算 PReLU。 |
+| [`tla.leaky_relu`](#tlaleaky_relu) | 使用原生 `VLRELU` 指令逐元素计算 Leaky ReLU。 |
+| [`tla.max`](#tlamax) | SIMD 向量最大值，或 SIMT 标量最大值。 |
+| [`tla.min`](#tlamin) | SIMD 向量最小值，或 SIMT 标量最小值。 |
+| [`tla.div`](#tladiv) | vector 逐元素除法。 |
+
 ## `tla.exp`
 
 **源码：** [`catlass.core_api.exp`](../../../../../catlass/core_api.py)

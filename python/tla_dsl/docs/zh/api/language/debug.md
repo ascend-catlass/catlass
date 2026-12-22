@@ -16,6 +16,16 @@ Do not regenerate this file from a glossary.
 
 kernel 内标量 / tensor 调试打印与异常终止。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.print`](#tlaprint) | 在 kernel 内打印标量、格式化字符串、Tensor 连续前缀或 SIMD 寄存器值。 |
+| [`tla.trap`](#tlatrap) | 以 trap 异常终止 AI Core：设备上核心停止、kernel 启动失败，该 kernel 的全部输出未定义。 |
+| [`tla.prof_start`](#tlaprof_start) | 在当前位置启动尽力而为的设备性能采集。 |
+| [`tla.prof_end`](#tlaprof_end) | 结束 `tla.prof_start()` 开启的区间。 |
+| [`tla.prof_scope`](#tlaprof_scope) | 在代码块前后发出相同的 start/end 对，不移动或扩大区间。 |
+
 ## `tla.print`
 
 **源码：** [`catlass.core_api.print`](../../../../catlass/core_api.py)

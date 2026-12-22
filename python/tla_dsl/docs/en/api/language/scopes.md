@@ -14,6 +14,16 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Cube / Vector / `vec.func` regions and kernel-side loop ranges.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.range`](#tlarange) | Create a dynamic loop range for kernel-side iteration. |
+| [`tla.range_constexpr`](#tlarange_constexpr) | Create a front-end static range for unrollable Python loops. |
+| [`tla.cube`](#tlacube) | Enter a cube-core region. |
+| [`tla.vector`](#tlavector) | Enter a vector-core region. |
+| [`tla.vec.func`](#tlavecfunc) | Enter a vector-function region (`tla.vec.func`) in `simd` or `simt` mode. |
+
 ## `tla.range`
 
 **Source:** [`catlass.core_api.range`](../../../../catlass/core_api.py)

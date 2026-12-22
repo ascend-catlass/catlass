@@ -14,6 +14,13 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Constant fill and lane-index sequence construction.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.full`](#tlafull) | Fill a vector SSA with a scalar, or broadcast a one-lane fragment. |
+| [`tla.arange`](#tlaarange) | Create a monotonically increasing or decreasing 1-D vector SSA (`base` + `order`). |
+
 ## `tla.full`
 
 **Source:** [`catlass.core_api.full`](../../../../../catlass/core_api.py)

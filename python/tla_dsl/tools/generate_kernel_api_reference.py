@@ -33,6 +33,7 @@ from common import (
     PACKAGE_ROOT,
     ParamInfo,
     const_str,
+    MissingAPIDocError,
     directory_path,
     function_entry,
     has_dsl_user_op,
@@ -132,7 +133,10 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
     ),
     (
         "Data Movement",
-        "Tensor copies between on-chip and global memory, and UB register load/store.",
+        "Tensor copies between on-chip and global memory, and UB register "
+        "load/store. The route reference is maintained by hand under "
+        "[Data Movement](language/data_movement/index.md), in Chinese and English. "
+        "Do not treat the `Directory: Data Movement` docstring as that reference.",
     ),
     ("Matrix Compute", "Cube-side matrix multiply-accumulate (`tla.mmad`)."),
     (
@@ -275,9 +279,11 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
         "`value = tensor[i]` and `tensor[i] = value`, which emit the "
         "per-thread `tla.simt_load` / `tla.simt_store`. The layout must be "
         "`RowMajor`, `ColumnMajor` or `VectorLayout`, the logical rank 1 or 2, and sub-byte "
-        "element types other than `Bool` are not supported. Both are "
-        "documented as `tensor[i]` / `tensor[i] = value` under "
-        "**Data Movement**.\n"
+        "element types other than `Bool` are not supported. `rmem` tensors "
+        "use the same element access. Both are documented as `tensor[i]` / "
+        "`tensor[i] = value` in "
+        "[scalar read](language/data_movement/scalar_get.md) and "
+        "[scalar write](language/data_movement/scalar_set.md).\n"
         "\n"
         "```python\n"
         'with tla.vec.func(mode="simt", thread_block_dim=256):\n'
@@ -902,6 +908,13 @@ def _import_core_api() -> ModuleType:
     return core_api
 
 
+HANDWRITTEN_DIRECTORIES = frozenset({"Data Movement"})
+
+
+def _is_handwritten_directory(entry: APIEntry) -> bool:
+    return directory_path(entry.docstring) in HANDWRITTEN_DIRECTORIES
+
+
 def _apply_doc_hooks(entries: dict[str, APIEntry]) -> None:
     """Let ops that declare one extend their own docstring for the reference.
 
@@ -914,6 +927,8 @@ def _apply_doc_hooks(entries: dict[str, APIEntry]) -> None:
     module = _import_core_api()
     for entry in entries.values():
         if not entry.qualified_name.startswith(CORE_API_QUALNAME_PREFIX):
+            continue
+        if _is_handwritten_directory(entry):
             continue
         attr = entry.qualified_name[len(CORE_API_QUALNAME_PREFIX) :]
         op = getattr(module, attr, None)
@@ -974,13 +989,32 @@ def parse_core_api(path: Path) -> dict[str, APIEntry]:
     return remapped
 
 
+def _rendered_entries(entries: dict[str, APIEntry]) -> dict[str, APIEntry]:
+    """Drop Data Movement symbols. Their reference is hand-maintained."""
+    rendered: dict[str, APIEntry] = {}
+    missing: list[str] = []
+    for name, entry in entries.items():
+        if not _is_handwritten_directory(entry):
+            rendered[name] = entry
+            continue
+        text = entry.docstring or ""
+        if "docs/zh/api/language/data_movement/" not in text or "docs/en/api/language/data_movement/" not in text:
+            missing.append(entry.qualified_name)
+    if missing:
+        raise MissingAPIDocError(
+            "Data Movement docstrings must point at the hand-maintained "
+            "zh/en data_movement/ trees:\n" + "\n".join(f"- {name}" for name in missing)
+        )
+    return rendered
+
+
 def generate(*, docs_dir: Path | None = None) -> str:
     if not CORE_API_PATH.is_file():
         raise FileNotFoundError(f"core_api not found: {CORE_API_PATH}")
 
     docs_dir = docs_dir or OUTPUT_PATH.parent.parent
     markdown = render_reference(
-        parse_core_api(CORE_API_PATH),
+        _rendered_entries(parse_core_api(CORE_API_PATH)),
         docs_dir=docs_dir,
         title="CATLASS Python Language Reference",
         intro=[
@@ -993,7 +1027,9 @@ def generate(*, docs_dir: Path | None = None) -> str:
             "environment variables are in "
             "[Environment Variables](../kernel_development/core_concepts/env_vars.md).",
             "Interface descriptions and examples come from each op's source docstring "
-            "(`Directory:` plus `Description:` / `Parameters:` / `Constraints:` / `Example:`).",
+            "(`Directory:` plus `Description:` / `Parameters:` / `Constraints:` / `Example:`). "
+            "Data Movement is the exception: those pages are hand-maintained, and the "
+            "docstring only points at them.",
             "Unless an entry explicitly allows Host use, these APIs must be called inside "
             "a `@tla.kernel`-decorated kernel function body. For example, "
             "`tla.arch.get_capacity_in_bytes` is also available on the Host.",
@@ -1026,7 +1062,7 @@ def generate_pages(*, docs_dir: Path | None = None) -> dict[Path, str]:
     """Return the split English kernel reference keyed by relative path."""
     docs_dir = docs_dir or OUTPUT_PATH.parent.parent
     markdown = generate(docs_dir=docs_dir)
-    return split_reference_document(
+    pages = split_reference_document(
         markdown,
         index_path="language/index.md",
         page_files=KERNEL_PAGE_FILES,
@@ -1034,6 +1070,13 @@ def generate_pages(*, docs_dir: Path | None = None) -> dict[Path, str]:
         reference_label="Language Reference",
         quick_label="API Quick Reference",
     )
+    # The Data Movement chapter stays in the generated outline so later
+    # section numbers do not shift, but its body is not written: the
+    # hand-maintained tree under language/data_movement/ is the reference.
+    pages.pop(Path("language/data_movement.md"), None)
+    index_key = Path("language/index.md")
+    pages[index_key] = pages[index_key].replace("(data_movement.md)", "(data_movement/index.md)")
+    return pages
 
 
 def main() -> int:

@@ -16,6 +16,13 @@ Do not regenerate this file from a glossary.
 
 寄存器 vector 上的元素类型转换（`VectorSSA.to`）与按位重解释（`VectorSSA.bitcast`）。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.VectorSSA.to`](#tlavectorssato) | 将 `VectorSSA` 中的元素转换为 `dst_type`，返回转换后的 `VectorSSA`。 |
+| [`tla.VectorSSA.bitcast`](#tlavectorssabitcast) | 将寄存器内 vector 的比特按另一种元素类型重新解释，不做数值转换。 |
+
 ## `tla.VectorSSA.to`
 
 **源码：** [`catlass.core_api.VectorSSA.to`](../../../../../catlass/core_api.py)

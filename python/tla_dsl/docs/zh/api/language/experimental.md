@@ -17,6 +17,13 @@ Do not regenerate this file from a glossary.
 `tla.experimental` 下的接口可能变更或移除，不保证向后兼容。仍使用普通的
 `tla.kernel` / `tla.jit` 装饰器；该命名空间不切换另一套编译器。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.experimental.mx_to`](#tlaexperimentalmx_to) | 在 `tla.vector()` 中对张量 tile 执行 MX 转换。 |
+| [`tla.experimental.img2col`](#tlaexperimentalimg2col) | 将 L1 特征图 tile 以 img2col 展开搬入 L0A 或 L0B。 |
+
 ## `tla.experimental.mx_to`
 
 **源码：** [`catlass.tla.experimental.mx_to`](../../../../catlass/tla/experimental/__init__.py)

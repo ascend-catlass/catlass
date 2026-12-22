@@ -14,6 +14,13 @@ Do not regenerate this file from a glossary.
 
 [语言参考](../index.md) | [API 速查](../../quick_reference.md)
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.full`](#tlafull) | 用标量填充 vector SSA，或将单 lane 片段广播到全寄存器。 |
+| [`tla.arange`](#tlaarange) | 创建单调递增或递减的一维 vector SSA（`base` + `order`）。 |
+
 ## `tla.full`
 
 **源码：** [`catlass.core_api.full`](../../../../../catlass/core_api.py)

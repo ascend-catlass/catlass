@@ -17,6 +17,15 @@ language-boundary text lives in this generator (`CONSTEXPR_CALLABLE_DOC`).
 
 Host-side `@tla.kernel` entry, `@tla.jit` device helpers, `@tla.extern` declarations, and Host `@dataclass` packing. Kernel and extern declaration bodies are not executed as ordinary Host Python. A `@tla.jit` helper is inlined during kernel lowering; a top-level Host call runs the helper as ordinary Python.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`dataclasses.dataclass`](#dataclassesdataclass) | Pack a Host-side kernel argument dataclass through the recursive struct-like argument tree. |
+| [`tla.kernel`](#tlakernel) | Mark a Python function as a TLA kernel entry. |
+| [`tla.jit`](#tlajit) | Mark a Python function as a device-side Python helper. |
+| [`tla.extern`](#tlaextern) | Declare an Ascend C ABI entry point implemented by inline Ascend C source. |
+
 ## `dataclasses.dataclass`
 
 **Source:** [`dataclasses.dataclass`](../../../../catlass/base_dsl/runtime/jit_arg_adapters.py)
@@ -333,7 +342,7 @@ compiled_ep(tx, ty, block_num=1)  # abs_epilogue omitted at launch
 
 Description:
 
-Declare a Ascend C ABI entry point implemented by inline Ascend C source. The
+Declare an Ascend C ABI entry point implemented by inline Ascend C source. The
 decorated Python function body is not executed; its name and annotations
 describe the symbol and argument ABI emitted by calls inside a TLA kernel.
 

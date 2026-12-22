@@ -650,6 +650,195 @@ def _child_section_ids(page_files: dict[str, str], number: str) -> list[str]:
     return sorted(children, key=lambda key: int(key[len(prefix) :]))
 
 
+_SYMBOL_HEADING = re.compile(r"^#{2,4} `([^`]+)`\s*$")
+_DESCRIPTION_LABELS = {
+    True: ("Description:",),
+    False: ("功能说明：", "功能说明:", "说明：", "说明:"),
+}
+
+
+def _join_prose(parts: list[str]) -> str:
+    """Join wrapped lines, without a space between two Chinese characters."""
+    text = ""
+    for part in parts:
+        if not text:
+            text = part
+            continue
+        boundary = text[-1] + part[0]
+        if all("\u4e00" <= char <= "\u9fff" for char in boundary):
+            text += part
+        else:
+            text += " " + part
+    return " ".join(text.split())
+
+
+_DOT_ABBREVIATIONS = frozenset({"i.e", "e.g", "etc", "vs", "cf"})
+
+
+def _abbreviation_dot(text: str, index: int) -> bool:
+    """True when ``text[index]`` is the period of an abbreviation such as ``i.e.``."""
+    start = index
+    while start > 0 and (text[start - 1].isalnum() or text[start - 1] == "."):
+        start -= 1
+    return text[start:index].lower() in _DOT_ABBREVIATIONS
+
+
+def _first_sentence(text: str) -> str:
+    """Keep the first sentence of a symbol's description for the jump table."""
+    collapsed = _join_prose([text]) if text else ""
+    if not collapsed:
+        return ""
+    in_code = False
+    for index, char in enumerate(collapsed):
+        if char == "`":
+            in_code = not in_code
+            continue
+        if in_code:
+            continue
+        if char == "。":
+            return collapsed[: index + 1]
+        if char == "." and (index + 1 == len(collapsed) or collapsed[index + 1] == " "):
+            if _abbreviation_dot(collapsed, index):
+                continue
+            return collapsed[: index + 1]
+    return collapsed
+
+
+def _description_for_symbol(lines: list[str], heading_index: int, *, english: bool) -> str:
+    """Read the Description / 功能说明 paragraph under one symbol heading."""
+    labels = _DESCRIPTION_LABELS[english]
+    in_fence = False
+    label_at: int | None = None
+    for index in range(heading_index + 1, len(lines)):
+        line = lines[index]
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if _SYMBOL_HEADING.match(line) or (line.startswith("# ") and not line.startswith("##")):
+            break
+        stripped = line.strip()
+        if any(stripped == label or stripped.startswith(label) for label in labels):
+            label_at = index
+            inline = stripped
+            for label in labels:
+                if inline.startswith(label):
+                    inline = inline[len(label) :].strip()
+                    break
+            if inline:
+                return _first_sentence(inline)
+            break
+    if label_at is None:
+        paragraph: list[str] = []
+        in_fence = False
+        for line in lines[heading_index + 1 :]:
+            if line.lstrip().startswith("```"):
+                if paragraph:
+                    break
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
+            if _SYMBOL_HEADING.match(line) or line.startswith("#"):
+                break
+            stripped = line.strip()
+            if not stripped:
+                if paragraph:
+                    break
+                continue
+            if stripped.startswith("**"):
+                continue
+            if stripped.endswith(("：", ":")) and len(stripped) <= 16:
+                break
+            paragraph.append(stripped)
+        return _first_sentence(_join_prose(paragraph))
+    paragraph: list[str] = []
+    in_fence = False
+    for line in lines[label_at + 1 :]:
+        if line.lstrip().startswith("```"):
+            if paragraph:
+                break
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if _SYMBOL_HEADING.match(line) or line.startswith("#"):
+            break
+        if not line.strip():
+            if paragraph:
+                break
+            continue
+        paragraph.append(line.strip())
+    return _first_sentence(_join_prose(paragraph))
+
+
+def symbol_jump_table(lines: list[str], *, english: bool) -> list[str]:
+    """Jump table for pages that document two or more public symbols.
+
+    The heading titles the table only. ``insert_symbol_jump_table`` places
+    that heading before the first real section, so it does not take
+    ownership of the symbol sections that follow. The second column is
+    the first sentence of that symbol's Description (English) or 功能说明
+    (Chinese), and the symbol name links to the section.
+    """
+    symbols: list[tuple[str, str]] = []
+    in_fence = False
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        match = _SYMBOL_HEADING.match(line)
+        if match:
+            symbols.append((match.group(1), _description_for_symbol(lines, index, english=english)))
+    if len(symbols) < 2:
+        return []
+    if english:
+        rows = [
+            "## Symbols on this page",
+            "",
+            "| Symbol | Description |",
+            "|--------|-------------|",
+        ]
+    else:
+        rows = [
+            "## 本页符号",
+            "",
+            "| 符号 | 说明 |",
+            "|------|------|",
+        ]
+    for name, description in symbols:
+        if not description:
+            raise ValueError(f"symbol `{name}` has no description for the jump table")
+        safe = description.replace("|", "\\|")
+        rows.append(f"| [`{name}`](#{_anchor(name)}) | {safe} |")
+    rows.append("")
+    return rows
+
+
+def insert_symbol_jump_table(lines: list[str], *, english: bool) -> list[str]:
+    """Insert the jump table after the introduction, before the first section.
+
+    The table stays above every ``##`` heading. It does not become a
+    section, and symbol headings keep the parent they already have.
+    """
+    table = symbol_jump_table(lines, english=english)
+    if not table:
+        return lines
+    in_fence = False
+    for index, line in enumerate(lines):
+        if line.lstrip().startswith("```"):
+            in_fence = not in_fence
+            continue
+        if in_fence:
+            continue
+        if line.startswith("## ") and not line.startswith("###"):
+            return lines[:index] + table + lines[index:]
+    return lines
+
+
 def split_reference_document(
     markdown: str,
     *,
@@ -744,12 +933,10 @@ def split_reference_document(
         back = Path(os.path.relpath(index_page, page.parent)).as_posix()
         quick = Path(os.path.relpath("quick_reference.md", page.parent)).as_posix()
         breadcrumb = f"[{reference_label}]({back}) | [{quick_label}]({quick})"
-        page_body = (
-            ["---", f"nav_order: {nav_order}", "---", ""]
-            + comment
-            + [f"# {title}", "", breadcrumb, ""]
-            + _trim_section(shifted[1:].copy())
-        )
+        body = _trim_section(shifted[1:].copy())
+        if not path.endswith("/index.md"):
+            body = insert_symbol_jump_table(body, english=True)
+        page_body = ["---", f"nav_order: {nav_order}", "---", ""] + comment + [f"# {title}", "", breadcrumb, ""] + body
         if path.endswith("/index.md"):
             children = [item for item in pages if item[2].startswith(f"{page.parent.as_posix()}/") and item[2] != path]
             if children:

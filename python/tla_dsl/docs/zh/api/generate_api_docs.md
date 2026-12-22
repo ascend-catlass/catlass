@@ -6,7 +6,7 @@ nav_order: 20
 
 CATLASS Python API 文档由脚本生成 Markdown，再由仓库根目录的 MkDocs 配置构建为
 静态站点。Host 文档仅使用 AST 静态解析；Kernel 文档结合 AST 静态解析与运行时
-docstring hook，后者补充 `copy` 搬运通路和矩阵计算数据类型。
+docstring hook。矩阵计算的数据类型表仍由 hook 追加。数据搬运参考不从 docstring 生成。
 
 - 语言参考：`core_api.py`、`tla/tensor.py`、`base_dsl/typing.py`、`tla/experimental/__init__.py` → `docs/en/api/language/`
 - 程序生命周期参考：Host 源文件 → `docs/en/api/runtime/`
@@ -49,6 +49,11 @@ python -m pip install -r requirements-docs.txt
 
 中文页面 `docs/zh/api/language/` 与 `docs/zh/api/runtime/` 为**手工维护**，采用相同页面结构；
 英文页面变更后请同步翻译更新对应中文页面。
+
+两条例外：
+
+- 一页含两个及以上公开符号时，在页首导语之后、第一个正文二级标题之前放一张标题为「本页符号」的跳转表。该标题只包住这张表，后续标题仍归原来的父节。两列分别是符号，以及该符号说明的第一句。符号名链到本页对应标题。
+- `docs/{zh,en}/api/language/data_movement/` 为手工维护的中英对页，生成器不覆盖该目录。`Directory: Data Movement` 的 docstring 只保留文档路径；改通路、参数、dtype 或拒识条件时，须在同一次改动里更新两侧 Markdown。
 
 环境变量见 [环境变量](../kernel_development/core_concepts/env_vars.md)，**不由** 程序生命周期生成器扫描。
 

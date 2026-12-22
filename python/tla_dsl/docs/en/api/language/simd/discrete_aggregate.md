@@ -14,6 +14,14 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Gather elements by index, scatter register values into UB, and perform masked reductions (`VectorSSA.reduce`).
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.VectorSSA.reduce`](#tlavectorssareduce) | Reduce this register-resident vector under a mask. |
+| [`tla.gather`](#tlagather) | Gather elements or 32-byte blocks into a register. |
+| [`tla.scatter`](#tlascatter) | Scatter register values into UB at element offsets relative to `dst`. |
+
 ## `tla.VectorSSA.reduce`
 
 **Source:** [`catlass.core_api.VectorSSA.reduce`](../../../../../catlass/core_api.py)

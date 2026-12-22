@@ -14,6 +14,13 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Element-type conversion on the register-vector path.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.VectorSSA.to`](#tlavectorssato) | Convert the elements of a `VectorSSA` to `dst_type` and return a `VectorSSA` of that type. |
+| [`tla.VectorSSA.bitcast`](#tlavectorssabitcast) | Reinterpret the bits of a register-resident vector as another element type without numeric conversion. |
+
 ## `tla.VectorSSA.to`
 
 **Source:** [`catlass.core_api.VectorSSA.to`](../../../../../catlass/core_api.py)

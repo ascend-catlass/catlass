@@ -14,7 +14,7 @@ Do not regenerate this file from a glossary.
 编译、启动与 Host tensor 绑定见 [程序生命周期参考](../runtime/index.md)；
 DLPack 接入教程见 [Host Tensor 接入](../../kernel_development/core_concepts/tensor_binding.md)。
 
-接口说明与调用示例来自各 op 源码 docstring。除非条目明确说明可在 Host 使用，
+接口说明与调用示例来自各 op 源码 docstring（`Directory:` 以及 `Description:` / `Parameters:` / `Constraints:` / `Example:`）。数据搬运是例外：这些页面手工维护，docstring 只保留文档路径。除非条目明确说明可在 Host 使用，
 所有接口均须在 `@tla.kernel` 装饰的 kernel 函数体内调用。例如
 `tla.arch.get_capacity_in_bytes` 也可在 Host 调用。
 
@@ -27,7 +27,7 @@ DLPack 接入教程见 [Host Tensor 接入](../../kernel_development/core_concep
 
 - [Layout 与 Tensor](layout_tensor.md)
 - [值与数据类型](values_types.md)
-- [数据搬运](data_movement.md)
+- [数据搬运](data_movement/index.md)
 - [矩阵运算](matrix.md)
 - [SIMD 向量计算](simd/index.md)
     - [Mask 计算](simd/mask.md)

@@ -124,7 +124,7 @@ def extern(
 ) -> Callable[[Callable[..., object]], ExternFunction]:
     """Directory: Decorators
     Description:
-        Declare a Ascend C ABI entry point implemented by inline Ascend C source. The
+        Declare an Ascend C ABI entry point implemented by inline Ascend C source. The
         decorated Python function body is not executed; its name and annotations
         describe the symbol and argument ABI emitted by calls inside a TLA kernel.
 

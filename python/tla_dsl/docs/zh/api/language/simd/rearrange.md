@@ -16,6 +16,15 @@ Do not regenerate this file from a glossary.
 
 提供 vector 寄存器或 predicate mask 的 lane 交插与解交插操作。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.pack`](#tlapack) | 输入为 `MaskSSA` 时，将源掩码写入结果掩码的所选半区，结果的 lane 数为输入的两倍；`mask<256>` 源的结果仍为 `mask<256>`。 |
+| [`tla.unpack`](#tlaunpack) | 输入为 `MaskSSA` 时，返回所选半区的掩码，lane 数为输入的一半。 |
+| [`tla.interleave`](#tlainterleave) | 从 `src0` 下标为 0 的元素开始，交替取出 `src0` 和 `src1` 的元素。 |
+| [`tla.deinterleave`](#tladeinterleave) | 按 `src0` 在前、`src1` 在后的顺序拼接为一个序列，下标从 0 开始。 |
+
 ## `tla.pack`
 
 **源码：** [`catlass.core_api.pack`](../../../../../catlass/core_api.py)

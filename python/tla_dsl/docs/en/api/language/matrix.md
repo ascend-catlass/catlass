@@ -14,6 +14,13 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Cube-side matrix multiply-accumulate (`tla.mmad`).
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.mmad`](#tlammad) | Emit matrix-multiply-accumulate on TLA tiles. |
+| [`tla.mmad_mx`](#tlammad_mx) | Microscaling (MX) matrix-multiply-accumulate on L0 tiles. |
+
 ## `tla.mmad`
 
 **Source:** [`catlass.core_api.mmad`](../../../../catlass/core_api.py)

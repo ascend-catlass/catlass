@@ -14,6 +14,13 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Compress valid lanes under a mask.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.squeeze`](#tlasqueeze) | Compress vector lanes kept by a mask. |
+| [`tla.unsqueeze`](#tlaunsqueeze) | Expand a mask into per-lane compressed prefix indices. |
+
 ## `tla.squeeze`
 
 **Source:** [`catlass.core_api.squeeze`](../../../../../catlass/core_api.py)

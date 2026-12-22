@@ -17,6 +17,16 @@ language-boundary text lives in this generator (`CONSTEXPR_CALLABLE_DOC`).
 
 Build Host `tla.Tensor` objects and mark layout extents dynamic so one artifact can run at different shapes. See also [Static and Dynamic Layout](../../kernel_development/core_concepts/layout.md).
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.make_tensor`](#tlamake_tensor) | When the buffer address and layout are known, call ``tla.make_tensor(ptr, layout)`` on the Host to bind the buffer directly. |
+| [`tla.from_dlpack`](#tlafrom_dlpack) | Bind a DLPack buffer to a TLA Host tensor. |
+| [`tla.make_fake_tensor`](#tlamake_fake_tensor) | Build a metadata-only Host tensor with no device buffer (`data_ptr == 0`). |
+| [`tla.Tensor.mark_layout_dynamic`](#tlatensormark_layout_dynamic) | Mark every shape mode dynamic so one compiled artifact can run at different extents. |
+| [`tla.Tensor.mark_compact_shape_dynamic`](#tlatensormark_compact_shape_dynamic) | Mark one compact shape mode dynamic. |
+
 ## Binding
 
 Bind a real NPU buffer with `from_dlpack` or Host dual-mode `tla.make_ptr` / `tla.make_layout` / `tla.make_tensor`, or build a metadata-only sample with `make_fake_tensor`.

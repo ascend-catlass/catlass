@@ -16,6 +16,16 @@ nav_order: 3
 
 构造 Host 侧 `tla.Tensor`，并可将静态 layout 尺寸标为动态，使同一份编译产物可在不同 shape 下运行。详见 [静态与动态 Layout](../../kernel_development/core_concepts/layout.md)。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.from_dlpack`](#tlafrom_dlpack) | 将 DLPack 缓冲区绑定为 TLA Host tensor。 |
+| [`tla.make_tensor`](#tlamake_tensor) | 已知缓冲区的地址和布局时，可在 Host 侧调用 `tla.make_tensor(ptr, layout)` 直接绑定。 |
+| [`tla.make_fake_tensor`](#tlamake_fake_tensor) | 构造仅含元数据、不绑定设备缓冲的 Host tensor（`data_ptr == 0`）。 |
+| [`tla.Tensor.mark_layout_dynamic`](#tlatensormark_layout_dynamic) | 将所有 shape 维标为动态，使一份 artifact 可接受不同 extents。 |
+| [`tla.Tensor.mark_compact_shape_dynamic`](#tlatensormark_compact_shape_dynamic) | 将指定的一个紧凑 shape 维（`mode`）标为动态。 |
+
 ## 创建与绑定
 
 用 `from_dlpack`，或 Host 双模式 `tla.make_ptr` / `tla.make_layout` / `tla.make_tensor` 绑定真实 NPU 缓冲；用 `make_fake_tensor` 造仅含元数据的类型样本。

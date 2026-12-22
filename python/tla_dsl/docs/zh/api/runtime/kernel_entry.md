@@ -18,6 +18,15 @@ Host 侧 `@tla.kernel` 入口、`@tla.jit` device helper、`@tla.extern` Ascend 
 kernel 与 extern 声明体不在 Host 端作为普通 Python 执行。`@tla.jit` helper 在
 kernel lowering 期间内联；在 Host 顶层调用时按普通 Python 执行。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`dataclasses.dataclass`](#dataclassesdataclass) | 用 Python 标准库 `@dataclass` 在 Host 侧打包 kernel 入参。 |
+| [`tla.kernel`](#tlakernel) | 将 Python 函数标注为 TLA Kernel 入口。 |
+| [`tla.jit`](#tlajit) | 将 Python 函数标注为 device 侧 Python helper。 |
+| [`tla.extern`](#tlaextern) | 声明由内联 Ascend C 源实现的 Ascend C ABI 入口。 |
+
 ## `dataclasses.dataclass`
 
 **源码：** [`dataclasses.dataclass`](../../../../catlass/base_dsl/runtime/jit_arg_adapters.py)

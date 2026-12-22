@@ -17,6 +17,15 @@ language-boundary text lives in this generator (`CONSTEXPR_CALLABLE_DOC`).
 
 Compile a decorated kernel and launch it on the NPU. Use `tla.compile` to obtain a callable `JitCompiledFunction`; call it directly to lazily create and then reuse its executor. Cache / arch / IR-dump knobs that are not function arguments are in [Environment Variables](../../kernel_development/core_concepts/env_vars.md).
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.compile`](#tlacompile) | Compile a `@tla.kernel` function and return a callable `JitCompiledFunction`. |
+| [`tla.TlaJitFunction.compile`](#tlatlajitfunctioncompile) | Compile this `@tla.kernel` function and return a `JitCompiledFunction`. |
+| [`tla.JitCompiledFunction.__call__`](#tlajitcompiledfunction__call__) | Launch a compiled kernel on the NPU, passing runtime kernel arguments and launch options such as `block_num` and `stream`. |
+| [`tla.TlaJitFunction.dump_mlir`](#tlatlajitfunctiondump_mlir) | Return the TLA IR (`tlair`) MLIR text for this kernel. |
+
 ## Compile
 
 Build a device binary. Primary entry: `tla.compile`. `TlaJitFunction.compile` is a lower-level helper on the decorated function.

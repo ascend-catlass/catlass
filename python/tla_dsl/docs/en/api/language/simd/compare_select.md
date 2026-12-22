@@ -14,6 +14,13 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Vector compares that produce masks, and masked select.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.where`](#tlawhere) | Select between two vectors or predicate masks under a mask, or between two per-thread scalars inside a SIMT region. |
+| [`tla.cmp`](#tlacmp) | Compare operands element by element and return a `MaskSSA`. |
+
 ## `tla.where`
 
 **Source:** [`catlass.core_api.where`](../../../../../catlass/core_api.py)

@@ -14,6 +14,23 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Construction and views for front-end structured values such as Shape / Coord / Stride / Layout / Tensor, plus pointer helpers.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.make_shape`](#tlamake_shape) | Build a shape; components may be nested tuples. |
+| [`tla.make_coord`](#tlamake_coord) | Build a coordinate tree. |
+| [`tla.make_stride`](#tlamake_stride) | Build a stride (same nesting rules as `make_shape`). |
+| [`tla.make_layout`](#tlamake_layout) | Compose a layout from shape / stride. |
+| [`tla.make_layout_with_tag`](#tlamake_layout_with_tag) | Build an on-chip `!tla.layout` from a flat matrix or batched-matrix shape, element type, and layout tag. |
+| [`tla.tile_view`](#tlatile_view) | Create a tile view on a `!tla.tensor` source at tile-coordinate granularity. |
+| [`tla.get_tile`](#tlaget_tile) | Extract a flat 2-D or 3-D sub-tile of a tensor (shares the source buffer). |
+| [`tla.make_tensor`](#tlamake_tensor) | Build a tensor from an explicit pointer, layout, and optional coord. |
+| [`tla.make_rmem_tensor`](#tlamake_rmem_tensor) | Allocate a tensor in `rmem` with the specified element type and either a layout or a shape. |
+| [`tla.make_tensor_like`](#tlamake_tensor_like) | Build a same-shaped tensor on the given pointer using structured metadata from a reference tile. |
+| [`tla.make_ptr`](#tlamake_ptr) | Build a pointer from an address value. |
+| [`tla.recast_ptr`](#tlarecast_ptr) | Reinterpret a `!tla.ptr` element type only (no swizzle). |
+
 ## `tla.make_shape`
 
 **Source:** [`catlass.core_api.make_shape`](../../../../catlass/core_api.py)

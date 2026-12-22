@@ -14,6 +14,13 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 APIs under `tla.experimental` may change or be removed without backward-compatibility guarantees. Use the ordinary `tla.kernel` and `tla.jit` decorators; this namespace does not select another compiler.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.experimental.mx_to`](#tlaexperimentalmx_to) | Convert tensor tiles to, from, or between microscaling formats. |
+| [`tla.experimental.img2col`](#tlaexperimentalimg2col) | Load an L1 feature-map tile into L0A or L0B with img2col expansion. |
+
 ## `tla.experimental.mx_to`
 
 **Source:** [`catlass.tla.experimental.mx_to`](../../../../catlass/tla/experimental/__init__.py)

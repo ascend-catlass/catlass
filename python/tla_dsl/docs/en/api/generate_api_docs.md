@@ -4,7 +4,7 @@ nav_order: 20
 
 # Generating API Documentation
 
-CATLASS Python API documentation is generated as Markdown and then built into a static site by the MkDocs configuration at the repository root. Host generation uses AST analysis only. Kernel generation combines AST analysis with runtime docstring hooks that append supported copy routes and matrix data types.
+CATLASS Python API documentation is generated as Markdown and then built into a static site by the MkDocs configuration at the repository root. Host generation uses AST analysis only. Kernel generation combines AST analysis with runtime docstring hooks. Matrix data-type tables still come from those hooks. The data-movement reference is not generated from docstrings.
 
 - Language reference: `core_api.py`, `tla/tensor.py`, `base_dsl/typing.py`, and `tla/experimental/__init__.py` → `docs/en/api/language/`
 - Program lifecycle reference: Host source files → `docs/en/api/runtime/`
@@ -40,6 +40,11 @@ The generators produce the English reference pages (auto-generated, do not edit 
 - `docs/en/api/runtime/index.md` plus topic pages under `docs/en/api/runtime/` (`tools/generate_host_api_reference.py`)
 
 The Chinese pages under `docs/zh/api/language/` and `docs/zh/api/runtime/` are **hand-maintained** and use the same page structure; after the English pages change, translate and update the matching Chinese pages in sync.
+
+Two exceptions:
+
+- When a page documents two or more public symbols, a jump table titled "Symbols on this page" is placed after the page introduction and before the first section heading. That heading contains only the table, so later headings keep their original parent. The columns are the symbol and the first sentence of that symbol's description. The symbol name links to its heading.
+- `docs/{zh,en}/api/language/data_movement/` is a hand-maintained pair. The generator does not overwrite that directory. A `Directory: Data Movement` docstring only records the documentation path. If you change a route, parameter, dtype, or rejection rule, update both Markdown trees in the same change.
 
 Environment variables are described in [Environment Variables](../kernel_development/core_concepts/env_vars.md) and are **not** scanned by the program lifecycle generator.
 

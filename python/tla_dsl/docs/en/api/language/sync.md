@@ -14,6 +14,27 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 In-core / cross-core flags, pipe barriers, mutexes, and local-memory barriers.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.flag`](#tlaflag) | Create an in-pipe synchronization flag between two pipes. |
+| [`tla.cross_flag`](#tlacross_flag) | Create a cross-core synchronization flag. |
+| [`tla.cross_core_set_flag`](#tlacross_core_set_flag) | Set a cross-core flag on the given pipe. |
+| [`tla.cross_core_wait_flag`](#tlacross_core_wait_flag) | Wait on a cross-core flag on the given pipe. |
+| [`tla.set_flag`](#tlaset_flag) | Set an in-pipe flag. |
+| [`tla.wait_flag`](#tlawait_flag) | Wait on an in-pipe flag. |
+| [`tla.pipe_barrier`](#tlapipe_barrier) | Insert a pipe barrier. |
+| [`tla.nop`](#tlanop) | Issue ``count`` scalar NOP instructions between two all-pipe barriers. |
+| [`tla.sync_all_aiv`](#tlasync_all_aiv) | Synchronize all AIV cores that participate in the kernel. |
+| [`tla.sync_all`](#tlasync_all) | Synchronize the cube and vector cores of a MIX kernel. |
+| [`tla.mutex`](#tlamutex) | Create a mutex for a named resource. |
+| [`tla.mutex_guard`](#tlamutex_guard) | Context manager that locks/unlocks one or more mutexes. |
+| [`tla.mutex_lock`](#tlamutex_lock) | Lock a mutex on the given pipe. |
+| [`tla.mutex_unlock`](#tlamutex_unlock) | Unlock a mutex on the given pipe. |
+| [`tla.local_mem_bar`](#tlalocal_mem_bar) | Insert a local-memory barrier inside `vec.func` (encoded from a `MemType` pair). |
+| [`tla.data_sync_barrier`](#tladata_sync_barrier) | Insert a data synchronization barrier over a storage domain. |
+
 ## `tla.flag`
 
 **Source:** [`catlass.core_api.flag`](../../../../catlass/core_api.py)

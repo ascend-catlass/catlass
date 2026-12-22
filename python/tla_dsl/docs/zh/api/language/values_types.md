@@ -36,6 +36,20 @@ Do not regenerate this file from a glossary.
   （由 `as_numeric` 或具体类型如 `tla.Int32(...)` 得到）。普通 Python
   `int` / `float` / `bool` 无法作为运行时状态跨过上述控制流。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.cast`](#tlacast) | 由 `obj` 构造类型为 `type_` 的具体 `Numeric`。 |
+| [`tla.Numeric.to`](#tlanumericto) | 将 CATLASS Python 的 `Numeric` 转换为 `dtype` 指定的类型。 |
+| [`tla.Numeric.bitcast`](#tlanumericbitcast) | 将标量 `Numeric` 的位型重新解释为**相同位宽**的另一种具体类型（不做数值转换）。 |
+| [`tla.as_numeric`](#tlaas_numeric) | 将 Python 标量转换为 CATLASS Python 的 `Numeric`。 |
+| [`tla.Integer.__invert__`](#tlainteger__invert__) | 整数 `Numeric` 的按位取反：写 `~Integer`。 |
+| [`tla.Float.sqrt`](#tlafloatsqrt) | 标量浮点的平方根。 |
+| [`tla.Float.floor`](#tlafloatfloor) | 标量浮点向负无穷取整。 |
+| [`tla.ceil_div`](#tlaceil_div) | 将两个整数相除并向上取整。 |
+| [`tla.fast_div_get_divisor`](#tlafast_div_get_divisor) | 为固定除数 `divisor` 预计算无符号快速除法所需的 `FastDivDivisor`。 |
+
 ## `tla.cast`
 
 **源码：** [`catlass.base_dsl.typing.cast`](../../../../catlass/base_dsl/typing.py)

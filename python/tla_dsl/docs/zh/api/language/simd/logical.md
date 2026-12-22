@@ -16,6 +16,17 @@ Do not regenerate this file from a glossary.
 
 Mask / Vector 上的按位与逻辑运算。
 
+## 本页符号
+
+| 符号 | 说明 |
+|------|------|
+| [`tla.shift_left`](#tlashift_left) | 按 lane 或标量移位量，对 vector 做逐元素左移。 |
+| [`tla.shift_right`](#tlashift_right) | 按 lane 或标量移位量，对 vector 做逐元素右移。 |
+| [`tla.bitwise_not`](#tlabitwise_not) | 逐元素按位/逻辑非（Mask 或 Vector）。 |
+| [`tla.bitwise_and`](#tlabitwise_and) | 逐元素按位与（Mask 或 Vector）。 |
+| [`tla.bitwise_or`](#tlabitwise_or) | 逐元素按位或（Mask 或 Vector）。 |
+| [`tla.bitwise_xor`](#tlabitwise_xor) | 逐元素按位异或（Mask 或 Vector）。 |
+
 ## `tla.shift_left`
 
 **源码：** [`catlass.core_api.shift_left`](../../../../../catlass/core_api.py)

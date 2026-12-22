@@ -14,6 +14,15 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Interleave / deinterleave and related lane reshuffles.
 
+## Symbols on this page
+
+| Symbol | Description |
+|--------|-------------|
+| [`tla.pack`](#tlapack) | For a `MaskSSA` input, place the source mask in the selected half of a mask with twice as many lanes, except that a `mask<256>` source packs into a `mask<256>` result. |
+| [`tla.unpack`](#tlaunpack) | For a `MaskSSA` input, return the selected half as a mask with half as many lanes. |
+| [`tla.interleave`](#tlainterleave) | Alternate lanes from `src0` and `src1`, starting with lane zero of `src0`. |
+| [`tla.deinterleave`](#tladeinterleave) | Take `src0` followed by `src1` as one sequence. |
+
 ## `tla.pack`
 
 **Source:** [`catlass.core_api.pack`](../../../../../catlass/core_api.py)

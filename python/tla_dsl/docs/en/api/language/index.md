@@ -8,7 +8,7 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 Start with the [API Quick Reference](../quick_reference.md) to choose an API by task and execution context. This document is the **CATLASS Python language reference** (typically imported as `import catlass.tla as tla`). It covers values and types, layout and tensor, data movement, compute, synchronization, resources, and debug printing. Compilation, launch, and Host tensor binding are in the [Program Lifecycle Reference](../runtime/index.md); environment variables are in [Environment Variables](../../kernel_development/core_concepts/env_vars.md).
 
-Interface descriptions and examples come from each op's source docstring (`Directory:` plus `Description:` / `Parameters:` / `Constraints:` / `Example:`).
+Interface descriptions and examples come from each op's source docstring (`Directory:` plus `Description:` / `Parameters:` / `Constraints:` / `Example:`). Data Movement is the exception: those pages are hand-maintained, and the docstring only points at them.
 
 Unless an entry explicitly allows Host use, these APIs must be called inside a `@tla.kernel`-decorated kernel function body. For example, `tla.arch.get_capacity_in_bytes` is also available on the Host.
 
@@ -18,7 +18,7 @@ The vector unit has two execution modes, and they are separate chapters below. *
 
 - [Layout and Tensor](layout_tensor.md)
 - [Values and Data Types](values_types.md)
-- [Data Movement](data_movement.md)
+- [Data Movement](data_movement/index.md)
 - [Matrix Compute](matrix.md)
 - [SIMD Vector Compute](simd/index.md)
     - [Mask Compute](simd/mask.md)
