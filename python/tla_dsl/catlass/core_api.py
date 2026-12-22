@@ -12148,6 +12148,90 @@ Description:
     allowed_types=(Float32,),
 )
 
+erfc = _make_simt_helper_unary_op(
+    "erfc",
+    doc="""Directory: SIMT Vector Compute / Basic Arithmetic
+
+Description:
+    Complementary error function of a per-thread f32 scalar.
+
+    Two calling forms are available: `tla.math.erfc` (preferred name) and
+    `tla.erfc` (compatibility alias); both refer to the same function object.
+
+    Parameters:
+    - `operand` (`Numeric`): Source f32 scalar. Required.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - Must be called inside a `tla.vec.func(mode="simt")` region.
+    - The operand and result have type `tla.Float32`.
+    - Calls the underlying SIMT math function `erfcf`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        y = tla.math.erfc(x)
+    ```
+    """,
+    allowed_types=(Float32,),
+)
+erfinv = _make_simt_helper_unary_op(
+    "erfinv",
+    doc="""Directory: SIMT Vector Compute / Basic Arithmetic
+
+Description:
+    Inverse error function of a per-thread f32 scalar. Inputs of -1 and 1
+    yield negative and positive infinity, respectively. Inputs outside
+    [-1, 1] yield NaN.
+
+    Two calling forms are available: `tla.math.erfinv` (preferred name) and
+    `tla.erfinv` (compatibility alias); both refer to the same function object.
+
+    Parameters:
+    - `operand` (`Numeric`): Source f32 scalar. Required.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - Must be called inside a `tla.vec.func(mode="simt")` region.
+    - The operand and result have type `tla.Float32`.
+    - Calls the underlying SIMT math function `erfinvf`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        y = tla.math.erfinv(x)
+    ```
+    """,
+    allowed_types=(Float32,),
+)
+expm1 = _make_simt_helper_unary_op(
+    "expm1",
+    doc="""Directory: SIMT Vector Compute / Basic Arithmetic
+
+Description:
+    Computes `e**x - 1` for a per-thread f32 scalar `x`.
+
+    Two calling forms are available: `tla.math.expm1` (preferred name) and
+    `tla.expm1` (compatibility alias); both refer to the same function object.
+
+    Parameters:
+    - `operand` (`Numeric`): Source f32 scalar. Required.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - Must be called inside a `tla.vec.func(mode="simt")` region.
+    - The operand and result have type `tla.Float32`.
+    - Calls the underlying SIMT math function `expm1f`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        y = tla.math.expm1(x)
+    ```
+    """,
+    allowed_types=(Float32,),
+)
+
 neg = _make_unary_op(
     "neg",
     doc="""Directory: SIMD Vector Compute / Basic Arithmetic
@@ -18240,6 +18324,9 @@ _require_generated("simt_floor")
 _require_generated("simt_sin")
 _require_generated("simt_cos")
 _require_generated("simt_tan")
+_require_generated("simt_erfc")
+_require_generated("simt_erfinv")
+_require_generated("simt_expm1")
 _require_generated("simt_pow")
 _require_generated("simt_load")
 _require_generated("simt_store")
@@ -18866,6 +18953,9 @@ __all__ = [
     "sin",
     "cos",
     "tan",
+    "erfc",
+    "erfinv",
+    "expm1",
     "neg",
     "interleave",
     "addc",
@@ -18955,3 +19045,6 @@ _math_namespace._set("ceil", ceil)
 _math_namespace._set("sin", sin)
 _math_namespace._set("cos", cos)
 _math_namespace._set("tan", tan)
+_math_namespace._set("erfc", erfc)
+_math_namespace._set("erfinv", erfinv)
+_math_namespace._set("expm1", expm1)

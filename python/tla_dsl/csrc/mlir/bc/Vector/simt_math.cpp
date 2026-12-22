@@ -45,6 +45,21 @@ __simt_callee__ __attribute__((always_inline)) float _mlir_ciface_tla_simt_tan_f
     return tanf(x);
 }
 
+__simt_callee__ __attribute__((always_inline)) float _mlir_ciface_tla_simt_erfc_f32(float x)
+{
+    return ::erfcf(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) float _mlir_ciface_tla_simt_erfinv_f32(float x)
+{
+    return ::erfinvf(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) float _mlir_ciface_tla_simt_expm1_f32(float x)
+{
+    return ::expm1f(x);
+}
+
 #ifdef TLA_SIMT_HAS_FP16_MATH
 
 __simt_callee__ __attribute__((always_inline)) half _mlir_ciface_tla_simt_sin_f16(half x)

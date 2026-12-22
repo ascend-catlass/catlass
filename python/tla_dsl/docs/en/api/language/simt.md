@@ -89,6 +89,8 @@ Arithmetic and unary math on `Numeric` values keep their SIMD spelling inside a 
 
 The scalar forms of `tla.exp`, `tla.log`, `tla.math.floor` (alias `tla.floor`), and `tla.math.ceil` (alias `tla.ceil`) are only supported inside `tla.vec.func(mode="simt")`. `tla.math.sin`, `tla.math.cos`, and `tla.math.tan` also require a SIMT region.
 
+`tla.math.erfc`, `tla.math.erfinv`, and `tla.math.expm1` require a SIMT region and take and return a `Float32` scalar per thread.
+
 The scalar forms of [`tla.math.log2`](../language/simd/arithmetic.md#tlamathlog2) and [`tla.math.log10`](../language/simd/arithmetic.md#tlamathlog10) require a SIMT region. They accept f16, bf16 or f32 and return the same type. Omit `mask` and use the default `mode`. The compatibility aliases are `tla.log2` and `tla.log10`, respectively.
 
 ```python
@@ -130,6 +132,119 @@ with tla.vector():
     with tla.vec.func(mode="simt", thread_block_dim=128):
         tid, _, _ = tla.arch.thread_idx()
         dst[tid] = tla.arch.mul_hi(lhs[tid], rhs[tid])
+```
+
+---
+
+### `tla.math.erfc`
+
+**Source:** [`catlass.core_api.erfc`](../../../../catlass/core_api.py)
+
+Description:
+
+Complementary error function of a per-thread f32 scalar.
+
+Two calling forms are available: `tla.math.erfc` (preferred name) and
+`tla.erfc` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.erfc(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand and result have type `tla.Float32`.
+- Calls the underlying SIMT math function `erfcf`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.erfc(x)
+```
+
+---
+
+### `tla.math.erfinv`
+
+**Source:** [`catlass.core_api.erfinv`](../../../../catlass/core_api.py)
+
+Description:
+
+Inverse error function of a per-thread f32 scalar. Inputs of -1 and 1
+yield negative and positive infinity, respectively. Inputs outside
+[-1, 1] yield NaN.
+
+Two calling forms are available: `tla.math.erfinv` (preferred name) and
+`tla.erfinv` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.erfinv(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand and result have type `tla.Float32`.
+- Calls the underlying SIMT math function `erfinvf`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.erfinv(x)
+```
+
+---
+
+### `tla.math.expm1`
+
+**Source:** [`catlass.core_api.expm1`](../../../../catlass/core_api.py)
+
+Description:
+
+Computes `e**x - 1` for a per-thread f32 scalar `x`.
+
+Two calling forms are available: `tla.math.expm1` (preferred name) and
+`tla.expm1` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.expm1(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand and result have type `tla.Float32`.
+- Calls the underlying SIMT math function `expm1f`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.expm1(x)
 ```
 
 ---

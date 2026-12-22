@@ -664,9 +664,9 @@ static void lowerSimtFastDivIn(func::FuncOp vf)
             ValueRange{op.getDividend(), op.getDivisor(), op.getMagic(), op.getShift()}, op.getResult());
 }
 
-// Use the native half helpers for f16 sin/cos and the f32 helpers for bf16 and f32.
+// Use the native half helper for f16 and the f32 helper for bf16 and f32.
 template <typename OpTy>
-static void lowerSimtTrigIn(func::FuncOp vf, StringRef stem)
+static void lowerSimtBitcodeUnaryIn(func::FuncOp vf, StringRef stem)
 {
     auto module = vf->getParentOfType<ModuleOp>();
     SmallVector<OpTy, 4> ops;
@@ -1366,9 +1366,12 @@ public:
             return failure();
         lowerSimtMulHiIn(vf);
         lowerSimtFastDivIn(vf);
-        lowerSimtTrigIn<::tla::SimtSinOp>(vf, "_mlir_ciface_tla_simt_sin");
-        lowerSimtTrigIn<::tla::SimtCosOp>(vf, "_mlir_ciface_tla_simt_cos");
-        lowerSimtTrigIn<::tla::SimtTanOp>(vf, "_mlir_ciface_tla_simt_tan");
+        lowerSimtBitcodeUnaryIn<::tla::SimtSinOp>(vf, "_mlir_ciface_tla_simt_sin");
+        lowerSimtBitcodeUnaryIn<::tla::SimtCosOp>(vf, "_mlir_ciface_tla_simt_cos");
+        lowerSimtBitcodeUnaryIn<::tla::SimtTanOp>(vf, "_mlir_ciface_tla_simt_tan");
+        lowerSimtBitcodeUnaryIn<::tla::SimtErfcOp>(vf, "_mlir_ciface_tla_simt_erfc");
+        lowerSimtBitcodeUnaryIn<::tla::SimtErfinvOp>(vf, "_mlir_ciface_tla_simt_erfinv");
+        lowerSimtBitcodeUnaryIn<::tla::SimtExpm1Op>(vf, "_mlir_ciface_tla_simt_expm1");
         lowerSimtBasedLogIn<::tla::SimtLog2Op>(vf, "_mlir_ciface_tla_simt_log2");
         lowerSimtBasedLogIn<::tla::SimtLog10Op>(vf, "_mlir_ciface_tla_simt_log10");
         if (failed(lowerSimtWarpOpsIn(vf, blockDimX, blockDimY, blockDimZ)))

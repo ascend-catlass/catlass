@@ -1974,6 +1974,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
 
     # --- SIMT scalar trig: f32 sin/cos/tan, f16/bf16 sin/cos ---
     yield ("simt-trig", [["end_to_end/simt_trig.py", *dev]])
+    yield ("simt-special-math", [["end_to_end/simt_special_math.py", *dev]])
 
 
 def battery_cases(device: int = 0) -> list[tuple[str, list[list[str]]]]:

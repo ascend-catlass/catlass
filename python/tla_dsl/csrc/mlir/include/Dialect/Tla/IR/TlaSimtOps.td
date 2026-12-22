@@ -212,6 +212,9 @@ def Tla_SimtSinOp : Tla_SimtHelperUnaryOp<"simt_sin", "Per-thread scalar sine",
 def Tla_SimtCosOp : Tla_SimtHelperUnaryOp<"simt_cos", "Per-thread scalar cosine",
     AnyTypeOf<[F16, BF16, F32]>>;
 def Tla_SimtTanOp : Tla_SimtHelperUnaryOp<"simt_tan", "Per-thread scalar tangent", F32>;
+def Tla_SimtErfcOp : Tla_SimtHelperUnaryOp<"simt_erfc", "Per-thread complementary error function", F32>;
+def Tla_SimtErfinvOp : Tla_SimtHelperUnaryOp<"simt_erfinv", "Per-thread inverse error function", F32>;
+def Tla_SimtExpm1Op : Tla_SimtHelperUnaryOp<"simt_expm1", "Per-thread exponential minus one", F32>;
 
 // Per-thread fast unsigned division / remainder. These are consumed by the
 // reflected FastDivDivisor operators when they are used inside a

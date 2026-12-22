@@ -1137,6 +1137,21 @@ mlir::LogicalResult SimtTanOp::verify()
     return requireSimtVecFunc(getOperation());
 }
 
+mlir::LogicalResult SimtErfcOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
+mlir::LogicalResult SimtErfinvOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
+mlir::LogicalResult SimtExpm1Op::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
 mlir::LogicalResult ArchWarpReduceOp::verify()
 {
     if (failed(requireSimtVecFunc(getOperation())))

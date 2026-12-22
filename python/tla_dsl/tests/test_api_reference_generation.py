@@ -222,6 +222,28 @@ def test_math_namespace_trig_is_generated(monkeypatch) -> None:
         assert f"`tla.{name}`" in page
 
 
+def test_math_namespace_special_functions_are_generated(monkeypatch) -> None:
+    """The formal ``tla.math.erfc/erfinv/expm1`` spellings come from the namespace binding."""
+    package_root = pathlib.Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(package_root / "tools"))
+    generator = importlib.import_module("generate_kernel_api_reference")
+    entries = generator.parse_core_api(package_root / "catlass" / "core_api.py")
+    pages = generator.generate_pages(docs_dir=package_root / "docs" / "en" / "api")
+    page = pages[pathlib.Path("language/simt.md")]
+    arithmetic = pages[pathlib.Path("language/simd/arithmetic.md")]
+
+    for name in ("erfc", "erfinv", "expm1"):
+        entry = entries[f"tla.math.{name}"]
+        assert entry.qualified_name == f"catlass.core_api.{name}"
+        assert [(param.name, param.annotation) for param in entry.params] == [("operand", "Numeric")]
+        assert entry.returns == "Numeric"
+        assert f"tla.{name}" not in entries
+        assert page.count(f"### `tla.math.{name}`") == 1
+        assert f"## `tla.{name}`" not in page
+        assert f"`tla.{name}`" in page
+        assert f"tla.math.{name}" not in arithmetic
+
+
 def test_scalar_aware_aliases_have_public_signatures() -> None:
     """Do not expose the narrower vector-helper signature for scalar overloads."""
     package_root = pathlib.Path(__file__).resolve().parents[1]

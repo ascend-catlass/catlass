@@ -132,6 +132,8 @@ SIMT 形态。
 
 `tla.exp`、`tla.log`、`tla.math.floor`（兼容别名 `tla.floor`）和 `tla.math.ceil`（兼容别名 `tla.ceil`）的标量形态仅支持在 `tla.vec.func(mode="simt")` 内调用。`tla.math.sin`、`tla.math.cos` 和 `tla.math.tan` 也仅支持在 SIMT 区域内调用。
 
+`tla.math.erfc`、`tla.math.erfinv` 和 `tla.math.expm1` 仅支持在 SIMT 区域内调用，每个线程接收并返回一个 `Float32` 标量。
+
 [`tla.math.log2`](simd/arithmetic.md#tlamathlog2) 和 [`tla.math.log10`](simd/arithmetic.md#tlamathlog10) 的标量形态仅在 SIMT 区域内可用。输入支持 f16、bf16、f32，返回值与输入同类型。标量调用省略 `mask` 并使用默认的 `mode`。对应的兼容别名分别为 `tla.log2` 和 `tla.log10`。
 
 ```python
@@ -176,6 +178,114 @@ with tla.vector():
     with tla.vec.func(mode="simt", thread_block_dim=128):
         tid, _, _ = tla.arch.thread_idx()
         dst[tid] = tla.arch.mul_hi(lhs[tid], rhs[tid])
+```
+
+---
+
+### `tla.math.erfc`
+
+**源码：** [`catlass.core_api.erfc`](../../../../catlass/core_api.py)
+
+功能说明：
+
+计算逐线程 f32 标量的互补误差函数值。
+
+有两个调用方式：`tla.math.erfc`（正式名）和 `tla.erfc`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.erfc(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数和结果的类型均为 `tla.Float32`。
+- 调用底层 SIMT `erfcf` 数学函数。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.erfc(x)
+```
+
+---
+
+### `tla.math.erfinv`
+
+**源码：** [`catlass.core_api.erfinv`](../../../../catlass/core_api.py)
+
+功能说明：
+
+计算逐线程 f32 标量的逆误差函数值。输入为 -1 和 1 时分别返回负无穷和正无穷，超出 [-1, 1] 时返回 NaN。
+
+有两个调用方式：`tla.math.erfinv`（正式名）和 `tla.erfinv`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.erfinv(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数和结果的类型均为 `tla.Float32`。
+- 调用底层 SIMT `erfinvf` 数学函数。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.erfinv(x)
+```
+
+---
+
+### `tla.math.expm1`
+
+**源码：** [`catlass.core_api.expm1`](../../../../catlass/core_api.py)
+
+功能说明：
+
+对逐线程 f32 标量 `x` 计算 `e**x - 1`。
+
+有两个调用方式：`tla.math.expm1`（正式名）和 `tla.expm1`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.expm1(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数和结果的类型均为 `tla.Float32`。
+- 调用底层 SIMT `expm1f` 数学函数。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.expm1(x)
 ```
 
 ---

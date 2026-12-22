@@ -3271,10 +3271,15 @@ def test_bc_build_identity_invalidates_counter_b64_and_simt_math_kernels(
     assert execution._cache_key(tlair_mlir=wide_load, **kwargs) != wide_load_key
     assert execution._cache_key(tlair_mlir=load, **kwargs) == before[load]
 
-    trig_ops = [f'"tla.simt_{name}"(%x) : (f32) -> f32' for name in ("sin", "cos", "tan")]
-    trig_keys = {ir: execution._cache_key(tlair_mlir=ir, **kwargs) for ir in trig_ops}
+    simt_math_ops = [
+        f'"tla.simt_{name}"(%x) : (f32) -> f32'
+        for name in ("sin", "cos", "tan", "erfc", "erfinv", "expm1")
+    ]
+    simt_math_keys = {
+        ir: execution._cache_key(tlair_mlir=ir, **kwargs) for ir in simt_math_ops
+    }
     (stubs / "Vector" / "simt_math.cpp").write_text("changed simt math")
-    for ir, key in trig_keys.items():
+    for ir, key in simt_math_keys.items():
         assert execution._cache_key(tlair_mlir=ir, **kwargs) != key, ir
     assert execution._cache_key(tlair_mlir=load, **kwargs) == before[load]
     assert execution._cache_key(tlair_mlir="module {}", **kwargs) == ordinary

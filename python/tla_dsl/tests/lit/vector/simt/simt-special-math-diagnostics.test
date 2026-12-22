@@ -1,0 +1,60 @@
+// RUN: split-file %s %t
+// RUN: not %tla_compile %t/erfc-outside.mlir -o %t/erfc-outside.out 2>&1 | %filecheck %s --check-prefix=OUTSIDE
+// RUN: not %tla_compile %t/erfc-f16.mlir -o %t/erfc-f16.out 2>&1 | %filecheck %s --check-prefix=ERFC-TYPE
+// RUN: not %tla_compile %t/erfinv-outside.mlir -o %t/erfinv-outside.out 2>&1 | %filecheck %s --check-prefix=OUTSIDE
+// RUN: not %tla_compile %t/erfinv-f16.mlir -o %t/erfinv-f16.out 2>&1 | %filecheck %s --check-prefix=ERFINV-TYPE
+// RUN: not %tla_compile %t/expm1-outside.mlir -o %t/expm1-outside.out 2>&1 | %filecheck %s --check-prefix=OUTSIDE
+// RUN: not %tla_compile %t/expm1-f16.mlir -o %t/expm1-f16.out 2>&1 | %filecheck %s --check-prefix=EXPM1-TYPE
+
+// OUTSIDE: must be nested inside a tla.vec.func with mode='simt'
+// ERFC-TYPE: 'tla.simt_erfc' op operand #0 must be 32-bit float, but got 'f16'
+// ERFINV-TYPE: 'tla.simt_erfinv' op operand #0 must be 32-bit float, but got 'f16'
+// EXPM1-TYPE: 'tla.simt_expm1' op operand #0 must be 32-bit float, but got 'f16'
+
+//--- erfc-outside.mlir
+module {
+  func.func @bad(%x: f32) -> f32 {
+    %y = tla.simt_erfc %x : f32
+    return %y : f32
+  }
+}
+
+//--- erfc-f16.mlir
+module {
+  func.func @bad(%x: f16) -> f16 {
+    %y = tla.simt_erfc %x : f16
+    return %y : f16
+  }
+}
+
+//--- erfinv-outside.mlir
+module {
+  func.func @bad(%x: f32) -> f32 {
+    %y = tla.simt_erfinv %x : f32
+    return %y : f32
+  }
+}
+
+//--- erfinv-f16.mlir
+module {
+  func.func @bad(%x: f16) -> f16 {
+    %y = tla.simt_erfinv %x : f16
+    return %y : f16
+  }
+}
+
+//--- expm1-outside.mlir
+module {
+  func.func @bad(%x: f32) -> f32 {
+    %y = tla.simt_expm1 %x : f32
+    return %y : f32
+  }
+}
+
+//--- expm1-f16.mlir
+module {
+  func.func @bad(%x: f16) -> f16 {
+    %y = tla.simt_expm1 %x : f16
+    return %y : f16
+  }
+}
