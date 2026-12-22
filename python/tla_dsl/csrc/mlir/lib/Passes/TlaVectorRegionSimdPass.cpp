@@ -5090,15 +5090,22 @@ static LogicalResult lowerCmp(
 {
     Location loc = cmpOp.getLoc();
     if (auto wide = dyn_cast<::tla::VectorSSAx2Type>(cmpOp.getLhs().getType())) {
+        const bool vectorRhs = isa<::tla::VectorSSAx2Type>(cmpOp.getRhs().getType());
         Value lhs = valueMap.lookup(cmpOp.getLhs());
-        Value rhs = valueMap.lookup(cmpOp.getRhs());
+        Value rhs = vectorRhs ? valueMap.lookup(cmpOp.getRhs()) : lookupOrCloneScalarValue(b, cmpOp.getRhs(), valueMap);
         Value mask = cmpOp.getMask() ? valueMap.lookup(cmpOp.getMask()) : fullMasks.get(loc, 64);
         auto mode = mapCmpMode(cmpOp.getMode(), wide.getElementType().isUnsignedInteger(64));
         if (!lhs || !rhs || !mask || !mode)
             return cmpOp.emitOpError("could not materialize comparison inputs");
         auto modeAttr = hivmave::CmpTypeAttr::get(b.getContext(), *mode);
-        valueMap[cmpOp.getResult()] =
-            b.create<hivmave::VFCmpOp>(loc, fullPregVecType(b.getContext()), modeAttr, lhs, rhs, mask)->getResult(0);
+        auto maskType = fullPregVecType(b.getContext());
+        if (vectorRhs) {
+            valueMap[cmpOp.getResult()] =
+                b.create<hivmave::VFCmpOp>(loc, maskType, modeAttr, lhs, rhs, mask)->getResult(0);
+        } else {
+            valueMap[cmpOp.getResult()] =
+                b.create<hivmave::VFCmpS>(loc, maskType, modeAttr, lhs, rhs, mask)->getResult(0);
+        }
         return success();
     }
     Value lhs = valueMap.lookup(cmpOp.getLhs());

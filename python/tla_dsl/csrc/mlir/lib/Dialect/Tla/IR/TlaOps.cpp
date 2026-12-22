@@ -4381,8 +4381,13 @@ mlir::LogicalResult CmpOp::verify()
     if (!isSupportedCmpMode(getMode()))
         return emitOpError() << "mode must be one of lt, le, gt, ge, eq, ne, got \"" << getMode() << "\"";
     if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getLhs().getType())) {
-        if (getRhs().getType() != wide)
-            return emitOpError("requires matching vector_x2 input types");
+        auto rhsType = getRhs().getType();
+        if (mlir::isa<VectorSSAx2Type>(rhsType)) {
+            if (rhsType != wide)
+                return emitOpError("requires matching vector_x2 input types");
+        } else if (!rhsType.isSignlessInteger(64)) {
+            return emitOpError("double-VL scalar comparison requires a signless 64-bit scalar carrier");
+        }
         if (failed(verifyVectorX2Mask(getOperation(), getResult())))
             return mlir::failure();
         return verifyVectorX2Mask(getOperation(), getMask());

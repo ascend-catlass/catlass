@@ -92,7 +92,7 @@ tla.cmp(lhs: VectorSSA, rhs: VectorSSA | Numeric | bool | int | float, mode: str
 
 - 须在 `@tla.kernel` 装饰的函数的 SIMD 向量区域内调用。
 - 单 VL 的向量间比较及向量与标量的比较支持 f16/bf16/f32、i8/i16/i32/i64 和 u8/u16/u32/u64。
-- 双 VL 比较接受两个同元素类型的 `VectorSSA[dtype, 2]` 操作数，元素类型为 `tla.Int64` 或 `tla.UInt64`。返回的掩码和显式传入的执行掩码均为 64 个 lane。
+- 双 VL 比较的左操作数是元素类型为 `tla.Int64` 或 `tla.UInt64` 的 `VectorSSA[dtype, 2]`。右操作数可以是同元素类型的双 VL 向量、同元素类型的标量，或在该类型取值范围内的整数字面量。返回的掩码和显式传入的执行掩码均为 64 个 lane。
 
 调用示例：
 

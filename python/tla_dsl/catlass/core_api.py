@@ -14112,9 +14112,10 @@ def cmp(
         - Call inside a SIMD vector region of a `@tla.kernel`-decorated function.
         - Single-VL vector-vector and vector-scalar comparisons support f16/bf16/f32,
           i8/i16/i32/i64, and u8/u16/u32/u64.
-        - Double-VL comparison takes two `VectorSSA[dtype, 2]` operands of the same element type,
-          either `tla.Int64` or `tla.UInt64`. The result and any explicit execution mask
-          have 64 lanes.
+        - For double-VL comparison, the left operand is a `VectorSSA[dtype, 2]` with
+          element type `tla.Int64` or `tla.UInt64`. The right operand can be a matching
+          double-VL vector, a scalar of the same element type, or an integer literal
+          within that type's range. The result and any explicit execution mask have 64 lanes.
 
         Example:
         ```python
@@ -14129,6 +14130,27 @@ def cmp(
             "cmp",
             f"mode must be one of {_MASK_CMP_MODES}; got {mode!r}",
         )
+    if _category(lhs) == "vector_ssa_x2" and _category(rhs) != "vector_ssa_x2":
+        _require_frontend_state("cmp")
+        _runtime._require_kernel_simd_region("cmp")
+        lhs_value = _as_value(lhs)
+        context = lhs_value.type.context
+        unsigned = lhs_value.type == TlaVectorSSAx2TypeDescriptor("u64").to_mlir_type(context)
+        scalar = _as_vector_scalar_numeric(rhs)
+        if scalar is None or (
+            scalar.dtype != ("u64" if unsigned else "i64") and not isinstance(_resolve_bound_value(rhs), int)
+        ):
+            _op_error("cmp", "double-VL operation requires a scalar matching the vector element type")
+        element_type = (
+            mlir_ir.IntegerType.get_unsigned(64, context=context)
+            if unsigned
+            else mlir_ir.IntegerType.get_signless(64, context=context)
+        )
+        rhs_value = _numeric_ir_value_for_element_type("cmp", scalar, element_type, normalize_unsigned=True, loc=loc)
+        result = TlaMaskSSATypeDescriptor(64).to_mlir_type(lhs_value.type.context)
+        mask_value = _vector_x2_mask_value("cmp", mask, position=3) if mask is not None else None
+        return MaskSSA(_tla_ops_gen.cmp(result, lhs_value, rhs_value, mode, mask=mask_value, loc=loc))
+
     if _category(lhs) == "vector_ssa_x2" or _category(rhs) == "vector_ssa_x2":
         _require_frontend_state("cmp")
         _runtime._require_kernel_simd_region("cmp")

@@ -1237,6 +1237,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         [["dsl_tutorials/vector_simd_ops/load_and_store_scalar_after_reduction.py", *dev]],
     )
     yield ("simd-x2-duplicate", [["end_to_end/full_scalar_broadcast_op.py", "--vlx2", "duplicate", *dev]])
+    yield ("simd-x2-cmps", [["dsl_tutorials/vector_simd_ops/compare_mask.py", "--vlx2", "cmps", *dev]])
     # tla.full across the AscendC Duplicate element-type matrix (bool, 8/16/32/64
     # integers, f16/bf16/f32, fp8, hif8, e8m0, packed fp4 pairs), including the
     # one-lane fragment source where tla.reduce supports the element type.

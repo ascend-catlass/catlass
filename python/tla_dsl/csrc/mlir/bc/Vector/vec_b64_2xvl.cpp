@@ -147,6 +147,19 @@ __simd_callee__ inline void reduceRegX2(vector_2xvl_s64& result, const vector_2x
 }
 
 template <typename T, AscendC::CMPMODE mode>
+__simd_callee__ inline ave_preg compareScalarRegX2(const vector_2xvl_s64& lhs, T scalar, ave_preg preg)
+{
+    RegTensorX2<T> input;
+    toRegTensorX2(input, lhs);
+    MaskReg mask = convertAVEPregToVecBool(preg);
+    MaskReg matches;
+    Compares<T, mode>(matches, input, scalar, mask);
+    ave_preg result;
+    *reinterpret_cast<MaskReg*>(&result) = matches;
+    return result;
+}
+
+template <typename T, AscendC::CMPMODE mode>
 __simd_callee__ inline ave_preg compareRegX2(const vector_2xvl_s64& lhs, const vector_2xvl_s64& rhs, ave_preg preg)
 {
     RegTensorX2<T> left, right;
@@ -328,6 +341,26 @@ __aiv__ __attribute__((always_inline)) void _mlir_ciface_scatter_x2_u32(
 {
     vscatter(*src, base, indices, convertAVEPregToVecBool(predicate));
 }
+
+#define DEFINE_COMPARE_SCALAR_REG_X2(name, mode, dtype)                                  \
+    __aiv__ __attribute__((always_inline)) ave_preg _mlir_ciface_vcmps_##name##_##dtype( \
+        vector_2xvl_s64* lhs, dtype rhs, ave_preg preg)                                  \
+    {                                                                                    \
+        return compareScalarRegX2<dtype, AscendC::CMPMODE::mode>(*lhs, rhs, preg);       \
+    }
+
+DEFINE_COMPARE_SCALAR_REG_X2(eq, EQ, int64_t)
+DEFINE_COMPARE_SCALAR_REG_X2(ne, NE, int64_t)
+DEFINE_COMPARE_SCALAR_REG_X2(lt, LT, int64_t)
+DEFINE_COMPARE_SCALAR_REG_X2(le, LE, int64_t)
+DEFINE_COMPARE_SCALAR_REG_X2(gt, GT, int64_t)
+DEFINE_COMPARE_SCALAR_REG_X2(ge, GE, int64_t)
+DEFINE_COMPARE_SCALAR_REG_X2(ult, LT, uint64_t)
+DEFINE_COMPARE_SCALAR_REG_X2(ule, LE, uint64_t)
+DEFINE_COMPARE_SCALAR_REG_X2(ugt, GT, uint64_t)
+DEFINE_COMPARE_SCALAR_REG_X2(uge, GE, uint64_t)
+
+#undef DEFINE_COMPARE_SCALAR_REG_X2
 
 #define DEFINE_COMPARE_REG_X2(name, mode, dtype)                                        \
     __aiv__ __attribute__((always_inline)) ave_preg _mlir_ciface_vcmp_##name##_##dtype( \

@@ -102,9 +102,10 @@ Constraints:
 - Call inside a SIMD vector region of a `@tla.kernel`-decorated function.
 - Single-VL vector-vector and vector-scalar comparisons support f16/bf16/f32,
   i8/i16/i32/i64, and u8/u16/u32/u64.
-- Double-VL comparison takes two `VectorSSA[dtype, 2]` operands of the same element type,
-  either `tla.Int64` or `tla.UInt64`. The result and any explicit execution mask
-  have 64 lanes.
+- For double-VL comparison, the left operand is a `VectorSSA[dtype, 2]` with
+  element type `tla.Int64` or `tla.UInt64`. The right operand can be a matching
+  double-VL vector, a scalar of the same element type, or an integer literal
+  within that type's range. The result and any explicit execution mask have 64 lanes.
 
 Example:
 
