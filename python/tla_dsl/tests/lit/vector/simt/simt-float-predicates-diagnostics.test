@@ -1,0 +1,135 @@
+// RUN: sed -n '/^\/\/ BEGIN_ISNAN_OUTSIDE$/,/^\/\/ END_ISNAN_OUTSIDE$/p' %s | sed '1d;$d;s|^// ||' > %t.ISNAN_OUTSIDE.mlir && not %tla_compile %t.ISNAN_OUTSIDE.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ISNAN_OUTSIDE
+// ISNAN_OUTSIDE: error: 'tla.simt_isnan' op must be nested inside a tla.vec.func with mode='simt'
+
+// BEGIN_ISNAN_OUTSIDE
+// module {
+//   func.func @bad(%x: f32) {
+//     %r = tla.simt_isnan %x : f32
+//     return
+//   }
+// }
+// END_ISNAN_OUTSIDE
+
+// RUN: sed -n '/^\/\/ BEGIN_ISINF_SIMD$/,/^\/\/ END_ISINF_SIMD$/p' %s | sed '1d;$d;s|^// ||' > %t.ISINF_SIMD.mlir && not %tla_compile %t.ISINF_SIMD.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ISINF_SIMD
+// ISINF_SIMD: error: 'tla.simt_isinf' op must be nested inside a tla.vec.func with mode='simt'
+
+// BEGIN_ISINF_SIMD
+// module {
+//   func.func @bad(%x: f16) {
+//     "tla.vec.func"() ({
+//       %r = tla.simt_isinf %x : f16
+//     }) {mode = "simd"} : () -> ()
+//     return
+//   }
+// }
+// END_ISINF_SIMD
+
+// RUN: sed -n '/^\/\/ BEGIN_ISFINITE_OUTSIDE$/,/^\/\/ END_ISFINITE_OUTSIDE$/p' %s | sed '1d;$d;s|^// ||' > %t.ISFINITE_OUTSIDE.mlir && not %tla_compile %t.ISFINITE_OUTSIDE.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ISFINITE_OUTSIDE
+// ISFINITE_OUTSIDE: error: 'tla.simt_isfinite' op must be nested inside a tla.vec.func with mode='simt'
+
+// BEGIN_ISFINITE_OUTSIDE
+// module {
+//   func.func @bad(%x: f32) {
+//     %r = tla.simt_isfinite %x : f32
+//     return
+//   }
+// }
+// END_ISFINITE_OUTSIDE
+
+// RUN: sed -n '/^\/\/ BEGIN_ISNAN_I32$/,/^\/\/ END_ISNAN_I32$/p' %s | sed '1d;$d;s|^// ||' > %t.ISNAN_I32.mlir && not %tla_compile %t.ISNAN_I32.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ISNAN_I32
+// ISNAN_I32: error: 'tla.simt_isnan' op operand #0 must be
+
+// BEGIN_ISNAN_I32
+// module {
+//   func.func @bad(%x: i32) {
+//     "tla.vec.func"() ({
+//       %r = tla.simt_isnan %x : i32
+//     }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
+//     return
+//   }
+// }
+// END_ISNAN_I32
+
+// RUN: sed -n '/^\/\/ BEGIN_ISNAN_F64$/,/^\/\/ END_ISNAN_F64$/p' %s | sed '1d;$d;s|^// ||' > %t.ISNAN_F64.mlir && not %tla_compile %t.ISNAN_F64.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ISNAN_F64
+// ISNAN_F64: error: 'tla.simt_isnan' op operand #0 must be
+
+// BEGIN_ISNAN_F64
+// module {
+//   func.func @bad(%x: f64) {
+//     "tla.vec.func"() ({
+//       %r = tla.simt_isnan %x : f64
+//     }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
+//     return
+//   }
+// }
+// END_ISNAN_F64
+
+// RUN: sed -n '/^\/\/ BEGIN_ISINF_F64$/,/^\/\/ END_ISINF_F64$/p' %s | sed '1d;$d;s|^// ||' > %t.ISINF_F64.mlir && not %tla_compile %t.ISINF_F64.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ISINF_F64
+// ISINF_F64: error: 'tla.simt_isinf' op operand #0 must be
+
+// BEGIN_ISINF_F64
+// module {
+//   func.func @bad(%x: f64) {
+//     "tla.vec.func"() ({
+//       %r = tla.simt_isinf %x : f64
+//     }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
+//     return
+//   }
+// }
+// END_ISINF_F64
+
+// RUN: sed -n '/^\/\/ BEGIN_ISFINITE_F64$/,/^\/\/ END_ISFINITE_F64$/p' %s | sed '1d;$d;s|^// ||' > %t.ISFINITE_F64.mlir && not %tla_compile %t.ISFINITE_F64.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ISFINITE_F64
+// ISFINITE_F64: error: 'tla.simt_isfinite' op operand #0 must be
+
+// BEGIN_ISFINITE_F64
+// module {
+//   func.func @bad(%x: f64) {
+//     "tla.vec.func"() ({
+//       %r = tla.simt_isfinite %x : f64
+//     }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
+//     return
+//   }
+// }
+// END_ISFINITE_F64
+
+// RUN: sed -n '/^\/\/ BEGIN_ISFINITE_F16$/,/^\/\/ END_ISFINITE_F16$/p' %s | sed '1d;$d;s|^// ||' > %t.ISFINITE_F16.mlir && not %tla_compile %t.ISFINITE_F16.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ISFINITE_F16
+// ISFINITE_F16: error: 'tla.simt_isfinite' op operand #0 must be 32-bit float, but got 'f16'
+
+// BEGIN_ISFINITE_F16
+// module {
+//   func.func @bad(%x: f16) {
+//     "tla.vec.func"() ({
+//       %r = tla.simt_isfinite %x : f16
+//     }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
+//     return
+//   }
+// }
+// END_ISFINITE_F16
+
+// RUN: sed -n '/^\/\/ BEGIN_ISFINITE_BF16$/,/^\/\/ END_ISFINITE_BF16$/p' %s | sed '1d;$d;s|^// ||' > %t.ISFINITE_BF16.mlir && not %tla_compile %t.ISFINITE_BF16.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ISFINITE_BF16
+// ISFINITE_BF16: error: 'tla.simt_isfinite' op operand #0 must be 32-bit float, but got 'bf16'
+
+// BEGIN_ISFINITE_BF16
+// module {
+//   func.func @bad(%x: bf16) {
+//     "tla.vec.func"() ({
+//       %r = tla.simt_isfinite %x : bf16
+//     }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
+//     return
+//   }
+// }
+// END_ISFINITE_BF16
+
+// RUN: sed -n '/^\/\/ BEGIN_ISINF_RESULT$/,/^\/\/ END_ISINF_RESULT$/p' %s | sed '1d;$d;s|^// ||' > %t.ISINF_RESULT.mlir && not %tla_compile %t.ISINF_RESULT.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ISINF_RESULT
+// ISINF_RESULT: error: 'tla.simt_isinf' op result #0 must be
+
+// BEGIN_ISINF_RESULT
+// module {
+//   func.func @bad(%x: f32) {
+//     "tla.vec.func"() ({
+//       %r = "tla.simt_isinf"(%x) : (f32) -> f32
+//     }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
+//     return
+//   }
+// }
+// END_ISINF_RESULT

@@ -105,6 +105,27 @@ def Tla_SimtCastOp : Tla_Op<"simt_cast", [Pure]> {
   }];
 }
 
+class Tla_SimtFloatPredicateOp<string mnemonic, string opSummary, Type inputType>
+    : Tla_Op<mnemonic, [Pure]> {
+  let summary = opSummary;
+  let description = [{
+    Test a scalar inside a ``tla.vec.func`` with ``mode = "simt"``. The SIMT
+    bitcode helper takes the original floating-point type and returns an
+    ``i1`` predicate for the current thread.
+  }];
+  let arguments = (ins inputType:$operand);
+  let results = (outs I1:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = "$operand attr-dict `:` type($operand)";
+}
+
+def Tla_SimtIsNanOp : Tla_SimtFloatPredicateOp<
+    "simt_isnan", "Test for quiet or signaling NaN", AnyTypeOf<[F16, BF16, F32]>>;
+def Tla_SimtIsInfOp : Tla_SimtFloatPredicateOp<
+    "simt_isinf", "Test for positive or negative infinity", AnyTypeOf<[F16, BF16, F32]>>;
+def Tla_SimtIsFiniteOp : Tla_SimtFloatPredicateOp<
+    "simt_isfinite", "Test for a finite value, including signed zeros and subnormals", F32>;
+
 def Tla_SimtWhereOp : Tla_Op<"simt_where",
     [Pure, AllTypesMatch<["x", "y", "result"]>]> {
   let summary = "Per-thread scalar select";
@@ -113,8 +134,8 @@ def Tla_SimtWhereOp : Tla_Op<"simt_where",
     result is ``x`` when the condition holds and ``y`` otherwise.
 
     Unlike ``tla.where``, which selects per lane under a ``!tla.mask_ssa``, the
-    condition here is the plain ``i1`` that ``tla.simt_cmp`` produces, so this
-    is the per-thread form of ``x if cond else y``.
+    condition here is an ``i1`` produced by a comparison or a floating-point
+    predicate. This is the per-thread form of ``x if cond else y``.
 
     Lowers to ``arith.select``.
   }];

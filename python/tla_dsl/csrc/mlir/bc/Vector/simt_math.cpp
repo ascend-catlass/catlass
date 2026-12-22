@@ -12,12 +12,9 @@
  * Per-thread (SIMT) scalar math functions lowered to AIV bitcode helpers on the
  * Ascend950PR (3510) vector core.
  *
- * The target has no instruction for these functions, so each operation calls
- * the SIMT math function for one thread. Keeping the call in this
- * wrapper means the kernel IR only carries the operation name; the math
- * implementation is resolved from the AIV bitcode at link time. The f32 ABI
- * covers f32 and bfloat16 operands (bfloat16 is promoted and rounded by
- * lowering), while float16 sin/cos use the matching half ABI hsin/hcos.
+ * Trigonometric operations use the f32 ABI for f32 and promoted bfloat16
+ * operands. Half sin/cos use hsin/hcos. Classification helpers take the
+ * original input type and return a predicate.
  */
 
 #if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
@@ -26,6 +23,10 @@
 #if __has_include("simt_api/asc_fp16.h")
 #include "simt_api/asc_fp16.h"
 #define TLA_SIMT_HAS_FP16_MATH 1
+#endif
+#if __has_include("simt_api/asc_bf16.h")
+#include "simt_api/asc_bf16.h"
+#define TLA_SIMT_HAS_BF16_MATH 1
 #endif
 
 extern "C" {
@@ -72,7 +73,46 @@ __simt_callee__ __attribute__((always_inline)) half _mlir_ciface_tla_simt_cos_f1
     return hcos(x);
 }
 
+__simt_callee__ __attribute__((always_inline)) bool _mlir_ciface_tla_simt_isnan_f16(half x)
+{
+    return __hisnan(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) bool _mlir_ciface_tla_simt_isinf_f16(half x)
+{
+    return __hisinf(x);
+}
+
 #endif
+
+#ifdef TLA_SIMT_HAS_BF16_MATH
+
+__simt_callee__ __attribute__((always_inline)) bool _mlir_ciface_tla_simt_isnan_bf16(bfloat16_t x)
+{
+    return __hisnan(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) bool _mlir_ciface_tla_simt_isinf_bf16(bfloat16_t x)
+{
+    return __hisinf(x);
+}
+
+#endif
+
+__simt_callee__ __attribute__((always_inline)) bool _mlir_ciface_tla_simt_isnan_f32(float x)
+{
+    return isnan(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) bool _mlir_ciface_tla_simt_isinf_f32(float x)
+{
+    return isinf(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) bool _mlir_ciface_tla_simt_isfinite_f32(float x)
+{
+    return isfinite(x);
+}
 
 } // extern "C"
 

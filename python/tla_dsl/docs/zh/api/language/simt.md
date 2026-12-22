@@ -40,6 +40,9 @@ with tla.vector():
 | [`tla.math.erfc`](#tlamatherfc) | 计算逐线程 f32 标量的互补误差函数值。 |
 | [`tla.math.erfinv`](#tlamatherfinv) | 计算逐线程 f32 标量的逆误差函数值。 |
 | [`tla.math.expm1`](#tlamathexpm1) | 对逐线程 f32 标量 `x` 计算 `e**x - 1`。 |
+| [`tla.math.isnan`](#tlamathisnan) | 每个线程返回一个 `Bool`，输入为静默 NaN 或信号 NaN 时返回真，与符号位无关。 |
+| [`tla.math.isinf`](#tlamathisinf) | 每个线程返回一个 `Bool`，输入为正无穷或负无穷时返回真。 |
+| [`tla.math.isfinite`](#tlamathisfinite) | 每个线程返回一个 `Bool`，输入为正规数、次正规数、正零或负零时返回真。 |
 
 ## 区域范围
 
@@ -374,9 +377,9 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
 
 ## 比较与选择
 
-比较生成 `tla.simt_cmp`，结果为 `Bool` 而非 `MaskSSA`；对 `Bool` 条件的
-`tla.where` 生成逐线程 `tla.simt_where`。条目与
-[SIMD 向量计算 / 比较与选择](simd/compare_select.md#比较与选择) 共用。
+标量比较生成 `tla.simt_cmp` 并返回 `Bool`。将这个 `Bool` 传给 `tla.where` 会生成 `tla.simt_where`。共用的选择接口见 [SIMD 向量计算 / 比较与选择](simd/compare_select.md#比较与选择)。
+
+`tla.math.isnan`、`tla.math.isinf` 和 `tla.math.isfinite` 对浮点标量进行逐线程判定，每个线程返回一个 `Bool`。
 
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
@@ -384,6 +387,111 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
     a = gm_a[tid]
     gm_out[tid] = tla.where(a > 0.0, a, -a)
 ```
+
+### `tla.math.isnan`
+
+**源码：** [`catlass.core_api.isnan`](../../../../catlass/core_api.py)
+
+功能说明：
+
+每个线程返回一个 `Bool`。输入为静默 NaN 或信号 NaN 时返回真，与符号位无关。`tla.math.isnan` 与 `tla.isnan` 是同一个函数。
+
+函数原型：
+
+```python
+tla.math.isnan(operand: Float16 | BFloat16 | Float32 | float, *, mask: None = None) -> Bool
+```
+
+参数说明：
+
+- `operand`（`Float16 | BFloat16 | Float32 | float`）：浮点标量。Python 的 `float` 按 `Float32` 处理。
+- `mask`（`None`）：只能省略此关键字参数或传入 `None`。
+
+约束说明：
+
+- 在 `@tla.kernel` 装饰的函数中，仅可在 `tla.vec.func(mode="simt")` 区域内调用。
+- 支持的标量类型为 `Float16`、`BFloat16` 和 `Float32`。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=128):
+    tid, _, _ = tla.arch.thread_idx()
+    flag = tla.math.isnan(src[tid])
+    dst[tid] = tla.where(flag, 1, 0)
+```
+
+---
+
+### `tla.math.isinf`
+
+**源码：** [`catlass.core_api.isinf`](../../../../catlass/core_api.py)
+
+功能说明：
+
+每个线程返回一个 `Bool`。输入为正无穷或负无穷时返回真。`tla.math.isinf` 与 `tla.isinf` 是同一个函数。
+
+函数原型：
+
+```python
+tla.math.isinf(operand: Float16 | BFloat16 | Float32 | float, *, mask: None = None) -> Bool
+```
+
+参数说明：
+
+- `operand`（`Float16 | BFloat16 | Float32 | float`）：浮点标量。Python 的 `float` 按 `Float32` 处理。
+- `mask`（`None`）：只能省略此关键字参数或传入 `None`。
+
+约束说明：
+
+- 在 `@tla.kernel` 装饰的函数中，仅可在 `tla.vec.func(mode="simt")` 区域内调用。
+- 支持的标量类型为 `Float16`、`BFloat16` 和 `Float32`。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=128):
+    tid, _, _ = tla.arch.thread_idx()
+    flag = tla.math.isinf(src[tid])
+    dst[tid] = tla.where(flag, 1, 0)
+```
+
+---
+
+### `tla.math.isfinite`
+
+**源码：** [`catlass.core_api.isfinite`](../../../../catlass/core_api.py)
+
+功能说明：
+
+每个线程返回一个 `Bool`。输入为正规数、次正规数、正零或负零时返回真。`tla.math.isfinite` 与 `tla.isfinite` 是同一个函数。
+
+函数原型：
+
+```python
+tla.math.isfinite(operand: Float32 | float, *, mask: None = None) -> Bool
+```
+
+参数说明：
+
+- `operand`（`Float32 | float`）：浮点标量。Python 的 `float` 按 `Float32` 处理。
+- `mask`（`None`）：只能省略此关键字参数或传入 `None`。
+
+约束说明：
+
+- 在 `@tla.kernel` 装饰的函数中，仅可在 `tla.vec.func(mode="simt")` 区域内调用。
+- 仅支持 `Float32` 标量。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=128):
+    tid, _, _ = tla.arch.thread_idx()
+    flag = tla.math.isfinite(src[tid])
+    dst[tid] = tla.where(flag, 1, 0)
+```
+
+---
 
 ## 类型转换
 

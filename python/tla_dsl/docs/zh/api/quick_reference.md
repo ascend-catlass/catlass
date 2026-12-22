@@ -92,6 +92,7 @@ nav_order: 5
 | [`tla.math.erfc`](language/simt.md#tlamatherfc)（兼容别名 [`tla.erfc`](language/simt.md#tlamatherfc)）、[`tla.math.erfinv`](language/simt.md#tlamatherfinv)（兼容别名 [`tla.erfinv`](language/simt.md#tlamatherfinv)）、[`tla.math.expm1`](language/simt.md#tlamathexpm1)（兼容别名 [`tla.expm1`](language/simt.md#tlamathexpm1)） | 分别逐线程计算互补误差函数、逆误差函数或 `e**x - 1`。 | 仅用于 SIMT 标量。输入和返回值均为 `Float32`。 |
 | [`tla.arch.sub_exp`](language/simd/arithmetic.md#tlaarchsub_exp) | 使用原生 ExpSub 指令逐元素计算 `exp(fp32(lhs) - fp32(rhs))`。 | Kernel / Vector / SIMD，接收同为 FP16 或同为 FP32 的向量，返回 FP32 向量。 |
 | [`tla.cmp`](language/simd/compare_select.md#tlacmp) | 比较向量元素并产生 `MaskSSA`。 | Kernel / Vector / SIMD；SIMT 使用标量比较运算符并产生 `Bool`。 |
+| [`tla.math.isnan`](language/simt.md#tlamathisnan)、[`tla.math.isinf`](language/simt.md#tlamathisinf)、[`tla.math.isfinite`](language/simt.md#tlamathisfinite) | 分别判断输入是否为 NaN、无穷或有限值。每个线程返回一个 `Bool`。 | 仅支持 Kernel / Vector / SIMT。`isnan` 和 `isinf` 支持 f16、bf16 和 f32。`isfinite` 仅支持 f32。`mask` 只能省略或传入 `None`。对应别名为 `tla.isnan`、`tla.isinf` 和 `tla.isfinite`。 |
 | [`tla.where`](language/simd/compare_select.md#tlawhere) | 按条件选择两个值。 | Kernel / Vector；SIMD 条件为 `MaskSSA`，SIMT 使用逐线程 `Bool`。 |
 | [`tla.full`](language/simd/fill.md#tlafull)、[`tla.arange`](language/simd/fill.md#tlaarange) | 创建常量向量或 lane 索引序列。 | Kernel / Vector / SIMD；SIMT 拒绝这些寄存器向量构造接口。 |
 | [`tla.scatter`](language/simd/discrete_aggregate.md#tlascatter) | 按元素索引将寄存器数据离散写入 UB。 | Kernel / Vector / SIMD；源与目标 dtype 一致，使用原生无符号索引，目标基地址须 32 字节对齐；b8 只取源偶数槽。 |

@@ -4423,6 +4423,21 @@ mlir::LogicalResult SimtCmpOp::verify()
     return mlir::success();
 }
 
+mlir::LogicalResult SimtIsNanOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
+mlir::LogicalResult SimtIsInfOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
+mlir::LogicalResult SimtIsFiniteOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
 mlir::LogicalResult SimtAtomicAddOp::verify()
 {
     auto ptrType = mlir::dyn_cast<PtrType>(getPtr().getType());

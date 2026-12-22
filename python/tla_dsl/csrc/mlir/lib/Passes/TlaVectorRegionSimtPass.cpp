@@ -756,7 +756,7 @@ static void lowerSimtNativeBitcodeUnaryIn(func::FuncOp vf, StringRef stem)
         auto type = op.getOperand().getType();
         StringRef suffix = type.isBF16() ? "_bf16" : type.isF16() ? "_f16" : "_f32";
         auto name = (stem + suffix).str();
-        auto callee = getOrCreateSimtCallee(module, name, TypeRange{type}, TypeRange{type});
+        auto callee = getOrCreateSimtCallee(module, name, TypeRange{type}, op->getResultTypes());
         OpBuilder builder(op);
         auto call = builder.create<func::CallOp>(op.getLoc(), callee, ValueRange{op.getOperand()});
         op.getResult().replaceAllUsesWith(call.getResult(0));
@@ -1533,6 +1533,9 @@ public:
         lowerSimtBitcodeUnaryIn<::tla::SimtExpm1Op>(vf, "_mlir_ciface_tla_simt_expm1");
         lowerSimtNativeBitcodeUnaryIn<::tla::SimtLog2Op>(vf, "_mlir_ciface_tla_simt_log2");
         lowerSimtNativeBitcodeUnaryIn<::tla::SimtLog10Op>(vf, "_mlir_ciface_tla_simt_log10");
+        lowerSimtNativeBitcodeUnaryIn<::tla::SimtIsNanOp>(vf, "_mlir_ciface_tla_simt_isnan");
+        lowerSimtNativeBitcodeUnaryIn<::tla::SimtIsInfOp>(vf, "_mlir_ciface_tla_simt_isinf");
+        lowerSimtNativeBitcodeUnaryIn<::tla::SimtIsFiniteOp>(vf, "_mlir_ciface_tla_simt_isfinite");
         if (failed(lowerSimtWarpOpsIn(vf, blockDimX, blockDimY, blockDimZ)))
             return failure();
         lowerSimtSyncThreadsIn(vf);

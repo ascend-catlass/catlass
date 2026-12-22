@@ -12252,6 +12252,115 @@ Description:
 )
 
 
+def _emit_simt_float_predicate(
+    name: str,
+    operand: Float16 | BFloat16 | Float32 | float,
+    mask: None,
+    *,
+    loc: mlir_ir.Location | None,
+) -> Bool:
+    _require_frontend_state(name)
+    if not _runtime._in_simt_vec_func():
+        _op_error(name, "is only available inside a tla.vec.func with mode='simt'")
+    if mask is not None:
+        _op_error(name, "mask must be None in SIMT mode")
+    value = _resolve_bound_value(operand)
+    # Only built-in float literals default to f32. Preserve explicit scalar types.
+    if type(value) is float:
+        value = Float32(value)
+    allowed = ("f32",) if name == "isfinite" else ("f16", "bf16", "f32")
+    if not isinstance(value, Numeric) or type(value).dtype not in allowed:
+        _op_error(name, f"expected a floating-point scalar ({', '.join(allowed)}), got {_type_name(value)}")
+    i1 = mlir_ir.IntegerType.get_signless(1)
+    emit = getattr(_tla_ops_gen, f"simt_{name}")
+    return Bool(emit(i1, value.ir_value(loc=loc), loc=loc))
+
+
+@dsl_user_op
+def isnan(
+    operand: Float16 | BFloat16 | Float32 | float, *, mask: None = None, loc: mlir_ir.Location | None = None
+) -> Bool:
+    """Directory: SIMT Vector Compute / Compare and Select
+
+    Description:
+        Return a per-thread `Bool` that is true for quiet and signaling NaNs of either sign.
+        `tla.math.isnan` and `tla.isnan` are the same function.
+
+    Parameters:
+    - `operand` (`Float16 | BFloat16 | Float32 | float`): Floating-point scalar. A Python `float` uses `Float32`.
+    - `mask` (`None`): Omit this keyword or pass `None`.
+
+    Constraints:
+    - Call inside `tla.vec.func(mode="simt")` in a `@tla.kernel` function.
+    - Supported scalar types are `Float16`, `BFloat16` and `Float32`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=128):
+        tid, _, _ = tla.arch.thread_idx()
+        flag = tla.math.isnan(src[tid])
+        dst[tid] = tla.where(flag, 1, 0)
+    ```
+    """
+    return _emit_simt_float_predicate("isnan", operand, mask, loc=loc)
+
+
+@dsl_user_op
+def isinf(
+    operand: Float16 | BFloat16 | Float32 | float, *, mask: None = None, loc: mlir_ir.Location | None = None
+) -> Bool:
+    """Directory: SIMT Vector Compute / Compare and Select
+
+    Description:
+        Return a per-thread `Bool` that is true for positive and negative infinity.
+        `tla.math.isinf` and `tla.isinf` are the same function.
+
+    Parameters:
+    - `operand` (`Float16 | BFloat16 | Float32 | float`): Floating-point scalar. A Python `float` uses `Float32`.
+    - `mask` (`None`): Omit this keyword or pass `None`.
+
+    Constraints:
+    - Call inside `tla.vec.func(mode="simt")` in a `@tla.kernel` function.
+    - Supported scalar types are `Float16`, `BFloat16` and `Float32`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=128):
+        tid, _, _ = tla.arch.thread_idx()
+        flag = tla.math.isinf(src[tid])
+        dst[tid] = tla.where(flag, 1, 0)
+    ```
+    """
+    return _emit_simt_float_predicate("isinf", operand, mask, loc=loc)
+
+
+@dsl_user_op
+def isfinite(operand: Float32 | float, *, mask: None = None, loc: mlir_ir.Location | None = None) -> Bool:
+    """Directory: SIMT Vector Compute / Compare and Select
+
+    Description:
+        Return a per-thread `Bool` that is true for normal numbers, subnormals and both signed zeros.
+        `tla.math.isfinite` and `tla.isfinite` are the same function.
+
+    Parameters:
+    - `operand` (`Float32 | float`): Floating-point scalar. A Python `float` uses `Float32`.
+    - `mask` (`None`): Omit this keyword or pass `None`.
+
+    Constraints:
+    - Call inside `tla.vec.func(mode="simt")` in a `@tla.kernel` function.
+    - Only `Float32` scalars are supported.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=128):
+        tid, _, _ = tla.arch.thread_idx()
+        flag = tla.math.isfinite(src[tid])
+        dst[tid] = tla.where(flag, 1, 0)
+    ```
+    """
+    return _emit_simt_float_predicate("isfinite", operand, mask, loc=loc)
+
+
 _INTERLEAVE_ELEMENT_TYPES = frozenset(
     {
         "i1",
@@ -18740,6 +18849,9 @@ _require_generated("simt_erfc")
 _require_generated("simt_erfinv")
 _require_generated("simt_expm1")
 _require_generated("simt_pow")
+_require_generated("simt_isnan")
+_require_generated("simt_isinf")
+_require_generated("simt_isfinite")
 _require_generated("simt_load")
 _require_generated("simt_store")
 _require_generated("simt_atomic_add")
@@ -19378,6 +19490,9 @@ __all__ = [
     "erfinv",
     "expm1",
     "neg",
+    "isnan",
+    "isinf",
+    "isfinite",
     "interleave",
     "addc",
     "subc",
@@ -19474,3 +19589,6 @@ _math_namespace._set("tan", tan)
 _math_namespace._set("erfc", erfc)
 _math_namespace._set("erfinv", erfinv)
 _math_namespace._set("expm1", expm1)
+_math_namespace._set("isnan", isnan)
+_math_namespace._set("isinf", isinf)
+_math_namespace._set("isfinite", isfinite)

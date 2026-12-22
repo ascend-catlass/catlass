@@ -1048,6 +1048,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             f"simt-rsqrt-{dtype}",
             [["end_to_end/simt_f32_math.py", "--op", "rsqrt", "--dtype", dtype, *dev]],
         )
+    yield "simt-float-predicates", [["end_to_end/simt_float_predicates.py", *dev]]
 
     yield "dcache-prefetch", [["end_to_end/dcache_prefetch.py", *dev]]
     yield "system-cycle", [[

@@ -196,6 +196,24 @@ def test_host_api_reference_includes_extern() -> None:
     assert extern.qualified_name == "catlass.tla.ffi.extern"
 
 
+def test_math_float_predicate_signatures_and_aliases() -> None:
+    package_root = pathlib.Path(__file__).resolve().parents[1]
+    sys.path.insert(0, str(package_root / "tools"))
+    generator = importlib.import_module("generate_kernel_api_reference")
+    entries = generator.parse_core_api(package_root / "catlass" / "core_api.py")
+    for name in ("isnan", "isinf", "isfinite"):
+        entry = entries[f"tla.math.{name}"]
+        assert entry.qualified_name == f"catlass.core_api.{name}"
+        assert f"tla.{name}" not in entries
+        expected_type = "Float32 | float" if name == "isfinite" else "Float16 | BFloat16 | Float32 | float"
+        assert entry.params[0].annotation == expected_type
+        assert [(p.name, p.kind, p.default) for p in entry.params] == [
+            ("operand", "positional", None),
+            ("mask", "keyword_only", "None"),
+        ]
+        assert entry.returns == "Bool"
+
+
 def test_math_namespace_floor_is_generated() -> None:
     """The ``tla.math.floor`` spelling replaces the top-level alias section."""
     package_root = pathlib.Path(__file__).resolve().parents[1]

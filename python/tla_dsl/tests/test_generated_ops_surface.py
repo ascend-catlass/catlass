@@ -98,6 +98,9 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
         "simt_sqrt",
         "simt_floor",
         "simt_trunc",
+        "simt_isnan",
+        "simt_isinf",
+        "simt_isfinite",
         "simt_exp",
         "simt_log2",
         "simt_log10",
@@ -222,6 +225,13 @@ def test_math_namespace_exposes_log1p_and_rsqrt_aliases() -> None:
     assert callable(tla.math.rsqrt)
     assert tla.math.log1p is tla.log1p
     assert tla.math.rsqrt is tla.rsqrt
+
+
+def test_math_namespace_exposes_float_predicate_aliases() -> None:
+    for name in ("isnan", "isinf", "isfinite"):
+        predicate = getattr(tla.math, name)
+        assert callable(predicate)
+        assert predicate is getattr(tla, name)
 
 
 def test_public_api_exports_representative_helpers() -> None:

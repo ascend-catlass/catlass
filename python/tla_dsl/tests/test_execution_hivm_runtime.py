@@ -3275,6 +3275,7 @@ def test_bc_build_identity_invalidates_counter_b64_and_simt_math_kernels(
         f'"tla.simt_{name}"(%x) : (f32) -> f32'
         for name in ("sin", "cos", "tan", "erfc", "erfinv", "expm1")
     ]
+    simt_math_ops.extend(f'"tla.simt_{name}"(%x) : (f32) -> i1' for name in ("isnan", "isinf", "isfinite"))
     simt_math_keys = {
         ir: execution._cache_key(tlair_mlir=ir, **kwargs) for ir in simt_math_ops
     }

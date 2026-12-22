@@ -36,6 +36,9 @@ The subsections below follow the same order as **SIMD Vector Compute**: what the
 | [`tla.math.erfc`](#tlamatherfc) | Complementary error function of a per-thread f32 scalar. |
 | [`tla.math.erfinv`](#tlamatherfinv) | Inverse error function of a per-thread f32 scalar. |
 | [`tla.math.expm1`](#tlamathexpm1) | Computes `e**x - 1` for a per-thread f32 scalar `x`. |
+| [`tla.math.isnan`](#tlamathisnan) | Return a per-thread `Bool` that is true for quiet and signaling NaNs of either sign. |
+| [`tla.math.isinf`](#tlamathisinf) | Return a per-thread `Bool` that is true for positive and negative infinity. |
+| [`tla.math.isfinite`](#tlamathisfinite) | Return a per-thread `Bool` that is true for normal numbers, subnormals and both signed zeros. |
 
 ## Region Scope
 
@@ -335,7 +338,9 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
 
 ## Compare and Select
 
-The comparisons emit `tla.simt_cmp` and produce a `Bool`, not a `MaskSSA`; `tla.where` on a `Bool` condition emits the per-thread `tla.simt_where`. The entries are shared with **SIMD Vector Compute / Compare and Select**.
+Scalar comparisons emit `tla.simt_cmp` and return a `Bool`. Passing that `Bool` to `tla.where` emits `tla.simt_where`. See **SIMD Vector Compute / Compare and Select** for the shared selection API.
+
+`tla.math.isnan`, `tla.math.isinf` and `tla.math.isfinite` each test a floating-point scalar and return a `Bool` for each thread.
 
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
@@ -343,6 +348,114 @@ with tla.vec.func(mode="simt", thread_block_dim=256):
     a = gm_a[tid]
     gm_out[tid] = tla.where(a > 0.0, a, -a)
 ```
+
+### `tla.math.isnan`
+
+**Source:** [`catlass.core_api.isnan`](../../../../catlass/core_api.py)
+
+Description:
+
+Return a per-thread `Bool` that is true for quiet and signaling NaNs of either sign.
+`tla.math.isnan` and `tla.isnan` are the same function.
+
+Prototype:
+
+```python
+tla.math.isnan(operand: Float16 | BFloat16 | Float32 | float, *, mask: None = None) -> Bool
+```
+
+Parameters:
+
+- `operand` (`Float16 | BFloat16 | Float32 | float`): Floating-point scalar. A Python `float` uses `Float32`.
+- `mask` (`None`): Omit this keyword or pass `None`.
+
+Constraints:
+
+- Call inside `tla.vec.func(mode="simt")` in a `@tla.kernel` function.
+- Supported scalar types are `Float16`, `BFloat16` and `Float32`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=128):
+    tid, _, _ = tla.arch.thread_idx()
+    flag = tla.math.isnan(src[tid])
+    dst[tid] = tla.where(flag, 1, 0)
+```
+
+---
+
+### `tla.math.isinf`
+
+**Source:** [`catlass.core_api.isinf`](../../../../catlass/core_api.py)
+
+Description:
+
+Return a per-thread `Bool` that is true for positive and negative infinity.
+`tla.math.isinf` and `tla.isinf` are the same function.
+
+Prototype:
+
+```python
+tla.math.isinf(operand: Float16 | BFloat16 | Float32 | float, *, mask: None = None) -> Bool
+```
+
+Parameters:
+
+- `operand` (`Float16 | BFloat16 | Float32 | float`): Floating-point scalar. A Python `float` uses `Float32`.
+- `mask` (`None`): Omit this keyword or pass `None`.
+
+Constraints:
+
+- Call inside `tla.vec.func(mode="simt")` in a `@tla.kernel` function.
+- Supported scalar types are `Float16`, `BFloat16` and `Float32`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=128):
+    tid, _, _ = tla.arch.thread_idx()
+    flag = tla.math.isinf(src[tid])
+    dst[tid] = tla.where(flag, 1, 0)
+```
+
+---
+
+### `tla.math.isfinite`
+
+**Source:** [`catlass.core_api.isfinite`](../../../../catlass/core_api.py)
+
+Description:
+
+Return a per-thread `Bool` that is true for normal numbers, subnormals and both signed zeros.
+`tla.math.isfinite` and `tla.isfinite` are the same function.
+
+Prototype:
+
+```python
+tla.math.isfinite(operand: Float32 | float, *, mask: None = None) -> Bool
+```
+
+Parameters:
+
+- `operand` (`Float32 | float`): Floating-point scalar. A Python `float` uses `Float32`.
+- `mask` (`None`): Omit this keyword or pass `None`.
+
+Constraints:
+
+- Call inside `tla.vec.func(mode="simt")` in a `@tla.kernel` function.
+- Only `Float32` scalars are supported.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=128):
+    tid, _, _ = tla.arch.thread_idx()
+    flag = tla.math.isfinite(src[tid])
+    dst[tid] = tla.where(flag, 1, 0)
+```
+
+---
 
 ## Type Conversion
 

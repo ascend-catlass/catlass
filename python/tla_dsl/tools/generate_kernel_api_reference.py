@@ -382,10 +382,12 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
     ),
     (
         "SIMT Vector Compute / Compare and Select",
-        "The comparisons emit `tla.simt_cmp` and produce a `Bool`, not a "
-        "`MaskSSA`; `tla.where` on a `Bool` condition emits the per-thread "
-        "`tla.simt_where`. The entries are shared with **SIMD Vector Compute "
-        "/ Compare and Select**.\n"
+        "Scalar comparisons emit `tla.simt_cmp` and return a `Bool`. Passing that "
+        "`Bool` to `tla.where` emits `tla.simt_where`. See **SIMD Vector Compute "
+        "/ Compare and Select** for the shared selection API.\n"
+        "\n"
+        "`tla.math.isnan`, `tla.math.isinf` and `tla.math.isfinite` each test a "
+        "floating-point scalar and return a `Bool` for each thread.\n"
         "\n"
         "```python\n"
         'with tla.vec.func(mode="simt", thread_block_dim=256):\n'
