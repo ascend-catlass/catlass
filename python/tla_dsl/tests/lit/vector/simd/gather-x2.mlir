@@ -1,12 +1,12 @@
 // RUN: %tla_compile %s -o - | %filecheck %s
 
-// The Gather output slot is allocated in the helper entry and reused by the loop.
+// The Gather call uses a result slot created in the loop body.
 // CHECK-LABEL: func.func private @vector_region_
-// CHECK: %[[RESULT:[0-9]+]] = llvm.alloca {{.*}} !llvm.struct<"vector_2xvl_s64",
 // CHECK: cf.br ^[[HEADER:bb[0-9]+]]
 // CHECK: ^[[HEADER]](
 // CHECK: cf.cond_br {{.*}}, ^[[BODY:bb[0-9]+]],
 // CHECK: ^[[BODY]]:
+// CHECK: %[[RESULT:[0-9]+]] = llvm.alloca {{.*}} !llvm.struct<"vector_2xvl_s64",
 // CHECK: call @_mlir_ciface_gather_x2_u32(%[[RESULT]],
 // CHECK: cf.br ^[[HEADER]]
 

@@ -1819,33 +1819,6 @@ public:
         return mask;
     }
 
-    /// Private out-parameter slot for BC helpers. Always at the outlined
-    /// helper entry — not the enclosing ``scf.for`` / ``scf.if`` region.
-    /// ``lowerScfFor`` body callbacks run before the for-region is linked, so
-    /// ``getInsertionBlock()->getParentOp()`` is null there; an escaped alloca
-    /// left in the loop body would grow the AIV stack every trip after scf→cf.
-    FailureOr<Value> createRetptrSlot(OpBuilder& b, Location loc, Type ptrTy, Type elemTy, unsigned alignment = 0)
-    {
-        if (!entry)
-            return failure();
-        OpBuilder::InsertionGuard guard(b);
-        b.setInsertionPointToStart(entry);
-        Value one = b.create<LLVM::ConstantOp>(loc, b.getI32Type(), b.getI32IntegerAttr(1));
-        return b.create<LLVM::AllocaOp>(loc, ptrTy, elemTy, one, alignment).getResult();
-    }
-
-    // Keep the 512-byte result slot outside runtime loops and branches.
-    FailureOr<Value> createDintlvResultSlot(OpBuilder& b, Location loc, Type pairType)
-    {
-        if (!entry)
-            return failure();
-        OpBuilder::InsertionGuard guard(b);
-        b.setInsertionPointToStart(entry);
-        Value one = b.create<LLVM::ConstantOp>(loc, b.getI32Type(), b.getI32IntegerAttr(1));
-        Type slotPtrTy = LLVM::LLVMPointerType::get(b.getContext());
-        return b.create<LLVM::AllocaOp>(loc, slotPtrTy, pairType, one, 256).getResult();
-    }
-
 private:
     Block* entry;
     DenseMap<uint64_t, Value> masks;
@@ -3277,11 +3250,11 @@ static LogicalResult lowerLoad(
             if (suffix.empty())
                 return loadOp.emitError("unsupported element type for DINTLV_B8 load"), failure();
             auto callee = getOrCreateLoadDintlvB8LibraryCall(module, loc, "_mlir_ciface_load_dintlv_b8_" + suffix);
-            auto slotOr = fullMasks.createDintlvResultSlot(b, loc, pairType);
-            if (failed(slotOr))
-                return loadOp.emitError("failed to allocate DINTLV_B8 result slot in outlined func entry"), failure();
-            b.create<func::CallOp>(loc, callee, ValueRange{ptr, *slotOr});
-            pair = b.create<LLVM::LoadOp>(loc, pairType, *slotOr);
+            Value one = b.create<LLVM::ConstantOp>(loc, b.getI32Type(), b.getI32IntegerAttr(1));
+            Type slotPtrType = LLVM::LLVMPointerType::get(b.getContext());
+            Value slot = b.create<LLVM::AllocaOp>(loc, slotPtrType, pairType, one, /*alignment=*/256);
+            b.create<func::CallOp>(loc, callee, ValueRange{ptr, slot});
+            pair = b.create<LLVM::LoadOp>(loc, pairType, slot);
         }
         valueMap[loadOp.getResult()] = b.create<LLVM::ExtractValueOp>(loc, pair, 0);
         valueMap[r2] = b.create<LLVM::ExtractValueOp>(loc, pair, 1);
@@ -3463,15 +3436,14 @@ static LogicalResult lowerLoadUpdate(
                          dist == ::LoadDist::ds ? "_mlir_ciface_mask_load_ds_update" :
                                                   "_mlir_ciface_mask_load_update";
         auto retptrType = LLVM::LLVMPointerType::get(b.getContext());
-        auto slot = fullMasks.createRetptrSlot(b, loc, retptrType, b.getI64Type());
-        if (failed(slot))
-            return loadOp.emitError("failed to allocate MaskSSA UPDATE load result slot"), failure();
+        Value one = b.create<LLVM::ConstantOp>(loc, b.getI32Type(), b.getI32IntegerAttr(1));
+        Value slot = b.create<LLVM::AllocaOp>(loc, retptrType, b.getI64Type(), one);
         auto pregType = fullPregVecType(b.getContext());
         auto callee =
             getOrCreateMaskTransferCall(module, loc, name, {addr->getType(), b.getI32Type(), retptrType}, {pregType});
-        auto call = b.create<func::CallOp>(loc, callee, ValueRange{*addr, ::tla::castToI32(b, loc, stride), *slot});
+        auto call = b.create<func::CallOp>(loc, callee, ValueRange{*addr, ::tla::castToI32(b, loc, stride), slot});
         valueMap[loadOp.getResult()] = call.getResult(0);
-        Value next = b.create<LLVM::LoadOp>(loc, b.getI64Type(), *slot);
+        Value next = b.create<LLVM::LoadOp>(loc, b.getI64Type(), slot);
         mapUpdateNextPtrI64(loadOp.getNextPtr(), next, valueMap);
         return success();
     }
@@ -3512,14 +3484,14 @@ static LogicalResult lowerLoadUpdate(
         if (!predicate)
             return failure();
         Value preg = castMaskToPregType(b, loc, predicate, fullPregVecType(b.getContext()));
-        auto slotOr = fullMasks.createRetptrSlot(b, loc, LLVM::LLVMPointerType::get(b.getContext()), b.getI64Type());
-        if (failed(slotOr))
-            return loadOp.emitError("failed to allocate load_update retptr slot in outlined func entry"), failure();
-        auto call = b.create<func::CallOp>(loc, callee, ValueRange{*ptrOr, blockStride, repeatStride, preg, *slotOr});
+        Value one = b.create<LLVM::ConstantOp>(loc, b.getI32Type(), b.getI32IntegerAttr(1));
+        Type slotPtrType = LLVM::LLVMPointerType::get(b.getContext());
+        Value slot = b.create<LLVM::AllocaOp>(loc, slotPtrType, b.getI64Type(), one);
+        auto call = b.create<func::CallOp>(loc, callee, ValueRange{*ptrOr, blockStride, repeatStride, preg, slot});
         Value loaded = call.getResult(0);
         if (viaBytes)
             loaded = b.create<mlir::vector::BitCastOp>(loc, opCtx->vecType, loaded).getResult();
-        Value newAddr = b.create<LLVM::LoadOp>(loc, b.getI64Type(), *slotOr);
+        Value newAddr = b.create<LLVM::LoadOp>(loc, b.getI64Type(), slot);
         valueMap[loadOp.getResult()] = loaded;
         mapUpdateNextPtrI64(loadOp.getNextPtr(), newAddr, valueMap);
         return success();
@@ -4499,8 +4471,8 @@ static LogicalResult lowerMull(::tla::MullOp op, OpBuilder& b, DenseMap<Value, V
 
 template <typename CarryOp>
 static LogicalResult lowerB32CarryOp(
-    CarryOp op, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap, AutoFullPredicateCache& fullMasks,
-    StringRef signedSymbol, StringRef unsignedSymbol)
+    CarryOp op, OpBuilder& b, ModuleOp module, DenseMap<Value, Value>& valueMap, StringRef signedSymbol,
+    StringRef unsignedSymbol)
 {
     Value lhs = valueMap.lookup(op.getLhs());
     Value rhs = valueMap.lookup(op.getRhs());
@@ -4527,15 +4499,14 @@ static LogicalResult lowerB32CarryOp(
     Type ubPtr = getUbPtrType(b.getContext());
     // This nonescaping BC out parameter is promoted after the always-inline
     // helpers are linked. A kernel UB tensor would leave a real memory round trip.
-    auto scratch = fullMasks.createRetptrSlot(b, loc, ubPtr, preg, /*alignment=*/32);
-    if (failed(scratch))
-        return op.emitError("could not reserve the carry predicate out parameter"), failure();
+    Value one = b.create<LLVM::ConstantOp>(loc, b.getI32Type(), b.getI32IntegerAttr(1));
+    Value scratch = b.create<LLVM::AllocaOp>(loc, ubPtr, preg, one, /*alignment=*/32);
     auto helper = declareRawCall(name, b.getFunctionType({vec, vec, preg, preg, ubPtr}, {vec}));
-    auto result = b.create<func::CallOp>(loc, helper, ValueRange{lhs, rhs, carry, mask, *scratch});
+    auto result = b.create<func::CallOp>(loc, helper, ValueRange{lhs, rhs, carry, mask, scratch});
     valueMap[op->getResult(0)] = result.getResult(0);
     if (!op.getCarryOut().use_empty()) {
         auto read = declareRawCall("tla_b32_read_carry", b.getFunctionType({ubPtr}, {preg}));
-        valueMap[op.getCarryOut()] = b.create<func::CallOp>(loc, read, ValueRange{*scratch}).getResult(0);
+        valueMap[op.getCarryOut()] = b.create<func::CallOp>(loc, read, ValueRange{scratch}).getResult(0);
     }
     return success();
 }
@@ -4708,9 +4679,8 @@ static LogicalResult lowerGatherX2(
     auto pairType = getVectorX2StorageType(b.getContext());
     if (failed(pairType))
         return op.emitOpError("incompatible double-VL register ABI");
-    auto result = fullMasks.createRetptrSlot(b, loc, ptrType, *pairType);
-    if (failed(result))
-        return op.emitOpError("could not allocate a double-VL result slot");
+    Value one = b.create<LLVM::ConstantOp>(loc, b.getI32Type(), b.getI32IntegerAttr(1));
+    Value result = b.create<LLVM::AllocaOp>(loc, ptrType, *pairType, one);
 
     auto indexType = getVectorX2RegisterType(b.getContext());
     if (isa<::tla::VectorSSAx2Type>(op.getY().getType())) {
@@ -4722,9 +4692,9 @@ static LogicalResult lowerGatherX2(
     mask = castMaskToPregType(b, loc, mask, pregType);
     auto callee = getOrCreateMaskTransferCall(
         module, loc, "_mlir_ciface_gather_x2_u32", {ptrType, base->getType(), indexType, pregType}, {});
-    b.create<func::CallOp>(loc, callee, ValueRange{*result, *base, indices, mask});
+    b.create<func::CallOp>(loc, callee, ValueRange{result, *base, indices, mask});
     valueMap[op.getResult()] =
-        b.create<UnrealizedConversionCastOp>(loc, vectorX2AveType(b.getContext()), *result).getResult(0);
+        b.create<UnrealizedConversionCastOp>(loc, vectorX2AveType(b.getContext()), result).getResult(0);
     return success();
 }
 
@@ -6656,9 +6626,9 @@ static LogicalResult lowerNestedVectorOp(
         return lowerUnpack(unpackOp, b, module, valueMap, fullMasks);
 
     if (auto addc = dyn_cast<::tla::AddCOp>(op))
-        return lowerB32CarryOp(addc, b, module, valueMap, fullMasks, "tla_addc_i32", "tla_addc_u32");
+        return lowerB32CarryOp(addc, b, module, valueMap, "tla_addc_i32", "tla_addc_u32");
     if (auto subc = dyn_cast<::tla::SubCOp>(op))
-        return lowerB32CarryOp(subc, b, module, valueMap, fullMasks, "tla_subc_i32", "tla_subc_u32");
+        return lowerB32CarryOp(subc, b, module, valueMap, "tla_subc_i32", "tla_subc_u32");
     if (auto mull = dyn_cast<::tla::MullOp>(op))
         return lowerMull(mull, b, valueMap);
     if (auto interleaveOp = dyn_cast<::tla::InterleaveOp>(op))

@@ -30,9 +30,10 @@ module {
 // CHECK-DAG: func.func private @[[$carry_op]](vector<64xi32>, vector<64xi32>, vector<256xi1>, vector<256xi1>, !llvm.ptr<6>) -> vector<64xi32>
 // CHECK-DAG: func.func private @tla_b32_read_carry(!llvm.ptr<6>) -> vector<256xi1>
 // CHECK-LABEL: func.func private @vector_region_
-// CHECK-COUNT-2: llvm.alloca {{.*}} x vector<256xi1> {alignment = 32 : i64}
-// CHECK: %[[PARTIAL:[a-zA-Z0-9_]+]] = call @[[$carry_op]]({{.*}}, %[[SCRATCH:[a-zA-Z0-9_]+]])
+// CHECK: %[[SCRATCH:[a-zA-Z0-9_]+]] = llvm.alloca {{.*}} x vector<256xi1> {alignment = 32 : i64}
+// CHECK: %[[PARTIAL:[a-zA-Z0-9_]+]] = call @[[$carry_op]]({{.*}}, %[[SCRATCH]])
 // CHECK: %[[CARRY:[a-zA-Z0-9_]+]] = call @tla_b32_read_carry(%[[SCRATCH]])
-// CHECK: call @[[$carry_op]](%[[PARTIAL]], {{.*}}, %[[CARRY]],
+// CHECK: %[[SCRATCH2:[a-zA-Z0-9_]+]] = llvm.alloca {{.*}} x vector<256xi1> {alignment = 32 : i64}
+// CHECK: call @[[$carry_op]](%[[PARTIAL]], {{.*}}, %[[CARRY]], {{.*}}, %[[SCRATCH2]])
 // CHECK-NOT: call @tla_b32_read_carry
 // CHECK: return
