@@ -130,6 +130,51 @@ def imported_const_expr_if_kernel(flag: tla.Constexpr[bool]) -> None:
         tla.make_coord(2, 0)
 
 @tla.kernel
+def const_expr_hoisted_runtime_state_kernel(limit: int, flag: tla.Constexpr[bool]) -> None:
+    m_idx = tla.as_numeric(0)
+    n_idx = tla.as_numeric(0)
+    if tla.const_expr(flag):
+        for i in tla.range(0, limit, 1):
+            m_idx = m_idx + i
+            n_idx = n_idx + i
+    else:
+        for i in tla.range(0, limit, 1):
+            m_idx = m_idx + i * 2
+            n_idx = n_idx + i * 2
+    return tla.make_coord(m_idx, n_idx)
+
+@tla.kernel
+def const_expr_hoisted_runtime_state_branch_return_kernel(limit: int, flag: tla.Constexpr[bool]) -> None:
+    m_idx = tla.as_numeric(0)
+    n_idx = tla.as_numeric(0)
+    if tla.const_expr(flag):
+        for i in tla.range(0, limit, 1):
+            m_idx = m_idx + i
+            n_idx = n_idx + i
+        return tla.make_coord(m_idx, n_idx)
+    else:
+        for i in tla.range(0, limit, 1):
+            m_idx = m_idx + i * 2
+            n_idx = n_idx + i * 2
+        return tla.make_coord(m_idx, n_idx)
+
+@tla.kernel
+def const_expr_branch_preserves_origin_kernel(
+    limit: int,
+    prefetch: tla.Constexpr[bool],
+    advance: tla.Constexpr[bool],
+) -> None:
+    offset = 0
+    if tla.const_expr(prefetch):
+        for i in tla.range(0, limit, 1):
+            tla.make_coord(i, 0)
+            if tla.const_expr(advance):
+                offset = tla.as_numeric(i)
+    for j in tla.range(0, limit, 1):
+        offset = offset + j
+    tla.make_coord(offset, 0)
+
+@tla.kernel
 def bad_const_expr_dynamic_kernel(limit: int) -> None:
     for i in tla.range(0, limit, 1):
         if tla.const_expr(i == 0):
@@ -1040,6 +1085,28 @@ def test_imported_const_expr_if_stays_static() -> None:
     assert "scf.if" not in mlir
     assert "!tla.coord<1,0>" in mlir
     assert "!tla.coord<2,0>" not in mlir
+
+def test_const_expr_hoisted_runtime_state_initialized_in_both_arms() -> None:
+    for flag in (True, False):
+        mlir = const_expr_hoisted_runtime_state_kernel.dump_mlir(type_args=(2, flag))
+        assert "scf.for" in mlir
+        assert ("arith.muli" in mlir) == (not flag)
+
+def test_const_expr_hoisted_runtime_state_initialized_with_branch_return() -> None:
+    for flag in (True, False):
+        mlir = const_expr_hoisted_runtime_state_branch_return_kernel.dump_mlir(type_args=(2, flag))
+        assert "scf.for" in mlir
+        assert ("arith.muli" in mlir) == (not flag)
+
+def test_const_expr_branch_preserves_origin_for_later_runtime_write() -> None:
+    for prefetch, advance in ((True, False), (False, False)):
+        with pytest.raises(
+            Exception,
+            match="compile-time binding 'offset'.*use tla.as_numeric",
+        ):
+            const_expr_branch_preserves_origin_kernel.dump_mlir(
+                type_args=(2, prefetch, advance)
+            )
 
 def test_const_expr_rejects_dynamic_value() -> None:
     with pytest.raises(tla.TlaCoreAPIError, match="tla.const_expr"):

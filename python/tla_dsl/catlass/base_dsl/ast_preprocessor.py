@@ -1101,6 +1101,14 @@ class _BlockLastReadIndex:
         return {name for name in candidates if self.last_read.get(name, -1) > index}
 
 
+@dataclass(frozen=True)
+class _StaticBranchResult:
+    body: list[ast.stmt]
+    initialized_markers: set[str]
+    defined_names: set[str]
+    terminates: bool
+
+
 class _FrontendControlFlowTransformer(ast.NodeTransformer):
     def __init__(
         self,
@@ -1119,6 +1127,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         self._scope_manager = ScopeManager.create()
         self._following_loads_stack: list[tuple[_BlockLastReadIndex, int]] = []
         self._binding_origin_markers: dict[Binding, str] = {}
+        self._initialized_origin_markers: set[str] = set()
         self._runtime_origin_initializers: dict[int, list[ast.stmt]] = {}
         self._runtime_transform_depth = 0
         self._runtime_local_bindings: set[Binding] = set()
@@ -1184,25 +1193,45 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             # that runtime representation as a new source value: the promotion
             # rule is about the binding's provenance before entering runtime
             # control flow.
-            if binding in self._binding_origin_markers:
+            marker = self._binding_origin_markers.get(binding)
+            if marker is None:
+                marker = self._fresh(f"{binding.name}_compiletime_origin")
+                self._binding_origin_markers[binding] = marker
+            if marker in self._initialized_origin_markers:
                 continue
-            marker = self._fresh(f"{binding.name}_compiletime_origin")
-            self._binding_origin_markers[binding] = marker
-            assignment = ast.Assign(
-                targets=[ast.Name(id=marker, ctx=ast.Store())],
-                value=ast.Call(
-                    func=ast.Name(
-                        id=_INTERNAL_RUNTIME_BINDING_IS_COMPILETIME,
-                        ctx=ast.Load(),
-                    ),
-                    args=[ast.Name(id=binding.name, ctx=ast.Load())],
-                    keywords=[],
-                ),
+            initializers.append(
+                self._origin_marker_initializer(
+                    marker,
+                    binding.name,
+                    lineno=plan.lineno,
+                    col_offset=plan.col_offset,
+                )
             )
-            assignment.lineno = plan.lineno
-            assignment.col_offset = plan.col_offset
-            initializers.append(assignment)
+            self._initialized_origin_markers.add(marker)
         self._runtime_origin_initializers[id(plan)] = initializers
+
+    def _origin_marker_initializer(
+        self,
+        marker: str,
+        name: str,
+        *,
+        lineno: int,
+        col_offset: int,
+    ) -> ast.Assign:
+        assignment = ast.Assign(
+            targets=[ast.Name(id=marker, ctx=ast.Store())],
+            value=ast.Call(
+                func=ast.Name(
+                    id=_INTERNAL_RUNTIME_BINDING_IS_COMPILETIME,
+                    ctx=ast.Load(),
+                ),
+                args=[ast.Name(id=name, ctx=ast.Load())],
+                keywords=[],
+            ),
+        )
+        assignment.lineno = lineno
+        assignment.col_offset = col_offset
+        return assignment
 
     def _runtime_write_guards(self, plan: ControlFlowPlan) -> list[ast.stmt]:
         return self._runtime_origin_initializers.pop(id(plan), [])
@@ -1391,6 +1420,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                 ),
             )
             refreshes.append(ast.copy_location(refresh, node))
+            self._initialized_origin_markers.add(marker)
         return refreshes
 
     def _runtime_construct_name(self, node: ast.AST) -> str:
@@ -2103,8 +2133,31 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         planned = self._source_plan_membership.get(id(node))
         if planned is False or (planned is None and self._is_static_control_flow_test(node.test)):
             node.test = self.visit(node.test)
-            node.body = self._transform_static_statement_region(node.body)
-            node.orelse = self._transform_static_statement_region(node.orelse)
+            before_scope = set(self._local_scope())
+            before_markers = set(self._binding_origin_markers)
+            before_initialized = set(self._initialized_origin_markers)
+            then_result = self._transform_static_branch(node.body)
+            else_result = self._transform_static_branch(node.orelse)
+            then_result = self._complete_static_branch(then_result, node)
+            else_result = self._complete_static_branch(else_result, node)
+            # Keep provenance for bindings that already existed before the
+            # branch, so later runtime control flow cannot bypass write
+            # validation. Markers for names introduced inside a branch stay
+            # local to that branch.
+            for binding in list(self._binding_origin_markers):
+                if binding not in before_markers and binding.name not in before_scope:
+                    del self._binding_origin_markers[binding]
+            surviving_markers = set(self._binding_origin_markers.values())
+            fallthrough = [result for result in (then_result, else_result) if not result.terminates]
+            if fallthrough:
+                merged_initialized = set(fallthrough[0].initialized_markers)
+                for result in fallthrough[1:]:
+                    merged_initialized &= result.initialized_markers
+            else:
+                merged_initialized = before_initialized
+            self._initialized_origin_markers = merged_initialized & surviving_markers
+            node.body = then_result.body
+            node.orelse = else_result.body
             if isinstance(node.test, ast.Call) and _is_constexpr_cf_test(
                 node.test,
                 self._tla_const_expr_names,
@@ -2419,12 +2472,63 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         return transformed or [ast.Pass()]
 
     def _transform_static_statement_region(self, body: list[ast.stmt]) -> list[ast.stmt]:
+        # Static loops may execute zero times, so origin markers created in
+        # the region must not leak to the enclosing path.
+        saved_markers = dict(self._binding_origin_markers)
+        saved_initialized = set(self._initialized_origin_markers)
         self._range_alias_stack.append(set(self._range_aliases()))
         with self._scope_manager.enter_local_scope(self._local_scope(), self._active_callables()):
             try:
                 return self._visit_statement_list(body)
             finally:
                 self._range_alias_stack.pop()
+                self._binding_origin_markers = saved_markers
+                self._initialized_origin_markers = saved_initialized
+
+    def _transform_static_branch(self, body: list[ast.stmt]) -> _StaticBranchResult:
+        # Each arm starts from the state before the branch, while sharing the
+        # marker mapping with its sibling so both arms can initialize the same
+        # marker name when the enclosing binding already has provenance.
+        saved_initialized = set(self._initialized_origin_markers)
+        self._range_alias_stack.append(set(self._range_aliases()))
+        with self._scope_manager.enter_local_scope(self._local_scope(), self._active_callables()):
+            try:
+                transformed = self._visit_statement_list(body)
+                return _StaticBranchResult(
+                    body=transformed,
+                    initialized_markers=set(self._initialized_origin_markers),
+                    defined_names=set(self._local_scope()),
+                    terminates=bool(transformed) and isinstance(transformed[-1], (ast.Return, ast.Raise)),
+                )
+            finally:
+                self._range_alias_stack.pop()
+                self._initialized_origin_markers = saved_initialized
+
+    def _complete_static_branch(self, result: _StaticBranchResult, node: ast.If) -> _StaticBranchResult:
+        if result.terminates:
+            return result
+        statements = list(result.body)
+        initialized = set(result.initialized_markers)
+        lineno = int(getattr(node, "lineno", 1) or 1)
+        col_offset = int(getattr(node, "col_offset", 0) or 0)
+        for binding, marker in sorted(self._binding_origin_markers.items(), key=lambda item: item[0].name):
+            if marker in initialized or binding.name not in result.defined_names:
+                continue
+            statements.append(
+                self._origin_marker_initializer(
+                    marker,
+                    binding.name,
+                    lineno=lineno,
+                    col_offset=col_offset,
+                )
+            )
+            initialized.add(marker)
+        return _StaticBranchResult(
+            body=statements,
+            initialized_markers=initialized,
+            defined_names=result.defined_names,
+            terminates=False,
+        )
 
     def _branch_function(self, name: str, args: list[str], body: list[ast.stmt]) -> ast.FunctionDef:
         branch_body = list(body)
