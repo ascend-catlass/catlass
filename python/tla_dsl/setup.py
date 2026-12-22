@@ -219,6 +219,18 @@ class CMakeBuild(build_ext):
         if not installed_catlass.is_dir():
             raise RuntimeError(f"cmake --install produced no catlass/ tree at {installed_catlass}")
 
+        # The install prefix can still contain a plugin from an earlier ON build.
+        # Only publish files installed by this invocation of CMake.
+        plugin = Path("tla_dist") / f"_pipeline{sysconfig.get_config_var('EXT_SUFFIX')}"
+        plugin_dst = (PROJECT_ROOT / "catlass" if self._inplace else extension_dir) / plugin
+        installed_files = (build_dir / "install_manifest.txt").read_text().splitlines()
+        if str(installed_catlass / plugin) in installed_files:
+            self._install(installed_catlass / plugin, plugin_dst)
+        else:
+            plugin_dst.unlink(missing_ok=True)
+            (installed_catlass / plugin).unlink(missing_ok=True)
+            (build_dir / "python" / "catlass" / plugin).unlink(missing_ok=True)
+
         if not self._inplace:
             # Copy cmake install artifacts INTO the setuptools wheel staging dir.
             # Do NOT replace extension_dir — setuptools already populated it with

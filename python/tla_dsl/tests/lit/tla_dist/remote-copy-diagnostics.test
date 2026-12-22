@@ -1,0 +1,16 @@
+// Copyright (c) 2026 Huawei Technologies Co., Ltd.
+// This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+// CANN Open Software License Agreement Version 2.0 (the "License").
+// Please refer to the License for details. You may not use this file except in compliance with the License.
+// THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+// INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+// See LICENSE in the root of the software repository for the full text of the License.
+
+// RUN: sed 's/transport = "mte"/transport = "invalid"/g' %S/remote-copy.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=TRANSPORT
+// RUN: sed 's/event_id = 2 : i32/event_id = 8 : i32/g' %S/remote-copy.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=EVENT
+// RUN: sed '/: !ub, !gm, i32, i32$/s/tla_dist.get_nbi/tla_dist.put_nbi/' %S/remote-copy.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=GM-TO-UB-MODE
+// RUN: sed '/: !gm, !ub, i32, i32$/s/tla_dist.put_nbi/tla_dist.get_nbi/' %S/remote-copy.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=UB-TO-GM-MODE
+// TRANSPORT: transport must be 'mte', 'rdma', or 'udma'
+// EVENT: attribute 'event_id' failed to satisfy constraint
+// GM-TO-UB-MODE: GM -> UB requires get_nbi
+// UB-TO-GM-MODE: UB -> GM requires put_nbi

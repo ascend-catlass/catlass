@@ -1,0 +1,143 @@
+// Copyright (c) 2026 Huawei Technologies Co., Ltd.
+// This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+// CANN Open Software License Agreement Version 2.0 (the "License").
+// Please refer to the License for details. You may not use this file except in compliance with the License.
+// THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+// INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+// See LICENSE in the root of the software repository for the full text of the License.
+
+// RUN: split-file %s %t
+
+// GET/PUT and quiet lowering.
+// RUN: %tla_compile %t/copy.mlir -o - | %filecheck %s --implicit-check-not=tla_dist.
+// CHECK-LABEL: func.func @udma(
+// CHECK-SAME: %[[UDMA_PE:[a-zA-Z0-9_]+]]: i32, %[[UDMA_QP:[a-zA-Z0-9_]+]]: i32)
+// CHECK-DAG: %[[UDMA_EVENT:.*]] = llvm.mlir.constant(0 : i32) : i32
+// CHECK: call @shmem_udma_get(
+// CHECK-SAME: %[[UDMA_PE]], %[[UDMA_QP]], %[[UDMA_EVENT]])
+// CHECK-SAME: : ({{.*}}>, {{((i64, ){24})}}i32, i32, i32) -> ()
+// CHECK: call @shmem_udma_put(
+// CHECK-SAME: %[[UDMA_PE]], %[[UDMA_QP]], %[[UDMA_EVENT]])
+// CHECK-SAME: : ({{.*}}>, {{((i64, ){24})}}i32, i32, i32) -> ()
+// CHECK: call @shmem_udma_quiet(%[[UDMA_PE]], %[[UDMA_QP]])
+
+// Check BF16 GET/PUT entry points with the same copy fixture.
+// RUN: sed 's/ptr<f32/ptr<bf16/g' %t/copy.mlir | %tla_compile - -o - | %filecheck %s --check-prefix=BF16
+// BF16-LABEL: func.func @udma(
+// BF16: call @shmem_udma_get_bfloat16_t(
+// BF16: call @shmem_udma_put_bfloat16_t(
+
+// DEFER and SUBMIT share one device state.
+// RUN: %tla_compile %t/action.mlir -o - | %filecheck %s --check-prefix=ACTION
+// ACTION-LABEL: func.func @action(
+// ACTION: %[[STATE:[a-zA-Z0-9_]+]] = llvm.alloca
+// ACTION: llvm.store {{.*}}, %[[STATE]]
+// ACTION: call @shmem_udma_get_defer({{.*}}, %[[STATE]])
+// ACTION-SAME: : ({{.*}}>, {{((i64, ){24})}}i32, i32, i32, !llvm.ptr) -> ()
+// ACTION: call @shmem_udma_get_submit({{.*}}, %[[STATE]])
+// ACTION-SAME: : ({{.*}}>, {{((i64, ){24})}}i32, i32, i32, !llvm.ptr) -> ()
+// ACTION: call @shmem_udma_quiet(
+
+// Operand and synchronization diagnostics.
+// RUN: sed 's/size_bytes = 512/size_bytes = 64/g' %t/copy.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=CAPACITY
+// RUN: sed 's/ub, 32/ub, 16/g' %t/copy.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=ALIGNMENT
+// RUN: sed 's/!tla.stride<16,1>/!tla.stride<32,1>/g' %t/copy.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=CONTIGUOUS
+// RUN: sed 's/!tla.shape<8,16>/!tla.shape<1,128>/g; s/!tla.stride<16,1>/!tla.stride<256,1>/g' %t/copy.mlir | %tla_compile - -o /dev/null
+// RUN: sed 's/event_id = 0 : i32/event_id = -1 : i32/g' %t/copy.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=EVENT
+// CAPACITY: UB scratch exceeds remaining allocation capacity
+// ALIGNMENT: requires a statically sized, 32-byte aligned UB allocation
+// CONTIGUOUS: UB scratch tile has insufficient contiguous space
+// EVENT: attribute 'event_id' failed to satisfy constraint
+
+// RUN: sed '/tla.func @udma(/s/) {/) attributes {tla.auto_sync = "v0"} {/' %t/copy.mlir > %t/auto.mlir
+// RUN: not %tla_compile %t/auto.mlir -o - 2>&1 | %filecheck %s --check-prefix=AUTO
+// MTE copies must also fail without a UDMA quiet operation.
+// RUN: sed '/tla_dist.quiet/d;s/"udma"/"mte"/g' %t/auto.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=AUTO
+// AUTO: auto_sync cannot be combined with tla_dist operations
+
+// Automatic flag allocation and communication event reservations.
+// Submission reserves the event ID in both directions; UDMA quiet uses no event.
+// RUN: %tla_compile %t/flags.mlir -o - | %filecheck %s --check-prefix=UDMA --implicit-check-not=tla.flag --implicit-check-not=EVENT_ID0
+// RUN: %tla_compile %t/quiet.mlir -o - | %filecheck %s --check-prefix=QUIET --implicit-check-not=tla.flag --implicit-check-not=EVENT_ID1
+
+// UDMA: hivm.hir.set_flag[<PIPE_S>, <PIPE_MTE3>, <EVENT_ID1>]
+// UDMA-NEXT: hivm.hir.wait_flag[<PIPE_S>, <PIPE_MTE3>, <EVENT_ID1>]
+// UDMA: hivm.hir.set_flag[<PIPE_MTE3>, <PIPE_S>, <EVENT_ID1>]
+// UDMA-NEXT: hivm.hir.wait_flag[<PIPE_MTE3>, <PIPE_S>, <EVENT_ID1>]
+// UDMA: call @shmem_udma_get(
+// UDMA: call @shmem_udma_quiet(
+// QUIET: hivm.hir.set_flag[<PIPE_S>, <PIPE_MTE3>, <EVENT_ID0>]
+// QUIET-NEXT: hivm.hir.wait_flag[<PIPE_S>, <PIPE_MTE3>, <EVENT_ID0>]
+// QUIET: hivm.hir.set_flag[<PIPE_MTE3>, <PIPE_S>, <EVENT_ID0>]
+// QUIET-NEXT: hivm.hir.wait_flag[<PIPE_MTE3>, <PIPE_S>, <EVENT_ID0>]
+// QUIET: call @shmem_udma_quiet(
+
+//--- copy.mlir
+!gm = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 4>>
+!ub = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, ub, 32>>
+module {
+  tla.func @udma(%dst: !gm, %src: !gm, %pe: i32, %qp: i32) {
+    "tla.vector"() ({
+      %ptr = tla.alloc_ptr{size_bytes = 512} -> !tla.ptr<f32, ub, 32>
+      %ub = tla.make_tensor_like %ptr like %src layoutTag(<RowMajor>) : !tla.ptr<f32, ub, 32>, !gm -> !ub
+      tla_dist.get_nbi %dst, %src, %pe, %qp, %ub {event_id = 0 : i32, transport = "udma"} : !gm, !gm, i32, i32, !ub
+      tla_dist.put_nbi %dst, %src, %pe, %qp, %ub {event_id = 0 : i32, transport = "udma"} : !gm, !gm, i32, i32, !ub
+      tla_dist.quiet %pe, %qp {transport = "udma"} : i32, i32
+    }) : () -> ()
+    tla.return
+  }
+}
+
+//--- action.mlir
+!gm = !tla.tensor<!tla.layout<!tla.shape<1,128>, !tla.stride<128,1>, !tla.shape<1,128>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 4>>
+!ub = !tla.tensor<!tla.layout<!tla.shape<1,128>, !tla.stride<128,1>, !tla.shape<1,128>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, ub, 32>>
+module {
+  tla.func @action(%dst: !gm, %src: !gm, %pe: i32, %qp: i32) {
+    "tla.vector"() ({
+      %ptr = tla.alloc_ptr{size_bytes = 512} -> !tla.ptr<f32, ub, 32>
+      %ub = tla.make_tensor_like %ptr like %src layoutTag(<RowMajor>) : !tla.ptr<f32, ub, 32>, !gm -> !ub
+      %state = tla_dist.submit_state
+      tla_dist.get_nbi %dst, %src, %pe, %qp, %ub, %state {action = "defer", event_id = 0 : i32, transport = "udma"} : !gm, !gm, i32, i32, !ub, i64
+      tla_dist.get_nbi %dst, %src, %pe, %qp, %ub, %state {action = "submit", event_id = 0 : i32, transport = "udma"} : !gm, !gm, i32, i32, !ub, i64
+      tla_dist.quiet %pe, %qp {transport = "udma"} : i32, i32
+    }) : () -> ()
+    tla.return
+  }
+}
+
+//--- flags.mlir
+!gm = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 4>>
+!ub = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, ub, 32>>
+module {
+  tla.func @udma_flags(%dst: !gm, %src: !gm, %pe: i32) {
+    "tla.vector"() ({
+      %ptr = tla.alloc_ptr{size_bytes = 512} -> !tla.ptr<f32, ub, 32>
+      %ub = tla.make_tensor_like %ptr like %src layoutTag(<RowMajor>) : !tla.ptr<f32, ub, 32>, !gm -> !ub
+      %forward = tla.flag "forward_auto" {src_pipe = #tla.pipe<scalar>, dst_pipe = #tla.pipe<mte3>} -> !tla.flag
+      %reverse = tla.flag "reverse_auto" {src_pipe = #tla.pipe<mte3>, dst_pipe = #tla.pipe<scalar>} -> !tla.flag
+      tla.set_flag %forward : !tla.flag
+      tla.wait_flag %forward : !tla.flag
+      tla.set_flag %reverse : !tla.flag
+      tla.wait_flag %reverse : !tla.flag
+      tla_dist.get_nbi %dst, %src, %pe, %pe, %ub {event_id = 0 : i32, transport = "udma"} : !gm, !gm, i32, i32, !ub
+      tla_dist.quiet %pe, %pe {transport = "udma"} : i32, i32
+    }) : () -> ()
+    tla.return
+  }
+}
+
+//--- quiet.mlir
+module {
+  tla.func @quiet_flags(%pe: i32) {
+    "tla.vector"() ({
+      %forward = tla.flag "forward_auto" {src_pipe = #tla.pipe<scalar>, dst_pipe = #tla.pipe<mte3>} -> !tla.flag
+      %reverse = tla.flag "reverse_auto" {src_pipe = #tla.pipe<mte3>, dst_pipe = #tla.pipe<scalar>} -> !tla.flag
+      tla.set_flag %forward : !tla.flag
+      tla.wait_flag %forward : !tla.flag
+      tla.set_flag %reverse : !tla.flag
+      tla.wait_flag %reverse : !tla.flag
+      tla_dist.quiet %pe, %pe {transport = "udma"} : i32, i32
+    }) : () -> ()
+    tla.return
+  }
+}

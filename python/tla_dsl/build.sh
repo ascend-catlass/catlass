@@ -16,21 +16,24 @@ cd "$repo_root"
 
 usage() {
   cat <<'EOF'
-Usage: build.sh [--release] [--clean]
+Usage: build.sh [--release] [--clean] [--enable-dist]
 
 Options:
   --release    CMAKE_BUILD_TYPE=Release
   --clean      Remove all build artifacts and rebuild from scratch
+  --enable-dist  Build the distributed compiler and Python extension (requires SHMEM headers)
   (default)    CMAKE_BUILD_TYPE=Debug and editable installation
 
 Environment variables:
   ASCEND_HOME_PATH                      CANN / ascend-toolkit root (REQUIRED)
   CATLASS_DSL_PREBUILT_ASCENDNPU_IR     Shared AscendNPU-IR source/build root
+  CATLASS_DSL_SHMEM_ROOT                SHMEM source tree (default: 3rdparty/shmem)
 EOF
 }
 
 mode="debug"
 do_clean=0
+enable_dist=OFF
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --release)
@@ -38,6 +41,9 @@ while [[ $# -gt 0 ]]; do
       ;;
     --clean)
       do_clean=1
+      ;;
+    --enable-dist)
+      enable_dist=ON
       ;;
     -h|--help)
       usage
@@ -60,6 +66,7 @@ if [[ $do_clean -eq 1 ]]; then
   echo "==> Cleaning build artifacts..."
   rm -rf build/ csrc/mlir/build/ dist/ *.egg-info .pytest_cache/
   rm -rf catlass/_mlir
+  rm -f catlass/tla_dist/_pipeline*.so
   echo "Clean complete."
 fi
 
@@ -144,6 +151,9 @@ fi
 
 # ============================================================================
 # 4. Build
+
+# Debug builds reuse the same CMake cache across invocations.
+export CMAKE_ARGS="${CMAKE_ARGS:-} -DCATLASS_DSL_ENABLE_DIST=${enable_dist}"
 
 if [[ "$mode" == "release" ]]; then
   export CMAKE_BUILD_TYPE="Release"

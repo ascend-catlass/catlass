@@ -1,0 +1,56 @@
+// Copyright (c) 2026 Huawei Technologies Co., Ltd.
+// This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+// CANN Open Software License Agreement Version 2.0 (the "License").
+// Please refer to the License for details. You may not use this file except in compliance with the License.
+// THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+// INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+// See LICENSE in the root of the software repository for the full text of the License.
+
+// RUN: split-file %s %t
+// RUN: not %tla_compile %t/ub.mlir -o - 2>&1 | %filecheck %s --check-prefix=SPACE
+// RUN: not %tla_compile %t/signal-type.mlir -o - 2>&1 | %filecheck %s --check-prefix=SIGNAL
+// RUN: not %tla_compile %t/wait-type.mlir -o - 2>&1 | %filecheck %s --check-prefix=WAIT
+// RUN: not %tla_compile %t/region.mlir -o - 2>&1 | %filecheck %s --check-prefix=REGION
+
+// SPACE: 'tla_dist.wait' op requires a GM pointer
+// SIGNAL: 'tla_dist.signal_wait' op requires an Int32 signal word
+// WAIT: 'tla_dist.wait_op' op requires a matching integer or Float32 comparison value
+// REGION: 'tla_dist.signal_op' op requires the scalar body of a tla.vector region
+
+//--- ub.mlir
+module {
+  tla.func @ub(%ptr: !tla.ptr<i32, ub, 4>, %value: i32) {
+    "tla.vector"() ({
+      "tla_dist.wait"(%ptr, %value) : (!tla.ptr<i32, ub, 4>, i32) -> ()
+    }) : () -> ()
+    tla.return
+  }
+}
+
+//--- signal-type.mlir
+module {
+  tla.func @signal_type(%ptr: !tla.ptr<ui32, gm, 4>, %cmp: i32, %value: i32) {
+    "tla.vector"() ({
+      %observed = "tla_dist.signal_wait"(%ptr, %cmp, %value) : (!tla.ptr<ui32, gm, 4>, i32, i32) -> i32
+    }) : () -> ()
+    tla.return
+  }
+}
+
+//--- wait-type.mlir
+module {
+  tla.func @wait_type(%ptr: !tla.ptr<i64, gm, 8>, %cmp: i32, %value: i32) {
+    "tla.vector"() ({
+      "tla_dist.wait_op"(%ptr, %cmp, %value) : (!tla.ptr<i64, gm, 8>, i32, i32) -> ()
+    }) : () -> ()
+    tla.return
+  }
+}
+
+//--- region.mlir
+module {
+  tla.func @region(%ptr: !tla.ptr<i32, gm, 4>, %value: i32, %op: i32, %pe: i32) {
+    "tla_dist.signal_op"(%ptr, %value, %op, %pe) : (!tla.ptr<i32, gm, 4>, i32, i32, i32) -> ()
+    tla.return
+  }
+}

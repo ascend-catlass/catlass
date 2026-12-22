@@ -10,6 +10,10 @@
 
 #include "Passes.h"
 #include "Tools/CompilePipeline.h"
+#ifdef CATLASS_DSL_ENABLE_DIST
+#include "Dialect/TlaDist/IR/TlaDistDialect.h"
+#include "Tools/TlaDistCompilePipeline.h"
+#endif
 
 #include "mlir/IR/BuiltinOps.h"
 #include "mlir/IR/Diagnostics.h"
@@ -49,6 +53,12 @@ static llvm::cl::opt<std::string> printPipeline(
     "print-pipeline", llvm::cl::desc("Print the pass pipeline and exit"), llvm::cl::value_desc("none|mlir|all"),
     llvm::cl::init("none"));
 
+#ifdef CATLASS_DSL_ENABLE_DIST
+static llvm::cl::opt<std::string> rdmaBackend(
+    "rdma-backend", llvm::cl::desc("RDMA backend for modules without tla_dist.rdma_backend"),
+    llvm::cl::value_desc("NONE|XSCALE|HNS_1825"));
+#endif
+
 int main(int argc, char** argv)
 {
     llvm::InitLLVM y(argc, argv);
@@ -63,35 +73,50 @@ int main(int argc, char** argv)
     MLIRContext context(registry);
     context.allowUnregisteredDialects(allowUnregistered);
     tla::tools::loadTlaCompileDialects(context);
+#ifdef CATLASS_DSL_ENABLE_DIST
+    tla_dist::loadDistDialect(context);
+#endif
 
-    PassManager tlaPm(&context);
-    tla::tools::buildTlaCompilePassManagers(context, tlaPm);
-    auto _ignoreTla = mlir::applyPassManagerCLOptions(tlaPm);
-
-    if (printPipeline == "all" || printPipeline == "mlir") {
-        tlaPm.printAsTextualPipeline(llvm::outs());
-        llvm::outs() << "\n";
-        return 0;
-    } else if (printPipeline != "none") {
+    if (printPipeline != "none" && printPipeline != "all" && printPipeline != "mlir") {
         llvm::errs() << "--print-pipeline flag not recognized. Available values: {none, mlir, all}.\n";
         return 1;
     }
 
     std::string errorMessage;
-    auto file = mlir::openInputFile(inputFilename, &errorMessage);
-    if (!file) {
-        llvm::errs() << "Failed to open input: " << errorMessage << "\n";
-        return 1;
+    llvm::SourceMgr sourceMgr;
+    SourceMgrDiagnosticHandler diagnosticHandler(sourceMgr, &context);
+    OwningOpRef<ModuleOp> moduleRef;
+    // With no explicit input, --print-pipeline describes the compute pipeline
+    // without reading stdin. An input selects the same passes as compilation.
+    if (printPipeline == "none" || inputFilename.getNumOccurrences()) {
+        auto file = mlir::openInputFile(inputFilename, &errorMessage);
+        if (!file) {
+            llvm::errs() << "Failed to open input: " << errorMessage << "\n";
+            return 1;
+        }
+        sourceMgr.AddNewSourceBuffer(std::move(file), llvm::SMLoc());
+        moduleRef = parseSourceFile<ModuleOp>(sourceMgr, ParserConfig(&context));
+        if (!moduleRef) {
+            llvm::errs() << "Failed to parse input MLIR.\n";
+            return 1;
+        }
     }
 
-    llvm::SourceMgr sourceMgr;
-    sourceMgr.AddNewSourceBuffer(std::move(file), llvm::SMLoc());
-    SourceMgrDiagnosticHandler diagnosticHandler(sourceMgr, &context);
-    ParserConfig parseConfig(&context);
-    OwningOpRef<ModuleOp> moduleRef = parseSourceFile<ModuleOp>(sourceMgr, parseConfig);
-    if (!moduleRef) {
-        llvm::errs() << "Failed to parse input MLIR.\n";
-        return 1;
+    tla::PipelineExtension extension{};
+#ifdef CATLASS_DSL_ENABLE_DIST
+    if (moduleRef && tla_dist::containsCommunication(*moduleRef)) {
+        extension = tla_dist::pipelineExtension();
+        if (!rdmaBackend.empty() && !(*moduleRef)->hasAttr(tla_dist::kRdmaBackendAttr))
+            (*moduleRef)->setAttr(tla_dist::kRdmaBackendAttr, StringAttr::get(&context, rdmaBackend.getValue()));
+    }
+#endif
+    PassManager tlaPm(&context);
+    tla::tools::buildTlaCompilePassManagers(context, tlaPm, extension);
+    auto _ignoreTla = mlir::applyPassManagerCLOptions(tlaPm);
+    if (printPipeline != "none") {
+        tlaPm.printAsTextualPipeline(llvm::outs());
+        llvm::outs() << "\n";
+        return 0;
     }
 
     if (emitAction == "tlair") {
@@ -107,12 +132,9 @@ int main(int argc, char** argv)
     }
 
     if (emitAction == "tla-mlir" || emitAction == "tla-mlir-no-verify") {
-        PassManager frontendPm(&context);
-        ::tla::buildTlaPipeline(frontendPm);
         if (emitAction == "tla-mlir-no-verify")
-            frontendPm.enableVerifier(false);
-        auto _ignoreFrontend = mlir::applyPassManagerCLOptions(frontendPm);
-        if (failed(frontendPm.run(moduleRef.get()))) {
+            tlaPm.enableVerifier(false);
+        if (failed(tlaPm.run(moduleRef.get()))) {
             llvm::errs() << "Failed to run Tla frontend pipeline.\n";
             return 1;
         }

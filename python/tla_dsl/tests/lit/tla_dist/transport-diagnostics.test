@@ -1,0 +1,25 @@
+// Copyright (c) 2026 Huawei Technologies Co., Ltd.
+// This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+// CANN Open Software License Agreement Version 2.0 (the "License").
+// Please refer to the License for details. You may not use this file except in compliance with the License.
+// THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+// INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+// See LICENSE in the root of the software repository for the full text of the License.
+
+// RUN: split-file %s %t
+// RUN: sed 's/transport = "mte"/transport = "sdma"/g' %S/remote-copy.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=SDMA
+// RUN: not %tla_compile %t/missing.mlir -o - 2>&1 | %filecheck %s --check-prefix=MISSING
+// RUN: sed 's/transport = "mte"/transport = "udma"/' %t/missing.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=MISSING
+// SDMA: transport must be 'mte', 'rdma', or 'udma'
+// MISSING: requires both a UB scratch tensor and event_id
+
+//--- missing.mlir
+!gm = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 4>>
+module {
+  tla.func @missing_scratch(%dst: !gm, %src: !gm, %pe: i32) {
+    "tla.vector"() ({
+      tla_dist.get_nbi %dst, %src, %pe, %pe {transport = "mte"} : !gm, !gm, i32, i32
+    }) : () -> ()
+    tla.return
+  }
+}

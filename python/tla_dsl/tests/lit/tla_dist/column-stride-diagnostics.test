@@ -1,0 +1,19 @@
+// Copyright (c) 2026 Huawei Technologies Co., Ltd.
+// This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+// CANN Open Software License Agreement Version 2.0 (the "License").
+// Please refer to the License for details. You may not use this file except in compliance with the License.
+// THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+// INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+// See LICENSE in the root of the software repository for the full text of the License.
+
+// RUN: sed 's/!tla.stride<32,1>/!tla.stride<32,2>/g' %S/remote-copy.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=SRC
+// RUN: sed '/src = tla.tensor_desc/s/stride\[%runtime_stride, %c1,/stride[%runtime_stride, %c8,/' %S/dynamic-gm-normalization.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=SRC
+// RUN: sed '/dst = tla.tensor_desc/s/stride\[%runtime_stride, %c1,/stride[%runtime_stride, %c8,/' %S/dynamic-gm-normalization.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=DST
+// RUN: sed '/src = tla.tensor_desc/s/stride\[%runtime_stride, %c1,/stride[%runtime_stride, %runtime_stride,/' %S/dynamic-gm-normalization.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=SRC
+// RUN: sed '/dst = tla.tensor_desc/s/stride\[%runtime_stride, %c1,/stride[%runtime_stride, %runtime_stride,/' %S/dynamic-gm-normalization.mlir | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=DST
+
+// A RowMajor type tag, even one claiming unit column stride, cannot override
+// the actual descriptor operands. Reject both known nonunit values and runtime
+// column strides that cannot be proven to be 1.
+// SRC: 'tla_dist.get_nbi' op requires src column stride of 1; dynamic strides must be provably 1
+// DST: 'tla_dist.get_nbi' op requires dst column stride of 1; dynamic strides must be provably 1

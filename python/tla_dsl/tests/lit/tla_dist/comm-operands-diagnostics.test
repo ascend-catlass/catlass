@@ -1,0 +1,113 @@
+// Copyright (c) 2026 Huawei Technologies Co., Ltd.
+// This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+// CANN Open Software License Agreement Version 2.0 (the "License").
+// Please refer to the License for details. You may not use this file except in compliance with the License.
+// THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+// INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+// See LICENSE in the root of the software repository for the full text of the License.
+
+// RUN: sed -n '/^\/\/ BEGIN_REMOTE-COPY-ROUTE$/,/^\/\/ END_REMOTE-COPY-ROUTE$/p' %s | sed '1d;$d;s|^// ||' > %t.REMOTE-COPY-ROUTE.mlir && not %tla_compile %t.REMOTE-COPY-ROUTE.mlir -o - 2>&1 | %filecheck %s --check-prefix=REMOTE-COPY-ROUTE
+// RUN: sed -n '/^\/\/ BEGIN_REMOTE-COPY-LAYOUT$/,/^\/\/ END_REMOTE-COPY-LAYOUT$/p' %s | sed '1d;$d;s|^// ||' > %t.REMOTE-COPY-LAYOUT.mlir && not %tla_compile %t.REMOTE-COPY-LAYOUT.mlir -o - 2>&1 | %filecheck %s --check-prefix=REMOTE-COPY-LAYOUT
+// RUN: sed -n '/^\/\/ BEGIN_REMOTE-COPY-DTYPE$/,/^\/\/ END_REMOTE-COPY-DTYPE$/p' %s | sed '1d;$d;s|^// ||' > %t.REMOTE-COPY-DTYPE.mlir && not %tla_compile %t.REMOTE-COPY-DTYPE.mlir -o - 2>&1 | %filecheck %s --check-prefix=REMOTE-COPY-DTYPE
+// RUN: sed -n '/^\/\/ BEGIN_REMOTE-COPY-SCRATCH-SPACE$/,/^\/\/ END_REMOTE-COPY-SCRATCH-SPACE$/p' %s | sed '1d;$d;s|^// ||' > %t.REMOTE-COPY-SCRATCH-SPACE.mlir && not %tla_compile %t.REMOTE-COPY-SCRATCH-SPACE.mlir -o - 2>&1 | %filecheck %s --check-prefix=REMOTE-COPY-SCRATCH-SPACE
+// RUN: sed -n '/^\/\/ BEGIN_REMOTE-COPY-SCRATCH-DTYPE$/,/^\/\/ END_REMOTE-COPY-SCRATCH-DTYPE$/p' %s | sed '1d;$d;s|^// ||' > %t.REMOTE-COPY-SCRATCH-DTYPE.mlir && not %tla_compile %t.REMOTE-COPY-SCRATCH-DTYPE.mlir -o - 2>&1 | %filecheck %s --check-prefix=REMOTE-COPY-SCRATCH-DTYPE
+// RUN: sed -n '/^\/\/ BEGIN_REMOTE-COPY-ELEMENT-TYPE$/,/^\/\/ END_REMOTE-COPY-ELEMENT-TYPE$/p' %s | sed '1d;$d;s|^// ||' > %t.REMOTE-COPY-ELEMENT-TYPE.mlir && not %tla_compile %t.REMOTE-COPY-ELEMENT-TYPE.mlir -o - 2>&1 | %filecheck %s --check-prefix=REMOTE-COPY-ELEMENT-TYPE
+
+// REMOTE-COPY-ROUTE: error: 'tla_dist.get_nbi' op this route does not accept ub_tensor or event_id
+// REMOTE-COPY-LAYOUT: error: 'tla_dist.get_nbi' op requires row-major src and dst
+// REMOTE-COPY-DTYPE: error: 'tla_dist.get_nbi' op requires identical src/dst element types
+// REMOTE-COPY-SCRATCH-SPACE: error: 'tla_dist.get_nbi' op requires its scratch tensor in UB
+// REMOTE-COPY-SCRATCH-DTYPE: error: 'tla_dist.get_nbi' op requires identical src and UB scratch element types
+// REMOTE-COPY-ELEMENT-TYPE: error: 'tla_dist.get_nbi' op unsupported remote copy element type 'i1'
+
+// BEGIN_REMOTE-COPY-ROUTE
+// !tile0 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 256>>
+// !tile1 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, ub, 256>>
+// module {
+//   tla.func @test(%dst_base: !tile0, %src: !tile0, %scratch_base: !tile0, %pe: i32) {
+//     %dst_ptr = tla.alloc_ptr{size_bytes = 1024} -> !tla.ptr<f32, ub, 256>
+//     %dst = tla.make_tensor_like %dst_ptr like %dst_base layoutTag(<RowMajor>) : !tla.ptr<f32, ub, 256>, !tile0 -> !tile1
+//     %scratch_ptr = tla.alloc_ptr{size_bytes = 1024} -> !tla.ptr<f32, ub, 256>
+//     %scratch = tla.make_tensor_like %scratch_ptr like %scratch_base layoutTag(<RowMajor>) : !tla.ptr<f32, ub, 256>, !tile0 -> !tile1
+//     "tla.vector"() ({
+//       tla_dist.get_nbi %dst, %src, %pe, %pe, %scratch {event_id = 0 : i32, transport = "mte"} : !tile1, !tile0, i32, i32, !tile1
+//     }) : () -> ()
+//     tla.return
+//   }
+// }
+// END_REMOTE-COPY-ROUTE
+
+// BEGIN_REMOTE-COPY-LAYOUT
+// !tile0 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 256>>
+// !tile1 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<1,8>, !tla.shape<8,16>, ColumnMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 256>>
+// !tile2 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, ub, 256>>
+// module {
+//   tla.func @test(%dst: !tile0, %src: !tile1, %scratch_base: !tile0, %pe: i32) {
+//     %scratch_ptr = tla.alloc_ptr{size_bytes = 1024} -> !tla.ptr<f32, ub, 256>
+//     %scratch = tla.make_tensor_like %scratch_ptr like %scratch_base layoutTag(<RowMajor>) : !tla.ptr<f32, ub, 256>, !tile0 -> !tile2
+//     "tla.vector"() ({
+//       tla_dist.get_nbi %dst, %src, %pe, %pe, %scratch {event_id = 0 : i32, transport = "mte"} : !tile0, !tile1, i32, i32, !tile2
+//     }) : () -> ()
+//     tla.return
+//   }
+// }
+// END_REMOTE-COPY-LAYOUT
+
+// BEGIN_REMOTE-COPY-DTYPE
+// !tile0 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 256>>
+// !tile1 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f16, gm, 256>>
+// !tile2 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, ub, 256>>
+// module {
+//   tla.func @test(%dst: !tile0, %src: !tile1, %scratch_base: !tile0, %pe: i32) {
+//     %scratch_ptr = tla.alloc_ptr{size_bytes = 1024} -> !tla.ptr<f32, ub, 256>
+//     %scratch = tla.make_tensor_like %scratch_ptr like %scratch_base layoutTag(<RowMajor>) : !tla.ptr<f32, ub, 256>, !tile0 -> !tile2
+//     "tla.vector"() ({
+//       tla_dist.get_nbi %dst, %src, %pe, %pe, %scratch {event_id = 0 : i32, transport = "mte"} : !tile0, !tile1, i32, i32, !tile2
+//     }) : () -> ()
+//     tla.return
+//   }
+// }
+// END_REMOTE-COPY-DTYPE
+
+// BEGIN_REMOTE-COPY-SCRATCH-SPACE
+// !tile0 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 256>>
+// module {
+//   tla.func @test(%dst: !tile0, %src: !tile0, %scratch: !tile0, %pe: i32) {
+//     "tla.vector"() ({
+//       tla_dist.get_nbi %dst, %src, %pe, %pe, %scratch {event_id = 0 : i32, transport = "mte"} : !tile0, !tile0, i32, i32, !tile0
+//     }) : () -> ()
+//     tla.return
+//   }
+// }
+// END_REMOTE-COPY-SCRATCH-SPACE
+
+// BEGIN_REMOTE-COPY-SCRATCH-DTYPE
+// !tile0 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 256>>
+// !tile1 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f16, gm, 256>>
+// !tile2 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f16, ub, 256>>
+// module {
+//   tla.func @test(%dst: !tile0, %src: !tile0, %scratch_base: !tile1, %pe: i32) {
+//     %scratch_ptr = tla.alloc_ptr{size_bytes = 1024} -> !tla.ptr<f16, ub, 256>
+//     %scratch = tla.make_tensor_like %scratch_ptr like %scratch_base layoutTag(<RowMajor>) : !tla.ptr<f16, ub, 256>, !tile1 -> !tile2
+//     "tla.vector"() ({
+//       tla_dist.get_nbi %dst, %src, %pe, %pe, %scratch {event_id = 0 : i32, transport = "mte"} : !tile0, !tile0, i32, i32, !tile2
+//     }) : () -> ()
+//     tla.return
+//   }
+// }
+// END_REMOTE-COPY-SCRATCH-DTYPE
+
+// BEGIN_REMOTE-COPY-ELEMENT-TYPE
+// !tile0 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<i1, gm, 256>>
+// !tile1 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<i1, ub, 256>>
+// module {
+//   tla.func @test(%dst: !tile0, %src: !tile0, %scratch_base: !tile0, %pe: i32) {
+//     %scratch_ptr = tla.alloc_ptr{size_bytes = 1024} -> !tla.ptr<i1, ub, 256>
+//     %scratch = tla.make_tensor_like %scratch_ptr like %scratch_base layoutTag(<RowMajor>) : !tla.ptr<i1, ub, 256>, !tile0 -> !tile1
+//     "tla.vector"() ({
+//       tla_dist.get_nbi %dst, %src, %pe, %pe, %scratch {event_id = 0 : i32, transport = "mte"} : !tile0, !tile0, i32, i32, !tile1
+//     }) : () -> ()
+//     tla.return
+//   }
+// }
+// END_REMOTE-COPY-ELEMENT-TYPE

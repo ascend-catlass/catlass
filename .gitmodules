@@ -6,3 +6,6 @@
 	path = python/tla_dsl/3rdparty/AscendNPU-IR
 	url = https://gitcode.com/Ascend/AscendNPU-IR.git
 	branch = stable
+[submodule "python/tla_dsl/3rdparty/shmem"]
+	path = python/tla_dsl/3rdparty/shmem
+	url = https://gitcode.com/cann/shmem.git

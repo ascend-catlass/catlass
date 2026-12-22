@@ -3,6 +3,7 @@ import lit.llvm
 config.tla_lit_source_dir = "@TLA_LIT_SOURCE_DIR@"
 config.tla_lit_binary_dir = "@TLA_LIT_BINARY_DIR@"
 config.tla_compile_tool = "@TLA_COMPILE_TOOL@"
+config.tla_dist_enabled = "@CATLASS_DSL_ENABLE_DIST@" == "ON"
 config.llvm_tools_dir = "@TLA_LLVM_TOOLS_DIR@"
 config.filecheck_tool = "@TLA_FILECHECK_TOOL@"
 

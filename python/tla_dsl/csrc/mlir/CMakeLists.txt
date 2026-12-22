@@ -24,6 +24,7 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
 endif()
 
 option(ENABLE_CPU_TRACE_INTRINSIC "If enable debug, use cpu compile." OFF)
+option(CATLASS_DSL_ENABLE_DIST "Build distributed support for CATLASS Python" OFF)
 message("-- ENABLE_CPU_TRACE_INTRINSIC Value: ${ENABLE_CPU_TRACE_INTRINSIC}")
 
 if(DEFINED ENV{ASCEND_HOME_PATH})
@@ -278,6 +279,13 @@ add_subdirectory(python)
 
 # Convenience target: build all compiler tools.
 add_custom_target(tla-compiler DEPENDS TlaCompile _tla_type_bridge_native)
+
+if(CATLASS_DSL_ENABLE_DIST)
+  add_subdirectory(tla_dist)
+  target_link_libraries(TlaCompile PRIVATE TlaDistPasses)
+  target_compile_definitions(TlaCompile PRIVATE CATLASS_DSL_ENABLE_DIST)
+  add_dependencies(tla-compiler _pipeline)
+endif()
 
 # Lit regression tests for compiler tools.
 set(CATLASS_DSL_TLA_COMPILE_TOOL

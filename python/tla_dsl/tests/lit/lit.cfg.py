@@ -10,6 +10,8 @@ config.name = "ascend-catlass-dsl"
 config.test_format = lit.formats.ShTest(True)
 config.suffixes = [".mlir", ".test"]
 config.excludes = ["lit.cfg.py", "lit.site.cfg.py", "regression-template.mlir"]
+if not config.tla_dist_enabled:
+    config.excludes.append("tla_dist")
 
 config.test_source_root = config.tla_lit_source_dir
 config.test_exec_root = config.tla_lit_binary_dir

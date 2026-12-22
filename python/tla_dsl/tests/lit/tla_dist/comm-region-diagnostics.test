@@ -1,0 +1,39 @@
+// Copyright (c) 2026 Huawei Technologies Co., Ltd.
+// This program is free software, you can redistribute it and/or modify it under the terms and conditions of
+// CANN Open Software License Agreement Version 2.0 (the "License").
+// Please refer to the License for details. You may not use this file except in compliance with the License.
+// THIS SOFTWARE IS PROVIDED ON AN "AS IS" BASIS, WITHOUT WARRANTIES OF ANY KIND, EITHER EXPRESS OR IMPLIED,
+// INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
+// See LICENSE in the root of the software repository for the full text of the License.
+
+// RUN: sed -n '/^\/\/ BEGIN_REMOTE_COPY$/,/^\/\/ END_REMOTE_COPY$/p' %s | sed '1d;$d;s|^// ||' > %t.REMOTE_COPY.mlir && not %tla_compile %t.REMOTE_COPY.mlir -o - 2>&1 | %filecheck %s --check-prefix=REMOTE_COPY
+// RUN: sed -n '/^\/\/ BEGIN_BARRIER_ALL$/,/^\/\/ END_BARRIER_ALL$/p' %s | sed '1d;$d;s|^// ||' > %t.BARRIER_ALL.mlir && not %tla_compile %t.BARRIER_ALL.mlir -o - 2>&1 | %filecheck %s --check-prefix=BARRIER_ALL
+
+// REMOTE_COPY: error: 'tla_dist.get_nbi' op must be nested inside a tla.vector region
+// BARRIER_ALL: error: 'tla_dist.barrier_all' op must be nested inside a tla.vector region
+
+// BEGIN_REMOTE_COPY
+// !tile0 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 256>>
+// !tile1 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, ub, 256>>
+// module {
+//   tla.func @test(%dst: !tile0, %src: !tile0, %scratch_base: !tile0, %pe: i32) {
+//     %scratch_ptr = tla.alloc_ptr{size_bytes = 1024} -> !tla.ptr<f32, ub, 256>
+//     %scratch = tla.make_tensor_like %scratch_ptr like %scratch_base layoutTag(<RowMajor>) : !tla.ptr<f32, ub, 256>, !tile0 -> !tile1
+//     tla_dist.get_nbi %dst, %src, %pe, %pe, %scratch {event_id = 0 : i32, transport = "mte"} : !tile0, !tile0, i32, i32, !tile1
+//     tla.return
+//   }
+// }
+// END_REMOTE_COPY
+
+// BEGIN_BARRIER_ALL
+// !tile0 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, gm, 256>>
+// !tile1 = !tla.tensor<!tla.layout<!tla.shape<8,16>, !tla.stride<16,1>, !tla.shape<8,16>, RowMajor>, !tla.coord<0,0>, !tla.ptr<f32, ub, 256>>
+// module {
+//   tla.func @test(%dst: !tile0, %src: !tile0, %scratch_base: !tile0, %pe: i32) {
+//     %scratch_ptr = tla.alloc_ptr{size_bytes = 1024} -> !tla.ptr<f32, ub, 256>
+//     %scratch = tla.make_tensor_like %scratch_ptr like %scratch_base layoutTag(<RowMajor>) : !tla.ptr<f32, ub, 256>, !tile0 -> !tile1
+//     tla_dist.barrier_all
+//     tla.return
+//   }
+// }
+// END_BARRIER_ALL
