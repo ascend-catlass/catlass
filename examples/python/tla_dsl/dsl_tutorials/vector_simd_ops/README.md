@@ -73,7 +73,7 @@ def vector_op(mem_in: tla.Tensor, mem_out: tla.Tensor) -> None:
 本目录组织结构及文件概述如下：
 
 ```plain
-./vector_ops
+./vector_simd_ops
 ├── arange_op.py
 ├── binary_op.py
 ├── bitwise_ops.py

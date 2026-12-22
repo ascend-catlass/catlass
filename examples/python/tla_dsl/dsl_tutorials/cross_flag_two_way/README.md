@@ -16,13 +16,13 @@ restricts each operation to the matching `sub_block_idx`.
 Build without a device launch:
 
 ```bash
-CATLASS_DSL_FORCE_RECOMPILE=1 python cross_flag_two_way.py --build-only
+CATLASS_DSL_FORCE_RECOMPILE=1 python examples/python/tla_dsl/dsl_tutorials/cross_flag_two_way/cross_flag_two_way.py --build-only
 ```
 
 Run on an Ascend 950 device:
 
 ```bash
-python cross_flag_two_way.py \
+python examples/python/tla_dsl/dsl_tutorials/cross_flag_two_way/cross_flag_two_way.py \
   --run --device 0 --block-num 1
 ```
 

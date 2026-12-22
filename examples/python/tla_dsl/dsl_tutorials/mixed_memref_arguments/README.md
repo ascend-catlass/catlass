@@ -11,7 +11,7 @@ rank-3/4 字段投影由 host 打包单测覆盖，不作为此 RowMajor 真机�
 在已安装 DSL、PyTorch 和 torch_npu 的环境中运行：
 
 ```bash
-python mixed_memref_arguments.py --device 0
+python examples/python/tla_dsl/dsl_tutorials/mixed_memref_arguments/mixed_memref_arguments.py --device 0
 ```
 
 当前支持的工具链在 GM memref 的 shape、stride 或 offset 无法从类型中静态确定时，

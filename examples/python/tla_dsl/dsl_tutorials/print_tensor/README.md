@@ -20,8 +20,8 @@ compile time; there is no Host `--core-type` switch.
 Run GM:
 
 ```bash
-CATLASS_DSL_FORCE_RECOMPILE=1 python print_tensor.py --run --device 0 --block-num 1
-CATLASS_DSL_FORCE_RECOMPILE=1 python print_tensor.py --run --dynamic-shape --device 0 --block-num 1
+CATLASS_DSL_FORCE_RECOMPILE=1 python examples/python/tla_dsl/dsl_tutorials/print_tensor/print_tensor.py --run --device 0 --block-num 1
+CATLASS_DSL_FORCE_RECOMPILE=1 python examples/python/tla_dsl/dsl_tutorials/print_tensor/print_tensor.py --run --dynamic-shape --device 0 --block-num 1
 ```
 
 Exercise a tensor print inside runtime control flow. `--enabled 0`
@@ -30,8 +30,8 @@ the runtime-bounded loop emits one record for each executed iteration; this
 example verifies each available record rather than requiring a fixed count:
 
 ```bash
-CATLASS_DSL_FORCE_RECOMPILE=1 python print_tensor.py --run --case dynamic-control-flow --enabled 0 --repeats 2 --device 0 --block-num 1
-CATLASS_DSL_FORCE_RECOMPILE=1 python print_tensor.py --run --case dynamic-control-flow --enabled 1 --repeats 2 --device 0 --block-num 1
+CATLASS_DSL_FORCE_RECOMPILE=1 python examples/python/tla_dsl/dsl_tutorials/print_tensor/print_tensor.py --run --case dynamic-control-flow --enabled 0 --repeats 2 --device 0 --block-num 1
+CATLASS_DSL_FORCE_RECOMPILE=1 python examples/python/tla_dsl/dsl_tutorials/print_tensor/print_tensor.py --run --case dynamic-control-flow --enabled 1 --repeats 2 --device 0 --block-num 1
 ```
 
 Exercise raw physical-prefix semantics with column-major GM storage. The
@@ -39,14 +39,14 @@ logical output shape remains `[8,4]`, while values follow the contiguous
 transposed backing buffer:
 
 ```bash
-CATLASS_DSL_FORCE_RECOMPILE=1 python print_tensor.py --run --layout column-major --device 0 --block-num 1
+CATLASS_DSL_FORCE_RECOMPILE=1 python examples/python/tla_dsl/dsl_tutorials/print_tensor/print_tensor.py --run --layout column-major --device 0 --block-num 1
 ```
 
 Exercise the exact 262,112-element GM capacity boundary (redirect the large
 canonical record when running in automation):
 
 ```bash
-CATLASS_DSL_FORCE_RECOMPILE=1 python print_tensor.py --run --case capacity --device 0 --block-num 1 > capacity.log
+CATLASS_DSL_FORCE_RECOMPILE=1 python examples/python/tla_dsl/dsl_tutorials/print_tensor/print_tensor.py --run --case capacity --device 0 --block-num 1 > capacity.log
 ```
 
 Run the UB base-address and aligned-offset cases. The kernel explicitly
@@ -54,9 +54,9 @@ uses a 32-byte row width and completes the producer-side GM-to-UB copy before
 printing:
 
 ```bash
-CATLASS_DSL_FORCE_RECOMPILE=1 python print_tensor.py --run --storage ub --case base --device 0 --block-num 1
-CATLASS_DSL_FORCE_RECOMPILE=1 python print_tensor.py --run --storage ub --case aligned-offset --device 0 --block-num 1
-CATLASS_DSL_FORCE_RECOMPILE=1 python print_tensor.py --run --storage ub --case dynamic --device 0 --block-num 1
+CATLASS_DSL_FORCE_RECOMPILE=1 python examples/python/tla_dsl/dsl_tutorials/print_tensor/print_tensor.py --run --storage ub --case base --device 0 --block-num 1
+CATLASS_DSL_FORCE_RECOMPILE=1 python examples/python/tla_dsl/dsl_tutorials/print_tensor/print_tensor.py --run --storage ub --case aligned-offset --device 0 --block-num 1
+CATLASS_DSL_FORCE_RECOMPILE=1 python examples/python/tla_dsl/dsl_tutorials/print_tensor/print_tensor.py --run --storage ub --case dynamic --device 0 --block-num 1
 ```
 
 Native AIC L1 printing uses CANN's C310 debug bus and opens the required
