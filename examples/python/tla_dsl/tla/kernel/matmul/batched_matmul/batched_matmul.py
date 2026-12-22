@@ -50,6 +50,26 @@ def _batch_tensor(tensor, batch_idx, rows, cols) -> tla.Tensor:
     )
 
 
+def _batch_matmul_golden(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Float32 batched matmul golden, chunked over the batch axis.
+
+    ``a`` is ``(B, M, K)`` and ``b`` is ``(B, K, N)``. A single CPU
+    ``torch.matmul`` over the whole batch corrupts results once its output
+    exceeds 2**32 elements (bits of the output offset wrap, so the tail batches
+    overwrite low addresses). Split ``B`` so each chunk's output stays under
+    that limit.
+    """
+    batch = a.shape[0]
+    per_batch_elem = a.shape[-2] * b.shape[-1]  # Per-batch, m*n element count
+    chunk = max(1, 1 << 31 // per_batch_elem)
+
+    ref = torch.empty(batch, a.shape[-2], b.shape[-1], dtype=torch.float32, device=a.device)
+    for start in range(0, batch, chunk):
+        stop = min(start + chunk, batch)
+        ref[start:stop] = torch.matmul(a[start:stop].float(), b[start:stop].float())
+    return ref
+
+
 @tla.kernel
 def batched_matmul_kernel(
     gm_a: tla.Tensor,
@@ -285,7 +305,7 @@ def run(args: argparse.Namespace) -> int:
     a = torch.rand(args.batch, args.m, args.k, dtype=dtype_a, device="cpu") * 10.0 - 5.0
     b = torch.rand(args.batch, args.k, args.n, dtype=dtype_b, device="cpu") * 10.0 - 5.0
     c = torch.rand(args.batch, args.m, args.n, dtype=dtype_c, device="cpu") * 10.0 - 5.0
-    ref = a.float() @ b.float()
+    ref = _batch_matmul_golden(a, b)
     if dtype_c in (torch.float16, torch.bfloat16):
         ref = ref.to(dtype_c).float()
     ref = ref.reshape(args.batch * args.m, args.n)
