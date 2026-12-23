@@ -59,10 +59,15 @@ class _ManagedExport:
         shape: tuple[int, ...] = (2, 3),
         strides: tuple[int, ...] | None = (3, 1),
         device_type: int = int(DLDeviceType.kDLNpuCandidate1),
+        dtype: tuple[int, int, int] = (DLDataTypeCode.kDLFloat, 32, 1),
+        byte_offset: int = 0,
     ) -> None:
         self._shape = shape
         self._strides = strides
         self._device_type = int(device_type)
+        self._dtype = DLDataType(*dtype)
+        self._byte_offset = byte_offset
+        self.data_ptr = 0
         #: Every ``stream=`` value ``from_dlpack`` asked this producer for.
         self.requested_streams: list[int | None] = []
         # Identify this producer by value, so the callbacks below do not close
@@ -75,25 +80,23 @@ class _ManagedExport:
         return _DELETER_CALLS[self._id]
 
     def _build_managed(self) -> Any:
-        elems = np.ascontiguousarray(
-            np.arange(int(np.prod(self._shape)), dtype=np.float32).reshape(self._shape)
-        )
+        element_bytes = (self._dtype.bits * self._dtype.lanes + 7) // 8
+        elems = np.zeros(2 * int(np.prod(self._shape)) * element_bytes + self._byte_offset, dtype=np.uint8)
         extents = (ctypes.c_int64 * len(self._shape))(*self._shape)
         managed = DLManagedTensor()
-        managed.dl_tensor.data = ctypes.cast(elems.ctypes.data, ctypes.c_void_p)
+        self.data_ptr = elems.ctypes.data
+        managed.dl_tensor.data = self.data_ptr
         managed.dl_tensor.device = DLDevice(self._device_type, 0)
         managed.dl_tensor.ndim = len(self._shape)
-        managed.dl_tensor.dtype = DLDataType(int(DLDataTypeCode.kDLFloat), 32, 1)
+        managed.dl_tensor.dtype = self._dtype
         managed.dl_tensor.shape = ctypes.cast(extents, ctypes.POINTER(ctypes.c_int64))
         if self._strides is None:
             managed.dl_tensor.strides = None
         else:
             stride_buf = (ctypes.c_int64 * len(self._strides))(*self._strides)
-            managed.dl_tensor.strides = ctypes.cast(
-                stride_buf, ctypes.POINTER(ctypes.c_int64)
-            )
+            managed.dl_tensor.strides = ctypes.cast(stride_buf, ctypes.POINTER(ctypes.c_int64))
             _PINS.append(stride_buf)
-        managed.dl_tensor.byte_offset = 0
+        managed.dl_tensor.byte_offset = self._byte_offset
 
         producer_id = self._id
 
@@ -131,6 +134,42 @@ class _ManagedExport:
             raise MemoryError("failed to allocate dltensor capsule")
         _PINS.append(destructor)
         return capsule
+
+
+@pytest.mark.parametrize("dtype", [tla.ComplexFloat16, tla.ComplexFloat32])
+def test_from_dlpack_binds_complex_storage(dtype) -> None:
+    element_bytes = dtype.width // 8
+    exporter = _ManagedExport(
+        shape=(7,),
+        strides=(1,),
+        dtype=(DLDataTypeCode.kDLComplex, dtype.width, 1),
+        byte_offset=element_bytes,
+    )
+    tensor = from_dlpack(exporter, layout_tag=tla.arch.RowMajor)
+    assert tensor.dtype == dtype.dtype
+    assert (tensor.shape, tensor.stride) == ((7,), (1,))
+    assert tensor._ptr_alignment() == element_bytes
+    assert tensor.data_ptr == exporter.data_ptr + element_bytes
+    assert exporter.deleter_calls == 0
+    packed = np.zeros(7, dtype=f"int{dtype.width}")
+    integer = from_dlpack(packed, layout_tag=tla.arch.RowMajor)
+    complex_view = from_dlpack(packed, layout_tag=tla.arch.RowMajor, element_type=dtype)
+    assert (complex_view.dtype, complex_view.data_ptr) == (dtype.dtype, 0)
+    assert complex_view.__cache_key__ != integer.__cache_key__
+
+
+@pytest.mark.parametrize(
+    "bits,lanes,strides,error",
+    [
+        (128, 1, (1,), "unsupported DLPack dtype"),
+        (32, 2, (1,), "unsupported DLPack dtype lanes"),
+        (64, 1, (2,), "contiguous rank-1 RowMajor"),
+    ],
+)
+def test_from_dlpack_rejects_unsupported_complex_binding(bits, lanes, strides, error) -> None:
+    exporter = _ManagedExport(shape=(7,), strides=strides, dtype=(DLDataTypeCode.kDLComplex, bits, lanes))
+    with pytest.raises(RuntimeTensorError, match=error):
+        from_dlpack(exporter, layout_tag=tla.arch.RowMajor)
 
 
 def test_from_dlpack_preserves_column_major_logical_metadata() -> None:

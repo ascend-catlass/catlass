@@ -63,6 +63,7 @@ from .base_dsl.typing import (
     UInt32,
     UInt64,
     as_numeric,
+    _ComplexScalar,
     _float_literal_attr,
     _emit_integer_literal,
 )
@@ -101,6 +102,8 @@ from .types import (
     dtype_size_bytes,
     dtype_size_bits,
     is_bool_element_type,
+    _COMPLEX_COMPONENT_TYPES,
+    _VECTOR_X2_ELEMENT_TYPES,
     _replace_flat_leaves_in_tree,
     _tree_structure_mask,
 )
@@ -450,6 +453,7 @@ _MAKE_TENSOR_SUPPORTED_ELEMENT_TYPES = frozenset(
     # addresses them element-wise. f8e8m0 is the microscaling scale element,
     # only ever moved, never computed on.
     {
+        *_COMPLEX_COMPONENT_TYPES,
         "f4e2m1",
         "f4e1m2",
         "f8e8m0",
@@ -1027,8 +1031,8 @@ class VectorSSA(_RegisterSSA):
     """Frontend proxy for a register-resident data vector SSA value.
 
     ``VectorSSA[dtype]`` and ``VectorSSA[dtype, 1]`` describe one vector register.
-    ``VectorSSA[dtype, 2]`` describes a 64-lane Int64 or UInt64 register pair.
-    Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
+    ``VectorSSA[dtype, 2]`` describes an Int64, UInt64, ComplexFloat16 or ComplexFloat32 register pair.
+    Integer double-VL SIMD is not recommended with CANN toolkit 9.2.0.
 
     Arithmetic overloads (inside ``tla.vec.func``) map to the matching Core APIs:
 
@@ -1048,7 +1052,7 @@ class VectorSSA(_RegisterSSA):
     def __class_getitem__(
         cls, args: type[Numeric] | tuple[type[Numeric], int]
     ) -> TlaVectorSSATypeDescriptor | TlaVectorSSAx2TypeDescriptor:
-        """Describe one full vector register or a b64 register pair."""
+        """Describe a full vector register or a register pair."""
         if isinstance(args, tuple):
             if len(args) != 2:
                 raise TypeError("VectorSSA expects [dtype] or [dtype, register_count]")
@@ -1061,8 +1065,8 @@ class VectorSSA(_RegisterSSA):
         if not isinstance(dtype, type) or not issubclass(dtype, Numeric):
             raise TypeError("VectorSSA[dtype] requires a concrete TLA numeric type")
         if register_count == 2:
-            if dtype is not Int64 and dtype is not UInt64:
-                raise TypeError("VectorSSA[dtype, 2] requires Int64 or UInt64")
+            if dtype.dtype not in _VECTOR_X2_ELEMENT_TYPES:
+                raise TypeError("VectorSSA[dtype, 2] requires Int64 or UInt64, ComplexFloat16, or ComplexFloat32")
             return TlaVectorSSAx2TypeDescriptor(_dtype_to_str(dtype.dtype))
 
         from .tla.ffi import _full_register_type
@@ -1422,7 +1426,7 @@ class VectorSSA(_RegisterSSA):
                 result = _full_vector_ssa_descriptor("f32").to_mlir_type(context)
             with context:
                 trait = mlir_ir.DenseI32ArrayAttr.get(params.codes())
-            mask_value = _vector_x2_mask_value("cast", mask) if mask is not None else None
+            mask_value = _vector_x2_mask_value("cast", mask, wide_type) if mask is not None else None
             return VectorSSA(_tla_ops_gen.cast(result, operand_value, trait, mask=mask_value, loc=loc))
 
         if mask is not None:
@@ -2009,9 +2013,7 @@ def _const_f32(value: float, *, loc: mlir_ir.Location | None = None) -> mlir_ir.
     return op.results[0]
 
 
-# AscendC Duplicate element types, plus the TLA byte-carried formats. Complex
-# elements have no TLA vector type and stay unsupported. i64 goes through the
-# linked bitcode helper: the AVE 64-bit broadcast ABI cannot legalize.
+# The AVE 64-bit integer broadcast ABI requires a linked bitcode helper.
 _FULL_SUPPORTED_DTYPES = frozenset(
     (
         "i1",
@@ -2032,6 +2034,7 @@ _FULL_SUPPORTED_DTYPES = frozenset(
         "hif8",
         "f4e2m1x2",
         "f4e1m2x2",
+        *_COMPLEX_COMPONENT_TYPES,
     )
 )
 # Bool/hif8/e8m0/fp4x2 broadcast an i8 byte; unsigned broadcasts the same-width
@@ -2663,24 +2666,24 @@ def _mask_ssa_type_for_element_type(
             "byte-aligned type that fits a 256-byte vector register "
             "(Bool is accepted as b8-width)",
         )
-    if double_vl:
-        if token not in ("i64", "u64"):
-            _op_error(
-                "mask",
-                f"length=tla.arch.VLx2 only supports b64 (i64/u64), got {token!r}",
-            )
-        return TlaMaskSSATypeDescriptor(physical_lanes=64)
-    return TlaMaskSSATypeDescriptor(physical_lanes=_vector_lane_count(element_bytes))
+    if double_vl and token not in _VECTOR_X2_ELEMENT_TYPES:
+        _op_error(
+            "mask", f"length=tla.arch.VLx2 only supports Int64, UInt64, ComplexFloat16 or ComplexFloat32, got {token!r}"
+        )
+    lanes = _vector_lane_count(element_bytes)
+    return TlaMaskSSATypeDescriptor(physical_lanes=2 * lanes if double_vl else lanes)
 
 
-def _require_mask_matches_element_type(op_name: str, mask_value: mlir_ir.Value, element_type: str) -> None:
+def _require_mask_matches_element_type(
+    op_name: str, mask_value: mlir_ir.Value, element_type: str, *, double_vl: bool = False
+) -> None:
     """The lane check, against an element type rather than a vector value.
 
     tla.full has to validate its mask against the *result* it is about to
     build, which does not exist yet, so the check cannot start from a Value.
     """
     mask_desc = _mask_ssa_type_for_mlir_value(mask_value)
-    expected_physical_lanes = _mask_ssa_type_for_element_type(element_type).physical_lanes
+    expected_physical_lanes = _mask_ssa_type_for_element_type(element_type, double_vl=double_vl).physical_lanes
     if mask_desc.physical_lanes != expected_physical_lanes:
         _op_error(
             op_name,
@@ -6853,6 +6856,7 @@ _SUPPORTED_CUBE_MXFP_WITH_SCALE_COPY_ROUTES = {
 _SUPPORTED_VECTOR_COPY_ROUTES = {
     # (src_addr, src_layout, dst_addr, dst_layout) : dtypes
     ("gm", "RowMajor", "ub", "RowMajor"): (
+        *_COMPLEX_COMPONENT_TYPES,
         "i64",
         "u64",
         "f64",
@@ -6902,6 +6906,7 @@ _SUPPORTED_VECTOR_COPY_ROUTES = {
         "i4x2",
     ),
     ("ub", "RowMajor", "gm", "RowMajor"): (
+        *_COMPLEX_COMPONENT_TYPES,
         "i64",
         "u64",
         "f64",
@@ -7350,7 +7355,10 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
     """Append the supported copy route table to copy doc."""
 
     def _stringify_types(types):
-        return ",".join([f"`{t}`" for t in types])
+        labels = (
+            Numeric.from_dtype_token(dtype).__name__ if dtype in _COMPLEX_COMPONENT_TYPES else dtype for dtype in types
+        )
+        return ",".join(f"`{label}`" for label in labels)
 
     cube_list = [
         "\n",
@@ -7447,6 +7455,8 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
     vec_list = [
         "\n",
         "Supported vector copy routes\n",
+        "Complex copies require contiguous rank-1 `RowMajor` tiles with the same dtype, static tile shapes, "
+        "and matching static logical extents (`origin_shape`). Use `params=None` and `scale=None`.\n",
         "|`src_addr`|`src_layout`|`dst_addr`|`dst_layout`|`dtypes`|",
         "|----------|------------|----------|------------|--------|",
     ]
@@ -8081,6 +8091,45 @@ def _copy_pad_align_up(value: int, align: int) -> int:
     return ((value + align - 1) // align) * align
 
 
+def _complex_tensor_extent(op_name: str, desc: TlaTensorTypeDescriptor) -> int:
+    shape = _flat_rank1_leaf_from_tree(desc.shape)
+    extent = _flat_rank1_leaf_from_tree(desc.origin_shape)
+    if (
+        desc.layout_tag != "RowMajor"
+        or desc.stride != (1,)
+        or not isinstance(shape, int)
+        or not isinstance(extent, int)
+        or extent > shape
+    ):
+        _op_error(op_name, "complex tensors require a contiguous rank-1 RowMajor view with a static extent")
+    return extent
+
+
+def _complex_register_type(op_name: str, desc: TlaTensorTypeDescriptor) -> TlaVectorSSATypeDescriptor:
+    _runtime._require_kernel_simd_region(op_name)
+    extent = _complex_tensor_extent(op_name, desc)
+    try:
+        return TlaVectorSSATypeDescriptor(extent, desc.element_type)
+    except ValueError as exc:
+        capacity = _vector_lane_count(dtype_size_bytes(desc.element_type))
+        raise TlaCoreAPIError(f"tla.{op_name}: complex SIMD extent must be in [1, {capacity}], got {extent}") from exc
+
+
+def _complex_component_view(
+    value: mlir_ir.Value, desc: TlaTensorTypeDescriptor, loc: mlir_ir.Location | None
+) -> _Tensor:
+    coord = desc.coord[0]
+    component_desc = desc.with_updates(
+        shape=(2 * desc.shape[0],),
+        origin_shape=(2 * desc.origin_shape[0],),
+        coord=(None if coord is None else 2 * coord,),
+        element_type=_COMPLEX_COMPONENT_TYPES[desc.element_type].dtype,
+    )
+    result = _tla_ops_gen.complex_component_view(component_desc.to_mlir_type(value.type.context), value, loc=loc)
+    _register_tla_tensor_type(result, component_desc)
+    return _Tensor(result)
+
+
 @dsl_user_op
 def copy(
     dst: Tensor,
@@ -8107,15 +8156,20 @@ def copy(
     src_desc = _tla_tensor_type_for_mlir_value(src_value)
     dst_desc = _tla_tensor_type_for_mlir_value(dst_value)
 
-    # Cube data-path copies (GM->L1, L1->L0A/L0B, L0C->GM, L0C->UB) must
-    # live in a tla.cube region; vector staging copies (GM<->UB, UB->L1) must
-    # live in a tla.vector region. Mirrors tla.copy's MLIR verifier. Reading .addrspace
-    # needs registered tensor metadata, which is unavailable for values carried
-    # through scf.if/scf.for; when it can't be resolved, skip the frontend check
-    # and let the MLIR verifier enforce placement.
+    # Match the MLIR verifier's region requirement for each copy route.
     _route = (src_desc.addrspace.lower(), dst_desc.addrspace.lower())
-
-    if _route in _COPY_CUBE_ROUTES:
+    if src_desc.element_type in _COMPLEX_COMPONENT_TYPES or dst_desc.element_type in _COMPLEX_COMPONENT_TYPES:
+        if src_desc.element_type != dst_desc.element_type:
+            _op_error("copy", "complex copy requires matching complex dtypes")
+        if _route not in {("gm", "ub"), ("ub", "gm")} or params is not None or scale is not None:
+            _op_error("copy", "complex copy supports GM to UB and UB to GM with default copy parameters")
+        _runtime._require_enclosing_region("copy", "vector")
+        extent = _complex_tensor_extent("copy", src_desc)
+        if _complex_tensor_extent("copy", dst_desc) != extent:
+            _op_error("copy", "complex copy requires matching logical extents")
+        if extent == 0:
+            return
+    elif _route in _COPY_CUBE_ROUTES:
         _runtime._require_enclosing_region("copy", "cube")
     elif _route in _COPY_VECTOR_ROUTES:
         _runtime._require_enclosing_region("copy", "vector")
@@ -10218,9 +10272,7 @@ def full(
     """Directory: SIMD Vector Compute / Data Fill
     Description:
         Fill a vector SSA with a scalar, or broadcast a one-lane fragment.
-        With `length=tla.arch.VLx2`, broadcast a scalar or lane zero of a
-        matching 64-bit integer register pair across all 64 lanes. A supplied
-        mask must have 64 lanes.
+        With `length=tla.arch.VLx2`, broadcast into a register pair.
 
         Parameters:
         - `length` (`_Sentinel | None`): `tla.arch.VLx2` broadcasts into a register pair. Optional, default `None`.
@@ -10228,21 +10280,21 @@ def full(
           runtime scalar SSA, or a one-lane vector fragment to broadcast. Required.
         - `dtype` (`type[Numeric]`): Vector element type. Required. Supported:
           Bool, i8/u8, i16/u16, i32/u32, i64/u64, f16, bf16, f32, f8e4m3fn,
-          f8e5m2, f8e8m0, hif8, f4e2m1x2, f4e1m2x2. Complex has no TLA vector
-          type and is rejected.
+          f8e5m2, f8e8m0, hif8, f4e2m1x2, f4e1m2x2, `ComplexFloat16`, and `ComplexFloat32`.
         - `mask` (`MaskSSA | None`): Predicates which lanes are written. Optional;
           defaults to writing every lane.
 
         Constraints:
-        - With `length=tla.arch.VLx2`, `dtype` is `Int64` or `UInt64`. The input can be a matching scalar, an in-range integer literal, or a matching register pair. A register source broadcasts element 0.
+        - With `length=tla.arch.VLx2` and `dtype` of `Int64` or `UInt64`, the input can be a matching scalar, an in-range integer literal, or a matching register pair. A register source broadcasts element 0. An explicit mask has 64 lanes.
+        - A complex result takes a scalar of the same dtype. A supplied mask has one lane per complex element. For `ComplexFloat16`, the mask has 64 lanes in 1 VL and 128 lanes in 2 VL. For `ComplexFloat32`, the widths are 32 and 64 lanes respectively. [Complex register layout](../kernel_development/core_concepts/reg_tensor.md#complex-register-layout)
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func(mode="simd")`; `value` must be a
           Python scalar literal, a host `Numeric`, a runtime scalar SSA (e.g. a
           kernel scalar argument or a tensor element read), or a one-lane vector
           fragment.
         - A runtime scalar must be the element type or its broadcast carrier:
-          Bool/hif8/e8m0/fp4x2 broadcast an i8 byte, unsigned broadcasts the
-          same-width signless integer, and every other type broadcasts itself.
+          Bool/hif8/e8m0/fp4x2 broadcast an i8 byte, and unsigned broadcasts the
+          same-width signless integer. Complex scalars supply real and imaginary components.
         - For `f16` / `bf16` vectors, pass the runtime scalar via a tensor
           element read (`tensor[i]`). Do not combine a 16-bit float kernel
           scalar ABI parameter with SIMD helper scalar calls; use the tensor
@@ -10256,7 +10308,7 @@ def full(
           values rather than rounding them. Pass an already-rounded value
           (for example 0.125), or a runtime scalar that was converted
           explicitly.
-        - 64-bit broadcasts lower through linked bitcode helpers. A 64-bit
+        - 64-bit integer broadcasts lower through linked bitcode helpers. A 64-bit integer
           fragment source needs a 64-bit reduction, which `tla.reduce` does not
           support yet.
         - A vector `value` must have exactly one valid lane and its element type
@@ -10296,7 +10348,17 @@ def full(
             f"unsupported vector element dtype {dtype.dtype}; supported dtypes are "
             f"{', '.join(sorted(_FULL_SUPPORTED_DTYPES))}",
         )
-    if _is_double_vl(length, op_name="full"):
+    double_vl = _is_double_vl(length, op_name="full")
+    if dtype_token in _COMPLEX_COMPONENT_TYPES:
+        _runtime._require_kernel_simd_region("full")
+        if not isinstance(value, _ComplexScalar) or value.dtype != dtype_token:
+            _op_error("full", "complex broadcast requires a scalar matching dtype")
+        if mask_value is not None:
+            _require_mask_matches_element_type("full", mask_value, dtype_token, double_vl=double_vl)
+        desc = TlaVectorSSAx2TypeDescriptor(dtype_token) if double_vl else _full_vector_ssa_descriptor(dtype_token)
+        return _emit_complex_full(value, _coerce_type(desc), mask=mask_value, loc=loc)
+
+    if double_vl:
         _runtime._require_kernel_simd_region("full")
         if dtype_token not in ("i64", "u64"):
             _op_error("full", "length=tla.arch.VLx2 requires Int64 or UInt64")
@@ -10392,6 +10454,19 @@ def full(
     scalar = _full_scalar_literal("full", dtype_token, scalar_value, context, loc=loc)
     result = _tla_ops_gen.full(_coerce_type(desc), scalar, mask=mask_value, loc=loc)
     return VectorSSA(result)
+
+
+def _emit_complex_full(
+    scalar: _ComplexScalar,
+    result_type: mlir_ir.Type,
+    *,
+    mask: mlir_ir.Value | None = None,
+    loc: mlir_ir.Location | None,
+) -> VectorSSA:
+    real, imag = scalar.value
+    return VectorSSA(
+        _tla_ops_gen.full(result_type, real.ir_value(loc=loc), imag=imag.ir_value(loc=loc), mask=mask, loc=loc)
+    )
 
 
 def _full_vector_ssa_descriptor(dtype_token: str) -> TlaVectorSSATypeDescriptor:
@@ -10597,6 +10672,14 @@ def _emit_vector_binary(
             op_name,
             f"rhs has element type {rhs_desc.element_type}, expected {lhs_desc.element_type}",
         )
+    if lhs_desc.element_type in _COMPLEX_COMPONENT_TYPES:
+        if op_name != "add":
+            _op_error(op_name, "complex VectorSSA supports addition only")
+        _runtime._require_kernel_simd_region(op_name)
+        if lhs_desc.valid_lanes is None or lhs_desc.valid_lanes != rhs_desc.valid_lanes:
+            _op_error(op_name, "complex addition requires equal static valid lane counts")
+        if mask is not None:
+            _op_error(op_name, "complex addition does not support an explicit mask")
     if mask_value is not None:
         _require_mask_matches_vector(op_name, mask_value, lhs_value)
     result = emitter(
@@ -10904,6 +10987,8 @@ def _emit_vector_scalar_binary(
             "Bool VectorSSA is move-only (load/store); arithmetic is not supported",
         )
     dtype = lhs_desc.element_type
+    if dtype in _COMPLEX_COMPONENT_TYPES:
+        _op_error(op_name, "complex vector-scalar arithmetic requires tla.add with a matching complex scalar")
     element_type = lhs_desc.element_mlir_type(lhs_value.type.context)
     if (
         op_name in {"add", "sub", "mul", "div", "max", "min"}
@@ -10948,8 +11033,11 @@ def _emit_vector_x2_scalar(
     _runtime._require_kernel_simd_region(op_name)
     value = _as_value(vector)
     context = value.type.context
-    unsigned = value.type == TlaVectorSSAx2TypeDescriptor("u64").to_mlir_type(context)
-    if scalar.dtype != ("u64" if unsigned else "i64") and not isinstance(_resolve_bound_value(rhs), int):
+    dtype = _dtype_to_str(_tla_type_bridge.vector_ssa_element_type_get(value.type))
+    if dtype in _COMPLEX_COMPONENT_TYPES:
+        _op_error(op_name, "complex vector-scalar arithmetic requires tla.add with a matching complex scalar")
+    unsigned = dtype == "u64"
+    if scalar.dtype != dtype and not isinstance(_resolve_bound_value(rhs), int):
         _op_error(op_name, "double-VL operation requires a scalar matching the vector element type")
     element_type = (
         mlir_ir.IntegerType.get_unsigned(64, context=context)
@@ -10957,7 +11045,7 @@ def _emit_vector_x2_scalar(
         else mlir_ir.IntegerType.get_signless(64, context=context)
     )
     scalar_value = _numeric_ir_value_for_element_type(op_name, scalar, element_type, normalize_unsigned=True, loc=loc)
-    mask_value = _vector_x2_mask_value(op_name, mask) if mask is not None else None
+    mask_value = _vector_x2_mask_value(op_name, mask, value.type) if mask is not None else None
     return VectorSSA(emitter(value.type, value, scalar_value, mask=mask_value, loc=loc))
 
 
@@ -10990,7 +11078,10 @@ def _emit_vector_binary_or_scalar(
         lhs_value, rhs_value = _as_value(lhs), _as_value(rhs)
         if lhs_value.type != rhs_value.type:
             _op_error(op_name, "double-VL operands must have identical types")
-        mask_value = _vector_x2_mask_value(op_name, mask) if mask is not None else None
+        dtype = _dtype_to_str(_tla_type_bridge.vector_ssa_element_type_get(lhs_value.type))
+        if dtype in _COMPLEX_COMPONENT_TYPES and op_name != "add":
+            _op_error(op_name, "complex VectorSSA supports addition only")
+        mask_value = _vector_x2_mask_value(op_name, mask, lhs_value.type) if mask is not None else None
         return VectorSSA(vector_x2_emitter(lhs_value.type, lhs_value, rhs_value, mask=mask_value, loc=loc))
 
     lhs_num = _as_vector_scalar_numeric(lhs)
@@ -13131,11 +13222,32 @@ def _require_vector_x2_mask_width(op_name: str, mask_value: mlir_ir.Value) -> No
         _op_error(op_name, "VectorSSA[dtype, 2] requires a 64-lane MaskSSA")
 
 
-def _vector_x2_mask_value(op_name: str, mask_operand: Any, *, position: int = 2) -> mlir_ir.Value:
+def _require_integer_vector_x2(op_name: str, vector_type: mlir_ir.Type) -> None:
+    element = _dtype_to_str(_tla_type_bridge.vector_ssa_element_type_get(vector_type))
+    if element not in ("i64", "u64"):
+        _op_error(op_name, "double-VL operation requires Int64 or UInt64 vectors")
+
+
+def _vector_x2_mask_value(
+    op_name: str, mask_operand: Any, vector_type: mlir_ir.Type, *, position: int = 2
+) -> mlir_ir.Value:
     _require_category(op_name, "mask", mask_operand, "mask_ssa", position)
     value = _as_value(mask_operand)
-    _require_vector_x2_mask_width(op_name, value)
+    element = _dtype_to_str(_tla_type_bridge.vector_ssa_element_type_get(vector_type))
+    lanes = _mask_ssa_type_for_element_type(element, double_vl=True).physical_lanes
+    if _mask_ssa_type_for_mlir_value(value).physical_lanes != lanes:
+        _op_error(op_name, f"VectorSSA[dtype, 2] requires a {lanes}-lane MaskSSA")
     return value
+
+
+def _broadcast_complex_scalar(vector: Any, scalar: _ComplexScalar, *, loc: mlir_ir.Location | None) -> VectorSSA:
+    _require_categories("add", "vector", vector, ("vector_ssa", "vector_ssa_x2"), 0)
+    _runtime._require_kernel_simd_region("add")
+    vector_type = _as_value(vector).type
+    dtype = _dtype_to_str(_tla_type_bridge.vector_ssa_element_type_get(vector_type))
+    if scalar.dtype != dtype:
+        _op_error("add", f"complex scalar type {scalar.dtype} must match the vector element type {dtype}")
+    return _emit_complex_full(scalar, vector_type, loc=loc)
 
 
 @dsl_user_op
@@ -13157,15 +13269,23 @@ def add(
         - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Optional, default `None`.
 
         Two matching `VectorSSA[dtype, 2]` operands produce a result of the same type.
-        Their optional mask has 64 lanes.
+        An optional mask has 128 lanes for `ComplexFloat16` and 64 lanes for `ComplexFloat32`, `Int64`, and `UInt64`.
 
-        Double-VL SIMD is not recommended with CANN toolkit 9.2.0. See [Vector Length](language/system.md#vector-length).
+        Integer double-VL SIMD is not recommended with CANN toolkit 9.2.0. See [Vector Length](language/system.md#vector-length).
 
         Constraints:
         - In SIMD mode, a double-VL `Int64` or `UInt64` vector and a matching scalar or an in-range integer literal produce a double-VL result of the same type with 64 lanes. An explicit execution mask must have 64 lanes.
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func()`; supports vector–vector and vector–scalar.
         - Both forms accept `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
+        - In SIMD mode two `ComplexFloat16` or two `ComplexFloat32` vectors with the
+          same static valid lane count add real and imaginary components
+          independently. Complex single-VL addition uses implicit valid lanes.
+          [Complex register layout](../kernel_development/core_concepts/reg_tensor.md#complex-register-layout)
+        - A complex vector may also be added to a matching scalar from
+          `tla.ComplexFloat16(real, imag)` or `tla.ComplexFloat32(real, imag)` at either VL.
+          Each component is a real literal or a typed scalar of the component
+          precision. The scalar is added to every valid complex lane.
         - A single-VL 64-bit vector has at most 32 valid lanes.
         - In the vector–scalar form, a typed scalar must match the vector element type.
           Python literals are materialized in the vector element type.
@@ -13182,6 +13302,10 @@ def add(
             # After: valid elements hold the sum; other elements stay inactive.
         ```
     """
+    if isinstance(rhs, _ComplexScalar):
+        rhs = _broadcast_complex_scalar(lhs, rhs, loc=loc)
+    elif isinstance(lhs, _ComplexScalar):
+        lhs = _broadcast_complex_scalar(rhs, lhs, loc=loc)
     return _emit_vector_binary_or_scalar(
         "add",
         _tla_ops_gen.add,
@@ -13595,7 +13719,8 @@ def arch_mul_inplace_add(
         acc, left, right = _as_value(accumulator), _as_value(lhs), _as_value(rhs)
         if left.type != acc.type or right.type != acc.type:
             _op_error(op_name, "double-VL operands must have the same type")
-        mask_value = _vector_x2_mask_value(op_name, mask, position=3) if mask is not None else None
+        _require_integer_vector_x2(op_name, acc.type)
+        mask_value = _vector_x2_mask_value(op_name, mask, acc.type, position=3) if mask is not None else None
         return VectorSSA(_tla_ops_gen.mul_inplace_add(acc.type, acc, left, right, mask=mask_value, loc=loc))
     for position, (name, value) in enumerate((("accumulator", accumulator), ("lhs", lhs), ("rhs", rhs))):
         _require_category(op_name, name, value, "vector_ssa", position)
@@ -13950,7 +14075,8 @@ def _emit_vector_reduce(
         _runtime._require_kernel_simd_region(op_name)
         if mode is not ReduceMode.INTER_BLOCK or kind not in (ReductionOp.ADD, ReductionOp.MAX):
             _op_error(op_name, "double-VL reduction supports ADD and MAX in INTER_BLOCK mode")
-        mask_value = _vector_x2_mask_value(op_name, mask)
+        _require_integer_vector_x2(op_name, operand_value.type)
+        mask_value = _vector_x2_mask_value(op_name, mask, operand_value.type)
         return VectorSSA(_tla_ops_gen.reduce(operand_value.type, operand_value, kind.value, mask=mask_value, loc=loc))
     operand_desc = _vector_ssa_type_for_mlir_value(operand_value)
     mask_value = _as_value(mask)
@@ -14174,7 +14300,8 @@ def where(mask: Any, x: Any, y: Any, *, loc: mlir_ir.Location | None = None) -> 
         expected = first.type
         if second.type != expected:
             _op_error("where", "double-VL select requires matching input types")
-        mask_value = _vector_x2_mask_value("where", mask, position=0)
+        _require_integer_vector_x2("where", expected)
+        mask_value = _vector_x2_mask_value("where", mask, expected, position=0)
         return VectorSSA(_tla_ops_gen.where(expected, mask_value, first, second, loc=loc))
     return _vector_where(mask, x, y, loc=loc)
 
@@ -14657,7 +14784,7 @@ def cmp(
         )
         rhs_value = _numeric_ir_value_for_element_type("cmp", scalar, element_type, normalize_unsigned=True, loc=loc)
         result = TlaMaskSSATypeDescriptor(64).to_mlir_type(lhs_value.type.context)
-        mask_value = _vector_x2_mask_value("cmp", mask, position=3) if mask is not None else None
+        mask_value = _vector_x2_mask_value("cmp", mask, lhs_value.type, position=3) if mask is not None else None
         return MaskSSA(_tla_ops_gen.cmp(result, lhs_value, rhs_value, mode, mask=mask_value, loc=loc))
 
     if _category(lhs) == "vector_ssa_x2" or _category(rhs) == "vector_ssa_x2":
@@ -14669,7 +14796,7 @@ def cmp(
         if rhs_value.type != lhs_value.type:
             _op_error("cmp", "VectorSSA[dtype, 2] operands must have identical types")
         result = TlaMaskSSATypeDescriptor(64).to_mlir_type(lhs_value.type.context)
-        mask_value = _vector_x2_mask_value("cmp", mask, position=3) if mask is not None else None
+        mask_value = _vector_x2_mask_value("cmp", mask, lhs_value.type, position=3) if mask is not None else None
         return MaskSSA(_tla_ops_gen.cmp(result, lhs_value, rhs_value, mode, mask=mask_value, loc=loc))
 
     _require_category("cmp", "lhs", lhs, "vector_ssa", 0)
@@ -15021,8 +15148,8 @@ def gather(
             index_desc = _vector_ssa_type_for_mlir_value(indices)
             if index_desc.element_type != "u32" or index_desc.valid_lanes != 64:
                 _op_error("gather", "single-VL indices must be a full UInt32 register")
-        mask_value = _vector_x2_mask_value("gather", mask) if mask is not None else None
         result_type = TlaVectorSSAx2TypeDescriptor(desc.element_type).to_mlir_type(source.type.context)
+        mask_value = _vector_x2_mask_value("gather", mask, result_type) if mask is not None else None
         return VectorSSA(_tla_ops_gen.gather(result_type, source, indices, mask=mask_value, loc=loc))
 
     if block:
@@ -15608,7 +15735,7 @@ def scatter(
             index_desc = _vector_ssa_type_for_mlir_value(index_value)
             if index_desc.element_type != "u32" or index_desc.valid_lanes != 64:
                 _op_error("scatter", "single-VL indices must be a full UInt32 register")
-        mask_value = _vector_x2_mask_value("scatter", mask, position=3) if mask is not None else None
+        mask_value = _vector_x2_mask_value("scatter", mask, src_value.type, position=3) if mask is not None else None
         _tla_ops_gen.scatter(dst_value, src_value, index_value, mask=mask_value, loc=loc)
         return
 
@@ -19352,8 +19479,8 @@ def create_mask(
           `Bool` uses one byte per lane and produces `!tla.mask<256>`.
           Optional, default `Float32`.
         - `length` (`_Sentinel | None`): `None` selects one VL (default).
-          `tla.arch.VLx2` produces `!tla.mask<64>` for `VectorSSA[dtype, 2]` with dtype `Int64` or `UInt64`.
-          Use `length=None` with CANN toolkit 9.2.0.
+          `tla.arch.VLx2` produces a 128-lane mask for `ComplexFloat16` and a
+          64-lane mask for `Int64`, `UInt64` and `ComplexFloat32`.
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
@@ -19401,14 +19528,15 @@ def update_mask(
     """Directory: SIMD Vector Compute / Mask Compute
 
     Description:
-        Create a tail mask and return the remaining element count.
+        Create a tail mask and return `max(true_shape - lanes, 0)`, where
+        `lanes` is the number of elements processed by the selected register length.
 
         Parameters:
-        - `true_shape` (`IndexLike`): Shape of the currently valid (true) region. Required.
+        - `true_shape` (`IndexLike`): Non-negative number of elements still to process. Required.
         - `dtype` (`DTypeLike`): Element type associated with the mask. Optional, default `Float32`.
         - `length` (`_Sentinel | None`): `None` selects one VL (default).
-          `tla.arch.VLx2` produces a 64-lane tail mask for `Int64` or `UInt64`.
-          Use `length=None` with CANN toolkit 9.2.0.
+          `tla.arch.VLx2` produces a 128-lane tail mask for `ComplexFloat16` and a
+          64-lane tail mask for `Int64`, `UInt64` and `ComplexFloat32`.
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.

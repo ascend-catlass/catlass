@@ -12,7 +12,7 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 [Language Reference](../index.md) | [API Quick Reference](../../quick_reference.md)
 
-The default vector execution mode, entered with `tla.vec.func(mode="simd")`. The body operates on whole vector registers: data is staged into UB, viewed as tiles, loaded into `VectorSSA` values, and every op covers a full register under an optional lane mask. This is the path for regular, dense work, and the one every op below belongs to.
+The default vector execution mode, entered with `tla.vec.func(mode="simd")`. The body operates on whole vector registers: data is staged into UB, viewed as tiles, loaded into `VectorSSA` values, and operated on under an optional lane mask. This is the path for regular, dense work, and the one every op below belongs to. See [RegTensor](../../../kernel_development/core_concepts/reg_tensor.md) for the register layout.
 
 Several entries here also have a per-thread form, used when the enclosing region is `tla.vec.func(mode="simt")`; each says so under `Constraints:`, and **SIMT Vector Compute** documents that mode.
 

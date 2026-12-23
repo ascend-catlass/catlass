@@ -1442,6 +1442,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             f"vector-ssa-x2-control-flow-{dtype}",
             [["end_to_end/vector_ssa_x2_add.py", "--dtype", dtype, "--n", "104", "--control-flow", *dev]],
         )
+    yield ("vector-complex-add", [["end_to_end/complex_add.py", *dev]])
     yield (
         "vector-ssa-x2-ub-ordering",
         [["end_to_end/vector_ssa_x2_ub_ordering.py", *dev]],

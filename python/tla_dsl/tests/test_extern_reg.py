@@ -80,14 +80,17 @@ def test_unsupported_register_annotation(dtype) -> None:
         tla.VectorSSA[dtype]
 
 
-def test_extern_rejects_bool_register_annotation() -> None:
-    # VectorSSA[Bool] is valid for move-only typing; tla.extern must still refuse it.
-    assert tla.VectorSSA[tla.Bool].element_type == "i1"
+@pytest.mark.parametrize("dtype, lanes", [(tla.Bool, 256), (tla.ComplexFloat16, 64), (tla.ComplexFloat32, 32)])
+def test_extern_rejects_frontend_only_register_annotations(dtype, lanes) -> None:
+    annotation = tla.VectorSSA[dtype]
+    assert annotation == tla.VectorSSA[dtype, 1] == TlaVectorSSATypeDescriptor(lanes, dtype.dtype)
 
-    def bool_extern(x: tla.VectorSSA[tla.Bool]) -> tla.VectorSSA[tla.Bool]: ...
+    def register_extern(x) -> None: ...
+
+    register_extern.__annotations__["x"] = annotation
 
     with pytest.raises(TypeError, match="Float16, BFloat16"):
-        tla.extern(source=SOURCE)(bool_extern)
+        tla.extern(source=SOURCE)(register_extern)
 
 
 @pytest.mark.parametrize("dtype,lanes", [

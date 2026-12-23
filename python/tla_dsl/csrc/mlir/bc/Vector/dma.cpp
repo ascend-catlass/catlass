@@ -153,6 +153,8 @@ extern "C" {
 
 REGISTER_GM_TO_UB(RowMajor, RowMajor, float)
 REGISTER_GM_TO_UB(RowMajor, RowMajor, half)
+REGISTER_GM_TO_UB(RowMajor, RowMajor, complex32)
+REGISTER_GM_TO_UB(RowMajor, RowMajor, complex64)
 REGISTER_GM_TO_UB(RowMajor, RowMajor, bf16)
 REGISTER_GM_TO_UB(RowMajor, RowMajor, int32_t)
 REGISTER_GM_TO_UB(RowMajor, RowMajor, int16_t)
@@ -229,6 +231,8 @@ REGISTER_COMPACT_GM_TO_UB(bool)
 
 REGISTER_UB_TO_GM(RowMajor, RowMajor, float)
 REGISTER_UB_TO_GM(RowMajor, RowMajor, half)
+REGISTER_UB_TO_GM(RowMajor, RowMajor, complex32)
+REGISTER_UB_TO_GM(RowMajor, RowMajor, complex64)
 REGISTER_UB_TO_GM(RowMajor, RowMajor, bf16)
 REGISTER_UB_TO_GM(RowMajor, RowMajor, int32_t)
 REGISTER_UB_TO_GM(RowMajor, RowMajor, int16_t)

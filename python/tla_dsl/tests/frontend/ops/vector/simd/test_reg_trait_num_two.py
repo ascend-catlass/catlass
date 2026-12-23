@@ -45,13 +45,48 @@ def test_vector_ssa_x2_descriptor(dtype, element) -> None:
             assert value.__get_mlir_types__() == [argument.type]
 
 
-def test_vector_ssa_x2_rejects_non_b64() -> None:
+def test_vector_ssa_x2_rejects_unsupported_elements() -> None:
     with pytest.raises(TypeError, match="requires Int64 or UInt64"):
         _ = tla.VectorSSA[tla.Float32, 2]
     with mlir_ir.Context() as ctx:
         _tla_type_bridge.load_tla_dialect(ctx)
-        with pytest.raises(mlir_ir.MLIRError, match="requires i64 or ui64"):
-            mlir_ir.Type.parse("!tla.vector_x2<i32>")
+        for element in ("i32", "complex<f64>"):
+            with pytest.raises(mlir_ir.MLIRError, match="vector_x2 requires i64"):
+                mlir_ir.Type.parse(f"!tla.vector_x2<{element}>")
+
+
+@pytest.mark.parametrize("component", ["f16", "f32"])
+@pytest.mark.parametrize(
+    ("name", "assembly"),
+    [
+        ("pack", "%out = tla.pack %complex, <low> : !complex_pair -> !tla.vector<64xui32>"),
+        ("unpack", "%out = tla.unpack %integer, <low> : !tla.vector<64xi32> -> !complex_pair"),
+        ("compare", '%out = tla.cmp "eq" %complex, %complex : !complex_pair, !complex_pair -> !tla.mask<64>'),
+        (
+            "interleave",
+            "%out:2 = tla.interleave %complex, %complex : !complex_pair, !complex_pair -> !complex_pair, !complex_pair",
+        ),
+        (
+            "deinterleave",
+            "%out:2 = tla.deinterleave %complex, %complex : !complex_pair, !complex_pair -> !complex_pair, !complex_pair",
+        ),
+    ],
+)
+def test_integer_only_double_vl_ops_reject_complex_elements(component, name, assembly) -> None:
+    with mlir_ir.Context() as ctx:
+        _tla_type_bridge.load_tla_dialect(ctx)
+        with pytest.raises(mlir_ir.MLIRError, match=f"double-VL {name} requires 64-bit integer elements"):
+            mlir_ir.Module.parse(f"""
+                !complex_pair = !tla.vector_x2<complex<{component}>>
+                func.func @invalid(%complex: !complex_pair, %integer: !tla.vector<64xi32>) {{
+                    "tla.vector"() ({{
+                        "tla.vec.func"() ({{
+                            {assembly}
+                        }}) {{mode = "simd"}} : () -> ()
+                    }}) : () -> ()
+                    return
+                }}
+            """)
 
 
 @pytest.mark.parametrize("count", [0, 3, True, 2.0])

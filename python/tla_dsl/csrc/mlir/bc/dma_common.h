@@ -54,8 +54,8 @@ struct TensorDesc {
     int64_t stride1;
     int64_t stride2;
     int64_t stride3;
-    uint32_t coord0;
-    uint32_t coord1;
+    int64_t coord0;
+    int64_t coord1;
     uint32_t originShape0;
     uint32_t originShape1;
 };
@@ -138,7 +138,7 @@ CATLASS_DEVICE auto makeVectorTlaLayout(const TensorDesc& desc)
 
 CATLASS_DEVICE int64_t makeVectorTlaCoord(const TensorDesc& desc)
 {
-    return static_cast<int64_t>(desc.coord0) * desc.stride0 + static_cast<int64_t>(desc.coord1);
+    return desc.coord0 * desc.stride0 + desc.coord1;
 }
 
 template <typename T>
@@ -482,6 +482,5 @@ CATLASS_DEVICE auto makeL0CTensor(memref_t<__cc__ T, 1>* memref, const TensorDes
     TensorDesc                                                                                                       \
     {                                                                                                                \
         (uint32_t) P##Shape0, (uint32_t)P##Shape1, (uint32_t)P##Shape2, (uint32_t)P##Shape3, P##Stride0, P##Stride1, \
-            P##Stride2, P##Stride3, (uint32_t)P##Coord0, (uint32_t)P##Coord1, (uint32_t)P##OrgShape0,                \
-            (uint32_t)P##OrgShape1                                                                                   \
+            P##Stride2, P##Stride3, P##Coord0, P##Coord1, (uint32_t)P##OrgShape0, (uint32_t)P##OrgShape1             \
     }

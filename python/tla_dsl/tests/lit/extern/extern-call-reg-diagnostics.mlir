@@ -27,7 +27,7 @@ module {
     %p = tla.inttoptr %addr : i64 -> !tla.ptr<f32, ub, 4>
     "tla.vector"() ({
       "tla.vec.func"() ({
-        %v = "tla.full"(%x) : (f32) -> !tla.vector<32xf32>
+        %v = tla.full %x : f32 -> !tla.vector<32xf32>
         tla.call_extern @use(%v, %p) : (!tla.vector<32xf32>, !tla.ptr<f32, ub, 4>) -> ()
       }) : () -> ()
     }) : () -> ()
@@ -93,7 +93,7 @@ module {
   func.func @test(%x: f32) {
     "tla.vector"() ({
       "tla.vec.func"() ({
-        %v = "tla.full"(%x) : (f32) -> !tla.vector<64xf32>
+        %v = tla.full %x : f32 -> !tla.vector<64xf32>
         %r = tla.call_extern @pure(%v) : (!tla.vector<64xf32>) -> !tla.vector<64xf32>
       }) : () -> ()
     }) : () -> ()

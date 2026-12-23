@@ -144,15 +144,19 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
         "The default vector execution mode, entered with "
         '`tla.vec.func(mode="simd")`. The body operates on whole vector '
         "registers: data is staged into UB, viewed as tiles, loaded into "
-        "`VectorSSA` values, and every op covers a full register under an "
-        "optional lane mask. This is the path for regular, dense work, and the "
-        "one every op below belongs to.\n"
+        "`VectorSSA` values, and operated on under an optional lane mask. "
+        "This is the path for regular, dense work, and the one every op below belongs to. "
+        "See [RegTensor](../kernel_development/core_concepts/reg_tensor.md) for the register layout.\n"
         "\n"
         "Several entries here also have a per-thread form, used when the "
         'enclosing region is `tla.vec.func(mode="simt")`; each says so under '
         "`Constraints:`, and **SIMT Vector Compute** documents that mode.",
     ),
-    ("SIMD Vector Compute / Mask Compute", "Mask creation and tail-mask updates."),
+    (
+        "SIMD Vector Compute / Mask Compute",
+        "Mask creation and tail-mask updates. A complex mask lane applies to both components of one complex element. "
+        "[Complex register layout](../kernel_development/core_concepts/reg_tensor.md#complex-register-layout)",
+    ),
     (
         "SIMD Vector Compute / Basic Arithmetic",
         "Element-wise arithmetic and unary math ops. `VectorSSA` overloads "
@@ -460,14 +464,14 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
     (
         "System Variable Access / Vector Length",
         "Pass `tla.arch.VLx2` as `length=` to select two vector lengths "
-        "(`RegTraitNumTwo`) for `Int64` or `UInt64` in SIMD. "
+        "(`RegTraitNumTwo`) for `Int64`, `UInt64`, `ComplexFloat16`, or `ComplexFloat32` in SIMD. "
         "`tla.params.NormalLoadParams` uses it to load a `VectorSSA[dtype, 2]`. "
-        "`tla.create_mask` and `tla.update_mask` "
-        "use it to produce a 64-lane `MaskSSA`.\n"
+        "`tla.create_mask` and `tla.update_mask` produce a 128-lane `MaskSSA` for `ComplexFloat16` "
+        "and a 64-lane `MaskSSA` for `Int64`, `UInt64`, or `ComplexFloat32`. "
+        "[Complex register layout](../kernel_development/core_concepts/reg_tensor.md#complex-register-layout)\n"
         "\n"
-        "Double-VL SIMD is not recommended with CANN toolkit 9.2.0. Use `length=None` "
-        "and single-VL `VectorSSA` values. A SIMD loop that performs two "
-        "aligned double-VL loads before a runtime conditional can fail on "
+        "Use `length=None` and single-VL `VectorSSA` values for integer SIMD with CANN toolkit 9.2.0. "
+        "A SIMD loop that performs two aligned double-VL integer loads before a runtime conditional can fail on "
         "BiSheng build `20261015_201912253` when the branches select between "
         "the loaded values or store them separately. The device compiler "
         "reports `Unsupported Inst must be hoisted`. The `timestamp` field "

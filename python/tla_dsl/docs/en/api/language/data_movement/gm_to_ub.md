@@ -55,6 +55,7 @@ Table: `tla.params.CopyPadParams`
 - Pass a static `padding_value` according to the source element dtype. `i1` uses `bool` or `tla.Bool`. Integer types use a bare `int` or a Numeric of the same type. `f16`, `bf16`, `f32`, and `f64` use a bare `float` or a Numeric of the same type. For `hif8`, `f8e4m3fn`, `f8e5m2`, `f4e2m1x2`, `f4e1m2x2`, and `i4x2`, pass an integer to `padding_value` and use the low 8 bits of `padding_value` as the padding byte.
 - A runtime `padding_value` accepts an integer or `index` value, and its bits are interpreted as the source element dtype. The padding value for `i1` must be static.
 - `i64`, `u64`, and `f64` support only zero fill. A static padding value must be `0`. When a runtime value is passed, the backend always fills `0`.
+- Complex copies use contiguous rank-1 `RowMajor` tiles of the same dtype, with static tile shapes and matching static `origin_shape`. Use `params=None` and `scale=None`.
 
 ## Support table
 
@@ -62,7 +63,7 @@ Table: copy as-is or as packed rows
 
 | `src_addr` | `src_layout` | `dst_addr` | `dst_layout` | `dtypes` |
 |----------|------------|----------|------------|--------|
-|`gm`|`RowMajor`|`ub`|`RowMajor`|`i64`,`u64`,`f64`,`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`i1`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`f4e2m1`,`f4e1m2`,`i4x2`,`hif8`,`f4e2m1x2`,`f4e1m2x2`|
+|`gm`|`RowMajor`|`ub`|`RowMajor`|`ComplexFloat16`,`ComplexFloat32`,`i64`,`u64`,`f64`,`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`i1`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`f4e2m1`,`f4e1m2`,`i4x2`,`hif8`,`f4e2m1x2`,`f4e1m2x2`|
 |`gm`|`VectorLayout`|`ub`|`VectorLayout`|`i64`,`u64`,`f64`,`i1`,`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f4e2m1`,`f4e1m2`,`hif8`,`f4e2m1x2`,`f4e1m2x2`,`i4x2`|
 
 Table: left and right padding on the innermost axis

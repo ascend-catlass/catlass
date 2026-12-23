@@ -251,6 +251,8 @@ private:
             return resolveImpl(desc.getBase(), assumptions, visiting);
         if (auto tile = value.getDefiningOp<::tla::TileViewOp>())
             return resolveImpl(tile.getSource(), assumptions, visiting);
+        if (auto view = value.getDefiningOp<::tla::ComplexComponentViewOp>())
+            return resolveImpl(view.getSource(), assumptions, visiting);
         if (auto make = value.getDefiningOp<::tla::MakeTensorOp>())
             return resolveImpl(make.getPtr(), assumptions, visiting);
         if (auto makeLike = value.getDefiningOp<::tla::MakeTensorLikeOp>())

@@ -1,0 +1,61 @@
+// RUN: split-file %s %t
+// RUN: %python %t/emit.py ComplexFloat16 same | %tla_compile - -o - | %filecheck %s --check-prefixes=BRANCH,C32
+// RUN: %python %t/emit.py ComplexFloat32 same | %tla_compile - -o - | %filecheck %s --check-prefixes=BRANCH,C64
+// RUN: %python %t/emit.py ComplexFloat32 different | %tla_compile - -o - | %filecheck %s --check-prefixes=BRANCH,C64,DIFFERENT
+// RUN: %python %t/emit.py ComplexFloat32 wide | %tla_compile - -o - | %filecheck %s --check-prefix=WIDE
+
+// BRANCH-LABEL: func.func @copy_selected(
+// BRANCH: cf.cond_br
+// DIFFERENT: memref.extract_aligned_pointer_as_index %arg1
+// DIFFERENT: memref.extract_aligned_pointer_as_index %arg0
+// BRANCH: ^bb{{[0-9]+}}(%[[BASE:[a-zA-Z0-9_]+]]: i64, {{((%[^ ]+: index, ){11})}}%[[COORD:[a-zA-Z0-9_]+]]: index,
+// BRANCH: %[[COORD64:[a-zA-Z0-9_]+]] = builtin.unrealized_conversion_cast %[[COORD]] : index to i64
+// C32: hivm.hir.pointer_cast(%[[BASE]]) {{.*}}memref<?x?xcomplex<f16>
+// C64: hivm.hir.pointer_cast(%[[BASE]]) {{.*}}memref<?x?xcomplex<f32>
+// C32: call @copy_gm_RowMajor_to_ub_RowMajor_complex32({{((%[^,]+, ){11})}}%[[COORD64]],
+// C64: call @copy_gm_RowMajor_to_ub_RowMajor_complex64({{((%[^,]+, ){11})}}%[[COORD64]],
+// C32: call @copy_ub_RowMajor_to_gm_RowMajor_complex32
+// C64: call @copy_ub_RowMajor_to_gm_RowMajor_complex64
+
+// WIDE-LABEL: func.func @copy_selected(
+// WIDE: %[[LENGTH:[a-zA-Z0-9_]+]] = llvm.mlir.constant(32 : i64) : i64
+// WIDE: %[[WIDE:[a-zA-Z0-9_]+]] = llvm.sext %arg3 : i32 to i64
+// WIDE: call @copy_gm_RowMajor_to_ub_RowMajor_complex64({{((%[^,]+, ){11})}}%[[WIDE]], {{%[^,]+}}, %[[LENGTH]],
+
+//--- emit.py
+import sys
+
+import catlass.tla as tla
+
+
+@tla.kernel(auto_sync="v0")
+def copy_selected(
+    src: tla.Tensor, other: tla.Tensor, dst: tla.Tensor, block: tla.Int32, choose: tla.Int32, mode: tla.Constexpr
+):
+    shape = tla.make_shape(32)
+    layout = tla.make_layout(shape, tla.make_stride(1))
+    ub = tla.make_tensor(tla.allocate(32, src.element_type, tla.AddressSpace.ub, 32), layout)
+    if tla.const_expr(mode == "wide"):
+        view = tla.make_tensor(src.ptr, layout, tla.make_coord(block))
+    else:
+        view = tla.tile_view(src, shape, tla.make_coord(block))
+        if choose > 0:
+            view = tla.tile_view(other if mode == "different" else src, shape, tla.make_coord(block + 1))
+    with tla.vector():
+        if tla.const_expr(mode == "different"):
+            tla.copy(ub, tla.tile_view(src, shape, tla.make_coord(0)))
+        tla.copy(ub, view)
+        tla.copy(dst, ub)
+
+
+dtype = getattr(tla, sys.argv[1])
+mode = sys.argv[2]
+
+
+def gm(extent):
+    return tla.make_fake_tensor(dtype, (extent,), (1,), layout_tag=tla.arch.RowMajor)
+
+
+block = 1 << 30 if mode == "wide" else 0
+args = (gm(block + 32 if mode == "wide" else 128), gm(128), gm(32), tla.Int32(block), tla.Int32(0), mode)
+print(copy_selected.dump_mlir(type_args=args))

@@ -39,6 +39,8 @@ from .base_dsl.typing import (
     BFloat16,
     Float32,
     Float64,
+    ComplexFloat16,
+    ComplexFloat32,
     Float8E4M3FN,
     Float8E5M2,
     Float4E2M1,
@@ -360,14 +362,16 @@ class TlaVectorSSATypeDescriptor:
 
 @dataclass(frozen=True)
 class TlaVectorSSAx2TypeDescriptor:
-    """Internal descriptor for a 64-lane Int64 or UInt64 register pair."""
+    """Internal descriptor for an integer or complex register pair."""
 
     element_type: str
 
     def __post_init__(self) -> None:
         token = normalize_element_type_token(self.element_type)
-        if token not in ("i64", "u64"):
-            raise ValueError(f"VectorSSA[dtype, 2] requires i64 or u64 elements, got {token!r}")
+        if token not in _VECTOR_X2_ELEMENT_TYPES:
+            raise ValueError(
+                f"VectorSSA[dtype, 2] requires i64, u64, ComplexFloat16 or ComplexFloat32 elements, got {token!r}"
+            )
         object.__setattr__(self, "element_type", token)
 
     def to_mlir_type(self, context: mlir_ir.Context | None = None) -> mlir_ir.Type:
@@ -575,6 +579,10 @@ for _annotation, _category in _ANNOTATION_CATEGORY.items():
     register_annotation_category(_annotation, _category)
 del _annotation, _category
 
+_COMPLEX_COMPONENT_TYPES = {ComplexFloat16.dtype: Float16, ComplexFloat32.dtype: Float32}
+_VECTOR_X2_ELEMENT_TYPES = frozenset({"i64", "u64", *_COMPLEX_COMPONENT_TYPES})
+
+
 _TENSOR_DTYPE_SIZES: dict[str, int] = {
     "i1": 1,
     "i8": 1,
@@ -590,6 +598,8 @@ _TENSOR_DTYPE_SIZES: dict[str, int] = {
     "f32": 4,
     # Storage-only: flat GM->L1 VectorLayout staging (no AVE / cast path).
     "f64": 8,
+    ComplexFloat16.dtype: ComplexFloat16.width // 8,
+    ComplexFloat32.dtype: ComplexFloat32.width // 8,
     "f8e4m3fn": 1,
     "f8e5m2": 1,
     # An e8m0 shared exponent is one opaque byte.
@@ -838,6 +848,8 @@ __all__ = [
     "UInt64",
     "Float32",
     "Float64",
+    "ComplexFloat16",
+    "ComplexFloat32",
     "Float16",
     "BFloat16",
     "Float8E4M3FN",

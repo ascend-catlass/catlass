@@ -1,0 +1,43 @@
+// RUN: split-file %s %t
+// RUN: %python %t/emit.py %tla_lit_src aligned | %tla_compile - -o - | %filecheck %s --check-prefix=SINGLE
+// RUN: %python %t/emit.py %tla_lit_src double | %tla_compile - -o - | %filecheck %s --check-prefix=DOUBLE
+// RUN: %python %t/emit.py %tla_lit_src full-single | %tla_compile - -o - | %filecheck %s --check-prefix=FULL-SINGLE
+// RUN: %python %t/emit.py %tla_lit_src full-double | %tla_compile - -o - | %filecheck %s --check-prefix=FULL-DOUBLE
+
+// SINGLE-LABEL: func.func private @vector_region
+// SINGLE: "hivm_regbaseintrins.intr.hivm.vintlv"
+// SINGLE: "hivm_regbaseintrins.intr.hivm.vadd.s.x"
+// SINGLE-NOT: "hivm_regbaseintrins.intr.hivm.vadd.s.x"
+
+// DOUBLE-LABEL: func.func private @vector_region
+// DOUBLE-NOT: "hivm_regbaseintrins.intr.hivm.vintlv"
+// DOUBLE-COUNT-2: "hivm_regbaseintrins.intr.hivm.vadd.s.x"
+// DOUBLE: "hivm_regbaseintrins.intr.hivm.vintlv"
+
+// FULL-SINGLE-LABEL: func.func private @vector_region
+// FULL-SINGLE: %[[COMPONENT_MASK:.*]] = "hivm_regbaseintrins.intr.hivm.ppack.z"
+// FULL-SINGLE-COUNT-2: "hivm_regbaseintrins.intr.hivm.vdups.z"({{.*}}, %[[COMPONENT_MASK]],
+// FULL-SINGLE: "hivm_regbaseintrins.intr.hivm.vintlv"
+
+// FULL-DOUBLE-LABEL: func.func private @vector_region
+// FULL-DOUBLE-NOT: "hivm_regbaseintrins.intr.hivm.ppack.z"
+// FULL-DOUBLE-COUNT-2: "hivm_regbaseintrins.intr.hivm.vdups.z"
+
+//--- emit.py
+import sys
+from pathlib import Path
+
+import catlass.tla as tla
+
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+from end_to_end.complex_add import complex_full_kernel, complex_scalar_add_kernel
+
+mode = sys.argv[2]
+size = {"aligned": 7, "double": 64, "full-single": 32, "full-double": 64}[mode]
+tile = tla.make_fake_tensor(tla.ComplexFloat32, (size,), (1,), layout_tag=tla.arch.RowMajor)
+components = (tla.Float32(1.25), tla.Float32(-0.5))
+if mode.startswith("full-"):
+    length = tla.arch.VLx2 if mode == "full-double" else None
+    print(complex_full_kernel.dump_mlir(type_args=(tile, 7, length, *components)))
+else:
+    print(complex_scalar_add_kernel.dump_mlir(type_args=(tile, tile, 7, mode, *components)))

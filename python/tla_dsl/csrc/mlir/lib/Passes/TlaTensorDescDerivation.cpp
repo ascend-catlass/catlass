@@ -10,6 +10,7 @@
 
 #include "Passes/TlaTensorDescDerivation.h"
 
+#include "Passes/TlaTensorToMemref.h"
 #include "PassesCommon.h"
 
 #include "mlir/Interfaces/DataLayoutInterfaces.h"
@@ -542,6 +543,25 @@ mlir::LogicalResult TensorDescriptorDerivation::derive(mlir::func::FuncOp funcOp
                 return;
             }
             tensorDescriptorByValue[descOp.getResult()] = *desc;
+            return;
+        }
+        if (auto view = dyn_cast<::tla::ComplexComponentViewOp>(op)) {
+            Value source = view.getSource();
+            auto parent = tensorDescriptorByValue.find(source);
+            if (parent == tensorDescriptorByValue.end()) {
+                if (deferScfDependentProducer(view.getResult(), source))
+                    return;
+                view.emitOpError("missing source tensor descriptor");
+                derivationFailed = true;
+                return;
+            }
+            TensorDescriptor desc = parent->second;
+            OpBuilder builder(view);
+            if (failed(lowerComplexComponentDescriptor(builder, op, desc, view.getSource().getType().getPtr()))) {
+                derivationFailed = true;
+                return;
+            }
+            tensorDescriptorByValue[view.getResult()] = std::move(desc);
             return;
         }
         if (auto tileOp = llvm::dyn_cast<::tla::TileViewOp>(op)) {

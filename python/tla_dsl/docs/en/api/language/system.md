@@ -110,9 +110,9 @@ tag = tla.arch.RowMajor
 
 ## Vector Length
 
-Pass `tla.arch.VLx2` as `length=` to select two vector lengths (`RegTraitNumTwo`) for `Int64` or `UInt64` in SIMD. `tla.params.NormalLoadParams` uses it to load a `VectorSSA[dtype, 2]`. `tla.create_mask` and `tla.update_mask` use it to produce a 64-lane `MaskSSA`.
+Pass `tla.arch.VLx2` as `length=` to select two vector lengths (`RegTraitNumTwo`) for `Int64`, `UInt64`, `ComplexFloat16`, or `ComplexFloat32` in SIMD. `tla.params.NormalLoadParams` uses it to load a `VectorSSA[dtype, 2]`. `tla.create_mask` and `tla.update_mask` produce a 128-lane `MaskSSA` for `ComplexFloat16` and a 64-lane `MaskSSA` for `Int64`, `UInt64`, or `ComplexFloat32`. [Complex register layout](../../kernel_development/core_concepts/reg_tensor.md#complex-register-layout)
 
-Double-VL SIMD is not recommended with CANN toolkit 9.2.0. Use `length=None` and single-VL `VectorSSA` values. A SIMD loop that performs two aligned double-VL loads before a runtime conditional can fail on BiSheng build `20261015_201912253` when the branches select between the loaded values or store them separately. The device compiler reports `Unsupported Inst must be hoisted`. The `timestamp` field in `$ASCEND_HOME_PATH/share/info/bisheng-compiler/version.info` identifies the compiler build.
+Use `length=None` and single-VL `VectorSSA` values for integer SIMD with CANN toolkit 9.2.0. A SIMD loop that performs two aligned double-VL integer loads before a runtime conditional can fail on BiSheng build `20261015_201912253` when the branches select between the loaded values or store them separately. The device compiler reports `Unsupported Inst must be hoisted`. The `timestamp` field in `$ASCEND_HOME_PATH/share/info/bisheng-compiler/version.info` identifies the compiler build.
 
 `VectorSSA[dtype]` and `VectorSSA[dtype, 1]` describe one vector register.
 

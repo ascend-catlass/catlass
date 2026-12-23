@@ -24,9 +24,9 @@ module {
       %mask = "tla.create_mask"() {pattern = "ALL", dtype = i8} : () -> !tla.mask<256>
       %v0 = "tla.load"(%src_tile) <{operandSegmentSizes = array<i32: 1, 0, 0>}> : (!i8vec) -> !tla.vector<256xi8>
       %c0_i16 = arith.constant 0 : i16
-      %acc0 = "tla.full"(%c0_i16) : (i16) -> !tla.vector<128xi16>
-      %acc1 = "tla.full"(%c0_i16) : (i16) -> !tla.vector<128xi16>
-      %acc2 = "tla.full"(%c0_i16) : (i16) -> !tla.vector<128xi16>
+      %acc0 = tla.full %c0_i16 : i16 -> !tla.vector<128xi16>
+      %acc1 = tla.full %c0_i16 : i16 -> !tla.vector<128xi16>
+      %acc2 = tla.full %c0_i16 : i16 -> !tla.vector<128xi16>
       %h0 = "tla.histograms"(%v0, %acc0, %mask) <{mode = #tla.histograms_bin<bin0>, histType = #tla.histograms_type<accumulate>}> : (!tla.vector<256xi8>, !tla.vector<128xi16>, !tla.mask<256>) -> !tla.vector<128xi16>
       %h1 = "tla.histograms"(%v0, %acc1, %mask) <{mode = #tla.histograms_bin<bin1>, histType = #tla.histograms_type<accumulate>}> : (!tla.vector<256xi8>, !tla.vector<128xi16>, !tla.mask<256>) -> !tla.vector<128xi16>
       %h2 = "tla.histograms"(%v0, %acc2, %mask) <{mode = #tla.histograms_bin<bin0>, histType = #tla.histograms_type<frequency>}> : (!tla.vector<256xi8>, !tla.vector<128xi16>, !tla.mask<256>) -> !tla.vector<128xi16>

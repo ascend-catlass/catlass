@@ -405,8 +405,8 @@ def frontend_if_tree_spec(value: Any) -> FrontendIfTreeSpec:
             node_type=type(value),
         )
     if is_frontend_if_dynamic_expression(value):
-        # Host Numerics must not call ``__extract_mlir_values__`` (needs MLIR ctx).
-        n = 1 if isinstance(value, Numeric) else len(value.__extract_mlir_values__())
+        # Numeric arity is available before an MLIR context exists.
+        n = value._scf_value_count if isinstance(value, Numeric) else len(value.__extract_mlir_values__())
         return FrontendIfTreeSpec(
             "dynamic_expression",
             keys=tuple(range(n)),

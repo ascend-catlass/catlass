@@ -33,6 +33,13 @@ namespace tla {
 /// Widen/narrow an integer/index value to i64 (used for runtime-call payloads).
 mlir::Value castValueToI64(mlir::OpBuilder& builder, mlir::Location loc, mlir::Value value);
 
+/// Read the byte address of a descriptor's memref or pointer base.
+mlir::Value getTensorBaseAddress(mlir::OpBuilder& builder, mlir::Location loc, mlir::Value base);
+
+/// Keep the resolved base address and express a rank-1 complex descriptor in component units.
+mlir::LogicalResult lowerComplexComponentDescriptor(
+    mlir::OpBuilder& builder, mlir::Operation* op, TensorDescriptor& desc, ::tla::PtrType logicalPtr);
+
 /// Cast a memref value to `memrefType` via `memref.cast`; identity if the type
 /// already matches, failure if `value` is not a memref.
 mlir::FailureOr<mlir::Value> castMemrefToType(

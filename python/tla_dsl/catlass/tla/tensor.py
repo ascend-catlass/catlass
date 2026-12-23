@@ -22,6 +22,7 @@ from .. import runtime as _runtime
 from ..base_dsl.op import dsl_user_op
 from ..base_dsl.typing import Bool, Numeric
 from ..params import LoadDist, LoadParams, PostMode, StoreDist, StoreParams, UnalignStoreParams
+from ..types import _COMPLEX_COMPONENT_TYPES
 from .typing import Tensor as TensorABC
 
 if TYPE_CHECKING:
@@ -30,16 +31,25 @@ if TYPE_CHECKING:
 
 
 def _vector_x2_tile_type(op_name: str, tensor_type: TlaTensorTypeDescriptor) -> mlir_ir.Type:
-    from ..core_api import _flatten_tla_tuple, _op_error
-    from ..types import TlaVectorSSAx2TypeDescriptor, normalize_element_type_token
+    from ..core_api import _complex_tensor_extent, _flatten_tla_tuple, _op_error
+    from ..types import (
+        TlaVectorSSAx2TypeDescriptor,
+        _VECTOR_X2_ELEMENT_TYPES,
+        dtype_size_bytes,
+        normalize_element_type_token,
+    )
 
     token = normalize_element_type_token(tensor_type.element_type)
-    if token not in ("i64", "u64"):
+    if token not in _VECTOR_X2_ELEMENT_TYPES:
         _op_error(
             op_name,
-            f"VectorSSA[dtype, 2] requires an Int64 or UInt64 UB tile, got {token}",
+            f"VectorSSA[dtype, 2] requires an Int64 or UInt64 UB tile, or a ComplexFloat16 or ComplexFloat32 UB tile, got {token}",
         )
-    if tuple(_flatten_tla_tuple(tensor_type.origin_shape)) != (64,) or tuple(
+    if token in _COMPLEX_COMPONENT_TYPES:
+        capacity = 512 // dtype_size_bytes(token)
+        if _complex_tensor_extent(op_name, tensor_type) != capacity:
+            _op_error(op_name, f"complex VectorSSA[dtype, 2] requires a static {capacity}-element UB window")
+    elif tuple(_flatten_tla_tuple(tensor_type.origin_shape)) != (64,) or tuple(
         _flatten_tla_tuple(tensor_type.stride)
     ) != (1,):
         _op_error(
@@ -836,6 +846,8 @@ class _Tensor(TensorABC):
             MaskSSA,
             VectorSSA,
             _as_value,
+            _complex_component_view,
+            _complex_register_type,
             _coerce_type,
             _full_vector_ssa_descriptor,
             _is_double_vl,
@@ -867,6 +879,38 @@ class _Tensor(TensorABC):
                 "load",
                 f"invalid argument 'source' (position 0): expected addrspace ub, got {source_desc.addrspace}",
             )
+        if (
+            source_desc.element_type in _COMPLEX_COMPONENT_TYPES
+            and isinstance(params, NormalLoadParams)
+            and _is_double_vl(params.length, op_name="load")
+        ):
+            _runtime._require_kernel_simd_region("load")
+            if (
+                mask is not None
+                or params.load_dist != LoadDist.DIST_NORM
+                or params.post_mode != PostMode.POST_MODE_NORMAL
+            ):
+                _op_error("load", "VectorSSA[dtype, 2] requires a normal aligned load with DIST_NORM and no mask")
+            _require_zero_post_update_stride(params)
+            result_type = _vector_x2_tile_type("load", source_desc)
+            source = _as_value(_complex_component_view(source, source_desc, loc))
+            return VectorSSA(_tla_ops_gen.load_x2(result_type, source, loc=loc))
+        if source_desc.element_type in _COMPLEX_COMPONENT_TYPES:
+            if mask is not None or (
+                params is not None
+                and (
+                    not isinstance(params, (NormalLoadParams, UnalignLoadParams))
+                    or params.load_dist != LoadDist.DIST_NORM
+                    or params.post_mode != PostMode.POST_MODE_NORMAL
+                )
+            ):
+                _op_error("load", "complex register load requires single-VL DIST_NORM in NORMAL mode without a mask")
+            if params is not None and _is_double_vl(params.length, op_name="load"):
+                _op_error("load", "complex double-VL load requires aligned DIST_NORM in NORMAL mode")
+            register_type = _complex_register_type("load", source_desc)
+            components = _complex_component_view(source, source_desc, loc).load(params, loc=loc)
+            result = register_type.to_mlir_type(source.type.context)
+            return VectorSSA(_tla_ops_gen.bitcast(result, _as_value(components), loc=loc))
 
         if mask is not None:
             if not isinstance(params, BlockLoadParams):
@@ -1155,8 +1199,11 @@ class _Tensor(TensorABC):
             matching page under both trees in the same change.
         """
         from ..core_api import (
+            VectorSSA,
             _as_value,
             _category,
+            _complex_component_view,
+            _complex_register_type,
             _mask_ssa_type_for_element_type,
             _mask_ssa_type_for_mlir_value,
             _op_error,
@@ -1166,6 +1213,8 @@ class _Tensor(TensorABC):
             _tla_tensor_type_for_mlir_value,
             _vector_ssa_type_for_mlir_value,
             _vector_x2_mask_value,
+            arch,
+            create_mask,
         )
         from ..execution_lowering import TlaLoweringError
         from ..params import (
@@ -1176,6 +1225,7 @@ class _Tensor(TensorABC):
             UnalignMaskStoreParams,
         )
         from ..types import (
+            TlaVectorSSATypeDescriptor,
             dtype_size_bytes,
             is_bool_element_type,
             normalize_element_type_token,
@@ -1195,6 +1245,28 @@ class _Tensor(TensorABC):
                 "store",
                 f"invalid argument 'dest' (position 0): expected addrspace ub, got {dest_desc.addrspace}",
             )
+        if dest_desc.element_type in _COMPLEX_COMPONENT_TYPES and _category(value) != "vector_ssa_x2":
+            if mask is not None or (
+                params is not None
+                and (
+                    not isinstance(params, (NormalStoreParams, UnalignStoreParams))
+                    or params.store_dist != StoreDist.DIST_NORM
+                    or params.post_mode != PostMode.POST_MODE_NORMAL
+                )
+            ):
+                _op_error("store", "complex register store requires DIST_NORM in NORMAL mode without a mask")
+            register_type = _complex_register_type("store", dest_desc)
+            _require_category("store", "value", value, "vector_ssa", 1)
+            source = _as_value(value)
+            if _vector_ssa_type_for_mlir_value(source) != register_type:
+                _op_error("store", "complex store requires a matching dtype and logical extent")
+            extent = register_type.valid_lanes
+            assert extent is not None
+            component = _COMPLEX_COMPONENT_TYPES[dest_desc.element_type]
+            component_type = TlaVectorSSATypeDescriptor(2 * extent, component.dtype).to_mlir_type(source.type.context)
+            components = VectorSSA(_tla_ops_gen.bitcast(component_type, source, loc=loc))
+            _complex_component_view(dest, dest_desc, loc).store(components, params, loc=loc)
+            return None
 
         if _category(value) == "vector_ssa_x2" and isinstance(params, UnalignStoreParams):
             from ..types import TlaVectorSSAx2TypeDescriptor
@@ -1237,15 +1309,22 @@ class _Tensor(TensorABC):
                 )
             update = _validate_post_update_params(params)
             packed = params.store_dist == StoreDist.DIST_PACK_B64
+            dtype = dest_desc.element_type
+            if dtype in _COMPLEX_COMPONENT_TYPES and (packed or update):
+                _op_error("store", "complex double-VL store requires DIST_NORM in NORMAL mode")
             if packed and update:
                 _op_error("store", "double-VL DIST_PACK_B64 requires POST_MODE_NORMAL")
             source = _as_value(value)
             expected = _vector_x2_tile_type("store", dest_desc)
             if source.type != expected:
                 _op_error("store", "VectorSSA[dtype, 2] and destination element types must match")
-            if mask is None:
+            if dtype in _COMPLEX_COMPONENT_TYPES:
+                dest = _as_value(_complex_component_view(dest, dest_desc, loc))
+                if mask is None:
+                    mask = create_mask(pattern="ALL", dtype=Numeric.from_dtype_token(dtype), length=arch.VLx2, loc=loc)
+            elif mask is None:
                 _op_error("store", "VectorSSA[dtype, 2] requires an explicit 64-lane MaskSSA")
-            mask_value = _vector_x2_mask_value("store", mask)
+            mask_value = _vector_x2_mask_value("store", mask, source.type)
             if update:
                 window = _require_update_origin_window(self, loc=loc)
                 stride = _aligned_update_stride_value(params, window, dual_element_type=dest_desc.element_type)
@@ -1368,6 +1447,8 @@ class _Tensor(TensorABC):
         src_desc = _vector_ssa_type_for_mlir_value(value_val)
         src_elem = normalize_element_type_token(src_desc.element_type)
         dst_elem = normalize_element_type_token(dest_desc.element_type)
+        if src_elem in _COMPLEX_COMPONENT_TYPES:
+            _op_error("store", "complex register store requires a matching complex destination")
         elem_bytes = dtype_size_bytes(src_elem)
         mask_val = _as_value(mask) if mask is not None else None
         if mask_val is not None:
@@ -1625,6 +1706,8 @@ class _Tensor(TensorABC):
 
         source_value = _as_value(self)
         parent = _tla_tensor_descriptor_from_type_or_value(source_value)
+        if parent.element_type in _COMPLEX_COMPONENT_TYPES:
+            _op_error("scalar_load", "complex scalar access is unsupported")
         addrspace = parent.addrspace.lower()
         if isinstance(self, _Tensor):
             self._check_can_scalar_load_store()
@@ -1705,6 +1788,8 @@ class _Tensor(TensorABC):
 
         dest_value = _as_value(self)
         parent = _tla_tensor_descriptor_from_type_or_value(dest_value)
+        if parent.element_type in _COMPLEX_COMPONENT_TYPES:
+            _op_error("scalar_store", "complex scalar access is unsupported")
         addrspace = parent.addrspace.lower()
         if isinstance(self, _Tensor):
             self._check_can_scalar_load_store()

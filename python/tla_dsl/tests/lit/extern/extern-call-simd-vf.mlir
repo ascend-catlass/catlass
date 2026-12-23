@@ -38,7 +38,7 @@ module {
       %coord = "tla.make_coord"() : () -> !tla.coord<0>
       %tile = "tla.tile_view"(%tensor, %shape, %coord) : (!fvec, !tla.shape<64>, !tla.coord<0>) -> !fvec
       %f = arith.constant 1.0 : f32
-      %v = "tla.full"(%f) : (f32) -> !tla.vector<64xf32>
+      %v = tla.full %f : f32 -> !tla.vector<64xf32>
       tla.store %tile, %v : !fvec, !tla.vector<64xf32>
     }) : () -> ()
     return

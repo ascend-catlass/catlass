@@ -55,12 +55,13 @@ GM element types supported for atomic writeback: i8, i16, i32, f16, bf16, and f3
 - When `compact=True`, the source and the destination are both RowMajor, with the valid size and the same element type. The column stride on both ends is 1, the UB row stride equals the valid row width, and the GM row stride may be larger. At runtime the caller ensures that the GM row stride covers the valid row width and that the valid size fits in one DMA.
 - For a row-major copy, prefer a leading dimension (row width) whose length in bytes is a multiple of 32 (C0 is 32 bytes). If the row-width length in bytes is not a multiple of 32: keep `origin_shape` as the true valid size, and size the allocation and strides so the rounded-up physical range covers each full row. Do not rewrite the valid size as an aligned fake size.
 - Packed fp4 is moved by bytes: two fp4 elements share one byte. Each of the following must be even: the innermost `origin_shape` of each tile, the start coordinate on the innermost axis, and the row stride of `RowMajor`. Any odd value shifts the copy by half a byte. A value known only at runtime, which cannot be proved even, is rejected as well.
+- Complex copies use contiguous rank-1 `RowMajor` tiles of the same dtype, with static tile shapes and matching static `origin_shape`. Use `params=None` and `scale=None`.
 
 ## Support table
 
 | `src_addr` | `src_layout` | `dst_addr` | `dst_layout` | `dtypes` |
 |----------|------------|----------|------------|--------|
-|`ub`|`RowMajor`|`gm`|`RowMajor`|`i64`,`u64`,`f64`,`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`i1`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`f4e2m1`,`f4e1m2`,`i4x2`,`hif8`,`f4e2m1x2`,`f4e1m2x2`|
+|`ub`|`RowMajor`|`gm`|`RowMajor`|`ComplexFloat16`,`ComplexFloat32`,`i64`,`u64`,`f64`,`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`i1`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`f4e2m1`,`f4e1m2`,`i4x2`,`hif8`,`f4e2m1x2`,`f4e1m2x2`|
 |`ub`|`VectorLayout`|`gm`|`VectorLayout`|`i64`,`u64`,`f64`,`i1`,`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f4e2m1`,`f4e1m2`,`hif8`,`f4e2m1x2`,`f4e1m2x2`,`i4x2`|
 
 ## Example

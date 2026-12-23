@@ -14,9 +14,7 @@ Do not regenerate this file from a glossary.
 
 [语言参考](../index.md) | [API 速查](../../quick_reference.md)
 
-默认向量执行模式，以 `tla.vec.func(mode="simd")` 进入。主体在整寄存器上运算：数据
-先搬到 UB、按 tile 视图、`load` 成 `VectorSSA`，各 op 在可选 lane mask 下覆盖整寄存器。
-适合规则、稠密计算；下列接口均属此路径。
+默认向量执行模式，以 `tla.vec.func(mode="simd")` 进入。数据先搬到 UB，以 tile 视图载入为 `VectorSSA`，再在可选的 lane 掩码下参与向量运算。下列接口均适用于这类规则、稠密计算。寄存器布局见 [RegTensor](../../../kernel_development/core_concepts/reg_tensor.md)。
 
 部分接口在 `tla.vec.func(mode="simt")` 内还有逐线程形态，各条目约束说明中会写明；
 该模式见 [SIMT 向量计算](../simt.md#simt-向量计算)。

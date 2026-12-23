@@ -917,9 +917,9 @@ Parameters:
 - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Optional, default `None`.
 
 Two matching `VectorSSA[dtype, 2]` operands produce a result of the same type.
-Their optional mask has 64 lanes.
+An optional mask has 128 lanes for `ComplexFloat16` and 64 lanes for `ComplexFloat32`, `Int64`, and `UInt64`.
 
-Double-VL SIMD is not recommended with CANN toolkit 9.2.0. See [Vector Length](../../language/system.md#vector-length).
+Integer double-VL SIMD is not recommended with CANN toolkit 9.2.0. See [Vector Length](../../language/system.md#vector-length).
 
 Constraints:
 
@@ -927,6 +927,14 @@ Constraints:
 - Must be called inside a `@tla.kernel`-decorated kernel function.
 - Must be called inside `tla.vec.func()`; supports vector–vector and vector–scalar.
 - Both forms accept `f16/bf16/f32` and signed or unsigned 8/16/32/64-bit integers.
+- In SIMD mode two `ComplexFloat16` or two `ComplexFloat32` vectors with the
+  same static valid lane count add real and imaginary components
+  independently. Complex single-VL addition uses implicit valid lanes.
+  [Complex register layout](../../../kernel_development/core_concepts/reg_tensor.md#complex-register-layout)
+- A complex vector may also be added to a matching scalar from
+  `tla.ComplexFloat16(real, imag)` or `tla.ComplexFloat32(real, imag)` at either VL.
+  Each component is a real literal or a typed scalar of the component
+  precision. The scalar is added to every valid complex lane.
 - A single-VL 64-bit vector has at most 32 valid lanes.
 - In the vector–scalar form, a typed scalar must match the vector element type.
   Python literals are materialized in the vector element type.

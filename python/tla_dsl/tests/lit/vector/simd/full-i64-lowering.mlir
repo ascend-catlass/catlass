@@ -20,7 +20,7 @@ module {
       %coord = "tla.make_coord"() : () -> !tla.coord<0>
       %dt = "tla.tile_view"(%d, %shape, %coord) : (!i64vec, !tla.shape<32>, !tla.coord<0>) -> !i64vec
       %v = arith.constant -1099511627776 : i64
-      %full = "tla.full"(%v) : (i64) -> !tla.vector<32xi64>
+      %full = tla.full %v : i64 -> !tla.vector<32xi64>
       "tla.store"(%dt, %full) <{operandSegmentSizes = array<i32: 1, 1, 0, 0, 0>}> : (!i64vec, !tla.vector<32xi64>) -> ()
     }) {mode = "simd"} : () -> ()
     return
@@ -36,7 +36,7 @@ module {
       %coord = "tla.make_coord"() : () -> !tla.coord<0>
       %dt = "tla.tile_view"(%d, %shape, %coord) : (!u64vec, !tla.shape<32>, !tla.coord<0>) -> !u64vec
       %v = arith.constant -9223372036854775803 : i64
-      %full = "tla.full"(%v) : (i64) -> !tla.vector<32xui64>
+      %full = tla.full %v : i64 -> !tla.vector<32xui64>
       "tla.store"(%dt, %full) <{operandSegmentSizes = array<i32: 1, 1, 0, 0, 0>}> : (!u64vec, !tla.vector<32xui64>) -> ()
     }) {mode = "simd"} : () -> ()
     return
@@ -55,7 +55,7 @@ module {
       %st = "tla.tile_view"(%s, %s1, %coord) : (!i64one, !tla.shape<1>, !tla.coord<0>) -> !i64one
       %dt = "tla.tile_view"(%d, %shape, %coord) : (!i64vec, !tla.shape<32>, !tla.coord<0>) -> !i64vec
       %v = tla.load %st : !i64one -> !tla.vector<1xi64>
-      %full = "tla.full"(%v) : (!tla.vector<1xi64>) -> !tla.vector<32xi64>
+      %full = tla.full %v : !tla.vector<1xi64> -> !tla.vector<32xi64>
       "tla.store"(%dt, %full) <{operandSegmentSizes = array<i32: 1, 1, 0, 0, 0>}> : (!i64vec, !tla.vector<32xi64>) -> ()
     }) {mode = "simd"} : () -> ()
     return

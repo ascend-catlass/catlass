@@ -19,7 +19,7 @@ module {
     "tla.vec.func"() ({
       %values = tla.load %src : !tile -> !vec
       %zero = arith.constant 0 : i16
-      %initial = "tla.full"(%zero) : (i16) -> !vec
+      %initial = tla.full %zero : i16 -> !vec
       %selected = scf.if %condition -> (!vec) {
         scf.yield %values : !vec
       } else {

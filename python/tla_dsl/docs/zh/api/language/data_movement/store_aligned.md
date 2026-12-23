@@ -22,6 +22,8 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
 
 把向量写到按该 `store_dist` 要求对齐的 UB。省略 `params` 就是 `DIST_NORM`。
 
+复数对齐写回使用与源同类型的一维连续 `RowMajor` UB tile，配置 `DIST_NORM` 和 `POST_MODE_NORMAL`。1 VL 按静态有效长度写回。2 VL 将实部和虚部重新交错后写回 UB，tile 包含 128 个 `ComplexFloat16` 或 64 个 `ComplexFloat32` 元素。显式 `mask` 按复数元素计数，分别需要 128 或 64 个 lane。省略时所有 lane 均有效。[复数寄存器布局](../../../kernel_development/core_concepts/reg_tensor.md#复数寄存器布局)
+
 ## 参数
 
 - `value`（`VectorSSA` 或二元组，必填）：一个向量；`DIST_INTLV_*` 时改为 `(even, odd)`。
@@ -67,7 +69,7 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
 - 关键字 `mask` 的计数：按**源**向量 lane 数，按目标**元素**计量。`DIST_PACK4_B32` 每个目标元素对应 **4** 个源 lane（1/2/4 字节类型）。同类型 `DIST_PACK_B16` / `DIST_PACK_B32` / `DIST_PACK_B64` 每个目标元素对应 **2** 个源 lane，所以显式 VL32 mask 写出 16 个打包元素，不是 32 个。省略 mask 时按「目标有效 lane × 该因子」推导，再按寄存器容量截断；显式 mask 不再裁到目标长度。被 mask 掉的目标元素保持原值。`tla.params.UnalignStoreParams`、`tla.params.MaskStoreParams`、`tla.params.UnalignMaskStoreParams`，以及 `DIST_FIRST_ELEMENT_B8/B16/B32`、`DIST_INTLV_B8/B16/B32` 都不接受 `mask`。
 - `POST_MODE_UPDATE` 可与 `DIST_NORM`、`DIST_NORM_B8` / `B16` / `B32`、`DIST_PACK_B16` / `B32` / `B64`、`DIST_PACK4_B32`、`DIST_FIRST_ELEMENT_B8` / `B16` / `B32`、`DIST_INTLV_B8` / `B16` / `B32` 同时使用。其它 `store_dist` 配 UPDATE 目前不支持。单向量返回下一窗口 tile。`DIST_INTLV_*` 写回 512 字节并返回下一窗口；`DIST_INTLV_B32` 在 UPDATE 下也接受单寄存器 `i64`、`u64`、`f64`，按 32 位字交织。
 - 窗口须已是原点窗（`coord=0`）。在 `tla.vec.func` 内用 `tla.range` 把返回的 tile 赋回去。`post_update_stride` 为负会被拒绝。非零步长只有在 `POST_MODE_UPDATE` 下才能传。省略或 `None` 按窗口推进，显式 `0` 仍完成本次写回，下一窗口停在当前地址。
-- `VectorSSA[dtype, 2]` 只写到连续、单位步长、静态 64 元素的 `Int64` 或 `UInt64` UB。源和目标元素类型一致，并且必须传入 64 lane 的 `mask`。`DIST_NORM` 可配 `POST_MODE_UPDATE`：前 32 个 lane 从目标地址写，后 32 个 lane 从 `min(有效步长, 32)` 个元素处写。两组写到同一位置时，后一组覆盖前一组。返回的窗口按完整有效步长推进。`DIST_PACK_B64` 的双 VL 只接受 `POST_MODE_NORMAL`：lane 0–31 与 32–63 的低 32 位分两组写入，起始字节偏移为 0 和 256。
+- 整数 `VectorSSA[dtype, 2]` 写到连续、单位步长、静态 64 元素的 `Int64` 或 `UInt64` UB。源和目标元素类型一致，并且必须传入 64 lane 的 `mask`。`DIST_NORM` 可配 `POST_MODE_UPDATE`：前 32 个 lane 从目标地址写，后 32 个 lane 从 `min(有效步长, 32)` 个元素处写。两组写到同一位置时，后一组覆盖前一组。返回的窗口按完整有效步长推进。`DIST_PACK_B64` 的双 VL 只接受 `POST_MODE_NORMAL`：lane 0–31 与 32–63 的低 32 位分两组写入，起始字节偏移为 0 和 256。
 
 ## 调用示例
 

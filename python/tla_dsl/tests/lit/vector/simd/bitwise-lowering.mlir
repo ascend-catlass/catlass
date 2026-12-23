@@ -104,7 +104,7 @@ module {
         %reg0 = "tla.load"(%src0_tile) <{operandSegmentSizes = array<i32: 1, 0, 0>}> : (!vec) -> !tla.vector<64xi32>
         %reg1 = "tla.load"(%src1_tile) <{operandSegmentSizes = array<i32: 1, 0, 0>}> : (!vec) -> !tla.vector<64xi32>
         %zero = arith.constant 0 : i32
-        %zero_reg = "tla.full"(%zero) : (i32) -> !tla.vector<64xi32>
+        %zero_reg = tla.full %zero : i32 -> !tla.vector<64xi32>
         %out_mask_not = "tla.where"(%mask_bitwise_not, %reg0, %zero_reg) : (!tla.mask<64>, !tla.vector<64xi32>, !tla.vector<64xi32>) -> !tla.vector<64xi32>
         %out_mask_and = "tla.where"(%mask_bitwise_and, %reg0, %zero_reg) : (!tla.mask<64>, !tla.vector<64xi32>, !tla.vector<64xi32>) -> !tla.vector<64xi32>
         %out_mask_or = "tla.where"(%mask_bitwise_or, %reg0, %zero_reg) : (!tla.mask<64>, !tla.vector<64xi32>, !tla.vector<64xi32>) -> !tla.vector<64xi32>

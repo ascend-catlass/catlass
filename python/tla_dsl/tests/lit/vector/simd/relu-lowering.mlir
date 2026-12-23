@@ -20,7 +20,7 @@ module {
     "tla.vector"() ({
       "tla.vec.func"() ({
         %x = tla.load %tile : !tile_f16 -> !reg_f16
-        %slopes = "tla.full"(%slope) : (f16) -> !reg_f16
+        %slopes = tla.full %slope : f16 -> !reg_f16
         %mask = "tla.create_mask"() {pattern = "VL16", dtype = f16} : () -> !tla.mask<128>
         %r = tla.relu %x : !reg_f16 -> !reg_f16
         %p = tla.prelu %r, %slopes mask %mask : !reg_f16, !reg_f16 mask !tla.mask<128> -> !reg_f16
@@ -38,7 +38,7 @@ module {
     "tla.vector"() ({
       "tla.vec.func"() ({
         %x = tla.load %tile : !tile_f32 -> !reg_f32
-        %slopes = "tla.full"(%slope) : (f32) -> !reg_f32
+        %slopes = tla.full %slope : f32 -> !reg_f32
         %mask = "tla.create_mask"() {pattern = "VL16", dtype = f32} : () -> !tla.mask<64>
         %r = tla.relu %x : !reg_f32 -> !reg_f32
         %p = tla.prelu %r, %slopes mask %mask : !reg_f32, !reg_f32 mask !tla.mask<64> -> !reg_f32

@@ -22,7 +22,7 @@ module {
         %src_tile = "tla.tile_view"(%src, %shape, %coord) : (!t, !tla.shape<64>, !tla.coord<0>) -> !t
         %dst_tile = "tla.tile_view"(%dst, %shape, %coord) : (!t, !tla.shape<64>, !tla.coord<0>) -> !t
         %v = "tla.load"(%src_tile) : (!t) -> !tla.vector<64xf32>
-        %full = "tla.full"(%v) : (!tla.vector<64xf32>) -> !tla.vector<64xf32>
+        %full = tla.full %v : !tla.vector<64xf32> -> !tla.vector<64xf32>
         "tla.store"(%dst_tile, %full) : (!t, !tla.vector<64xf32>) -> ()
       }) {mode = "simd"} : () -> ()
     }) : () -> ()

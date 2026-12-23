@@ -274,6 +274,8 @@ MlirType layoutTypeGet(
 
 MlirType vectorSSAElementTypeGet(MlirType vectorType)
 {
+    if (auto pair = dyn_cast_or_null<::tla::VectorSSAx2Type>(bridgeType(vectorType)))
+        return toMlirType(pair.getElementType(), "vector element type");
     auto vector = checkedTlaType<::tla::VectorSSAType>(vectorType, "!tla.vector type");
     return toMlirType(vector.getElementType(), "vector element type");
 }

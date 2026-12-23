@@ -22,6 +22,8 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 
 从已经按该 `load_dist` 要求对齐的 UB 地址，把数据读进一个或两个向量寄存器。省略 `params` 就是 `DIST_NORM`：按元素连续读，结果长度跟着 tile 的 `origin_shape`。
 
+复数对齐载入使用一维连续 `RowMajor` tile，配置 `DIST_NORM` 和 `POST_MODE_NORMAL`。2 VL 使用 `NormalLoadParams(length=tla.arch.VLx2)`，512 字节的 tile 包含 128 个 `ComplexFloat16` 或 64 个 `ComplexFloat32` 元素。[复数寄存器布局](../../../kernel_development/core_concepts/reg_tensor.md#复数寄存器布局) · [复数写回](store_aligned.md)
+
 ## 参数
 
 - `params`（位置参数，默认省略）：省略为连续载入，或 `tla.params.NormalLoadParams`。省略时各字段取下表默认值。字段见下表「tla.params.NormalLoadParams」。
@@ -69,7 +71,7 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 - `post_mode=POST_MODE_UPDATE` 可与 `DIST_NORM`、`DIST_BRC_B8` / `B16` / `B32`、`DIST_US_B8` / `B16`、`DIST_DS_B8` / `B16`、`DIST_UNPACK_B8` / `B16` / `B32`、`DIST_UNPACK4_B8`、`DIST_E2B_B16` / `B32`、`DIST_BLK`、`DIST_DINTLV_B8` / `B16` / `B32` 同时使用。其它 `load_dist` 配 UPDATE 目前不支持。`DIST_NORM` 的 UPDATE 也支持打包的 `Int4x2` 和 b64。
 - 单向量 UPDATE 返回 `(vector, next_tile)`。`DIST_DINTLV_*` 返回 `((even, odd), next_tile)`，从 `coord=0` 的一维连续窗口读 512 字节。起始地址和步长折算成的字节数均须按 32 字节对齐。编译器诊断静态可判定的不对齐，运行时地址和步长由调用方保证。UPDATE 下 `DIST_DINTLV_B32` 也接受单寄存器 `i64`、`u64`、`f64`，按 32 位字解交织。
 - 窗口须已是原点窗（`coord=0`）。在 `tla.vec.func` 内用 `tla.range` 把 `next_tile` 赋回去。`post_update_stride` 为负会被拒绝。非零步长只有在 `POST_MODE_UPDATE` 下才能传。省略或 `None` 按窗口推进，显式 `0` 仍完成本次载入，下一窗口停在当前地址。
-- `length=tla.arch.VLx2` 只配合 `DIST_NORM`。源是连续、单位步长、静态 64 元素的 `Int64` 或 `UInt64` UB 窗口，返回 `VectorSSA[dtype, 2]`。`POST_MODE_UPDATE` 再返回下一窗口。步长折成字节后须是 32 的倍数。
+- 整数寄存器对的 `length=tla.arch.VLx2` 配合 `DIST_NORM` 使用。源是连续、单位步长、静态 64 元素的 `Int64` 或 `UInt64` UB 窗口，返回 `VectorSSA[dtype, 2]`。`POST_MODE_UPDATE` 再返回下一窗口。步长折成字节后须是 32 的倍数。
 
 ## 调用示例
 

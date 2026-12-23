@@ -1,0 +1,63 @@
+// RUN: split-file %s %t
+// RUN: %python %t/emit.py ComplexFloat16 single same load | %tla_compile - -o - | %filecheck %s --check-prefixes=COMMON,SINGLE
+// RUN: %python %t/emit.py ComplexFloat32 single different store | %tla_compile - -o - | %filecheck %s --check-prefixes=COMMON,SINGLE
+// RUN: %python %t/emit.py ComplexFloat16 double different load | %tla_compile - -o - | %filecheck %s --check-prefixes=COMMON,C32
+// RUN: %python %t/emit.py ComplexFloat32 double same store | %tla_compile - -o - | %filecheck %s --check-prefixes=COMMON,C64
+
+// COMMON: cf.cond_br
+// COMMON: hivm.vector_function
+// SINGLE: "hivm_regbaseintrins.intr.hivm.vldsx1.
+// SINGLE: "hivm_regbaseintrins.intr.hivm.vstsx1.
+// C32: "hivm_regbaseintrins.intr.hivm.vldsx2.v128f16"
+// C32-COUNT-2: "hivm_regbaseintrins.intr.hivm.vstsx1.v128f16"
+// C64: "hivm_regbaseintrins.intr.hivm.vldsx2.v64f32"
+// C64-COUNT-2: "hivm_regbaseintrins.intr.hivm.vstsx1.v64f32"
+
+//--- emit.py
+import sys
+
+import catlass.tla as tla
+
+
+@tla.kernel(auto_sync="v0")
+def transfer(src: tla.Tensor, dst: tla.Tensor, block: tla.Int32, choose: tla.Int32,
+             double_vl: tla.Constexpr, different: tla.Constexpr, select_store: tla.Constexpr):
+    dtype = src.element_type
+    size = dst.shape[0]
+    tile_shape = tla.make_shape(size)
+    layout = tla.make_layout(tla.make_shape(size * 2), tla.make_stride(1))
+    first = tla.make_tensor(tla.allocate(size * 2, dtype, tla.AddressSpace.ub, 32), layout)
+    if tla.const_expr(different):
+        second = tla.make_tensor(tla.allocate(size * 2, dtype, tla.AddressSpace.ub, 32), layout)
+    else:
+        second = first
+    scratch = tla.make_tensor(tla.allocate(size * 2, dtype, tla.AddressSpace.ub, 32), layout)
+    scratch_tile = tla.tile_view(scratch, tile_shape, tla.make_coord(0))
+    with tla.vector():
+        tla.copy(first, src)
+        if tla.const_expr(different):
+            tla.copy(second, src)
+        if tla.const_expr(select_store):
+            tla.copy(scratch, src)
+        selected = tla.tile_view(first, tile_shape, tla.make_coord(block))
+        if choose > 0:
+            selected = tla.tile_view(second, tile_shape, tla.make_coord(block + 1))
+        with tla.vec.func():
+            if tla.const_expr(double_vl):
+                params = tla.params.NormalLoadParams(length=tla.arch.VLx2)
+            else:
+                params = None
+            if tla.const_expr(select_store):
+                selected.store(scratch_tile.load(params))
+            else:
+                scratch_tile.store(selected.load(params))
+        tla.copy(dst, selected if select_store else scratch_tile)
+
+
+dtype = getattr(tla, sys.argv[1])
+double_vl = sys.argv[2] == "double"
+size = (512 if double_vl else 256) * 8 // dtype.width
+src = tla.make_fake_tensor(dtype, (2 * size,), (1,), layout_tag=tla.arch.RowMajor)
+dst = tla.make_fake_tensor(dtype, (size,), (1,), layout_tag=tla.arch.RowMajor)
+args = (src, dst, tla.Int32(0), tla.Int32(0), double_vl, sys.argv[3] == "different", sys.argv[4] == "store")
+print(transfer.dump_mlir(type_args=args))

@@ -55,12 +55,13 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 - `compact=True` 时，源和目的都是有效尺寸、元素类型相同的 RowMajor。两端列 stride 都是 1，UB 行 stride 等于有效行宽，GM 行 stride 可以更大。运行时由调用方保证 GM 行 stride 盖住有效行宽，且有效尺寸能一次 DMA 搬完。
 - 行主序拷贝时，主导维（行宽）的字节长度优先取 32 的倍数（C0 为 32 字节）。若行宽的字节长度达不到 32 的倍数：`origin_shape` 仍记真实有效尺寸，分配与 stride 按向上取整后的物理范围覆盖完整行；不要把有效尺寸改写成对齐后的假尺寸。
 - packed fp4 按字节搬运：两个 fp4 元素共用一个字节。各 tile 最内层的 `origin_shape`、最内维起始坐标，以及 `RowMajor` 的行 stride，均须为偶数，任一为奇数都会错开半个字节。只在运行期才确定、无法证明为偶数的取值一并拒绝。
+- 复数搬运使用同类型的一维连续 `RowMajor` tile。两端 tile 形状均为静态，且静态 `origin_shape` 相同。使用 `params=None` 和 `scale=None`。
 
 ## 支持表
 
 | `src_addr` | `src_layout` | `dst_addr` | `dst_layout` | `dtypes` |
 |----------|------------|----------|------------|--------|
-|`ub`|`RowMajor`|`gm`|`RowMajor`|`i64`,`u64`,`f64`,`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`i1`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`f4e2m1`,`f4e1m2`,`i4x2`,`hif8`,`f4e2m1x2`,`f4e1m2x2`|
+|`ub`|`RowMajor`|`gm`|`RowMajor`|`ComplexFloat16`,`ComplexFloat32`,`i64`,`u64`,`f64`,`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`i1`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f8e8m0`,`f4e2m1`,`f4e1m2`,`i4x2`,`hif8`,`f4e2m1x2`,`f4e1m2x2`|
 |`ub`|`VectorLayout`|`gm`|`VectorLayout`|`i64`,`u64`,`f64`,`i1`,`f32`,`f16`,`bf16`,`i32`,`i16`,`i8`,`u32`,`u16`,`u8`,`f8e4m3fn`,`f8e5m2`,`f4e2m1`,`f4e1m2`,`hif8`,`f4e2m1x2`,`f4e1m2x2`,`i4x2`|
 
 ## 调用示例

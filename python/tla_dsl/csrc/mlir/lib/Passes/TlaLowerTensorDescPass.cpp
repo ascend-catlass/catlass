@@ -11,13 +11,12 @@
 #include "PassesCommon.h"
 #include "PassesInternal.h"
 #include "Passes/TlaTensorDescDerivation.h"
+#include "Passes/TlaTensorToMemref.h"
 
 // tla-lower-tensor-desc: the single owner of tile descriptor materialization.
 // Runs after tla-lower-ptr and tla-split-mixed-func, before both region passes.
-// It derives descriptors for every tensor view producer
-// (tla.tile_view / tla.make_tensor{,_like}), rewrites each result as one
-// tla.tensor_desc, and expands tensor-valued scf.if/for/while carriers into the
-// resolved base/address and descriptor index leaves. Region entries and SCF
+// It rewrites tensor view producers as tla.tensor_desc and expands tensor-valued
+// scf.if/for/while carriers into addresses and descriptor index leaves. Region entries and SCF
 // results are reconstructed as tla.tensor_desc. Downstream passes only collect
 // and consume those materialized descriptor ops.
 //
@@ -49,7 +48,8 @@ static Value buildTensorDescOp(OpBuilder& builder, Location loc, Type tensorType
 
 static bool isTensorViewProducer(Operation* op)
 {
-    return llvm::isa<::tla::TileViewOp, ::tla::MakeTensorOp, ::tla::MakeTensorLikeOp>(op);
+    return llvm::isa<::tla::TileViewOp, ::tla::MakeTensorOp, ::tla::MakeTensorLikeOp, ::tla::ComplexComponentViewOp>(
+        op);
 }
 
 struct CarrierExpansion {
@@ -120,48 +120,18 @@ private:
         if (!validateTensorDescriptor(diagnosticOp, desc, "malformed descriptor for tensor-valued SCF carrier"))
             return failure();
 
-        auto toI64Address = [&](Value address) -> FailureOr<Value> {
-            if (address.getType().isInteger(64))
-                return address;
-            if (address.getType().isIndex())
-                return builder.create<arith::IndexCastOp>(loc, builder.getI64Type(), address).getResult();
-            diagnosticOp->emitError("tensor-valued SCF carrier address must be index or i64");
-            return failure();
-        };
+        // Carry one i64 address so memref and pointer bases can meet on the same SCF edge.
+        Value address = getTensorBaseAddress(builder, loc, desc.base);
+        if (!address || (!address.getType().isIndex() && !address.getType().isInteger(64)))
+            return diagnosticOp->emitError("tensor-valued SCF carrier requires an index or i64 base address"),
+                   failure();
+        auto bridgedType = dyn_cast<MemRefType>(desc.bridgedBaseMemrefType);
+        if (!bridgedType)
+            return diagnosticOp->emitError("tensor-valued SCF carrier descriptor has no bridged memref type"),
+                   failure();
+        desc.bridgedBaseMemrefType = getDynamicStridedMemrefType(bridgedType);
 
-        Value address;
-        if (auto baseType = dyn_cast<MemRefType>(desc.base.getType())) {
-            // A tensor type does not encode whether its storage came from a
-            // kernel memref or !tla.ptr. Carry one canonical i64 address so both
-            // legal provenances can meet at the same structural SCF edge.
-            Value addressIndex = builder.create<mlir::memref::ExtractAlignedPointerAsIndexOp>(loc, desc.base);
-            FailureOr<Value> addressOr = toI64Address(addressIndex);
-            if (failed(addressOr))
-                return failure();
-            address = *addressOr;
-            desc.bridgedBaseMemrefType = getDynamicStridedMemrefType(baseType);
-        } else if (isa<::tla::PtrType>(desc.base.getType())) {
-            Value addressSrc;
-            if (auto intToPtr = desc.base.getDefiningOp<::tla::IntToPtrOp>())
-                addressSrc = intToPtr.getAddr();
-            else
-                addressSrc = builder.create<::tla::PtrToIntOp>(loc, builder.getI64Type(), desc.base).getResult();
-            FailureOr<Value> addressOr = toI64Address(addressSrc);
-            if (failed(addressOr))
-                return failure();
-            address = *addressOr;
-            auto bridgedType = dyn_cast<MemRefType>(desc.bridgedBaseMemrefType);
-            if (!bridgedType) {
-                diagnosticOp->emitError("tensor-valued SCF carrier descriptor has no bridged memref type");
-                return failure();
-            }
-            desc.bridgedBaseMemrefType = getDynamicStridedMemrefType(bridgedType);
-        } else {
-            diagnosticOp->emitError("tensor-valued SCF carrier requires a resolved memref or !tla.ptr descriptor base");
-            return failure();
-        }
-
-        SmallVector<Value, 13> fields{address};
+        SmallVector<Value, 13> fields{castValueToI64(builder, loc, address)};
         fields.append(desc.shape.begin(), desc.shape.end());
         fields.append(desc.stride.begin(), desc.stride.end());
         fields.append(desc.originShape.begin(), desc.originShape.end());

@@ -33,10 +33,9 @@ ExternArgType: TypeAlias = TypedPointer | type[Numeric] | TlaVectorSSATypeDescri
 _IncludeDir: TypeAlias = str | os.PathLike[str]
 
 
-# Full 256B VectorSSA dtypes, including Bool (i1, AscendC b8 / 1 byte/lane).
-_FULL_REGISTER_DTYPES = frozenset(
+# Register dtypes supported by the external C ABI.
+_EXTERN_REGISTER_DTYPES = frozenset(
     {
-        "i1",
         "f16",
         "bf16",
         "f32",
@@ -50,20 +49,22 @@ _FULL_REGISTER_DTYPES = frozenset(
         "u64",
     }
 )
-# Extern register ABI excludes Bool: move-only load/store, no C vector ABI.
-_EXTERN_REGISTER_DTYPES = _FULL_REGISTER_DTYPES - {"i1"}
+_FULL_REGISTER_DTYPES = _EXTERN_REGISTER_DTYPES | {"i1", "complex<f16>", "complex<f32>"}
 
 
 def _full_register_type(element_type: str) -> TlaVectorSSATypeDescriptor:
-    """Describe a full 256-byte VectorSSA of ``element_type`` (includes Bool)."""
+    """Describe a full 256-byte VectorSSA of ``element_type``."""
     if element_type not in _FULL_REGISTER_DTYPES:
-        raise TypeError("VectorSSA annotations support Bool, Float16, BFloat16, Float32 and Int/UInt8/16/32/64")
+        raise TypeError(
+            "VectorSSA annotations support Bool, Float16, BFloat16, Float32, "
+            "Int/UInt8/16/32/64, ComplexFloat16 and ComplexFloat32"
+        )
     elem_bytes = dtype_size_bytes(element_type)
     return TlaVectorSSATypeDescriptor(256 // elem_bytes, element_type)
 
 
 def _extern_register_type(element_type: str) -> TlaVectorSSATypeDescriptor:
-    """Like :func:`_full_register_type`, but rejects Bool (not an extern ABI)."""
+    """Describe a full 256-byte register supported by the external C ABI."""
     if element_type not in _EXTERN_REGISTER_DTYPES:
         raise TypeError("extern VectorSSA annotations support Float16, BFloat16, Float32 and Int/UInt8/16/32/64")
     return _full_register_type(element_type)

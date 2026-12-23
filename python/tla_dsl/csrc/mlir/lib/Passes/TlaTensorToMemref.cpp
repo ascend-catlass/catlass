@@ -32,6 +32,43 @@ mlir::Value castValueToI64(mlir::OpBuilder& builder, mlir::Location loc, mlir::V
     return value;
 }
 
+Value getTensorBaseAddress(OpBuilder& builder, Location loc, Value base)
+{
+    if (auto pointer = base.getDefiningOp<::tla::IntToPtrOp>())
+        return pointer.getAddr();
+    if (isa<MemRefType>(base.getType()))
+        return builder.create<mlir::memref::ExtractAlignedPointerAsIndexOp>(loc, base);
+    if (isa<::tla::PtrType>(base.getType()))
+        return builder.create<::tla::PtrToIntOp>(loc, builder.getI64Type(), base);
+    return {};
+}
+
+LogicalResult lowerComplexComponentDescriptor(
+    OpBuilder& builder, Operation* op, TensorDescriptor& desc, ::tla::PtrType logicalPtr)
+{
+    Location loc = op->getLoc();
+    Value address = getTensorBaseAddress(builder, loc, desc.base);
+    if (!address)
+        return op->emitOpError("complex tensor descriptor requires a memref or pointer base");
+
+    Type component = getComplexComponentType(desc.elementType);
+    auto ptr =
+        ::tla::PtrType::get(builder.getContext(), component, logicalPtr.getAddrspace(), logicalPtr.getAlignment());
+    desc.base = builder.create<::tla::IntToPtrOp>(loc, ptr, castValueToI64(builder, loc, address));
+
+    auto originalMemref = cast<MemRefType>(desc.bridgedBaseMemrefType);
+    desc.bridgedBaseMemrefType =
+        MemRefType::get({ShapedType::kDynamic}, component, AffineMap{}, originalMemref.getMemorySpace());
+    desc.elementType = component;
+    Value two = builder.create<arith::ConstantIndexOp>(loc, 2);
+    auto doubleIndex = [&](Value value) { return builder.createOrFold<arith::MulIOp>(loc, value, two); };
+    desc.shape[1] = doubleIndex(desc.shape[1]);
+    desc.stride[0] = doubleIndex(desc.stride[0]);
+    desc.originShape[1] = doubleIndex(desc.originShape[1]);
+    desc.coord[1] = doubleIndex(desc.coord[1]);
+    return success();
+}
+
 // Whether `memref.cast` can legally carry `from` to `to`. The op's own
 // predicate, so a guarded builder can never construct one the verifier rejects.
 static bool isMemrefCastCompatible(mlir::Type from, mlir::Type to)
@@ -640,7 +677,8 @@ mlir::LogicalResult collectMaterializedTensorDescriptors(
             return;
         }
 
-        if (llvm::isa<::tla::TileViewOp, ::tla::MakeTensorOp, ::tla::MakeTensorLikeOp>(op)) {
+        if (llvm::isa<::tla::TileViewOp, ::tla::MakeTensorOp, ::tla::MakeTensorLikeOp, ::tla::ComplexComponentViewOp>(
+                op)) {
             op->emitError(
                 "raw tensor view producer reached a descriptor consumer; "
                 "expected tla-lower-tensor-desc to materialize tla.tensor_desc");
@@ -745,11 +783,18 @@ static StringRef b64CopyElemSuffix(Type elementType)
     return {};
 }
 
-static StringRef rowMajorGmUbCopyElemSuffix(Type elementType)
+static StringRef rowMajorCopyElemSuffix(Type elementType)
 {
     if (auto suffix = b64CopyElemSuffix(elementType); !suffix.empty())
         return suffix;
     return copyRuntimeElemSuffix(elementType);
+}
+
+static StringRef rowMajorGmUbCopyElemSuffix(Type elementType)
+{
+    if (auto component = getComplexComponentType(elementType))
+        return component.isF16() ? "complex32" : "complex64";
+    return rowMajorCopyElemSuffix(elementType);
 }
 
 // GM/UB VectorLayout→VectorLayout: b64 + bool + ExtParams-safe scalars +
@@ -888,8 +933,7 @@ std::string getCopyRouteCallee(
         srcLayout == LayoutTag::RowMajor && dstLayout == LayoutTag::RowMajor) {
         if (srcElementType != dstElem)
             return {};
-        // Same allow-list as GM↔UB RowMajor (includes b64 for UB→UB).
-        StringRef suffix = rowMajorGmUbCopyElemSuffix(srcElementType);
+        StringRef suffix = rowMajorCopyElemSuffix(srcElementType);
         if (suffix.empty())
             return {};
         return Twine("copy_ub_RowMajor_to_ub_RowMajor_").concat(suffix).str();

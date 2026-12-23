@@ -12,7 +12,7 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 [Language Reference](../index.md) | [API Quick Reference](../../quick_reference.md)
 
-Mask creation and tail-mask updates.
+Mask creation and tail-mask updates. A complex mask lane applies to both components of one complex element. [Complex register layout](../../../kernel_development/core_concepts/reg_tensor.md#complex-register-layout)
 
 ## Symbols on this page
 
@@ -20,7 +20,7 @@ Mask creation and tail-mask updates.
 |--------|-------------|
 | [`tla.VectorSSA.generate_mask`](#tlavectorssagenerate_mask) | Build a predicate mask from one data block of this register. |
 | [`tla.create_mask`](#tlacreate_mask) | Create a vector mask from a fixed pattern (`tla.mask.*` tokens). |
-| [`tla.update_mask`](#tlaupdate_mask) | Create a tail mask and return the remaining element count. |
+| [`tla.update_mask`](#tlaupdate_mask) | Create a tail mask and return `max(true_shape - lanes, 0)`, where `lanes` is the number of elements processed by the selected register length. |
 
 ## `tla.VectorSSA.generate_mask`
 
@@ -112,8 +112,8 @@ Parameters:
   `Bool` uses one byte per lane and produces `!tla.mask<256>`.
   Optional, default `Float32`.
 - `length` (`_Sentinel | None`): `None` selects one VL (default).
-  `tla.arch.VLx2` produces `!tla.mask<64>` for `VectorSSA[dtype, 2]` with dtype `Int64` or `UInt64`.
-  Use `length=None` with CANN toolkit 9.2.0.
+  `tla.arch.VLx2` produces a 128-lane mask for `ComplexFloat16` and a
+  64-lane mask for `Int64`, `UInt64` and `ComplexFloat32`.
 
 Constraints:
 
@@ -147,7 +147,8 @@ with tla.vec.func(mode="simd"):
 
 Description:
 
-Create a tail mask and return the remaining element count.
+Create a tail mask and return `max(true_shape - lanes, 0)`, where
+`lanes` is the number of elements processed by the selected register length.
 
 Prototype:
 
@@ -157,11 +158,11 @@ tla.update_mask(true_shape: IndexLike, dtype: DTypeLike = Float32, *, length: _S
 
 Parameters:
 
-- `true_shape` (`IndexLike`): Shape of the currently valid (true) region. Required.
+- `true_shape` (`IndexLike`): Non-negative number of elements still to process. Required.
 - `dtype` (`DTypeLike`): Element type associated with the mask. Optional, default `Float32`.
 - `length` (`_Sentinel | None`): `None` selects one VL (default).
-  `tla.arch.VLx2` produces a 64-lane tail mask for `Int64` or `UInt64`.
-  Use `length=None` with CANN toolkit 9.2.0.
+  `tla.arch.VLx2` produces a 128-lane tail mask for `ComplexFloat16` and a
+  64-lane tail mask for `Int64`, `UInt64` and `ComplexFloat32`.
 
 Constraints:
 

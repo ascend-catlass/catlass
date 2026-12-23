@@ -859,9 +859,9 @@ tla.add(lhs: VectorSSA | Numeric | bool | int | float, rhs: VectorSSA | Numeric 
 - `rhs`（`VectorSSA | Numeric | bool | int | float`）：右操作数。必填。
 - `mask`（`MaskSSA | None`）：可选执行掩码；`None` 表示全有效。可选，默认 `None`。
 
-两个相同类型的 `VectorSSA[dtype, 2]` 相加后得到同类型的结果。指定 mask 时须使用 64-lane mask。
+两个相同类型的 `VectorSSA[dtype, 2]` 相加后得到同类型的结果。指定掩码时，`ComplexFloat16` 须使用 128-lane 掩码，`ComplexFloat32`、`Int64` 和 `UInt64` 须使用 64-lane 掩码。
 
-在 CANN toolkit 9.2.0 环境中不建议使用双 VL SIMD。受影响的控制流见[向量长度](../system.md#向量长度)。
+在 CANN toolkit 9.2.0 环境中不建议使用整数双 VL SIMD。受影响的控制流见[向量长度](../system.md#向量长度)。
 
 约束说明：
 
@@ -869,6 +869,8 @@ tla.add(lhs: VectorSSA | Numeric | bool | int | float, rhs: VectorSSA | Numeric 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
 - 须在 `tla.vec.func()` 内调用；支持 vector–vector 与 vector–scalar。
 - vector–vector 和 vector–scalar 形态均支持 `f16/bf16/f32` 和 8、16、32、64 位有符号或无符号整数。
+- SIMD 模式下，两个同为 `ComplexFloat16` 或同为 `ComplexFloat32` 的向量须有相同的静态有效 lane 数，实部和虚部分别相加。单 VL 复数加法隐式使用有效 lane。[复数寄存器布局](../../../kernel_development/core_concepts/reg_tensor.md#复数寄存器布局)
+- 单 VL 和双 VL 复数向量也可以与同类型的标量相加。用 `tla.ComplexFloat16(real, imag)` 或 `tla.ComplexFloat32(real, imag)` 构造标量。每个分量可以是实数字面量或对应分量精度的带类型标量。向量的每个有效复数元素都加上该标量。
 - 单 VL 的 64 位向量最多包含 32 个有效 lane。
 - 向量–标量形式要求带类型的标量与向量元素类型一致。Python 字面量按向量元素类型生成。
 

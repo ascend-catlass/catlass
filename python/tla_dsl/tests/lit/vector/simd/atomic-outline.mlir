@@ -38,7 +38,7 @@ module {
         %coord = "tla.make_coord"() : () -> !tla.coord<0>
         %tile = "tla.tile_view"(%ub, %shape, %coord) : (!ub_f32, !tla.shape<64>, !tla.coord<0>) -> !ub_f32
         %f = arith.constant 1.000000e+00 : f32
-        %v = "tla.full"(%f) : (f32) -> !tla.vector<64xf32>
+        %v = tla.full %f : f32 -> !tla.vector<64xf32>
         tla.store %tile, %v : !ub_f32, !tla.vector<64xf32>
       }) {mode = "simd"} : () -> ()
     }) : () -> ()

@@ -301,7 +301,7 @@ class NormalStoreParams(StoreParams):
     using the effective stride. The second group can overwrite elements from
     the first group when their enabled lanes overlap.
 
-    Double-VL SIMD is not recommended with CANN toolkit 9.2.0.
+    Integer double-VL SIMD is not recommended with CANN toolkit 9.2.0.
     """
 
     store_dist: str = StoreDist.DIST_NORM
@@ -396,11 +396,12 @@ class NormalLoadParams(LoadParams):
     by ``tile_extent`` (``origin_shape``). An explicit stride controls the
     address advance. An explicit ``0`` keeps the current address.
 
-    ``length=tla.arch.VLx2`` returns a ``VectorSSA[dtype, 2]`` from a static, contiguous
-    64-element Int64 or UInt64 UB tile with ``DIST_NORM``. UPDATE mode
-    returns the register pair and the next tile. The default length,
+    ``length=tla.arch.VLx2`` returns a ``VectorSSA[dtype, 2]`` from a static,
+    contiguous 512-byte UB tile of Int64, UInt64, ComplexFloat16 or ComplexFloat32 with
+    ``DIST_NORM``. Integer UPDATE mode returns the register pair and the next
+    tile. Complex double-VL loads use NORMAL mode. The default length,
     ``None``, selects the single-VL ``VectorSSA``.
-    Use ``length=None`` with CANN toolkit 9.2.0.
+    Integer double-VL SIMD is not recommended with CANN toolkit 9.2.0.
     """
 
     load_dist: str = LoadDist.DIST_NORM

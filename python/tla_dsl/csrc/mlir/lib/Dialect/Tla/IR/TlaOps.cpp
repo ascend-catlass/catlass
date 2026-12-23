@@ -1295,7 +1295,9 @@ mlir::LogicalResult PackOp::verify()
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))
         return emitOpError("must be nested inside a tla.vec.func region");
 
-    if (mlir::isa<VectorSSAx2Type>(getSrc().getType())) {
+    if (auto src = mlir::dyn_cast<VectorSSAx2Type>(getSrc().getType())) {
+        if (!src.getElementType().isInteger(64))
+            return emitOpError("double-VL pack requires 64-bit integer elements");
         auto dst = mlir::dyn_cast<VectorSSAType>(getResult().getType());
         if (!dst || dst.getValidLanes() != 64 || !dst.getElementType().isUnsignedInteger(32) ||
             getPart() != RegPart::low)
@@ -1370,7 +1372,9 @@ mlir::LogicalResult UnpackOp::verify()
 
     auto src = mlir::cast<VectorSSAType>(getSrc().getType());
     if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
-        auto elem = mlir::cast<mlir::IntegerType>(wide.getElementType());
+        auto elem = mlir::dyn_cast<mlir::IntegerType>(wide.getElementType());
+        if (!elem || elem.getWidth() != 64)
+            return emitOpError("double-VL unpack requires 64-bit integer elements");
         auto from = src.getElementType();
         const bool matches = elem.isUnsigned() ? from.isUnsignedInteger(32) : from.isSignlessInteger(32);
         if (!matches || src.getValidLanes() != 64 || getPart() != RegPart::low)
@@ -1409,6 +1413,8 @@ mlir::LogicalResult InterleaveOp::verify()
     if (auto type = mlir::dyn_cast<VectorSSAx2Type>(getSrc0().getType())) {
         if (getSrc1().getType() != type || getDst0().getType() != type || getDst1().getType() != type)
             return emitOpError("requires matching double-VL operands and results");
+        if (!type.getElementType().isInteger(64))
+            return emitOpError("double-VL interleave requires 64-bit integer elements");
         return mlir::success();
     }
 
@@ -1439,6 +1445,8 @@ mlir::LogicalResult DeInterleaveOp::verify()
     if (auto type = mlir::dyn_cast<VectorSSAx2Type>(getSrc0().getType())) {
         if (getSrc1().getType() != type || getDst0().getType() != type || getDst1().getType() != type)
             return emitOpError("requires matching double-VL operands and results");
+        if (!type.getElementType().isInteger(64))
+            return emitOpError("double-VL deinterleave requires 64-bit integer elements");
         return mlir::success();
     }
 
@@ -1574,6 +1582,14 @@ static bool isFullScalarCarrier(mlir::Type scalarType, mlir::Type elementType)
     return scalarType == elementType;
 }
 
+static mlir::LogicalResult verifyVectorX2Mask(mlir::Operation* op, mlir::Value mask, VectorSSAx2Type type)
+{
+    int64_t lanes = 512 / elementStorageBytes(type.getElementType());
+    if (mask && mlir::cast<MaskSSAType>(mask.getType()).getPhysicalLanes() != lanes)
+        return op->emitOpError() << "requires a " << lanes << "-lane mask for vector_x2";
+    return mlir::success();
+}
+
 // tla.full broadcasts a scalar, or a *one-lane* vector fragment such as a
 // tla.reduce result. A full-width VectorSSA source is rejected: the lowering
 // would silently splat lane 0 and drop the rest. The optional predicate must
@@ -1586,19 +1602,28 @@ mlir::LogicalResult FullOp::verify()
         if (auto mode = region->getAttrOfType<mlir::StringAttr>("mode"))
             if (!mode.getValue().equals_insensitive("simd"))
                 return emitOpError("is only supported in tla.vec.func(mode='simd')");
+    auto imag = getImag();
+    auto mask = getMask();
     auto resultType = mlir::dyn_cast<VectorSSAType>(getResult().getType());
-    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
-        auto source = getValue().getType();
+    auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType());
+    auto element = wide ? wide.getElementType() : resultType.getElementType();
+    auto source = getValue().getType();
+    if (auto component = getComplexComponentType(element)) {
+        if (source != component || !imag || imag.getType() != component)
+            return emitOpError("requires real and imaginary scalars matching the complex result element type");
+        if (wide)
+            return verifyVectorX2Mask(getOperation(), mask, wide);
+        return verifyMaskMatchesVector(getOperation(), mask, resultType);
+    }
+    if (imag)
+        return emitOpError("an imaginary component requires a complex result element type");
+    if (wide) {
         if (!source.isSignlessInteger(64) && source != wide)
             return emitOpError("double-VL broadcast requires a 64-bit scalar carrier or a matching register pair");
-        if (getMask() && getMask().getType().getPhysicalLanes() != 64)
-            return emitOpError("double-VL broadcast requires a 64-lane mask");
-        return mlir::success();
+        return verifyVectorX2Mask(getOperation(), mask, wide);
     }
     if (mlir::isa<VectorSSAx2Type>(getValue().getType()))
         return emitOpError("double-VL input requires double-VL result");
-    if (!resultType)
-        return emitOpError("expected a !tla.vector result");
     if (!isSupportedFullElementType(resultType.getElementType()))
         return emitOpError() << "unsupported full element type " << resultType.getElementType();
     if (auto srcType = mlir::dyn_cast<VectorSSAType>(getValue().getType())) {
@@ -1614,16 +1639,16 @@ mlir::LogicalResult FullOp::verify()
         return emitOpError() << "scalar source type " << getValue().getType() << " is not a valid carrier for "
                              << resultType.getElementType();
     }
-    return verifyMaskMatchesVector(getOperation(), getMask(), resultType);
+    return verifyMaskMatchesVector(getOperation(), mask, resultType);
 }
 
 #undef TLA_VERIFY_IN_VEC_FUNC
 
-static mlir::LogicalResult verifyVectorX2Mask(mlir::Operation* op, mlir::Value mask)
+static mlir::LogicalResult verifyIntegerVectorX2Mask(mlir::Operation* op, mlir::Value mask, VectorSSAx2Type type)
 {
-    if (mask && mlir::cast<MaskSSAType>(mask.getType()).getPhysicalLanes() != 64)
-        return op->emitOpError("requires a 64-lane mask for vector_x2");
-    return mlir::success();
+    if (!type.getElementType().isInteger(64))
+        return op->emitOpError("double-VL operation requires 64-bit integer elements");
+    return verifyVectorX2Mask(op, mask, type);
 }
 
 static mlir::LogicalResult verifyMaskedVectorArithmetic(
@@ -1632,6 +1657,8 @@ static mlir::LogicalResult verifyMaskedVectorArithmetic(
     if (!hasEnclosingRegion<VecFuncOp>(op))
         return op->emitOpError("must be nested inside a tla.vec.func region");
     if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(lhs)) {
+        if (!wide.getElementType().isInteger(64))
+            return op->emitOpError("double-VL arithmetic requires 64-bit integer elements");
         if (mlir::isa<VectorSSAType, VectorSSAx2Type>(rhs)) {
             if (rhs != wide || result != wide)
                 return op->emitOpError("requires matching double-VL register types");
@@ -1639,7 +1666,7 @@ static mlir::LogicalResult verifyMaskedVectorArithmetic(
             return op->emitOpError(
                 "double-VL scalar arithmetic requires a matching double-VL result and a 64-bit scalar carrier");
         }
-        return verifyVectorX2Mask(op, mask);
+        return verifyVectorX2Mask(op, mask, wide);
     }
     if (mlir::isa<VectorSSAx2Type>(rhs) || mlir::isa<VectorSSAx2Type>(result))
         return op->emitOpError("double-VL operands and results require a double-VL lhs");
@@ -1653,7 +1680,6 @@ static mlir::LogicalResult verifyMaskedVectorArithmetic(
             getOperation(), getLhs().getType(), getRhs().getType(), getResult().getType(), getMask()); \
     }
 
-TLA_VERIFY_MASKED_VECTOR_LHS(AddOp)
 TLA_VERIFY_MASKED_VECTOR_LHS(SubOp)
 TLA_VERIFY_MASKED_VECTOR_LHS(MulOp)
 TLA_VERIFY_MASKED_VECTOR_LHS(DivOp)
@@ -1667,6 +1693,24 @@ TLA_VERIFY_MASKED_VECTOR_LHS(MaxsOp)
 TLA_VERIFY_MASKED_VECTOR_LHS(MinsOp)
 
 #undef TLA_VERIFY_MASKED_VECTOR_LHS
+
+mlir::LogicalResult AddOp::verify()
+{
+    auto region = getOperation()->getParentOfType<VecFuncOp>();
+    if (!region)
+        return emitOpError("must be nested inside a tla.vec.func region");
+    auto lhs = getLhs().getType();
+    auto rhs = getRhs().getType();
+    auto result = getResult().getType();
+    if (getComplexComponentType(lhs.getElementType()) || getComplexComponentType(rhs.getElementType()) ||
+        getComplexComponentType(result.getElementType())) {
+        if (lhs != rhs || lhs != result || lhs.getValidLanes() == mlir::ShapedType::kDynamic)
+            return emitOpError("complex addition requires identical vector types with static valid lanes");
+        if (getMask())
+            return emitOpError("complex addition does not support an explicit mask");
+    }
+    return verifyMaskMatchesVector(getOperation(), getMask(), lhs);
+}
 
 static mlir::LogicalResult verifyReluOp(
     mlir::Operation* op, VectorSSAType source, VectorSSAType result, mlir::Value mask)
@@ -1938,9 +1982,9 @@ mlir::LogicalResult StoreOp::verify()
         return emitOpError("dest !tla.tensor must be in ub address space");
 
     if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getSource().getType())) {
-        if (!getUnalignedUbAccess() || getMask() || getSource2() || getBlockStride() ||
-            (getStoreDist() && getStoreDist()->getStoreDist() != ::StoreDist::norm))
-            return emitOpError("double-VL unaligned store requires DIST_NORM and one vector source");
+        if (!wide.getElementType().isInteger(64) || !getUnalignedUbAccess() || getMask() || getSource2() ||
+            getBlockStride() || (getStoreDist() && getStoreDist()->getStoreDist() != ::StoreDist::norm))
+            return emitOpError("double-VL unaligned store requires DIST_NORM and one 64-bit integer register pair");
         if (destType.getPtr().getPointee() != wide.getElementType())
             return emitOpError("requires matching UB destination and register element types");
         llvm::SmallVector<int64_t> stride;
@@ -2079,7 +2123,9 @@ static mlir::LogicalResult verifyVectorX2Tile(mlir::Operation* op, mlir::Value t
     auto tensor = mlir::cast<TlaTensorType>(tile.getType());
     if (tensor.getPtr().getAddrspace() != AddressSpace::ub)
         return op->emitOpError("requires a UB tile");
-    if (tensor.getPtr().getPointee() != type.getElementType())
+    auto component = getComplexComponentType(type.getElementType());
+    auto storage = component ? component : type.getElementType();
+    if (tensor.getPtr().getPointee() != storage)
         return op->emitOpError("requires matching tile and vector_x2 element types");
     auto layout = tensor.getLayout();
     llvm::SmallVector<int64_t> origin;
@@ -2087,8 +2133,9 @@ static mlir::LogicalResult verifyVectorX2Tile(mlir::Operation* op, mlir::Value t
     if (mlir::failed(getIndexTreeLeavesForVerify(op, layout.getOrigin(), origin, "origin shape")) ||
         mlir::failed(getIndexTreeLeavesForVerify(op, layout.getStride(), stride, "stride")))
         return mlir::failure();
-    if (origin.size() != 1 || origin.front() != 64 || stride.size() != 1 || stride.front() != 1)
-        return op->emitOpError("requires a static 64-element UB tile with unit stride");
+    int64_t storageElements = 512 / elementStorageBytes(storage);
+    if (origin.size() != 1 || origin.front() != storageElements || stride.size() != 1 || stride.front() != 1)
+        return op->emitOpError() << "requires a static " << storageElements << "-element UB tile with unit stride";
     return mlir::success();
 }
 
@@ -2101,14 +2148,17 @@ mlir::LogicalResult AddX2Op::verify()
 {
     if (getLhs().getType() != getRhs().getType() || getLhs().getType() != getResult().getType())
         return emitOpError("requires identical vector_x2 operand and result types");
-    return verifyVectorX2Mask(getOperation(), getMask());
+    return verifyVectorX2Mask(getOperation(), getMask(), getResult().getType());
 }
 
 mlir::LogicalResult StoreX2Op::verify()
 {
-    if (mlir::failed(verifyVectorX2Tile(getOperation(), getDest(), getSource().getType())))
+    auto type = getSource().getType();
+    if (getPacked() && !type.getElementType().isInteger(64))
+        return emitOpError("double-VL DIST_PACK_B64 requires 64-bit integer elements");
+    if (mlir::failed(verifyVectorX2Tile(getOperation(), getDest(), type)))
         return mlir::failure();
-    return verifyVectorX2Mask(getOperation(), getMask());
+    return verifyVectorX2Mask(getOperation(), getMask(), type);
 }
 
 static mlir::LogicalResult verifyMaskProducerType(mlir::Operation* op, MaskSSAType maskType, mlir::Type elementType)
@@ -2119,10 +2169,11 @@ static mlir::LogicalResult verifyMaskProducerType(mlir::Operation* op, MaskSSATy
     if (elementBytes <= 0 || kVectorRegisterBytes % elementBytes != 0)
         return op->emitOpError() << "unsupported predicate dtype " << elementType;
     int64_t oneVlLanes = kVectorRegisterBytes / elementBytes;
-    // RegTraitNumTwo (b64): mask may be 2×VL lanes. Accept either NumOne or NumTwo
+    // Register pair integer and complex masks may use 2×VL logical lanes. Accept either
     // width so create_mask/update_mask can select via result type.
     int64_t lanes = maskType.getPhysicalLanes();
-    bool allowNumTwo = elementBytes == 8 && mlir::isa<mlir::IntegerType>(elementType);
+    bool allowNumTwo = (elementBytes == 8 && mlir::isa<mlir::IntegerType>(elementType)) ||
+                       static_cast<bool>(getComplexComponentType(elementType));
     if (lanes == oneVlLanes || (allowNumTwo && lanes == oneVlLanes * 2))
         return mlir::success();
     if (allowNumTwo)
@@ -2205,8 +2256,8 @@ mlir::LogicalResult MulInplaceAddOp::verify()
     auto type = getAccumulator().getType();
     if (getLhs().getType() != type || getRhs().getType() != type || getResult().getType() != type)
         return emitOpError("requires all inputs and result to have the same type and valid lane count");
-    if (mlir::isa<VectorSSAx2Type>(type))
-        return verifyVectorX2Mask(getOperation(), getMask());
+    if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(type))
+        return verifyIntegerVectorX2Mask(getOperation(), getMask(), wide);
     auto single = mlir::cast<VectorSSAType>(type);
     mlir::Type element = single.getElementType();
     auto integer = mlir::dyn_cast<mlir::IntegerType>(element);
@@ -2226,7 +2277,7 @@ mlir::LogicalResult WhereOp::verify()
     if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getX().getType())) {
         if (getY().getType() != wide || getResult().getType() != wide)
             return emitOpError("double-VL select requires matching input and result types");
-        return verifyVectorX2Mask(getOperation(), getMask());
+        return verifyIntegerVectorX2Mask(getOperation(), getMask(), wide);
     }
 
     bool xIsVector = mlir::isa<VectorSSAType>(getX().getType());
@@ -2323,7 +2374,7 @@ mlir::LogicalResult GatherOp::verify()
             if (!single.getElementType().isUnsignedInteger(32) || single.getValidLanes() != 64)
                 return emitOpError("vector_x2 gather requires a full ui32 single-VL index register");
         }
-        return verifyVectorX2Mask(getOperation(), getMask());
+        return verifyIntegerVectorX2Mask(getOperation(), getMask(), result);
     }
 
     auto indexType = mlir::dyn_cast<VectorSSAType>(getY().getType());
@@ -2431,7 +2482,7 @@ mlir::LogicalResult ScatterOp::verify()
             if (!single.getElementType().isUnsignedInteger(32) || single.getValidLanes() != 64)
                 return emitOpError("vector_x2 scatter requires a full ui32 single-VL index register");
         }
-        return verifyVectorX2Mask(getOperation(), getMask());
+        return verifyIntegerVectorX2Mask(getOperation(), getMask(), source);
     }
     auto srcType = mlir::cast<VectorSSAType>(getSrc().getType());
     mlir::Type element = srcType.getElementType();
@@ -2613,7 +2664,7 @@ mlir::LogicalResult CastOp::verify()
                 single.getValidLanes() != 64 || round == RoundMode::cast_odd || round == RoundMode::cast_hybrid)
                 return emitOpError("double-VL narrowing requires Int64 to full Float32 with supported rounding");
         }
-        return verifyVectorX2Mask(getOperation(), getMask());
+        return verifyVectorX2Mask(getOperation(), getMask(), wideDest ? wideDest : wideSource);
     }
     auto source = mlir::cast<VectorSSAType>(sourceType).getElementType();
     auto dest = mlir::cast<VectorSSAType>(destType).getElementType();
@@ -2744,6 +2795,10 @@ mlir::LogicalResult BitCastOp::verify()
     VectorSSAType resultType = getResult().getType();
     auto source = sourceType.getElementType();
     auto dest = resultType.getElementType();
+    auto sourceComponent = getComplexComponentType(source);
+    auto destComponent = getComplexComponentType(dest);
+    if ((sourceComponent || destComponent) && source != dest && sourceComponent != dest && destComponent != source)
+        return emitOpError("complex register bitcast requires the matching floating-point component type");
     if ((mlir::isa<Float8E8M0Type>(source) || mlir::isa<Float8E8M0Type>(dest)) && source != dest &&
         !source.isUnsignedInteger(8) && !dest.isUnsignedInteger(8))
         return emitOpError("E8M0 register bitcast requires UInt8");
@@ -2777,7 +2832,7 @@ mlir::LogicalResult ReduceOp::verify()
             return emitOpError("double-VL reduction supports add and max");
         if (!getMask())
             return emitOpError("double-VL reduction requires a mask");
-        return verifyVectorX2Mask(getOperation(), getMask());
+        return verifyIntegerVectorX2Mask(getOperation(), getMask(), wide);
     }
     if (mlir::isa<VectorSSAx2Type>(getResult().getType()))
         return emitOpError("double-VL result requires a double-VL operand");
@@ -2933,9 +2988,9 @@ mlir::LogicalResult LoadOp::verify()
         return emitOpError("source !tla.tensor must be in ub address space");
 
     if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
-        if (!getUnalignedUbAccess() || getMask() || getBlockStride() || getRepeatStride() || getResult2() ||
-            (getLoadDist() && getLoadDist()->getLoadDist() != ::LoadDist::norm))
-            return emitOpError("double-VL unaligned load requires DIST_NORM and one vector result");
+        if (!wide.getElementType().isInteger(64) || !getUnalignedUbAccess() || getMask() || getBlockStride() ||
+            getRepeatStride() || getResult2() || (getLoadDist() && getLoadDist()->getLoadDist() != ::LoadDist::norm))
+            return emitOpError("double-VL unaligned load requires DIST_NORM and one 64-bit integer register pair");
         return verifyVectorX2Tile(getOperation(), getSource(), wide);
     }
 
@@ -3284,6 +3339,8 @@ static mlir::LogicalResult verifyDualUpdate(
 static mlir::LogicalResult verifyVectorX2Update(
     mlir::Operation* op, mlir::Value window, VectorSSAx2Type type, mlir::Value stride, mlir::Value nextPtr)
 {
+    if (!type.getElementType().isInteger(64))
+        return op->emitOpError("double-VL aligned UPDATE requires 64-bit integer elements");
     if (failed(verifyVectorX2Tile(op, window, type)) || failed(verifyUpdateStride(op, stride, /*allowZero=*/true)))
         return mlir::failure();
     if (auto advance = getStaticInteger(stride); advance && *advance % (kDataBlockBytes / 8) != 0)
@@ -3365,7 +3422,7 @@ mlir::LogicalResult StoreUpdateOp::verify()
     if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getSource().getType())) {
         if (getSource2() || getBlockStride() || !getMask() || dist != ::StoreDist::norm)
             return emitOpError("double-VL aligned UPDATE store requires DIST_NORM, one register pair and a mask");
-        if (failed(verifyVectorX2Mask(getOperation(), getMask())))
+        if (failed(verifyVectorX2Mask(getOperation(), getMask(), wide)))
             return mlir::failure();
         return verifyVectorX2Update(getOperation(), getDest(), wide, getPostUpdateStride(), getNextPtr());
     }
@@ -3440,8 +3497,8 @@ mlir::LogicalResult LoadUnalignUpdateOp::verify()
     if (failed(verifyUnalignUbTensor(getOperation(), getSource(), "source")))
         return mlir::failure();
     if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getResult().getType())) {
-        if (getResult2())
-            return emitOpError("double-VL unaligned load has one vector result");
+        if (!wide.getElementType().isInteger(64) || getResult2())
+            return emitOpError("double-VL unaligned UPDATE requires one 64-bit integer register pair");
         if (failed(verifyVectorX2Tile(getOperation(), getSource(), wide)) ||
             failed(verifyUnalignUpdateStride(
                 getOperation(), getPostUpdateStride(), wide.getElementType(), /*dual=*/true, /*allowZero=*/true)))
@@ -3543,8 +3600,8 @@ mlir::LogicalResult StoreUnalignUpdateOp::verify()
     auto destType = mlir::cast<TlaTensorType>(getDest().getType());
     mlir::Type elemType = destType.getPtr().getPointee();
     if (auto wide = mlir::dyn_cast<VectorSSAx2Type>(getSource().getType())) {
-        if (getSource2() || getCompressed())
-            return emitOpError("double-VL unaligned UPDATE requires one vector source");
+        if (!wide.getElementType().isInteger(64) || getSource2() || getCompressed())
+            return emitOpError("double-VL unaligned UPDATE requires one 64-bit integer register pair");
         if (destType.getPtr().getPointee() != wide.getElementType())
             return emitOpError("requires matching UB destination and register element types");
         llvm::SmallVector<int64_t> stride;
@@ -4106,6 +4163,51 @@ static mlir::LogicalResult verifyL12BiasCopy(CopyOp op, TlaTensorType src, TlaTe
     return mlir::success();
 }
 
+static std::optional<int64_t> getContiguousRankOneSize(TlaTensorType tensor, llvm::ArrayRef<int64_t> origin)
+{
+    auto layout = tensor.getLayout();
+    llvm::SmallVector<int64_t, 1> shape, stride;
+    if (layout.getLayoutTag() != LayoutTag::RowMajor || origin.size() != 1 || origin.front() < 0 ||
+        mlir::failed(getTlaIndexTreeLeaves(layout.getShape().getTree(), shape)) || shape.size() != 1 ||
+        shape.front() < origin.front() || mlir::failed(getTlaIndexTreeLeaves(layout.getStride().getTree(), stride)) ||
+        stride.size() != 1 || stride.front() != 1)
+        return std::nullopt;
+    return shape.front();
+}
+
+mlir::LogicalResult ComplexComponentViewOp::verify()
+{
+    auto source = getSource().getType();
+    auto result = getResult().getType();
+    auto srcPtr = source.getPtr();
+    auto dstPtr = result.getPtr();
+    auto component = getComplexComponentType(srcPtr.getPointee());
+    if (!component || component != dstPtr.getPointee() || srcPtr.getAddrspace() != dstPtr.getAddrspace() ||
+        srcPtr.getAlignment() != dstPtr.getAlignment())
+        return emitOpError("requires the floating component type and the same address space and alignment");
+
+    llvm::SmallVector<int64_t, 1> srcOrigin, dstOrigin, srcCoord, dstCoord;
+    if (mlir::failed(getTlaIndexTreeLeaves(source.getLayout().getOrigin().getTree(), srcOrigin)) ||
+        mlir::failed(getTlaIndexTreeLeaves(result.getLayout().getOrigin().getTree(), dstOrigin)) ||
+        mlir::failed(getTlaIndexTreeLeaves(source.getCoord().getTree(), srcCoord)) ||
+        mlir::failed(getTlaIndexTreeLeaves(result.getCoord().getTree(), dstCoord)))
+        return emitOpError("requires flat rank-1 tensor metadata");
+    auto srcSize = getContiguousRankOneSize(source, srcOrigin);
+    auto dstSize = getContiguousRankOneSize(result, dstOrigin);
+    if (!srcSize || !dstSize || srcCoord.size() != 1 || dstCoord.size() != 1)
+        return emitOpError("requires contiguous rank-1 RowMajor views with static extents");
+
+    auto isDoubled = [](int64_t value, int64_t doubled) {
+        if (value == mlir::ShapedType::kDynamic || doubled == mlir::ShapedType::kDynamic)
+            return doubled == value;
+        return doubled % 2 == 0 && doubled / 2 == value;
+    };
+    if (!isDoubled(*srcSize, *dstSize) || !isDoubled(srcOrigin[0], dstOrigin[0]) ||
+        !isDoubled(srcCoord[0], dstCoord[0]))
+        return emitOpError("result shape, origin and coordinate must be expressed in floating components");
+    return mlir::success();
+}
+
 mlir::LogicalResult CopyOp::verify()
 {
     auto srcTy = mlir::dyn_cast<TlaTensorType>(getSrc().getType());
@@ -4118,6 +4220,21 @@ mlir::LogicalResult CopyOp::verify()
     if (mlir::failed(::tla::getTlaIndexTreeLeaves(srcTy.getLayout().getOrigin().getTree(), srcOrigin)) ||
         mlir::failed(::tla::getTlaIndexTreeLeaves(dstTy.getLayout().getOrigin().getTree(), dstOrigin)))
         return mlir::failure();
+    auto atomicModeAttr = getAtomicModeAttr();
+    auto srcElement = srcTy.getPtr().getPointee();
+    auto dstElement = dstTy.getPtr().getPointee();
+    if (getComplexComponentType(srcElement) || getComplexComponentType(dstElement)) {
+        bool gmUb = (src == AddressSpace::gm && dst == AddressSpace::ub) ||
+                    (src == AddressSpace::ub && dst == AddressSpace::gm);
+        bool atomic = atomicModeAttr && atomicModeAttr.getAtomicMode() != AtomicMode::none;
+        if (!gmUb || getParams() || getCompact() || atomic)
+            return emitOpError("complex copy requires GM/UB endpoints and default copy parameters");
+        if (srcElement != dstElement)
+            return emitOpError("complex copy requires matching complex element types");
+        if (!getContiguousRankOneSize(srcTy, srcOrigin) || !getContiguousRankOneSize(dstTy, dstOrigin) ||
+            srcOrigin != dstOrigin)
+            return emitOpError("complex copy requires contiguous rank-1 RowMajor tiles with matching static extents");
+    }
     if (srcOrigin.size() == 3 || dstOrigin.size() == 3) {
         if (srcOrigin.size() != 3 || dstOrigin.size() != 3 || src != AddressSpace::gm || dst != AddressSpace::l1)
             return emitOpError("batch-matrix copy currently requires two rank-3 GM/L1 tensors");
@@ -4252,7 +4369,6 @@ mlir::LogicalResult CopyOp::verify()
         return emitOpError("copy between GM/UB/L1 must be nested inside a tla.vector region");
 
     // Validate atomic_mode attribute when present.
-    auto atomicModeAttr = getAtomicModeAttr();
     if (getCompact()) {
         if (!((src == AddressSpace::gm && dst == AddressSpace::ub) ||
               (src == AddressSpace::ub && dst == AddressSpace::gm)))
@@ -4659,9 +4775,11 @@ mlir::LogicalResult CmpOp::verify()
         } else if (!rhsType.isSignlessInteger(64)) {
             return emitOpError("double-VL scalar comparison requires a signless 64-bit scalar carrier");
         }
-        if (failed(verifyVectorX2Mask(getOperation(), getResult())))
+        if (!wide.getElementType().isInteger(64))
+            return emitOpError("double-VL compare requires 64-bit integer elements");
+        if (failed(verifyVectorX2Mask(getOperation(), getResult(), wide)))
             return mlir::failure();
-        return verifyVectorX2Mask(getOperation(), getMask());
+        return verifyVectorX2Mask(getOperation(), getMask(), wide);
     }
     if (mlir::isa<VectorSSAx2Type>(getRhs().getType()))
         return emitOpError("double-VL operands require a double-VL lhs");

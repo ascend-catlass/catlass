@@ -84,7 +84,7 @@ def Tla_VectorSSAType : TypeDef<TlaDialect, "VectorSSA", []> {
 
 def Tla_VectorSSAx2Type : TypeDef<TlaDialect, "VectorSSAx2", []> {
   let mnemonic = "vector_x2";
-  let summary = "One b64 SSA value carried by two vector registers.";
+  let summary = "One integer or complex SSA value carried by two vector registers.";
   let parameters = (ins "::mlir::Type":$elementType);
   let assemblyFormat = "`<` $elementType `>`";
   let genVerifyDecl = 1;

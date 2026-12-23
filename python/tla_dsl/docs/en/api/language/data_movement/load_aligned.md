@@ -22,6 +22,8 @@ Shared description and constraints are in [tla.Tensor.load](index.md#tla-tensor-
 
 Read data into one or two vector registers from a UB address that is already aligned as this `load_dist` requires. Omitting `params` is `DIST_NORM`: read contiguous elements, and the result length follows the tile's `origin_shape`.
 
+Aligned complex loads use a contiguous rank-1 `RowMajor` tile with `DIST_NORM` and `POST_MODE_NORMAL`. For 2 VL, use `NormalLoadParams(length=tla.arch.VLx2)` and a 512-byte tile of 128 `ComplexFloat16` or 64 `ComplexFloat32` elements. [Complex register layout](../../../kernel_development/core_concepts/reg_tensor.md#complex-register-layout) · [Complex stores](store_aligned.md)
+
 ## Parameters
 
 - `params` (positional, omitted by default): Omit it for a contiguous load, or pass `tla.params.NormalLoadParams`. When omitted, each field takes the default in the table below. Fields are in the table "tla.params.NormalLoadParams".
@@ -69,7 +71,7 @@ Table: load_dist
 - `post_mode=POST_MODE_UPDATE` can be used together with `DIST_NORM`, `DIST_BRC_B8` / `B16` / `B32`, `DIST_US_B8` / `B16`, `DIST_DS_B8` / `B16`, `DIST_UNPACK_B8` / `B16` / `B32`, `DIST_UNPACK4_B8`, `DIST_E2B_B16` / `B32`, `DIST_BLK`, and `DIST_DINTLV_B8` / `B16` / `B32`. Other `load_dist` values with UPDATE are not supported yet. UPDATE of `DIST_NORM` also supports packed `Int4x2` and b64.
 - A single-vector UPDATE returns `(vector, next_tile)`. `DIST_DINTLV_*` returns `((even, odd), next_tile)` and reads 512 bytes from a one-dimensional contiguous window with `coord=0`. The start address, and the byte count converted from the stride, must both be 32-byte aligned. The compiler diagnoses misalignment that can be decided statically. The caller ensures the runtime address and stride. Under UPDATE, `DIST_DINTLV_B32` also accepts single-register `i64`, `u64`, and `f64`, deinterleaved by 32-bit words.
 - The window must already be an origin window (`coord=0`). Inside `tla.vec.func`, use `tla.range` to assign `next_tile` back. A negative `post_update_stride` is rejected. A nonzero stride can be passed only under `POST_MODE_UPDATE`. Omitting the stride, or passing `None`, advances by the window. An explicit `0` still performs this load, and the next window stays at the current address.
-- `length=tla.arch.VLx2` is only used with `DIST_NORM`. The source is a contiguous, unit-stride, static 64-element `Int64` or `UInt64` UB window, and the result is `VectorSSA[dtype, 2]`. `POST_MODE_UPDATE` also returns the next window. The stride in bytes must be a multiple of 32.
+- For integer register pairs, `length=tla.arch.VLx2` is used with `DIST_NORM`. The source is a contiguous, unit-stride, static 64-element `Int64` or `UInt64` UB window, and the result is `VectorSSA[dtype, 2]`. `POST_MODE_UPDATE` also returns the next window. The stride in bytes must be a multiple of 32.
 
 ## Example
 

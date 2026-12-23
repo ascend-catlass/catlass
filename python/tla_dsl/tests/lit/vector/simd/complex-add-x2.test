@@ -1,0 +1,26 @@
+// RUN: split-file %s %t
+// RUN: %python %t/emit.py %tla_lit_src ComplexFloat16 | %tla_compile - -o - | %filecheck %s --check-prefixes=COMMON,C32
+// RUN: %python %t/emit.py %tla_lit_src ComplexFloat32 | %tla_compile - -o - | %filecheck %s --check-prefixes=COMMON,C64
+
+// C32-COUNT-2: "hivm_regbaseintrins.intr.hivm.vldsx2.v128f16"
+// C64-COUNT-2: "hivm_regbaseintrins.intr.hivm.vldsx2.v64f32"
+// COMMON-COUNT-2: "hivm_regbaseintrins.intr.hivm.vadd.s.x"
+// COMMON: "hivm_regbaseintrins.intr.hivm.vintlv"
+// C32: "hivm_regbaseintrins.intr.hivm.pintlv.b16"
+// C64: "hivm_regbaseintrins.intr.hivm.pintlv.b32"
+// C32-COUNT-2: "hivm_regbaseintrins.intr.hivm.vstsx1.v128f16"
+// C64-COUNT-2: "hivm_regbaseintrins.intr.hivm.vstsx1.v64f32"
+
+//--- emit.py
+import sys
+from pathlib import Path
+
+import catlass.tla as tla
+
+sys.path.insert(0, str(Path(sys.argv[1]).parent))
+from end_to_end.complex_add import complex_add_kernel as kernel
+
+dtype = getattr(tla, sys.argv[2])
+capacity = 512 * 8 // dtype.width
+tile = tla.make_fake_tensor(dtype, (capacity,), (1,), layout_tag=tla.arch.RowMajor)
+print(kernel.dump_mlir(type_args=(tile, tile, tile, capacity // 2 + 3, "double")))

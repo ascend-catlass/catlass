@@ -18,7 +18,7 @@ module {
       %coord = "tla.make_coord"() : () -> !tla.coord<0>
       %dt = "tla.tile_view"(%d, %shape, %coord) : (!bvec, !tla.shape<256>, !tla.coord<0>) -> !bvec
       %v = arith.constant 1 : i8
-      %full = "tla.full"(%v) : (i8) -> !tla.vector<256xi1>
+      %full = tla.full %v : i8 -> !tla.vector<256xi1>
       "tla.store"(%dt, %full) <{operandSegmentSizes = array<i32: 1, 1, 0, 0, 0>}> : (!bvec, !tla.vector<256xi1>) -> ()
     }) {mode = "simd"} : () -> ()
     return

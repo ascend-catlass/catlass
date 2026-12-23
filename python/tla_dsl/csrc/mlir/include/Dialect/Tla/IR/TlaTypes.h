@@ -130,6 +130,16 @@ inline ::mlir::Type getSsbufStorageType(::mlir::Type type)
     return {};
 }
 
+inline ::mlir::Type getComplexComponentType(::mlir::Type type)
+{
+    if (auto complexTy = ::llvm::dyn_cast<::mlir::ComplexType>(type)) {
+        auto component = complexTy.getElementType();
+        if (component.isF16() || component.isF32())
+            return component;
+    }
+    return {};
+}
+
 inline int64_t getByteSizeOfFixedWidthScalarType(::mlir::Type type)
 {
     if (type.isBF16() || type.isF16())
@@ -138,6 +148,8 @@ inline int64_t getByteSizeOfFixedWidthScalarType(::mlir::Type type)
         return 4;
     if (type.isF64())
         return 8;
+    if (auto component = getComplexComponentType(type))
+        return 2 * getByteSizeOfFixedWidthScalarType(component);
     // fp8 cube operand formats (f8E4M3FN / f8E5M2) are byte-sized.
     if (::llvm::isa<::mlir::Float8E4M3FNType, ::mlir::Float8E5M2Type>(type))
         return 1;

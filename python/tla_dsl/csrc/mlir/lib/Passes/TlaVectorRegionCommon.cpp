@@ -141,6 +141,8 @@ public:
                 copyOp, "expected tla.tensor_desc operand materialized by tla-lower-tensor-desc");
         auto dstDescOr = ::tla::descriptorFromTensorDescOp(dstDescOp);
         auto srcDescOr = ::tla::descriptorFromTensorDescOp(srcDescOp);
+        if (failed(dstDescOr) || failed(srcDescOr))
+            return failure();
         const TensorDescriptor& dstDesc = *dstDescOr;
         const TensorDescriptor& srcDesc = *srcDescOr;
 
@@ -196,15 +198,29 @@ public:
         }
 
         auto buildRuntimeMemref = [&](const TensorDescriptor& desc) -> FailureOr<Value> {
+            Location loc = copyOp.getLoc();
             FailureOr<Value> baseMemref = ::tla::getOrMaterializeDescriptorBaseMemref(
-                rewriter, copyOp.getLoc(), desc, copyOp.getOperation(), loweredMemrefByValue);
+                rewriter, loc, desc, copyOp.getOperation(), loweredMemrefByValue);
             if (failed(baseMemref))
                 return failure();
             auto baseType = dyn_cast<MemRefType>((*baseMemref).getType());
             if (!baseType)
                 return failure();
+            // Complex DMA stubs take a rank-2 GM descriptor. Pointer-backed GM
+            // views already use rank 2, including bases rebuilt after SCF joins.
+            if (desc.addrspace == "gm" && baseType.getRank() == 1 && getComplexComponentType(desc.elementType)) {
+                SmallVector<ReassociationIndices, 1> reassociation{{0, 1}};
+                auto expandedType = mlir::memref::ExpandShapeOp::computeExpandedType(
+                    baseType, {1, baseType.getDimSize(0)}, reassociation);
+                if (failed(expandedType))
+                    return copyOp.emitOpError("cannot form the rank-2 GM memref for complex DMA"), failure();
+                *baseMemref =
+                    rewriter.create<mlir::memref::ExpandShapeOp>(loc, *expandedType, *baseMemref, reassociation)
+                        .getResult();
+                baseType = *expandedType;
+            }
             MemRefType runtimeType = ::tla::getDynamicStridedMemrefType(baseType);
-            return ::tla::castMemrefToType(rewriter, copyOp.getLoc(), *baseMemref, runtimeType);
+            return ::tla::castMemrefToType(rewriter, loc, *baseMemref, runtimeType);
         };
         FailureOr<Value> srcRuntimeMemref = buildRuntimeMemref(srcDesc);
         FailureOr<Value> dstRuntimeMemref = buildRuntimeMemref(dstDesc);

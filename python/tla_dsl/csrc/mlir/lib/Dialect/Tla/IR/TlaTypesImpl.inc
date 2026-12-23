@@ -326,8 +326,10 @@ LogicalResult TlaTensorType::verify(function_ref<InFlightDiagnostic()> emitError
 
 LogicalResult VectorSSAx2Type::verify(function_ref<InFlightDiagnostic()> emitError, Type elementType)
 {
-    if (!elementType.isSignlessInteger(64) && !elementType.isUnsignedInteger(64))
-        return emitError() << "vector_x2 requires i64 or ui64 elements, got " << elementType;
+    if (!elementType.isSignlessInteger(64) && !elementType.isUnsignedInteger(64) &&
+        !getComplexComponentType(elementType))
+        return emitError() << "vector_x2 requires i64, ui64, complex<f16> or complex<f32> elements, got "
+                           << elementType;
     return success();
 }
 
@@ -374,8 +376,8 @@ LogicalResult VectorSSAType::verify(function_ref<InFlightDiagnostic()> emitError
   if (!elementType)
     return emitError() << "tla.vector element type must be non-null";
   if (!mlir::isa<IntegerType, FloatType, Float8E8M0Type, HiFloat8Type, Float4E2M1x2Type, Float4E1M2x2Type,
-                    Int4x2Type>(elementType))
-    return emitError() << "tla.vector element type must be an integer or float, got "
+                    Int4x2Type>(elementType) && !getComplexComponentType(elementType))
+    return emitError() << "unsupported tla.vector element type "
                        << elementType;
 
   constexpr int64_t kVectorRegisterBytes = 256;

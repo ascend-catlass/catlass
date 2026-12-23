@@ -32,6 +32,7 @@ from ..types import (
     TlaIndexTreeType,
     TlaLayoutDescriptor,
     TlaTensorTypeDescriptor,
+    _COMPLEX_COMPONENT_TYPES,
     _coerce_host_tensor_addrspace,
     _coerce_host_tensor_dtype,
     _deduce_compact_stride_order,
@@ -932,6 +933,8 @@ def _dlpack_dtype_map() -> dict[tuple[int, int], type]:
         from ..base_dsl.typing import (
             BFloat16,
             Bool,
+            ComplexFloat16,
+            ComplexFloat32,
             Float16,
             Float32,
             Int8,
@@ -956,6 +959,8 @@ def _dlpack_dtype_map() -> dict[tuple[int, int], type]:
             (DLDataTypeCode.kDLFloat, 16): Float16,
             (DLDataTypeCode.kDLFloat, 32): Float32,
             (DLDataTypeCode.kDLBfloat, 16): BFloat16,
+            (DLDataTypeCode.kDLComplex, 32): ComplexFloat16,
+            (DLDataTypeCode.kDLComplex, 64): ComplexFloat32,
             (DLDataTypeCode.kDLBool, 8): Bool,
         }
     return _DLPACK_DTYPE_MAP
@@ -1065,6 +1070,14 @@ def _derive_bind_metadata(
         # Bool has an i1 IR type but occupies one byte. Logical FP4 elements
         # are packed two-per-byte in the exported integer buffer.
         override_dtype = str(getattr(element_type, "dtype", "")).strip().lower()
+        if dtype_code == DLDataTypeCode.kDLComplex and element_type is not dtype:
+            raise RuntimeTensorError("from_dlpack complex buffers require the matching complex element type")
+        if override_dtype in _COMPLEX_COMPONENT_TYPES and dtype_code not in (
+            DLDataTypeCode.kDLComplex,
+            DLDataTypeCode.kDLInt,
+            DLDataTypeCode.kDLUInt,
+        ):
+            raise RuntimeTensorError("from_dlpack complex overrides require a complex or packed integer buffer")
         element_bits = dtype_size_bits(override_dtype) or declared_bits
         packed_sub_byte = (
             dtype_bits == 8
@@ -1085,6 +1098,10 @@ def _derive_bind_metadata(
         m0, m1, n0, n1 = phys_shape
         padded_origin = (m0 * m1, n0 * n1)
     layout_token = _resolve_arch_layout_tag(layout_tag, for_op="from_dlpack")
+    if dtype_token in _COMPLEX_COMPONENT_TYPES and (
+        layout_token != "RowMajor" or len(phys_shape) != 1 or phys_strides != (1,)
+    ):
+        raise RuntimeTensorError("from_dlpack complex buffers require a contiguous rank-1 RowMajor view")
     is_nz_family = layout_token in _NZ_FAMILY_LAYOUT_TOKENS
     is_mx_scale = layout_token in _MX_SCALE_GM_LAYOUT_TOKENS
     is_packed_nz_view = is_nz_family and not is_mx_scale and padded_origin is not None
@@ -1137,6 +1154,10 @@ def _derive_bind_metadata(
         # Already a canonical int tuple tree: _canonical_origin_shape normalizes
         # and validates it before the memo is keyed on it.
         logical_origin = origin_shape
+    if dtype_token in _COMPLEX_COMPONENT_TYPES and (
+        len(logical_origin) != 1 or not isinstance(logical_origin[0], int) or logical_origin[0] > phys_shape[0]
+    ):
+        raise RuntimeTensorError("from_dlpack complex origin_shape must be rank-1 and fit the exported buffer")
     # Now that the logical origin fixes the projected rank, check the buffer.
     _require_flat_1d_binding(
         layout_token,

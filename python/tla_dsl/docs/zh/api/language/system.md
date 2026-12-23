@@ -114,13 +114,9 @@ tag = tla.arch.RowMajor
 
 ## 向量长度
 
-在 SIMD 中，将 `tla.arch.VLx2` 传给 `length=`，为 `Int64` 或 `UInt64`
-选择双 VL（`RegTraitNumTwo`）。`tla.params.NormalLoadParams` 用它载入 `VectorSSA[dtype, 2]`。
-`tla.create_mask` 和 `tla.update_mask` 用它生成 64 lane 的 `MaskSSA`。
+在 SIMD 中，将 `tla.arch.VLx2` 传给 `length=`，为 `Int64`、`UInt64`、`ComplexFloat16` 或 `ComplexFloat32` 选择双 VL（`RegTraitNumTwo`）。`tla.params.NormalLoadParams` 用它载入 `VectorSSA[dtype, 2]`。`tla.create_mask` 和 `tla.update_mask` 为 `ComplexFloat16` 生成 128 个 lane 的 `MaskSSA`，为 `Int64`、`UInt64` 或 `ComplexFloat32` 生成 64 个 lane 的 `MaskSSA`。[复数寄存器布局](../../kernel_development/core_concepts/reg_tensor.md#复数寄存器布局)
 
-在 CANN toolkit 9.2.0 环境中不建议使用双 VL SIMD。使用 `length=None` 和单 VL 的 `VectorSSA`。
-在 BiSheng 构建 `20261015_201912253` 中，若 SIMD 循环先执行两次对齐双 VL 载入，再通过运行时分支选择载入值或分别写回，编译可能失败并报 `Unsupported Inst must be hoisted`。
-`$ASCEND_HOME_PATH/share/info/bisheng-compiler/version.info` 中的 `timestamp` 字段可用于确认编译器构建号。
+在 CANN toolkit 9.2.0 环境中，整数 SIMD 使用 `length=None` 和单 VL 的 `VectorSSA`。在 BiSheng 构建 `20261015_201912253` 中，若 SIMD 循环先执行两次对齐的整数双 VL 载入，再通过运行时分支选择载入值或分别写回，设备编译可能失败并报 `Unsupported Inst must be hoisted`。`$ASCEND_HOME_PATH/share/info/bisheng-compiler/version.info` 中的 `timestamp` 字段可用于确认编译器构建号。
 
 `VectorSSA[dtype]` 和 `VectorSSA[dtype, 1]` 都表示单个向量寄存器。
 

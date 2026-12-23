@@ -45,9 +45,9 @@ def Tla_UpdateMaskOp : Tla_Op<"update_mask", [Pure]> {
     to process (``true_shape``), produce a mask (lane ``i`` is active
     iff ``i < true_shape``, saturating to all-true once ``true_shape`` reaches
     the lane count) together with the remaining count after this iteration,
-    ``new_true_shape = true_shape - lanes`` where ``lanes`` comes from the
+    ``new_true_shape = max(true_shape - lanes, 0)`` where ``lanes`` comes from the
     result mask width (RegTraitNumOne: ``256 / sizeof(dtype)``; RegTraitNumTwo
-    b64: ``512 / sizeof(dtype)``). Thread ``new_true_shape`` back through the
+    complex32/b64: ``512 / sizeof(dtype)``). Thread ``new_true_shape`` back through the
     loop's carried values to mask successive chunks, including the partial tail.
 
     ``dtype`` plus the result ``!tla.mask<N>`` fix the lane count / decrement;
@@ -93,7 +93,7 @@ def Tla_GenerateMaskOp : Tla_Op<"generate_mask", [Pure]> {
 // Register initializers: neither takes a tensor -- they fill the vector
 // helper register that every op below operates on.
 
-def Tla_FullOp : Tla_Op<"full", [Pure]> {
+def Tla_FullOp : Tla_Op<"full", [Pure, AttrSizedOperandSegments]> {
   let summary = "Fill vector lanes with a scalar or one-lane fragment";
   let description = [{
     Broadcast a value into the vector helper register type selected by the
@@ -112,6 +112,10 @@ def Tla_FullOp : Tla_Op<"full", [Pure]> {
     source must be that carrier type. The packed fp4 formats take one
     pre-encoded pair byte, not two independent 4-bit values.
 
+    A complex scalar supplies two floating-point operands, real then imaginary.
+    A single register interleaves the components and a register pair stores
+    them separately.
+
     An optional ``mask`` predicates the broadcast: masked-out lanes are not
     written. It is passed through to the AVE broadcast op's lane mask; when
     absent an all-true mask is used.
@@ -121,11 +125,13 @@ def Tla_FullOp : Tla_Op<"full", [Pure]> {
                                   Tla_HiFloat8Type, Tla_Float8E8M0Type,
                                   Tla_Float4E2M1x2Type, Tla_Float4E1M2x2Type,
                                   Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$value,
+                       Optional<AnyTypeOf<[F16, F32]>>:$imag,
                        Optional<Tla_MaskSSAType>:$mask);
   let results = (outs AnyTypeOf<[Tla_VectorSSAType, Tla_VectorSSAx2Type]>:$result);
   let assemblyFormat = [{
-    $value (`mask` $mask^)? attr-dict `:` type($value)
-    (`mask` qualified(type($mask))^)? `->` qualified(type($result))
+    $value (`,` $imag^)? (`mask` $mask^)? attr-dict `:`
+    qualified(type($value)) (`,` type($imag)^)? (`mask` qualified(type($mask))^)?
+    `->` qualified(type($result))
   }];
   let hasVerifier = 1;
 }
@@ -890,7 +896,7 @@ def Tla_NegOp : Tla_VectorUnaryOp<"neg",
 // which is why they live here and not in TlaMemoryOps.td.
 
 def Tla_LoadX2Op : Tla_Op<"load_x2", []> {
-  let summary = "Load a full b64 register pair from a contiguous UB tile.";
+  let summary = "Load a full register pair from a contiguous UB tile.";
   let arguments = (ins Tla_TensorType:$source);
   let results = (outs Tla_VectorSSAx2Type:$result);
   let assemblyFormat = "$source attr-dict `:` type($source) `->` qualified(type($result))";
@@ -898,7 +904,7 @@ def Tla_LoadX2Op : Tla_Op<"load_x2", []> {
 }
 
 def Tla_AddX2Op : Tla_Op<"add_x2", [Pure]> {
-  let summary = "Add two b64 register pairs.";
+  let summary = "Add two matching integer or complex register pairs.";
   let arguments = (ins Tla_VectorSSAx2Type:$lhs, Tla_VectorSSAx2Type:$rhs,
                        Optional<Tla_MaskSSAType>:$mask);
   let results = (outs Tla_VectorSSAx2Type:$result);
@@ -911,7 +917,7 @@ def Tla_AddX2Op : Tla_Op<"add_x2", [Pure]> {
 }
 
 def Tla_StoreX2Op : Tla_Op<"store_x2", []> {
-  let summary = "Store an explicitly masked b64 register pair to a contiguous UB tile.";
+  let summary = "Store a masked register pair to a contiguous UB tile.";
   let arguments = (ins Tla_TensorType:$dest, Tla_VectorSSAx2Type:$source, Tla_MaskSSAType:$mask,
                        UnitAttr:$packed);
   let assemblyFormat = [{

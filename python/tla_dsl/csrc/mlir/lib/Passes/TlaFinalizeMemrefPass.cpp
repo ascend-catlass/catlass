@@ -155,7 +155,7 @@ public:
             ::tla::StoreUnalignPostOp, ::tla::FuncOp, ::tla::ReturnOp, ::tla::CubeOp, ::tla::VectorOp, ::tla::MmadOp,
             ::tla::ClearSqueezeStateOp, ::tla::MmadMxOp, ::tla::FillOp, ::tla::AllocPtrOp, ::tla::RecastPtrOp,
             ::tla::TensorPtrOp, ::tla::TensorPtrWithCoordOp, ::tla::PtrAddOp>();
-        target.addIllegalOp<::tla::LoadX2Op, ::tla::AddX2Op, ::tla::StoreX2Op>();
+        target.addIllegalOp<::tla::LoadX2Op, ::tla::AddX2Op, ::tla::StoreX2Op, ::tla::ComplexComponentViewOp>();
         target.addIllegalOp<::tla::MakeRmemTensorOp>();
         target.addDynamicallyLegalOp<
             ::tla::MakeShapeOp, ::tla::MakeCoordOp, ::tla::MakeStrideOp, ::tla::MakeLayoutOp, ::tla::IntToPtrOp,

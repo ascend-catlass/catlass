@@ -23,7 +23,7 @@ module {
         %dst_tile = "tla.tile_view"(%dst, %shape, %coord) : (!t, !tla.shape<64>, !tla.coord<0>) -> !t
         %reg = "tla.load"(%src_tile) <{operandSegmentSizes = array<i32: 1, 0, 0>}> : (!t) -> !tla.vector<64xf32>
         %zero = arith.constant 0.000000e+00 : f32
-        %full = "tla.full"(%zero) : (f32) -> !tla.vector<64xf32>
+        %full = tla.full %zero : f32 -> !tla.vector<64xf32>
         %out = "tla.add"(%reg, %full) : (!tla.vector<64xf32>, !tla.vector<64xf32>) -> !tla.vector<64xf32>
         "tla.store"(%dst_tile, %out) <{operandSegmentSizes = array<i32: 1, 1, 0, 0, 0>}> : (!t, !tla.vector<64xf32>) -> ()
       }) {mode = "simd"} : () -> ()
@@ -51,7 +51,7 @@ module {
         %src_tile = "tla.tile_view"(%src, %shape, %coord) : (!t, !tla.shape<64>, !tla.coord<0>) -> !t
         %dst_tile = "tla.tile_view"(%dst, %shape, %coord) : (!t, !tla.shape<64>, !tla.coord<0>) -> !t
         %reg = "tla.load"(%src_tile) <{operandSegmentSizes = array<i32: 1, 0, 0>}> : (!t) -> !tla.vector<64xf32>
-        %full = "tla.full"(%val) : (f32) -> !tla.vector<64xf32>
+        %full = tla.full %val : f32 -> !tla.vector<64xf32>
         %out = "tla.add"(%reg, %full) : (!tla.vector<64xf32>, !tla.vector<64xf32>) -> !tla.vector<64xf32>
         "tla.store"(%dst_tile, %out) <{operandSegmentSizes = array<i32: 1, 1, 0, 0, 0>}> : (!t, !tla.vector<64xf32>) -> ()
       }) {mode = "simd"} : () -> ()

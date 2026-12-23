@@ -703,22 +703,7 @@ class NumericMeta(DslType):
         **kwargs: Any,
     ) -> Any:
         del kwargs
-
-        def _extract_mlir_values(self: "Numeric") -> tuple[mlir_ir.Value, ...]:
-            return (self.ir_value(),)
-
-        def _new_from_mlir_values(self: "Numeric", values: list[Any] | tuple[Any, ...]) -> "Numeric":
-            if len(values) != 1:
-                raise TypeError(f"Numeric expects 1 MLIR value after dynamic if, got {len(values)}")
-            return type(self)(values[0])
-
-        new_attrs = {
-            "__extract_mlir_values__": _extract_mlir_values,
-            "__new_from_mlir_values__": _new_from_mlir_values,
-        }
-        # Prefer explicit methods defined on the class body.
-        new_attrs.update(attrs)
-        new_cls = super().__new__(cls, name, bases, new_attrs, is_abstract=is_abstract)
+        new_cls = super().__new__(cls, name, bases, attrs, is_abstract=is_abstract)
         new_cls.width = width
         new_cls.dtype = dtype
         new_cls.signed = signed
@@ -1121,6 +1106,7 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
     dtype: ClassVar[str] = ""
     width: ClassVar[int] = 0
     signed: ClassVar[bool] = True
+    _scf_value_count: ClassVar[int] = 1
 
     def __new__(cls, value: Any = None, *args: Any, **kwargs: Any) -> Any:
         del args, kwargs
@@ -1129,6 +1115,14 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
         if value is None:
             raise TypeError(f"{cls.__name__}() missing required argument: 'value'")
         return object.__new__(cls)
+
+    def __extract_mlir_values__(self) -> tuple[mlir_ir.Value, ...]:
+        return (self.ir_value(),)
+
+    def __new_from_mlir_values__(self, values: list[mlir_ir.Value] | tuple[mlir_ir.Value, ...]) -> Numeric:
+        if len(values) != 1:
+            raise TypeError(f"Numeric expects 1 MLIR value after dynamic if, got {len(values)}")
+        return type(self)(values[0])
 
     def __init__(
         self,
@@ -1221,6 +1215,8 @@ class Numeric(metaclass=NumericMeta, is_abstract=True):
             # Storage / flat GM->L1 VectorLayout staging only. Cast and AVE paths
             # still refuse f64; do not treat this as a compute type.
             token = "f64"
+        elif isinstance(ty, mlir_ir.ComplexType):
+            token = str(ty)
         elif isinstance(ty, mlir_ir.Float8E4M3FNType):
             token = "f8e4m3fn"
         elif isinstance(ty, mlir_ir.Float8E5M2Type):
@@ -2026,6 +2022,51 @@ class Float64(Float, metaclass=FloatMeta, width=64, dtype="f64", mlir_type=_mlir
         return bits
 
 
+class _ComplexScalar(Numeric, is_abstract=True):
+    _component_type: ClassVar[type[Float]]
+    _scf_value_count: ClassVar[int] = 2
+
+    def __new__(cls, real: Float | int | float, imag: Float | int | float) -> Any:
+        return super().__new__(cls, real)
+
+    def __init__(self, real: Float | int | float, imag: Float | int | float) -> None:
+        component_type = self._component_type
+        for component in (real, imag):
+            if not isinstance(component, component_type) and type(component) not in (int, float):
+                raise TypeError(f"{type(self).__name__} components require {component_type.__name__} or a real literal")
+        self.value = (component_type(real), component_type(imag))
+
+    def __extract_mlir_values__(self) -> tuple[mlir_ir.Value, ...]:
+        real, imag = self.value
+        return real.ir_value(), imag.ir_value()
+
+    def __new_from_mlir_values__(self, values: list[mlir_ir.Value] | tuple[mlir_ir.Value, ...]) -> Numeric:
+        if len(values) != 2:
+            raise TypeError(f"Complex scalar expects 2 MLIR values after dynamic if, got {len(values)}")
+        real, imag = values
+        component_type = self._component_type
+        return type(self)(component_type(real), component_type(imag))
+
+    def ir_value(self, *, loc: mlir_ir.Location | None = None) -> mlir_ir.Value:
+        raise TypeError("complex scalars are supported as operands of SIMD vector addition")
+
+
+class ComplexFloat16(
+    _ComplexScalar, width=32, dtype="complex<f16>", mlir_type=lambda: mlir_ir.ComplexType.get(_mlir_f16())
+):
+    """Interleaved real and imaginary Float16 components."""
+
+    _component_type = Float16
+
+
+class ComplexFloat32(
+    _ComplexScalar, width=64, dtype="complex<f32>", mlir_type=lambda: mlir_ir.ComplexType.get(_mlir_f32())
+):
+    """Interleaved real and imaginary Float32 components."""
+
+    _component_type = Float32
+
+
 class Float8E4M3FN(Float, metaclass=FloatMeta, width=8, dtype="f8e4m3fn", mlir_type=_mlir_f8e4m3fn):
     """OCP E4M3 with finite-only encoding, the cube's 8-bit float operand format.
 
@@ -2220,6 +2261,8 @@ __all__ = [
     "Float16",
     "BFloat16",
     "Float32",
+    "ComplexFloat16",
+    "ComplexFloat32",
     "Pointer",
     "TypedPointer",
     "Constexpr",

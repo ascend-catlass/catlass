@@ -14,7 +14,7 @@ Do not regenerate this file from a glossary.
 
 [语言参考](../index.md) | [API 速查](../../quick_reference.md)
 
-Mask 创建与尾块更新。
+Mask 创建与尾块更新。复数掩码的一个 lane 对应一个复数元素的两个分量。[复数寄存器布局](../../../kernel_development/core_concepts/reg_tensor.md#复数寄存器布局)
 
 ## 本页符号
 
@@ -22,7 +22,7 @@ Mask 创建与尾块更新。
 |------|------|
 | [`tla.VectorSSA.generate_mask`](#tlavectorssagenerate_mask) | 从本寄存器的一个 DataBlock 生成 predicate 掩码。 |
 | [`tla.create_mask`](#tlacreate_mask) | 按固定 pattern（`tla.mask.*` token）创建 vector mask。 |
-| [`tla.update_mask`](#tlaupdate_mask) | 创建尾部 mask，并返回剩余元素计数。 |
+| [`tla.update_mask`](#tlaupdate_mask) | 创建尾部掩码并返回 `max(true_shape - lanes, 0)`，其中 `lanes` 是所选寄存器长度一次处理的元素数。 |
 
 ## `tla.VectorSSA.generate_mask`
 
@@ -110,9 +110,7 @@ tla.create_mask(
 
 - `dtype`（`DTypeLike`）：与掩码关联的元素类型。单 VL 的 lane 数为 256 字节除以元素大小。
   `Bool` 每个 lane 占 1 字节，生成 `!tla.mask<256>`。可选，默认 `Float32`。
-- `length`（`_Sentinel | None`）：`None` 选择单 VL（默认）。
-  `tla.arch.VLx2` 为 `VectorSSA[dtype, 2]` 生成 `!tla.mask<64>`，其中 `dtype` 取 `Int64` 或 `UInt64`。
-  在 CANN toolkit 9.2.0 环境中使用 `length=None`。
+- `length`（`_Sentinel | None`）：`None` 选择单 VL（默认）。`tla.arch.VLx2` 为 `ComplexFloat16` 生成 128-lane 掩码，为 `Int64`、`UInt64` 和 `ComplexFloat32` 生成 64-lane 掩码。
 
 约束说明：
 
@@ -146,7 +144,7 @@ with tla.vec.func(mode="simd"):
 
 功能说明：
 
-创建尾部 mask，并返回剩余元素计数。
+创建尾部掩码并返回 `max(true_shape - lanes, 0)`，其中 `lanes` 是所选寄存器长度一次处理的元素数。
 
 函数原型：
 
@@ -161,11 +159,9 @@ tla.update_mask(
 
 参数说明：
 
-- `true_shape`（`IndexLike`）：当前有效（true）区域形状。必填。
+- `true_shape`（`IndexLike`）：待处理的非负元素数。必填。
 - `dtype`（`DTypeLike`）：与掩码关联的元素类型。可选，默认 `Float32`。
-- `length`（`_Sentinel | None`）：`None` 选择单 VL（默认）。
-  `tla.arch.VLx2` 为 `Int64` 或 `UInt64` 生成 64-lane 尾部 mask。
-  在 CANN toolkit 9.2.0 环境中使用 `length=None`。
+- `length`（`_Sentinel | None`）：`None` 选择单 VL（默认）。`tla.arch.VLx2` 为 `ComplexFloat16` 生成 128-lane 尾部掩码，为 `Int64`、`UInt64` 和 `ComplexFloat32` 生成 64-lane 尾部掩码。
 
 约束说明：
 
