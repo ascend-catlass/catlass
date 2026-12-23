@@ -1967,6 +1967,12 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
                 [["end_to_end/fixpipe_split_fp32_nz.py", "--m", str(m), "--n", str(n), "--dtype", dtype, *dev]],
             )
 
+    for case in ("noquant-f32", "noquant-relu-f32-f16", "pertensor-f32-i8", "pertensor-i32-u8", "perchannel-f32-i8"):
+        yield (
+            f"fixpipe-gm-zn-{case}",
+            [["end_to_end/fixpipe_gm_zn.py", "--case", case, *dev]],
+        )
+
     # --- end_to_end: GM↔UB bool + GM→L1 bool/hif8 (needs L1 debug readback) ---
     yield (
         "gm-ub-bool-copy",

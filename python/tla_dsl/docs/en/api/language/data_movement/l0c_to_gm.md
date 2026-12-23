@@ -23,7 +23,7 @@ Shared description and constraints are in [tla.copy](index.md#tla-copy). This pa
 Write the accumulator in L0C to GM through Fixpipe. `NO_QUANT` also includes a pure type conversion, for example `f32` to `f16`. This page can set `atomic_mode`.
 
 ```text
-accumulator -> optional quant -> optional ReLU -> atomic op with the old GM value -> write out
+accumulator -> optional quant scale -> optional ReLU -> optional quant offset -> atomic op with the old GM value -> write out
 ```
 
 Leave `l0c2ub_mode` at its default. A split along M or N is in [L0C to UB](l0c_to_ub.md).
@@ -43,13 +43,13 @@ Table: `tla.params.CopyL0C2DstParams`
 | Field | Type | Default | Description |
 |---|---|---|---|
 | `unit_flag` | `int` | `0` | Compile-time flag. Only `{0, 0b11}` is allowed. Values are in the table "unit_flag" below. `unit_flag` of `tla.mmad` / `tla.mmad_mx` also allows `0b10`. |
-| `relu_enable` | `bool` | `False` | Apply ReLU after quantization. Only when that row of the support table on this page has `relu=True`. |
+| `relu_enable` | `bool` | `False` | Apply ReLU to the scaled value, before `quant_offset` is added. Only when that row of the support table on this page has `relu=True`. |
 | `quant_mode` | `tla.params.QuantMode` | `NO_QUANT` | Values are in the table "quant_mode" below. |
 | `quant_scale` | `float \| tla.Float32 \| None` | `None` | Required only when `quant_mode` is `PER_TENSOR`. A Python `float` or a runtime `tla.Float32`. |
 | `quant_offset` | `int \| tla.Int32 \| None` | `None` | Meaningful only when `quant_mode` is `PER_TENSOR`. Signed 9-bit, range `[-256, 255]`. A static `int` is checked by the frontend. A runtime value outside the range is truncated to 9 bits in the Fixpipe encoding. After it is set, the destination element type must be `i8` or `u8`. |
 | `quant_tensor` | `Tensor \| None` | `None` | Required only when `quant_mode` is `PER_CHANNEL`. Dequantization-parameter tile. |
 | `l0c2ub_mode` | `tla.params.L0C2UBMode` | `NO_SPLIT_VEC_0` | This route accepts only that default: no split, vector slot 0. |
-| `atomic_mode` | `tla.params.AtomicMode` | `NONE` | After conversion, quantization, and ReLU, combine atomically with the old GM value. The compiler turns atomics on and off. `tla.arch.set_ctrl` is not required. Values are in the table "atomic_mode" below. |
+| `atomic_mode` | `tla.params.AtomicMode` | `NONE` | After conversion and quantization (scale, ReLU, offset), combine atomically with the old GM value. The compiler turns atomics on and off. `tla.arch.set_ctrl` is not required. Values are in the table "atomic_mode" below. |
 
 Table: unit_flag
 
@@ -79,10 +79,11 @@ GM element types supported for atomic writeback: `i8`, `i16`, `i32`, `f16`, `bf1
 
 ## Constraints
 
-- The path is (l0c acc) -> quant (optional) -> relu (optional) -> write out to GM. `relu_enable=True` only when that row of the support table on this page has `relu=True`.
+- The path is (l0c acc) -> quant scale (optional) -> relu (optional) -> quant offset (optional) -> write out to GM. ReLU acts on the scaled value before the offset, so `relu_enable=True` with a negative `quant_offset` still writes negative values. `relu_enable=True` only when that row of the support table on this page has `relu=True`.
 - `NO_QUANT` includes a pure data-type conversion, such as `f32` to `f16` or `f32` to `bf16`.
 - When a 1-byte destination (`i8` / `u8` / `f8e4m3fn` / `hif8`) is written to GM, the written axis is not rounded up to 32 elements.
 - The PER_CHANNEL dequantization parameter (`tla.params.CopyL0C2DstParams.quant_tensor`) is a rank-1 `VectorLayout` tile in the `L1` address space, with element type `u64` and unit stride. Each element carries the dequantization parameter shared by every element of one output channel, so the length must match the destination tile's channel count exactly (`originShape[1]` after `tile_view` crops it). When both lengths are static, a mismatch is a compile error.
+- A GM destination with the `zN` layout keeps whole fractal columns: `f32` output rides the channel split and needs `unit_flag = 0`, and the quant modes stop at `i8` / `u8`. Both copy operands describe compact static `(M, N)` tiles with zero coordinates and matching shapes, so build the destination in the kernel over a GM pointer with `layoutTag=tla.arch.zN`; a `zN` GM kernel argument is dynamic and is refused. `N` is a multiple of 8 for `f32`, 16 for `f16` / `bf16` and 32 for `i8` / `u8`, with `M <= 65535` and `N <= 4095`. Per-channel quant needs `N <= 512`.
 - This page can be used under `@tla.kernel(core_ratio=tla.arch.C1V1)`.
 
 ## Support table
@@ -101,6 +102,12 @@ GM element types supported for atomic writeback: `i8`, `i16`, `i32`, `f16`, `bf1
 |`gm`|`RowMajor`|`-`|`PER_CHANNEL`|`True`|`f32`: `f32`,`f16`,`bf16`,`i8`,`u8`,`f8e4m3fn`,`hif8`<br>`i32`: `f16`,`bf16`,`i8`,`u8`|
 |`gm`|`ColumnMajor`|`-`|`PER_CHANNEL`|`False`|`f32`: `f32`,`f16`,`bf16`,`i8`,`u8`,`f8e4m3fn`,`hif8`<br>`i32`: `f16`,`bf16`,`i8`,`u8`|
 |`gm`|`ColumnMajor`|`-`|`PER_CHANNEL`|`True`|`f32`: `f32`,`f16`,`bf16`,`i8`,`u8`,`f8e4m3fn`,`hif8`<br>`i32`: `f16`,`bf16`,`i8`,`u8`|
+|`gm`|`zN`|`-`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`|
+|`gm`|`zN`|`-`|`NO_QUANT`|`True`|`f32`: `f32`,`f16`,`bf16`|
+|`gm`|`zN`|`-`|`PER_TENSOR`|`False`|`f32`: `i8`,`u8`<br>`i32`: `i8`,`u8`|
+|`gm`|`zN`|`-`|`PER_TENSOR`|`True`|`f32`: `i8`,`u8`<br>`i32`: `i8`,`u8`|
+|`gm`|`zN`|`-`|`PER_CHANNEL`|`False`|`f32`: `i8`,`u8`<br>`i32`: `i8`,`u8`|
+|`gm`|`zN`|`-`|`PER_CHANNEL`|`True`|`f32`: `i8`,`u8`<br>`i32`: `i8`,`u8`|
 
 ## Example
 
@@ -190,7 +197,7 @@ with tla.cube():
         ),
     )
 
-    # PER_TENSOR, then ReLU
+    # PER_TENSOR with ReLU
     tla.copy(
         gm_f32,
         l0_c,

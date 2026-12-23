@@ -7004,6 +7004,7 @@ _SUPPORTED_CUBE_FIXPIPE_ROUTES = {
     # (dst_addr, dst_layout, split_mode, quant_mode, relu) : {src_dtype: dst_dtypes}
     ("gm", "RowMajor", "-", "NO_QUANT", False): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
     ("gm", "ColumnMajor", "-", "NO_QUANT", False): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
+    ("gm", "zN",  "-", "NO_QUANT", False): {"f32": ("f32", "f16", "bf16")},
     ("l1", "zN",  "-", "NO_QUANT", False): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
 
     ("ub", "RowMajor", "nosplit", "NO_QUANT", False): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
@@ -7015,6 +7016,7 @@ _SUPPORTED_CUBE_FIXPIPE_ROUTES = {
     # no-split variant is registered: split_M / split_N have no ReLU symbol.
     ("gm", "RowMajor", "-", "NO_QUANT", True): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
     ("gm", "ColumnMajor", "-", "NO_QUANT", True): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
+    ("gm", "zN",  "-", "NO_QUANT", True): {"f32": ("f32", "f16", "bf16")},
     ("l1", "zN",  "-", "NO_QUANT", True): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
 
     ("ub", "RowMajor", "nosplit", "NO_QUANT", True): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
@@ -7036,6 +7038,8 @@ _SUPPORTED_CUBE_FIXPIPE_ROUTES = {
         "f32": ("f32", "f16", "bf16", "i8", "u8", "f8e4m3fn", "hif8"),
         "i32": ("f16", "bf16", "i8", "u8"),
     },
+    ("gm", "zN",  "-", "PER_TENSOR", False): {"f32": ("i8", "u8"), "i32": ("i8", "u8")},
+    ("gm", "zN",  "-", "PER_TENSOR", True): {"f32": ("i8", "u8"), "i32": ("i8", "u8")},
     ("ub", "RowMajor", "nosplit", "PER_TENSOR", False): {
         "f32": ("f32", "f16", "bf16", "i8", "u8", "f8e4m3fn", "hif8"),
         "i32": ("f16", "bf16", "i8", "u8"),
@@ -7069,6 +7073,8 @@ _SUPPORTED_CUBE_FIXPIPE_ROUTES = {
         "f32": ("f32", "f16", "bf16", "i8", "u8", "f8e4m3fn", "hif8"),
         "i32": ("f16", "bf16", "i8", "u8"),
     },
+    ("gm", "zN",  "-", "PER_CHANNEL", False): {"f32": ("i8", "u8"), "i32": ("i8", "u8")},
+    ("gm", "zN",  "-", "PER_CHANNEL", True): {"f32": ("i8", "u8"), "i32": ("i8", "u8")},
     ("ub", "RowMajor", "nosplit", "PER_CHANNEL", False): {
         "f32": ("f32", "f16", "bf16", "i8", "u8", "f8e4m3fn", "hif8"),
         "i32": ("f16", "bf16", "i8", "u8"),
@@ -7259,6 +7265,49 @@ def _check_fixpipe_split_m_nz(src: TlaTensorTypeDescriptor, dst: TlaTensorTypeDe
             )
 
 
+def _check_fixpipe_gm_zn(
+    src: TlaTensorTypeDescriptor,
+    dst: TlaTensorTypeDescriptor,
+    dst_dtype: str,
+    params: CopyL0C2DstParams,
+) -> None:
+    m, n = src.origin_shape
+    dst_bits = dtype_size_bits(dst.element_type)
+    n_step = {32: 8, 16: 16}.get(dst_bits, 32)
+    if m is None or n is None or not 0 < m <= 65535 or not 0 < n <= 4095 or n % n_step:
+        _op_error(
+            "copy",
+            "L0C to GM zN requires static source extents M <= 65535 and N <= 4095 "
+            f"with N a multiple of {n_step} for the {dst_dtype} destination",
+        )
+    if params.quant_mode == QuantMode.PER_CHANNEL and n > 512:
+        _op_error("copy", "L0C to GM zN per-channel quant requires N <= 512")
+    if dst_dtype == "f32" and params.quant_mode == QuantMode.NO_QUANT and params.unit_flag != 0:
+        _op_error("copy", "L0C to GM zN f32 output uses the channel split and requires unit_flag = 0")
+    if any(
+        leaf is None for leaf in (*dst.origin_shape, *_flatten_tla_tuple(dst.shape), *_flatten_tla_tuple(dst.stride))
+    ):
+        _op_error(
+            "copy",
+            "L0C to GM zN requires a static destination layout; build the tile in the kernel over a GM pointer "
+            "instead of passing a zN tensor argument",
+        )
+    if dst.origin_shape != src.origin_shape:
+        _op_error("copy", "L0C to GM zN requires matching source and destination shapes")
+    rows = (m + 15) // 16
+    rows_ru = rows * 16
+    c0 = 256 // dst_bits
+    for tile, shape, stride in (
+        (src, ((16, rows), (16, (n + 15) // 16)), ((16, 256), (1, rows_ru * 16))),
+        (dst, ((16, rows), (c0, (n + c0 - 1) // c0)), ((c0, 16 * c0), (1, rows_ru * c0))),
+    ):
+        if tile.coord != (0, 0) or tile.shape != shape or tile.stride != stride:
+            _op_error(
+                "copy",
+                "L0C to GM zN requires compact, zero-coordinate source and destination tiles",
+            )
+
+
 # CopyPad coverage for ``tla.copy(..., params=CopyPadParams(...))`` docs.
 # One table covers Vector GM→UB and Cube GM→L1 VL (no cube/vector sub-tables).
 # Dtype order matches Constraints wording; keep aligned with
@@ -7346,7 +7395,8 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
         "Supported cube fixpipe routes, copy from l0c->gm/l1/ub.",
         "The fixpipe support on-the-fly quant and relu, quant mode support `NO_QUANT`, `PER_TENSOR`, `PER_CHANNEL`.",
         "The fixpipe has these rules:",
-        "- the fixpipe chain is (l0c acc) -> quant(optional) -> relu(optional) -> copy out to dst.",
+        "- the fixpipe chain is (l0c acc) -> quant scale (optional) -> relu (optional) -> quant offset (optional) -> copy out to dst. "
+        "ReLU acts on the scaled value, before the offset.",
         "- `NO_QUANT` mode includes pure data cast, `f32`->`f16`, `f32`->`bf16`",
         "- If the dst is ub, there's an extra `split_mode`, support nosplit(`NO_SPLIT_VEC_0`, `NO_SPLIT_VEC_1`), and split(`SPLIT_M`, `SPLIT_N`)",
         "- If dst is (ub, ColumnMajor), only support `nosplit` mode",
@@ -7359,6 +7409,13 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
         "with 16 contiguous columns per row and a column-block stride of `(M/2) * 16` elements. "
         "After FIX completion, create a compact `(M/2, N)` `L0Clayout` view over the local UB tile. "
         "Use a cross-core flag to order reads after FIX.",
+        "- A GM destination with the `zN` layout keeps whole fractal columns: `f32` output rides the channel "
+        "split and needs `unit_flag = 0`, and the quant modes stop at `i8` / `u8`. Both copy operands "
+        "describe compact static `(M, N)` tiles with zero coordinates and matching shapes, so build the "
+        "destination in the kernel over a GM pointer with `layoutTag=tla.arch.zN`; a `zN` GM kernel argument "
+        "is dynamic and is refused. "
+        "`N` is a multiple of 8 for `f32`, 16 for `f16` / `bf16` and 32 for `i8` / `u8`, "
+        "with `M <= 65535` and `N <= 4095`. Per-channel quant needs `N <= 512`.",
         "- A quantized copy to l1 supports only the `zN` layout",
         "- L0C→UB 1-byte destinations (`i8`/`u8`/`f8e4m3fn`/`hif8`): Fixpipe "
         "always RoundUp's the write axis (RowMajor `N` / ColumnMajor `M`) to "
@@ -8196,6 +8253,8 @@ def copy(
         _check_fixpipe_ub_1byte_align(_route[1], dst_layout, dst_dtype, params, dst_desc)
         if _route[1] == "ub" and dst_layout == "L0Clayout":
             _check_fixpipe_split_m_nz(src_desc, dst_desc)
+        if _route[1] == "gm" and dst_layout == "zN":
+            _check_fixpipe_gm_zn(src_desc, dst_desc, dst_dtype, params)
 
         ctx = loc.context if loc is not None else mlir_ir.Context.current
         quant_mode_attr = mlir_ir.Attribute.parse(f"#tla.quant_mode<{params.quant_mode}>", context=ctx)

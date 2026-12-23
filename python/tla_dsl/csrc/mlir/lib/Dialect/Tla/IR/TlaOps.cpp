@@ -4166,6 +4166,64 @@ mlir::LogicalResult CopyOp::verify()
             return emitOpError("NZ SPLIT_M requires compact, zero-coordinate L0Clayout tiles");
     }
 
+    if (src == AddressSpace::l0c && dst == AddressSpace::gm && dstTy.getLayout().getLayoutTag() == LayoutTag::zN) {
+        const mlir::Type dstElem = dstTy.getPtr().getPointee();
+        const bool is8BitDst = dstElem.isSignlessInteger(8) || dstElem.isUnsignedInteger(8);
+        if (!dstElem.isF32() && !dstElem.isF16() && !dstElem.isBF16() && !is8BitDst)
+            return emitOpError("L0C to GM zN requires an f32, f16, bf16, i8 or u8 destination");
+        const unsigned dstBits = dstElem.getIntOrFloatBitWidth();
+        const int64_t nStep = dstBits == 32 ? 8 : dstBits == 16 ? 16 : 32;
+        if (srcOrigin.size() != 2 || srcOrigin[0] <= 0 || srcOrigin[0] > 65535 || srcOrigin[1] <= 0 ||
+            srcOrigin[1] > 4095 || srcOrigin[1] % nStep)
+            return emitOpError(
+                "L0C to GM zN requires static source extents within the FixPipe size fields and N a multiple of "
+                "8 for f32, 16 for 16-bit and 32 for 8-bit destinations");
+        int64_t m = srcOrigin[0], n = srcOrigin[1];
+        if (mlir::Value params = getParams()) {
+            if (auto paramsOp = mlir::dyn_cast_or_null<::tla::CopyL0C2DstParamsOp>(params.getDefiningOp())) {
+                const auto quantMode = paramsOp.getQuantMode().getQuantMode();
+                if (quantMode == QuantMode::PER_CHANNEL && n > 512)
+                    return emitOpError("L0C to GM zN per-channel quant requires N <= 512");
+                if (dstBits == 32 && quantMode == QuantMode::NO_QUANT && paramsOp.getUnitFlag() != 0 &&
+                    srcTy.getPtr().getPointee().isF32() && dstElem.isF32())
+                    return emitOpError("L0C to GM zN f32 output uses the channel split and requires unit_flag = 0");
+            }
+        }
+        llvm::SmallVector<int64_t, 4> dstShapeLeaves, dstStrideLeaves;
+        auto dstLayout = dstTy.getLayout();
+        const auto isDynamic = [](int64_t leaf) { return leaf == mlir::ShapedType::kDynamic; };
+        const bool dstStatic = succeeded(getTlaIndexTreeLeaves(dstLayout.getShape().getTree(), dstShapeLeaves)) &&
+                               succeeded(getTlaIndexTreeLeaves(dstLayout.getStride().getTree(), dstStrideLeaves)) &&
+                               llvm::none_of(dstOrigin, isDynamic) && llvm::none_of(dstShapeLeaves, isDynamic) &&
+                               llvm::none_of(dstStrideLeaves, isDynamic);
+        if (!dstStatic)
+            return emitOpError(
+                "L0C to GM zN requires a static destination layout; build the tile in the kernel over a GM "
+                "pointer instead of passing a zN tensor argument");
+        if (dstOrigin != srcOrigin)
+            return emitOpError("L0C to GM zN requires matching source and destination shapes");
+
+        const int64_t rowsRu = (m + 15) / 16 * 16;
+        const int64_t c0 = 256 / dstBits;
+        llvm::SmallVector<int64_t, 4> srcShape = {16, (m + 15) / 16, 16, (n + 15) / 16};
+        llvm::SmallVector<int64_t, 4> srcStride = {16, 256, 1, rowsRu * 16};
+        llvm::SmallVector<int64_t, 4> dstShape = {16, (m + 15) / 16, c0, (n + c0 - 1) / c0};
+        llvm::SmallVector<int64_t, 4> dstStride = {c0, 16 * c0, 1, rowsRu * c0};
+        auto isCompact = [](TlaTensorType tensor, const llvm::SmallVector<int64_t, 4>& shape,
+                            const llvm::SmallVector<int64_t, 4>& stride) {
+            llvm::SmallVector<int64_t, 4> gotShape, gotStride, gotCoord;
+            auto layout = tensor.getLayout();
+            return succeeded(getTlaIndexTreeLeaves(layout.getShape().getTree(), gotShape)) &&
+                   succeeded(getTlaIndexTreeLeaves(layout.getStride().getTree(), gotStride)) &&
+                   succeeded(getTlaIndexTreeLeaves(tensor.getCoord().getTree(), gotCoord)) &&
+                   llvm::ArrayRef<int64_t>(gotShape) == llvm::ArrayRef<int64_t>(shape) &&
+                   llvm::ArrayRef<int64_t>(gotStride) == llvm::ArrayRef<int64_t>(stride) &&
+                   llvm::ArrayRef<int64_t>(gotCoord) == llvm::ArrayRef<int64_t>({0, 0});
+        };
+        if (!isCompact(srcTy, srcShape, srcStride) || !isCompact(dstTy, dstShape, dstStride))
+            return emitOpError("L0C to GM zN requires compact, zero-coordinate source and destination tiles");
+    }
+
     const bool l1ToUb = src == AddressSpace::l1 && dst == AddressSpace::ub;
     const bool l1ToBias = src == AddressSpace::l1 && dst == AddressSpace::biasbuf;
     if (l1ToUb && failed(verifyL12UBCopy(*this, srcTy, dstTy)))

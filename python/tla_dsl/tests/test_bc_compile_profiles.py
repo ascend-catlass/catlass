@@ -142,6 +142,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
 @pytest.mark.parametrize(
     "relative_path",
     [
+        "Cube/dma.cpp",
         "Cube/print_tensor.cpp",
         "Scalar/nop.cpp",
         "Scalar/scalar_bit_op.cpp",

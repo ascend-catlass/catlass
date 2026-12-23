@@ -156,6 +156,48 @@ struct CopyL0CToGmTla<
           ScaleGranularity::PER_CHANNEL, ReluEnable_, std::enable_if_t<tla::detail::isColumnMajor<LayoutDst_>::value>> {
 };
 
+template <class TensorSrc_, class ElementDst_, class LayoutDst_, class CoordDst_, bool ReluEnable_>
+struct CopyL0CToGmTla<
+    Catlass::Arch::Ascend960DT, TensorSrc_,
+    tla::Tensor<AscendC::GlobalTensor<ElementDst_>, LayoutDst_, CoordDst_, AscendC::TPosition::GM>,
+    ScaleGranularity::PER_TENSOR, ReluEnable_, std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>>
+    : CopyL0CToGmTla<
+          Catlass::Arch::Ascend950, TensorSrc_,
+          tla::Tensor<AscendC::GlobalTensor<ElementDst_>, LayoutDst_, CoordDst_, AscendC::TPosition::GM>,
+          ScaleGranularity::PER_TENSOR, ReluEnable_,
+          std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>> {};
+template <class TensorSrc_, class ElementDst_, class LayoutDst_, class CoordDst_, bool ReluEnable_>
+struct CopyL0CToGmTla<
+    Catlass::Arch::Ascend960PR, TensorSrc_,
+    tla::Tensor<AscendC::GlobalTensor<ElementDst_>, LayoutDst_, CoordDst_, AscendC::TPosition::GM>,
+    ScaleGranularity::PER_TENSOR, ReluEnable_, std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>>
+    : CopyL0CToGmTla<
+          Catlass::Arch::Ascend950, TensorSrc_,
+          tla::Tensor<AscendC::GlobalTensor<ElementDst_>, LayoutDst_, CoordDst_, AscendC::TPosition::GM>,
+          ScaleGranularity::PER_TENSOR, ReluEnable_,
+          std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>> {};
+
+template <class TensorSrc_, class ElementDst_, class LayoutDst_, class CoordDst_, bool ReluEnable_>
+struct CopyL0CToGmTla<
+    Catlass::Arch::Ascend960DT, TensorSrc_,
+    tla::Tensor<AscendC::GlobalTensor<ElementDst_>, LayoutDst_, CoordDst_, AscendC::TPosition::GM>,
+    ScaleGranularity::PER_CHANNEL, ReluEnable_, std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>>
+    : CopyL0CToGmTla<
+          Catlass::Arch::Ascend950, TensorSrc_,
+          tla::Tensor<AscendC::GlobalTensor<ElementDst_>, LayoutDst_, CoordDst_, AscendC::TPosition::GM>,
+          ScaleGranularity::PER_CHANNEL, ReluEnable_,
+          std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>> {};
+template <class TensorSrc_, class ElementDst_, class LayoutDst_, class CoordDst_, bool ReluEnable_>
+struct CopyL0CToGmTla<
+    Catlass::Arch::Ascend960PR, TensorSrc_,
+    tla::Tensor<AscendC::GlobalTensor<ElementDst_>, LayoutDst_, CoordDst_, AscendC::TPosition::GM>,
+    ScaleGranularity::PER_CHANNEL, ReluEnable_, std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>>
+    : CopyL0CToGmTla<
+          Catlass::Arch::Ascend950, TensorSrc_,
+          tla::Tensor<AscendC::GlobalTensor<ElementDst_>, LayoutDst_, CoordDst_, AscendC::TPosition::GM>,
+          ScaleGranularity::PER_CHANNEL, ReluEnable_,
+          std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>> {};
+
 template <class ElementAccumulator_, class ElementDst_, bool ReluEnable_>
 struct CopyL0CToGm<
     Catlass::Arch::Ascend960DT, ElementAccumulator_, Gemm::GemmType<ElementDst_, layout::RowMajor>,

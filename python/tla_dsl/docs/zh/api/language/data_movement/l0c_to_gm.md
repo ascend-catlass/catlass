@@ -23,7 +23,7 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 把 L0C 里的累加结果经 Fixpipe 写到 GM。`NO_QUANT` 也包含纯类型转换，例如 `f32`->`f16`。本页可以设 `atomic_mode`。
 
 ```text
-累加值 -> 可选量化 -> 可选 ReLU -> 与 GM 旧值做原子运算 -> 写出
+累加值 -> 可选乘 scale -> 可选 ReLU -> 可选加 offset -> 与 GM 旧值做原子运算 -> 写出
 ```
 
 `l0c2ub_mode` 保持默认。沿 M/N 拆分在 [L0C->UB](l0c_to_ub.md)。
@@ -43,13 +43,13 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 | 字段 | 类型 | 默认值 | 说明 |
 |---|---|---|---|
 | `unit_flag` | `int` | `0` | 编译期标志，只允许 `{0, 0b11}`。取值见下表「unit_flag」。`tla.mmad` / `tla.mmad_mx` 的 `unit_flag` 还允许 `0b10`。 |
-| `relu_enable` | `bool` | `False` | 量化之后做 ReLU。仅当本页「支持表」该行 `relu=True`。 |
+| `relu_enable` | `bool` | `False` | 对乘完 scale 的值做 ReLU，在加 offset 之前。仅当本页「支持表」该行 `relu=True`。 |
 | `quant_mode` | `tla.params.QuantMode` | `NO_QUANT` | 取值见下表「quant_mode」。 |
 | `quant_scale` | `float \| tla.Float32 \| None` | `None` | 仅当 `quant_mode` 为 `PER_TENSOR` 时必填。Python `float` 或运行期 `tla.Float32`。 |
 | `quant_offset` | `int \| tla.Int32 \| None` | `None` | 仅当 `quant_mode` 为 `PER_TENSOR` 时有效。有符号 9bit，范围 `[-256, 255]`。静态 `int` 由前端检查；运行期越界在 Fixpipe 编码中按 9bit 截断。设置后目的元素类型须为 `i8` 或 `u8`。 |
 | `quant_tensor` | `Tensor \| None` | `None` | 仅当 `quant_mode` 为 `PER_CHANNEL` 时必填。反量化参数 tile。 |
 | `l0c2ub_mode` | `tla.params.L0C2UBMode` | `NO_SPLIT_VEC_0` | 本通路仅接受该默认值：不拆分，vector slot 0。 |
-| `atomic_mode` | `tla.params.AtomicMode` | `NONE` | 在转换、量化、ReLU 之后与 GM 旧值做原子运算。编译器开关原子，不需要 `tla.arch.set_ctrl`。取值见下表「atomic_mode」。 |
+| `atomic_mode` | `tla.params.AtomicMode` | `NONE` | 在转换和量化（scale、ReLU、offset）之后与 GM 旧值做原子运算。编译器开关原子，不需要 `tla.arch.set_ctrl`。取值见下表「atomic_mode」。 |
 
 表：unit_flag
 
@@ -79,10 +79,11 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 
 ## 约束
 
-- 链路为 (l0c acc) -> quant（可选）-> relu（可选）-> 写出到 GM。`relu_enable=True` 仅当本页「支持表」该行 `relu=True`。
+- 链路为 (l0c acc) -> 乘 scale（可选）-> relu（可选）-> 加 offset（可选）-> 写出到 GM。ReLU 作用在乘完 scale 的值上、在加 offset 之前，所以 `relu_enable=True` 时若 `quant_offset` 为负，仍会写出负数。`relu_enable=True` 仅当本页「支持表」该行 `relu=True`。
 - `NO_QUANT` 含纯数据类型转换，如 `f32`->`f16`、`f32`->`bf16`。
 - 1 字节目的（`i8`/`u8`/`f8e4m3fn`/`hif8`）写到 GM 时，写出维不按 32 个元素向上取整。
 - PER_CHANNEL 反量化参数（`tla.params.CopyL0C2DstParams.quant_tensor`）为位于 `L1` 地址空间的 rank-1 `VectorLayout` tile，元素类型 `u64`、单位 stride。每个元素携带一个输出通道内全部元素共享的反量化参数，因此长度须与目的 tile 通道数精确一致（`tile_view` 裁剪后的 `originShape[1]`）。两侧长度均为静态时不相等即编译报错。
+- GM `zN` 目的按整列分形块写出：`f32` 输出走 channel split，需 `unit_flag = 0`；两种量化模式的目的类型仅到 `i8` / `u8`。两个拷贝操作数均描述紧凑的静态 `(M, N)` tile，坐标为零且形状一致，因此目的 tile 需在 kernel 内基于 GM 指针、以 `layoutTag=tla.arch.zN` 构造；`zN` 的 GM kernel 参数是动态的，会被拒绝。`N` 需为 8（`f32`）、16（`f16` / `bf16`）或 32（`i8` / `u8`）的倍数，且 `M <= 65535`、`N <= 4095`。per-channel 量化要求 `N <= 512`。
 - `@tla.kernel(core_ratio=tla.arch.C1V1)` 下可以走本页。
 
 ## 支持表
@@ -101,6 +102,12 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 |`gm`|`RowMajor`|`-`|`PER_CHANNEL`|`True`|`f32`: `f32`,`f16`,`bf16`,`i8`,`u8`,`f8e4m3fn`,`hif8`<br>`i32`: `f16`,`bf16`,`i8`,`u8`|
 |`gm`|`ColumnMajor`|`-`|`PER_CHANNEL`|`False`|`f32`: `f32`,`f16`,`bf16`,`i8`,`u8`,`f8e4m3fn`,`hif8`<br>`i32`: `f16`,`bf16`,`i8`,`u8`|
 |`gm`|`ColumnMajor`|`-`|`PER_CHANNEL`|`True`|`f32`: `f32`,`f16`,`bf16`,`i8`,`u8`,`f8e4m3fn`,`hif8`<br>`i32`: `f16`,`bf16`,`i8`,`u8`|
+|`gm`|`zN`|`-`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`|
+|`gm`|`zN`|`-`|`NO_QUANT`|`True`|`f32`: `f32`,`f16`,`bf16`|
+|`gm`|`zN`|`-`|`PER_TENSOR`|`False`|`f32`: `i8`,`u8`<br>`i32`: `i8`,`u8`|
+|`gm`|`zN`|`-`|`PER_TENSOR`|`True`|`f32`: `i8`,`u8`<br>`i32`: `i8`,`u8`|
+|`gm`|`zN`|`-`|`PER_CHANNEL`|`False`|`f32`: `i8`,`u8`<br>`i32`: `i8`,`u8`|
+|`gm`|`zN`|`-`|`PER_CHANNEL`|`True`|`f32`: `i8`,`u8`<br>`i32`: `i8`,`u8`|
 
 ## 调用示例
 
@@ -190,7 +197,7 @@ with tla.cube():
         ),
     )
 
-    # PER_TENSOR，量化之后做 ReLU
+    # PER_TENSOR + ReLU
     tla.copy(
         gm_f32,
         l0_c,

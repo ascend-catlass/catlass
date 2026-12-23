@@ -842,6 +842,11 @@ REGISTER_L0C_TO_GM(ColumnMajor, float, half)
 REGISTER_L0C_TO_GM(ColumnMajor, float, bf16)
 REGISTER_L0C_TO_GM(ColumnMajor, int32_t, int32_t)
 
+// L0C -> GM zN
+REGISTER_L0C_TO_GM(zN, float, float)
+REGISTER_L0C_TO_GM(zN, float, half)
+REGISTER_L0C_TO_GM(zN, float, bf16)
+
 // PER_TENSOR Quant
 REGISTER_L0C_TO_GM_PER_TENSOR(RowMajor, float, float)
 REGISTER_L0C_TO_GM_PER_TENSOR(RowMajor, float, half)
@@ -865,6 +870,10 @@ REGISTER_L0C_TO_GM_PER_TENSOR(ColumnMajor, int32_t, half)
 REGISTER_L0C_TO_GM_PER_TENSOR(ColumnMajor, int32_t, bf16)
 REGISTER_L0C_TO_GM_PER_TENSOR(ColumnMajor, int32_t, int8_t)
 REGISTER_L0C_TO_GM_PER_TENSOR(ColumnMajor, int32_t, uint8_t)
+REGISTER_L0C_TO_GM_PER_TENSOR(zN, float, int8_t)
+REGISTER_L0C_TO_GM_PER_TENSOR(zN, float, uint8_t)
+REGISTER_L0C_TO_GM_PER_TENSOR(zN, int32_t, int8_t)
+REGISTER_L0C_TO_GM_PER_TENSOR(zN, int32_t, uint8_t)
 
 // l0c to ub per-tensor quant are all nosplit
 REGISTER_L0C_TO_UB_PER_TENSOR(RowMajor, float, float)
@@ -1010,6 +1019,10 @@ REGISTER_L0C_TO_GM_PER_CHANNEL(ColumnMajor, int32_t, half)
 REGISTER_L0C_TO_GM_PER_CHANNEL(ColumnMajor, int32_t, bf16)
 REGISTER_L0C_TO_GM_PER_CHANNEL(ColumnMajor, int32_t, int8_t)
 REGISTER_L0C_TO_GM_PER_CHANNEL(ColumnMajor, int32_t, uint8_t)
+REGISTER_L0C_TO_GM_PER_CHANNEL(zN, float, int8_t)
+REGISTER_L0C_TO_GM_PER_CHANNEL(zN, float, uint8_t)
+REGISTER_L0C_TO_GM_PER_CHANNEL(zN, int32_t, int8_t)
+REGISTER_L0C_TO_GM_PER_CHANNEL(zN, int32_t, uint8_t)
 
 // L0C -> UB per-channel quant is nosplit only.
 REGISTER_L0C_TO_UB_PER_CHANNEL(RowMajor, float, float)

@@ -819,6 +819,17 @@ static bool isLegalFixpipeElementType(Type srcElementType, Type dstElementType, 
     return false;
 }
 
+static bool isLegalGmZnFixpipeElementType(Type srcElementType, Type dstElementType, bool isQuantMode)
+{
+    if (!isQuantMode) {
+        if (srcElementType.isF32())
+            return dstElementType.isF32() || dstElementType.isF16() || dstElementType.isBF16();
+        return false;
+    }
+    const bool is8Bit = dstElementType.isSignlessInteger(8) || dstElementType.isUnsignedInteger(8);
+    return is8Bit && (srcElementType.isF32() || srcElementType.isSignlessInteger(32));
+}
+
 std::string getCopyRouteCallee(
     MLIRContext* ctx, StringRef srcAddrspace, StringRef dstAddrspace, ::LayoutTag srcLayout, ::LayoutTag dstLayout,
     Type srcElementType, Type dstElementType, StringRef extraDesc)
@@ -1146,6 +1157,14 @@ std::string getCopyRouteCallee(
             return {};
         return l0cToDstCallee("copy_l0c_to_gm_ColumnMajor_");
     }
+    // L0C -> GM zN: the fixpipe NZ2NZ path writes whole fractal columns; f32 output
+    // rides the channel split, and the quant routes cover i8 / u8.
+    if (*srcSpace == hivm::AddressSpace::L0C && *dstSpace == hivm::AddressSpace::GM &&
+        srcLayout == LayoutTag::L0Clayout && dstLayout == LayoutTag::zN) {
+        if (!isLegalGmZnFixpipeElementType(srcElementType, dstElem, isQuantMode))
+            return {};
+        return l0cToDstCallee("copy_l0c_to_gm_zN_");
+    }
     // L0C (fp32 MMAD acc) -> UB row-major: dst may be f32 / f16 / bf16 (narrowing
     // on fixpipe), and both quant routes widen the legal set to the 8-bit
     // destinations. The symbol is spelled the same way as every other L0C route:
@@ -1371,8 +1390,8 @@ static bool isAicTemplateRuntimeCall(StringRef name)
            name.starts_with("copy_l1_zN_to_l0b_nZ_") || name.starts_with("copy_l1_nZ_to_l0b_nZ_") ||
            name.starts_with("copy_l0c_to_ub_RowMajor_") || name.starts_with("copy_l0c_to_ub_L0Clayout_") ||
            name.starts_with("copy_l0c_to_gm_RowMajor_") || name.starts_with("copy_l0c_to_gm_ColumnMajor_") ||
-           name.starts_with("copy_l0c_to_ub_ColumnMajor_") || name.starts_with("copy_l0c_to_l1_zN_") ||
-           name.starts_with("copy_gm_VectorLayout_to_l1_VectorLayout_") ||
+           name.starts_with("copy_l0c_to_gm_zN_") || name.starts_with("copy_l0c_to_ub_ColumnMajor_") ||
+           name.starts_with("copy_l0c_to_l1_zN_") || name.starts_with("copy_gm_VectorLayout_to_l1_VectorLayout_") ||
            name.starts_with("copy_l1_VectorLayout_to_biasbuf_VectorLayout_") ||
            name.starts_with("copy_l1_RowMajor_to_biasbuf_RowMajor_") ||
            name.starts_with("copy_l1_VectorLayout_to_l0a_VectorLayout_");
