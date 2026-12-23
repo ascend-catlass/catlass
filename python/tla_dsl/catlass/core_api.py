@@ -18067,6 +18067,155 @@ def arch_get_system_cycle(*, loc: mlir_ir.Location | None = None) -> Int64:
 
 
 @dsl_user_op
+def arch_get_arch_version(*, loc: mlir_ir.Location | None = None) -> int:
+    """Directory: System Variable Access / Architecture Helpers
+
+    Description:
+        Return the compile-target NPU architecture numeric version (`int`, e.g.
+        `3510` on Ascend 950).
+
+        This is a kernel-side compile-time constant resolved from the active
+        `--npu-arch` target (not a hardware register read). Using it in an `if`
+        condition inside `@tla.kernel` prunes the untaken branch during AST
+        tracing with no runtime IR emitted.
+
+    Parameters:
+        - None.
+
+    Returns:
+
+    - `int`: Public numeric architecture version (for example `3510`).
+
+    Constraints:
+        - Must be called inside a `@tla.kernel`-decorated kernel function;
+          host-side calls are rejected.
+        - Legal in all kernel scopes (`tla.cube()`, `tla.vector()`,
+          `tla.vec.func`, and kernel top level).
+
+    Example:
+        ```python
+        @tla.kernel
+        def arch_dispatch(out_gm: tla.Tensor):
+            if tla.arch.get_arch_version() == 3510:
+                out_gm[0] = tla.Int32(tla.arch.get_arch_version())
+        ```
+    """
+    del loc
+    _require_frontend_state("arch.get_arch_version")
+    from .base_dsl.arch import get_arch_version_int
+
+    emit_state = _runtime._current_frontend_state()
+    target_token = emit_state.npu_arch if emit_state is not None else None
+    return get_arch_version_int(target_token)
+
+
+@dsl_user_op
+def arch_dynamic_ub_size(*, loc: mlir_ir.Location | None = None) -> Int32:
+    """Directory: System Variable Access / Architecture Helpers
+
+    Description:
+        Return the dynamic Unified Buffer (UB) size in bytes requested at
+        kernel launch via `ub=`.
+
+        This returns the extent of the launch-sized dynamic UB region starting
+        at `tla.arch.get_dyn_ub()`, excluding static UB allocations and
+        alignment padding. It returns `0` when the kernel does not declare a
+        dynamic UB region via `tla.arch.get_dyn_ub()`, or when launched with
+        `ub=0` (or without `ub=`).
+
+        The value is constant for the lifetime of a launch, so repeated queries
+        can share one result. It is available across SIMD, SIMT, and MIX
+        kernels, including directly inside `tla.vec.func(mode="simd")` and
+        `tla.vec.func(mode="simt")`.
+
+    Parameters:
+        - None.
+
+    Returns:
+
+    - `Int32`: Launch-time dynamic UB size in bytes (`ub=`).
+
+    Constraints:
+        - Must be called inside a `@tla.kernel`-decorated kernel function;
+          rejected on the host.
+        - Returns `0` unless the kernel declares a dynamic UB region with
+          `tla.arch.get_dyn_ub()` and the host passes a positive `ub=` at
+          launch.
+        - Passing a positive `ub=` at launch raises an error when the kernel
+          does not declare a dynamic UB region via `tla.arch.get_dyn_ub()`.
+        - Ascend 950 (arch 3510).
+
+    Example:
+        ```python
+        with tla.vector():
+            dyn_ub = tla.arch.get_dyn_ub(tla.Float16, byte_alignment=256)
+            dyn_bytes = tla.arch.dynamic_ub_size()
+            max_elems = dyn_bytes // 2  # Two bytes per Float16 element.
+        ```
+    """
+    api = "arch.dynamic_ub_size"
+    _require_frontend_state(api)
+    i32 = mlir_ir.IntegerType.get_signless(32)
+    return Int32(_tla_ops_gen.arch_dynamic_ub_size(i32, loc=loc))
+
+
+@dsl_user_op
+def arch_get_program_counter(*, loc: mlir_ir.Location | None = None) -> Int64:
+    """Directory: System Variable Access / Counters
+
+    Description:
+        Read the issuing core's scalar program counter (`Int64`, low 48 bits
+        valid, upper 16 bits zeroed).
+
+        The PC is the address of the read instruction in the generated code.
+        The compiler may share that instruction across source calls, so a
+        loop iteration and the read after the loop can return the same PC.
+        Addresses need not increase in execution order.
+
+    Parameters:
+        - None.
+
+    Returns:
+
+    - `Int64`: Program counter bit pattern with the low 48 bits preserved
+      and upper 16 bits zeroed.
+
+    Constraints:
+        - Must be called inside a `@tla.kernel`-decorated kernel function.
+        - Legal in scalar code inside `tla.cube()`, `tla.vector()`, or at kernel
+          top level (AIV, AIC, and MIX kernels).
+        - Unavailable on the host and inside `tla.vec.func` (both `mode="simd"`
+          and `mode="simt"`): SIMD vector functions execute on the vector
+          sequencer without a scalar PC read instruction, and hoisting out of
+          the vector function would report the caller's address instead of the
+          in-body sampling point.
+        - Ascend 950 (arch 3510).
+
+    Example:
+        ```python
+        with tla.vector():
+            pc_start = tla.arch.get_program_counter()
+            ...
+            pc_end = tla.arch.get_program_counter()
+            pc_out_gm[0] = pc_start
+            pc_out_gm[1] = pc_end
+        ```
+    """
+    api = "arch.get_program_counter"
+    _require_frontend_state(api)
+    if _runtime._has_enclosing_region("vec.func"):
+        if _runtime._in_simt_vec_func():
+            _op_error(api, "is unavailable inside tla.vec.func(mode='simt')")
+        _op_error(
+            api,
+            "reads the AI Core scalar PC register and cannot execute inside tla.vec.func(mode='simd'); "
+            "place it in an enclosing scalar scope (tla.vector(), tla.cube(), or kernel top level)",
+        )
+    i64 = mlir_ir.IntegerType.get_signless(64)
+    return Int64(_tla_ops_gen.arch_get_program_counter(i64, loc=loc))
+
+
+@dsl_user_op
 def arch_thread_block_dim(*, loc: mlir_ir.Location | None = None) -> tuple[Int32, Int32, Int32]:
     """Directory: System Variable Access / Architecture Helpers
     Description:
@@ -18189,8 +18338,25 @@ _SSBUF_DTYPES = (
 def arch_get_capacity_in_bytes(mem_scope: AddressSpace) -> int:
     """Directory: System Variable Access / Architecture Helpers
     Description:
-        Return the byte capacity of an on-chip memory space for the compile
-        target.
+        Return the physical byte capacity of an on-chip memory space for the
+        compile target.
+
+        On Ascend 950, `tla.AddressSpace.ub` reports 256 KiB of physical UB.
+        The default reserve uses 2 KiB for general purposes and 6 KiB for
+        the VF stack. Pure SIMD kernels can use `256 - 2 - 6 = 248` KiB.
+        Enabling both `--cce-disable-asc-reserved-ubuf` and
+        `--cce-disable-vf-stack-reserved-ubuf` releases the full 8 KiB.
+
+        Kernels with SIMT code also need at least 32 KiB of Data Cache.
+        With the default reserve, `256 - 32 - 8 = 216` KiB is an upper
+        bound. The host also budgets 2 KiB for SIMT runtime overhead.
+        Use `tla.arch.dynamic_ub_size()` inside a kernel to query the
+        launch-time dynamic UB size requested with `ub=`.
+
+        On the host, `compiled.get_kernel_ub_size()` reports static usage.
+        `compiled.max_ub_bytes` is zero without a dynamic region. Otherwise
+        it returns `max(0, ub_programmable_bytes - ub_dynamic_base)`, the
+        programmable budget less the aligned start offset, in bytes.
 
         Parameters:
         - `mem_scope` (`AddressSpace`): On-chip space to query; see
@@ -19322,6 +19488,8 @@ _require_generated("arch_atomic_add")
 _require_generated("arch_atomic_exch")
 _require_generated("arch_get_ar")
 _require_generated("arch_clear_ar")
+_require_generated("arch_dynamic_ub_size")
+_require_generated("arch_get_program_counter")
 _require_generated("arch_load_bypass_dcache")
 _require_generated("arch_store_bypass_dcache")
 _require_generated("inttoptr")
@@ -19392,6 +19560,9 @@ arch._set("get_capacity_in_bytes", arch_get_capacity_in_bytes)
 arch._set("get_vec_len_in_bytes", arch_get_vec_len_in_bytes)
 arch._set("get_datablock_size_in_bytes", arch_get_datablock_size_in_bytes)
 arch._set("get_dyn_ub", arch_get_dyn_ub)
+arch._set("get_arch_version", arch_get_arch_version)
+arch._set("dynamic_ub_size", arch_dynamic_ub_size)
+arch._set("get_program_counter", arch_get_program_counter)
 arch._set("zN", _LayoutTag("zN"))
 arch._set("nZ", _LayoutTag("nZ"))
 arch._set("zZMxScale", _LayoutTag("zZMxScale"))

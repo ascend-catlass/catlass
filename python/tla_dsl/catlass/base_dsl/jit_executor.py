@@ -11,9 +11,11 @@
 from __future__ import annotations
 
 import inspect
+import struct
 import threading
 from dataclasses import dataclass, field, fields, is_dataclass
 from functools import lru_cache
+from numbers import Integral
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Mapping, Sequence
 
@@ -291,6 +293,7 @@ class JitModule:
     ub_static_bytes: int = 0
     ub_programmable_bytes: int = 0
     ub_dynamic_base: int = -1
+    uses_dynamic_ub_size: bool = False
 
 
 def _has_dynamic_region(module: "JitModule") -> bool:
@@ -317,6 +320,8 @@ def _resolved_dyn_ubuf_bytes(
     """
     from .. import execution as execution_mod
 
+    if requested_ub_bytes < 0:
+        raise execution_mod.TlaExecutionError(f"ub= must be non-negative; got {requested_ub_bytes}")
     if requested_ub_bytes > 0:
         if not _has_dynamic_region(module):
             raise execution_mod.TlaExecutionError(
@@ -551,6 +556,9 @@ def _run_fast_launch(
         )
     rectified = execution_args._adapt_launch_args(args)
     payload = execution_mod._pack_launch_args_prepared(rectified, plan.packer, scratch=scratch)
+    if getattr(plan.module, "uses_dynamic_ub_size", False):
+        # A zero-byte launch still has the hidden i64 argument.
+        payload += struct.pack("<Q", 0)
 
     raw_stream = launch_kwargs.get("stream")
     if raw_stream is None:
@@ -617,7 +625,8 @@ class JitExecutor:
         # through to the legacy path below, which stays as the oracle and keeps
         # every print branch exactly as written.
         plan = getattr(self, "_fast_plan", None)
-        if plan is not None and not (launch_kwargs.get("ub") or 0):
+        raw_ub = launch_kwargs.get("ub")
+        if plan is not None and (raw_ub is None or (type(raw_ub) is int and raw_ub == 0)):
             return _run_fast_launch(
                 plan,
                 self,
@@ -638,7 +647,10 @@ class JitExecutor:
             raise execution_mod.TlaUnsupportedAbiError("`batch_schedule` must be a bool.")
 
         module = self.jit_module
-        dyn_ubuf_bytes = _resolved_dyn_ubuf_bytes(module, int(launch_kwargs.get("ub", 0) or 0))
+        if isinstance(raw_ub, bool) or (raw_ub is not None and not isinstance(raw_ub, Integral)):
+            raise execution_mod.TlaExecutionError(f"ub= must be an int; got {type(raw_ub).__name__}")
+        requested_ub_bytes = 0 if raw_ub is None else int(raw_ub)
+        dyn_ubuf_bytes = _resolved_dyn_ubuf_bytes(module, requested_ub_bytes)
         print_config = module.print_config
         uses_tensor_print = print_config.uses_tensor_print
         print_metadata = print_config.print_metadata
@@ -668,6 +680,8 @@ class JitExecutor:
         if pack_host_size and pack_local is not None and not (uses_tensor_print or print_config.print_argument_layout):
             scratch = _thread_launch_scratch(execution_mod, self, pack_host_size)
         payload = module.execution_args.generate_launch_payload(args, scratch=scratch)
+        if getattr(module, "uses_dynamic_ub_size", False):
+            payload += struct.pack("<Q", requested_ub_bytes)
         if not print_config.print_argument_layout:
             payload = execution_mod._append_debug_print_workspace_payload(
                 payload, enabled=print_config.uses_scalar_print

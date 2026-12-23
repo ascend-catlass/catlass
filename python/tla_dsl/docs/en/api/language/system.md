@@ -56,10 +56,12 @@ Layout tags, vector length selection, and block helpers on `tla.arch`, pipe iden
 | [`tla.arch.clear_ar`](#tlaarchclear_ar) | Clear this AIV's AR special register to zero. |
 | [`tla.arch.sub_block_num`](#tlaarchsub_block_num) | Return the configured count of this core type per logical AI Core. |
 | [`tla.arch.block_num`](#tlaarchblock_num) | Return the number of blocks (AI cores) in the launch (`Int32`). |
+| [`tla.arch.get_arch_version`](#tlaarchget_arch_version) | Return the compile-target NPU architecture numeric version (`int`, e.g. `3510` on Ascend 950). |
+| [`tla.arch.dynamic_ub_size`](#tlaarchdynamic_ub_size) | Return the dynamic Unified Buffer (UB) size in bytes requested at kernel launch via `ub=`. |
 | [`tla.arch.thread_block_dim`](#tlaarchthread_block_dim) | Return the enclosing thread block's `(x, y, z)` extents. |
 | [`tla.arch.get_vec_len_in_bytes`](#tlaarchget_vec_len_in_bytes) | Return the vector register length in bytes as a Python `int`. |
 | [`tla.arch.get_datablock_size_in_bytes`](#tlaarchget_datablock_size_in_bytes) | Return the size of one DataBlock in bytes as a Python `int`. |
-| [`tla.arch.get_capacity_in_bytes`](#tlaarchget_capacity_in_bytes) | Return the byte capacity of an on-chip memory space for the compile target. |
+| [`tla.arch.get_capacity_in_bytes`](#tlaarchget_capacity_in_bytes) | Return the physical byte capacity of an on-chip memory space for the compile target. |
 | [`tla.arch.get_dyn_ub`](#tlaarchget_dyn_ub) | Return a pointer to the dynamic UB region (size set at launch via `ub=`). |
 | [`tla.arch.bcnt0`](#tlaarchbcnt0) | Count the `0` bits in the binary representation of a `UInt64` value. |
 | [`tla.arch.bcnt1`](#tlaarchbcnt1) | Count the `1` bits in the binary representation of a `UInt64` value. |
@@ -74,6 +76,7 @@ Layout tags, vector length selection, and block helpers on `tla.arch`, pipe iden
 | [`tla.arch.shuffle_sync_down`](#tlaarchshuffle_sync_down) | Return the `value` held by the lane `delta` positions above this one. |
 | [`tla.arch.shuffle_sync_bfly`](#tlaarchshuffle_sync_bfly) | Return the `value` held by the lane whose id is this one's XOR `lane_mask`. |
 | [`tla.arch.get_system_cycle`](#tlaarchget_system_cycle) | Read the issuing core's 64-bit system counter as an Int64 bit pattern. |
+| [`tla.arch.get_program_counter`](#tlaarchget_program_counter) | Read the issuing core's scalar program counter (`Int64`, low 48 bits valid, upper 16 bits zeroed). |
 
 ## Layout Tags
 
@@ -1970,6 +1973,108 @@ nblocks = tla.arch.block_num()
 
 ---
 
+### `tla.arch.get_arch_version`
+
+**Source:** [`catlass.core_api.arch_get_arch_version`](../../../../catlass/core_api.py)
+
+Description:
+
+Return the compile-target NPU architecture numeric version (`int`, e.g.
+`3510` on Ascend 950).
+
+This is a kernel-side compile-time constant resolved from the active
+`--npu-arch` target (not a hardware register read). Using it in an `if`
+condition inside `@tla.kernel` prunes the untaken branch during AST
+tracing with no runtime IR emitted.
+
+Prototype:
+
+```python
+tla.arch.get_arch_version() -> int
+```
+
+Parameters:
+
+- None.
+
+Returns:
+
+- `int`: Public numeric architecture version (for example `3510`).
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function;
+  host-side calls are rejected.
+- Legal in all kernel scopes (`tla.cube()`, `tla.vector()`,
+  `tla.vec.func`, and kernel top level).
+
+Example:
+
+```python
+@tla.kernel
+def arch_dispatch(out_gm: tla.Tensor):
+    if tla.arch.get_arch_version() == 3510:
+        out_gm[0] = tla.Int32(tla.arch.get_arch_version())
+```
+
+---
+
+### `tla.arch.dynamic_ub_size`
+
+**Source:** [`catlass.core_api.arch_dynamic_ub_size`](../../../../catlass/core_api.py)
+
+Description:
+
+Return the dynamic Unified Buffer (UB) size in bytes requested at
+kernel launch via `ub=`.
+
+This returns the extent of the launch-sized dynamic UB region starting
+at `tla.arch.get_dyn_ub()`, excluding static UB allocations and
+alignment padding. It returns `0` when the kernel does not declare a
+dynamic UB region via `tla.arch.get_dyn_ub()`, or when launched with
+`ub=0` (or without `ub=`).
+
+The value is constant for the lifetime of a launch, so repeated queries
+can share one result. It is available across SIMD, SIMT, and MIX
+kernels, including directly inside `tla.vec.func(mode="simd")` and
+`tla.vec.func(mode="simt")`.
+
+Prototype:
+
+```python
+tla.arch.dynamic_ub_size() -> Int32
+```
+
+Parameters:
+
+- None.
+
+Returns:
+
+- `Int32`: Launch-time dynamic UB size in bytes (`ub=`).
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function;
+  rejected on the host.
+- Returns `0` unless the kernel declares a dynamic UB region with
+  `tla.arch.get_dyn_ub()` and the host passes a positive `ub=` at
+  launch.
+- Passing a positive `ub=` at launch raises an error when the kernel
+  does not declare a dynamic UB region via `tla.arch.get_dyn_ub()`.
+- Ascend 950 (arch 3510).
+
+Example:
+
+```python
+with tla.vector():
+    dyn_ub = tla.arch.get_dyn_ub(tla.Float16, byte_alignment=256)
+    dyn_bytes = tla.arch.dynamic_ub_size()
+    max_elems = dyn_bytes // 2  # Two bytes per Float16 element.
+```
+
+---
+
 ### `tla.arch.thread_block_dim`
 
 **Source:** [`catlass.core_api.arch_thread_block_dim`](../../../../catlass/core_api.py)
@@ -2088,8 +2193,25 @@ datablock_bytes = tla.arch.get_datablock_size_in_bytes()
 
 Description:
 
-Return the byte capacity of an on-chip memory space for the compile
-target.
+Return the physical byte capacity of an on-chip memory space for the
+compile target.
+
+On Ascend 950, `tla.AddressSpace.ub` reports 256 KiB of physical UB.
+The default reserve uses 2 KiB for general purposes and 6 KiB for
+the VF stack. Pure SIMD kernels can use `256 - 2 - 6 = 248` KiB.
+Enabling both `--cce-disable-asc-reserved-ubuf` and
+`--cce-disable-vf-stack-reserved-ubuf` releases the full 8 KiB.
+
+Kernels with SIMT code also need at least 32 KiB of Data Cache.
+With the default reserve, `256 - 32 - 8 = 216` KiB is an upper
+bound. The host also budgets 2 KiB for SIMT runtime overhead.
+Use `tla.arch.dynamic_ub_size()` inside a kernel to query the
+launch-time dynamic UB size requested with `ub=`.
+
+On the host, `compiled.get_kernel_ub_size()` reports static usage.
+`compiled.max_ub_bytes` is zero without a dynamic region. Otherwise
+it returns `max(0, ub_programmable_bytes - ub_dynamic_base)`, the
+programmable budget less the aligned start offset, in bytes.
 
 Prototype:
 
@@ -2798,4 +2920,58 @@ with tla.vector():
     before = tla.arch.get_system_cycle()
     after = tla.arch.get_system_cycle()
     ticks = after - before
+```
+
+---
+
+### `tla.arch.get_program_counter`
+
+**Source:** [`catlass.core_api.arch_get_program_counter`](../../../../catlass/core_api.py)
+
+Description:
+
+Read the issuing core's scalar program counter (`Int64`, low 48 bits
+valid, upper 16 bits zeroed).
+
+The PC is the address of the read instruction in the generated code.
+The compiler may share that instruction across source calls, so a
+loop iteration and the read after the loop can return the same PC.
+Addresses need not increase in execution order.
+
+Prototype:
+
+```python
+tla.arch.get_program_counter() -> Int64
+```
+
+Parameters:
+
+- None.
+
+Returns:
+
+- `Int64`: Program counter bit pattern with the low 48 bits preserved
+  and upper 16 bits zeroed.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Legal in scalar code inside `tla.cube()`, `tla.vector()`, or at kernel
+  top level (AIV, AIC, and MIX kernels).
+- Unavailable on the host and inside `tla.vec.func` (both `mode="simd"`
+  and `mode="simt"`): SIMD vector functions execute on the vector
+  sequencer without a scalar PC read instruction, and hoisting out of
+  the vector function would report the caller's address instead of the
+  in-body sampling point.
+- Ascend 950 (arch 3510).
+
+Example:
+
+```python
+with tla.vector():
+    pc_start = tla.arch.get_program_counter()
+    ...
+    pc_end = tla.arch.get_program_counter()
+    pc_out_gm[0] = pc_start
+    pc_out_gm[1] = pc_end
 ```

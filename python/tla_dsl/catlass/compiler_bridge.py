@@ -367,6 +367,7 @@ class TlaLoweringResult:
     # follows from ub_bytes: a kernel may have a region and no static
     # allocations, and the base is the high-water mark rounded up.
     ub_dynamic_base: int = -1
+    uses_dynamic_ub_size: bool = False
     runtime_metadata: KernelRuntimeMetadata | None = None
     icache_prefetch_cores: frozenset[str] = frozenset()
 
@@ -474,6 +475,7 @@ def lower_tlair_module_to_mlir(
         ub_static_bytes=int(result.get("ub_static_bytes", 0)),
         ub_programmable_bytes=int(result.get("ub_programmable_bytes", 0)),
         ub_dynamic_base=int(result.get("ub_dynamic_base", -1)),
+        uses_dynamic_ub_size=bool(result.get("uses_dynamic_ub_size", False)),
         icache_prefetch_cores=frozenset(result.get("icache_prefetch_cores", ())),
         runtime_metadata=(
             KernelRuntimeMetadata.from_dict(result["runtime_metadata"])

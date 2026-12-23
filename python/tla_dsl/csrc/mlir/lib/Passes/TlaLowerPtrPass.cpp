@@ -575,6 +575,7 @@ static constexpr StringRef kUbProgrammableAttrName = "tla.ub_programmable_bytes"
 static constexpr StringRef kUbDynamicBaseAttrName = "tla.ub_dynamic_base";
 // Set by the host before lowering: the caller took the compiler's UB reserve.
 static constexpr StringRef kUbReserveReleasedAttrName = "tla.ub_reserve_released";
+static constexpr StringRef kDynamicUbSizeArgAttrName = "tla.dynamic_ub_size";
 
 static bool moduleHasSimtVecFunc(ModuleOp module)
 {
@@ -651,6 +652,74 @@ static LogicalResult declareUbBudget(ModuleOp module, uint64_t ubBytes)
         dynamicBase = std::max(dynamicBase, static_cast<int64_t>(computeDynamicUbBaseBytes(op, ubBytes)));
     });
     module->setAttr(kUbDynamicBaseAttrName, IntegerAttr::get(i64, dynamicBase));
+    return success();
+}
+
+static BlockArgument getOrAppendDynamicUbSizeArg(func::FuncOp funcOp)
+{
+    MLIRContext* ctx = funcOp.getContext();
+    for (BlockArgument arg : funcOp.getArguments()) {
+        if (funcOp.getArgAttr(arg.getArgNumber(), kDynamicUbSizeArgAttrName))
+            return arg;
+    }
+
+    FunctionType oldType = funcOp.getFunctionType();
+    SmallVector<Type, 8> inputs(oldType.getInputs().begin(), oldType.getInputs().end());
+    Type argType = IntegerType::get(ctx, 64);
+    inputs.push_back(argType);
+    funcOp.setType(FunctionType::get(ctx, inputs, oldType.getResults()));
+
+    Block& entry = funcOp.getBody().front();
+    unsigned argIndex = entry.getNumArguments();
+    BlockArgument sizeArg = entry.addArgument(argType, funcOp.getLoc());
+    funcOp.setArgAttr(argIndex, kDynamicUbSizeArgAttrName, UnitAttr::get(ctx));
+    return sizeArg;
+}
+
+static LogicalResult lowerDynamicUbSizeOps(ModuleOp module)
+{
+    SmallVector<::tla::ArchDynamicUbSizeOp, 4> allOps;
+    module.walk([&](::tla::ArchDynamicUbSizeOp op) { allOps.push_back(op); });
+    if (allOps.empty())
+        return success();
+
+    auto baseAttr = module->getAttrOfType<IntegerAttr>(kUbDynamicBaseAttrName);
+    int64_t dynamicBase = baseAttr ? baseAttr.getInt() : -1;
+    if (dynamicBase < 0) {
+        for (::tla::ArchDynamicUbSizeOp op : allOps) {
+            OpBuilder builder(op);
+            Value zero = builder.create<arith::ConstantIntOp>(op.getLoc(), 0, 32);
+            op.replaceAllUsesWith(zero);
+            op.erase();
+        }
+        return success();
+    }
+
+    DenseMap<func::FuncOp, SmallVector<::tla::ArchDynamicUbSizeOp, 4>> opsByFunc;
+    SmallVector<func::FuncOp, 2> funcOrder;
+    for (::tla::ArchDynamicUbSizeOp op : allOps) {
+        auto func = op->getParentOfType<func::FuncOp>();
+        if (!func || func.getBody().empty()) {
+            op->emitOpError("must be nested inside a kernel function");
+            return failure();
+        }
+        auto& bucket = opsByFunc[func];
+        if (bucket.empty())
+            funcOrder.push_back(func);
+        bucket.push_back(op);
+    }
+
+    Type i32Ty = IntegerType::get(module.getContext(), 32);
+    for (func::FuncOp func : funcOrder) {
+        BlockArgument sizeArgI64 = getOrAppendDynamicUbSizeArg(func);
+        auto& ops = opsByFunc[func];
+        OpBuilder builder(&func.getBody().front(), func.getBody().front().begin());
+        Value sizeI32 = builder.create<arith::TruncIOp>(ops.front().getLoc(), i32Ty, sizeArgI64);
+        for (::tla::ArchDynamicUbSizeOp op : ops) {
+            op.replaceAllUsesWith(sizeI32);
+            op.erase();
+        }
+    }
     return success();
 }
 
@@ -804,6 +873,11 @@ public:
         });
         for (::tla::TensorPtrWithCoordOp op : deadTensorPtrWithCoords)
             op.erase();
+
+        if (failed(lowerDynamicUbSizeOps(module))) {
+            signalPassFailure();
+            return;
+        }
     }
 };
 

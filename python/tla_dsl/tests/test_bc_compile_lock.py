@@ -37,6 +37,7 @@ def fake_build(tmp_path: Path, monkeypatch):
     (stubs / "Cube" / "print_tensor.cpp").write_text("print_tensor")
     (stubs / "Scalar").mkdir()
     (stubs / "Scalar" / "nop.cpp").write_text("nop")
+    (stubs / "Scalar" / "program_counter.cpp").write_text("program_counter")
     (stubs / "Scalar" / "scalar_bit_op.cpp").write_text("scalar_bit_op")
     (stubs / "Scalar" / "store_bypass_dcache.cpp").write_text("store_bypass_dcache")
     (stubs / "Vector" / "basic_arithmetic.cpp").write_text("arithmetic")
@@ -394,6 +395,7 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "counter",
         "icache_status",
         "nop",
+        "program_counter",
         "scalar_bit_op",
         "print_tensor",
         "store_bypass_dcache",
@@ -418,6 +420,7 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "mul_inplace_add",
         "muls_cast",
         "pack_reg",
+        "program_counter",
         "simt_math",
         "simt_fma",
         "simt_rem",

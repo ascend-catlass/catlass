@@ -59,10 +59,12 @@ Do not regenerate this file from a glossary.
 | [`tla.arch.clear_ar`](#tlaarchclear_ar) | 将当前 AIV 的 AR 特殊寄存器清零。 |
 | [`tla.arch.sub_block_num`](#tlaarchsub_block_num) | 返回当前配置中每个逻辑 AI Core 上与调用者同类型的核数。 |
 | [`tla.arch.block_num`](#tlaarchblock_num) | 返回本次 launch 的 block（AI 核）数量（`Int32`）。 |
+| [`tla.arch.get_arch_version`](#tlaarchget_arch_version) | 返回编译目标的 NPU 架构数字版本号（`int`，例如 Ascend 950 返回 `3510`）。 |
+| [`tla.arch.dynamic_ub_size`](#tlaarchdynamic_ub_size) | 返回核函数启动时通过 `ub=` 申请的动态 Unified Buffer（UB）字节数。 |
 | [`tla.arch.thread_block_dim`](#tlaarchthread_block_dim) | 返回当前 thread block 的 `(x, y, z)` 规模。 |
 | [`tla.arch.get_vec_len_in_bytes`](#tlaarchget_vec_len_in_bytes) | 以字节为单位返回向量寄存器的长度，返回类型为 Python `int`。 |
 | [`tla.arch.get_datablock_size_in_bytes`](#tlaarchget_datablock_size_in_bytes) | 以字节为单位返回一个 DataBlock 的大小，返回类型为 Python `int`。 |
-| [`tla.arch.get_capacity_in_bytes`](#tlaarchget_capacity_in_bytes) | 返回编译目标上某片上存储空间的字节容量。 |
+| [`tla.arch.get_capacity_in_bytes`](#tlaarchget_capacity_in_bytes) | 返回编译目标上某片上存储空间的物理字节容量。 |
 | [`tla.arch.get_dyn_ub`](#tlaarchget_dyn_ub) | 返回动态 UB 区域指针（长度由 launch 的 `ub=` 指定）。 |
 | [`tla.arch.bcnt0`](#tlaarchbcnt0) | 统计 `UInt64` 值二进制表示中 `0` 位的个数。 |
 | [`tla.arch.bcnt1`](#tlaarchbcnt1) | 统计 `UInt64` 值二进制表示中 `1` 位的个数。 |
@@ -77,6 +79,7 @@ Do not regenerate this file from a glossary.
 | [`tla.arch.shuffle_sync_down`](#tlaarchshuffle_sync_down) | 返回比当前 lane 高 `delta` 个位置的 lane 所持有的 `value`，类型与 `value` 相同。 |
 | [`tla.arch.shuffle_sync_bfly`](#tlaarchshuffle_sync_bfly) | 返回 lane id 为当前 lane 异或 `lane_mask` 的那个 lane 所持有的 `value`，类型与 `value` 相同。 |
 | [`tla.arch.get_system_cycle`](#tlaarchget_system_cycle) | 读取当前核的系统周期计数器，返回保留 64 位位模式的 `Int64`。 |
+| [`tla.arch.get_program_counter`](#tlaarchget_program_counter) | 读取当前执行核的标量程序计数器（`Int64`，低 48 位有效，高 16 位恒为 0）。 |
 
 ## 布局标签
 
@@ -1774,6 +1777,90 @@ nblocks = tla.arch.block_num()
 
 ---
 
+### `tla.arch.get_arch_version`
+
+**源码：** [`catlass.core_api.arch_get_arch_version`](../../../../catlass/core_api.py)
+
+功能说明：
+
+返回编译目标的 NPU 架构数字版本号（`int`，例如 Ascend 950 返回 `3510`）。
+
+该接口为核内编译期常量，直接解析自当前编译的 `--npu-arch` 目标（不读取硬件寄存器）。在 `@tla.kernel` 中用于 `if` 条件判断时，未命中分支在 AST 翻译阶段直接裁剪，不生成运行期 IR。
+
+函数原型：
+
+```python
+tla.arch.get_arch_version() -> int
+```
+
+参数说明：
+
+- 无。
+
+返回值：
+
+- `int`：公开数字架构版本号（例如 `3510`）。
+
+约束说明：
+
+- 必须在 `@tla.kernel` 装饰的核函数内部调用，拒绝 Host 侧调用。
+- 在核内全区域均合法（`tla.cube()`、`tla.vector()`、`tla.vec.func` 及核函数顶层）。
+
+调用示例：
+
+```python
+@tla.kernel
+def arch_dispatch(out_gm: tla.Tensor):
+    if tla.arch.get_arch_version() == 3510:
+        out_gm[0] = tla.Int32(tla.arch.get_arch_version())
+```
+
+---
+
+### `tla.arch.dynamic_ub_size`
+
+**源码：** [`catlass.core_api.arch_dynamic_ub_size`](../../../../catlass/core_api.py)
+
+功能说明：
+
+返回核函数启动时通过 `ub=` 申请的动态 Unified Buffer（UB）字节数。
+
+该接口返回以 `tla.arch.get_dyn_ub()` 为起点的动态 UB 区域长度，不包含静态 UB 分配与对齐填充。当核函数未通过 `tla.arch.get_dyn_ub()` 声明动态 UB 区域，或启动时传入 `ub=0`（未传 `ub=`）时，返回 `0`。
+
+该值在同一次启动内为常量，多次查询可复用同一结果；支持在 SIMD、SIMT 及 MIX 核函数中使用，包括直接在 `tla.vec.func(mode="simd")` 与 `tla.vec.func(mode="simt")` 内调用。
+
+函数原型：
+
+```python
+tla.arch.dynamic_ub_size() -> Int32
+```
+
+参数说明：
+
+- 无。
+
+返回值：
+
+- `Int32`：本次启动通过 `ub=` 申请的动态 UB 字节数。
+
+约束说明：
+
+- 必须在 `@tla.kernel` 装饰的核函数内部调用，Host 侧调用报错。
+- 仅当核函数通过 `tla.arch.get_dyn_ub()` 声明了动态 UB 区域且启动时传入正值 `ub=` 时返回正值，否则返回 `0`。
+- 未通过 `tla.arch.get_dyn_ub()` 声明动态 UB 区域时，启动核函数不允许传入正值 `ub=`。
+- Ascend 950（架构 3510）。
+
+调用示例：
+
+```python
+with tla.vector():
+    dyn_ub = tla.arch.get_dyn_ub(tla.Float16, byte_alignment=256)
+    dyn_bytes = tla.arch.dynamic_ub_size()
+    max_elems = dyn_bytes // 2  # 每个 Float16 元素占 2 字节。
+```
+
+---
+
 ### `tla.arch.thread_block_dim`
 
 **源码：** [`catlass.core_api.arch_thread_block_dim`](../../../../catlass/core_api.py)
@@ -1887,7 +1974,13 @@ datablock_bytes = tla.arch.get_datablock_size_in_bytes()
 
 功能说明：
 
-返回编译目标上某片上存储空间的字节容量。
+返回编译目标上某片上存储空间的物理字节容量。
+
+在 Ascend 950 上，查询 `tla.AddressSpace.ub` 返回 256 KiB 的物理 UB 容量。默认的通用预留区占 2 KiB，VF 栈占 6 KiB，纯 SIMD 核函数可用 `256 - 2 - 6 = 248` KiB。同时启用 `--cce-disable-asc-reserved-ubuf` 和 `--cce-disable-vf-stack-reserved-ubuf` 可释放全部 8 KiB 预留空间。
+
+包含 SIMT 代码的核函数还需要至少 32 KiB 的 Data Cache。按默认预留量计算，可用 UB 的上界为 `256 - 32 - 8 = 216` KiB。Host 还为 SIMT 运行时开销预留 2 KiB。在核函数内查询启动时通过 `ub=` 申请的动态 UB 字节数，请使用 `tla.arch.dynamic_ub_size()`。
+
+在 Host 侧，`compiled.get_kernel_ub_size()` 返回静态占用量。未声明动态区时，`compiled.max_ub_bytes` 为 0。声明动态区后，该属性返回 `max(0, ub_programmable_bytes - ub_dynamic_base)`，即从可编程预算中扣除对齐后的动态区起始偏移，单位为字节。
 
 函数原型：
 
@@ -2522,4 +2615,48 @@ with tla.vector():
     before = tla.arch.get_system_cycle()
     after = tla.arch.get_system_cycle()
     ticks = after - before
+```
+
+---
+
+### `tla.arch.get_program_counter`
+
+**源码：** [`catlass.core_api.arch_get_program_counter`](../../../../catlass/core_api.py)
+
+功能说明：
+
+读取当前执行核的标量程序计数器（`Int64`，低 48 位有效，高 16 位恒为 0）。
+
+PC 是生成代码中实际执行的读取指令的地址。编译器可能让源码中的多个调用共用同一条读取指令，因此循环内和循环结束后的采样可能返回相同的 PC。地址不保证按执行顺序递增。
+
+函数原型：
+
+```python
+tla.arch.get_program_counter() -> Int64
+```
+
+参数说明：
+
+- 无。
+
+返回值：
+
+- `Int64`：低 48 位有效、高 16 位为 0 的程序计数器位模式。
+
+约束说明：
+
+- 必须在 `@tla.kernel` 装饰的核函数内部调用。
+- 在 `tla.cube()`、`tla.vector()` 或核函数顶层（AIV、AIC 及 MIX 核函数）标量代码中均合法。
+- Host 侧与 `tla.vec.func`（包括 `mode="simd"` 与 `mode="simt"`）内不可用：SIMD 向量函数运行在向量单元定序器上，不支持标量 PC 读取指令，且若外提到调用方会读到外层地址而非向量函数内的采样点。
+- Ascend 950（架构 3510）。
+
+调用示例：
+
+```python
+with tla.vector():
+    pc_start = tla.arch.get_program_counter()
+    ...
+    pc_end = tla.arch.get_program_counter()
+    pc_out_gm[0] = pc_start
+    pc_out_gm[1] = pc_end
 ```

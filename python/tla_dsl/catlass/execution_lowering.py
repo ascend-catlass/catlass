@@ -191,6 +191,15 @@ def lower_jit_to_tlair_module_by_execution(
         raise TlaLoweringError(f"kernel option auto_sync must be 'v0' or None, got {auto_sync!r}")
     if kind != "kernel" and auto_sync is not None:
         raise TlaLoweringError("auto_sync is supported only for tla.kernel")
+    raw_npu_arch = (options or {}).get("npu_arch")
+    resolved_npu_arch: str | None = None
+    if raw_npu_arch is not None:
+        from .base_dsl.arch import Arch
+
+        try:
+            resolved_npu_arch = Arch.from_string(raw_npu_arch).value
+        except ValueError as exc:
+            raise TlaLoweringError(str(exc)) from exc
     raw_core_ratio = (options or {}).get("core_ratio")
     core_ratio = None
     if raw_core_ratio is not None:
@@ -286,6 +295,7 @@ def lower_jit_to_tlair_module_by_execution(
                     auto_sync=auto_sync,
                     runtime_argument_trees=runtime_argument_trees,
                     core_ratio=core_ratio,
+                    npu_arch=resolved_npu_arch,
                 )
     lowered = LoweredTlaIR(
         context=ctx,
@@ -570,6 +580,7 @@ def _build_tla_func(
     auto_sync: str | None,
     runtime_argument_trees: Mapping[str, RuntimeArgumentTree],
     core_ratio: tuple[int, int] | None = None,
+    npu_arch: str | None = None,
 ) -> tuple[
     tuple[ExternCompileSpec, ...],
     tuple[RuntimeArgumentTree | None, ...],
@@ -663,6 +674,7 @@ def _build_tla_func(
             tensor_host_by_value=tensor_host_by_value,
             module=module,
             core_ratio=core_ratio,
+            npu_arch=npu_arch,
         ) as frontend_state:
             from .core_api import (
                 _register_tla_tensor_metadata,

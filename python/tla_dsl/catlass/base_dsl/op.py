@@ -88,6 +88,8 @@ class _FrontendEmitState:
     #: request looks fine; the bounds themselves live in
     #: :mod:`catlass.base_dsl.arch`.
     allocated_bytes_by_scope: dict[str, int] = field(default_factory=dict)
+    #: Active compile-target architecture token for ``tla.arch.get_arch_version``.
+    npu_arch: str | None = None
 
 
 _FRONTEND_EMIT_STATE: contextvars.ContextVar[_FrontendEmitState | None] = contextvars.ContextVar(
@@ -103,6 +105,7 @@ def _frontend_emission(
     tensor_host_by_value: dict[Any, Any] | None = None,
     module: Any | None = None,
     core_ratio: tuple[int, int] | None = None,
+    npu_arch: str | None = None,
 ) -> Iterator[_FrontendEmitState]:
     """Activate frontend direct-op emission context."""
     state = _FrontendEmitState(
@@ -111,6 +114,7 @@ def _frontend_emission(
         tensor_host_by_value=dict(tensor_host_by_value or {}),
         module=module,
         core_ratio=core_ratio,
+        npu_arch=npu_arch,
     )
     token = _FRONTEND_EMIT_STATE.set(state)
     try:

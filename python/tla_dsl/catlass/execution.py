@@ -391,10 +391,14 @@ def _compile_kernel(
     type_args: Sequence[Any] | None = None,
     decorator_location: DSLLocation | None = None,
 ) -> "JitCompiledFunction":
+    lower_options = dict(options)
+    if "npu_arch" not in lower_options:
+        target_arch_token, _ = _parse_arch_scope(compile_option.arch_scope)
+        lower_options["npu_arch"] = target_arch_token
     lowered = BaseDSL()._lower(
         fn,
         kind=kind,
-        options=dict(options),
+        options=lower_options,
         type_args=type_args,
         location=decorator_location,
     )
@@ -505,6 +509,7 @@ def _compile_kernel(
                 ub_static_bytes=int(cached.get("ub_static_bytes", 0)),
                 ub_programmable_bytes=int(cached.get("ub_programmable_bytes", 0)),
                 ub_dynamic_base=int(cached.get("ub_dynamic_base", -1)),
+                uses_dynamic_ub_size=bool(cached.get("uses_dynamic_ub_size", False)),
                 argument_trees=lowered_argument_trees,
                 original_signature=original_signature,
             )
@@ -669,6 +674,7 @@ def _compile_kernel(
         "ub_static_bytes": lowering_result.ub_static_bytes,
         "ub_programmable_bytes": ub_programmable_bytes,
         "ub_dynamic_base": lowering_result.ub_dynamic_base,
+        "uses_dynamic_ub_size": lowering_result.uses_dynamic_ub_size,
     }
     if extern_compile_specs:
         _, builtin_include_roots = _ascendc_compiler_inputs()
@@ -693,6 +699,7 @@ def _compile_kernel(
         ub_static_bytes=lowering_result.ub_static_bytes,
         ub_programmable_bytes=ub_programmable_bytes,
         ub_dynamic_base=lowering_result.ub_dynamic_base,
+        uses_dynamic_ub_size=lowering_result.uses_dynamic_ub_size,
         argument_trees=lowered_argument_trees,
         original_signature=original_signature,
     )
@@ -739,6 +746,7 @@ def _new_jit_compiled_function(
     ub_static_bytes: int = 0,
     ub_programmable_bytes: int = 0,
     ub_dynamic_base: int = -1,
+    uses_dynamic_ub_size: bool = False,
     argument_trees: Sequence[Any | None] | None = None,
     original_signature: inspect.Signature | None = None,
 ) -> "JitCompiledFunction":
@@ -790,6 +798,7 @@ def _new_jit_compiled_function(
             ub_static_bytes=ub_static_bytes,
             ub_programmable_bytes=ub_programmable_bytes,
             ub_dynamic_base=ub_dynamic_base,
+            uses_dynamic_ub_size=uses_dynamic_ub_size,
         ),
         artifacts=JitFunctionArtifacts(
             MLIR=tlair_mlir,

@@ -46,6 +46,9 @@ class Arch(str, Enum):
 _NPU_ARCH_TO_TARGET: dict[str, str] = {
     "3510": "c310",
 }
+_TARGET_TO_NPU_ARCH: dict[str, int] = {
+    target_token: int(version_token) for version_token, target_token in _NPU_ARCH_TO_TARGET.items()
+}
 DEFAULT_NPU_ARCH = os.environ.get("CATLASS_NPU_ARCH", "3510")
 
 
@@ -155,6 +158,17 @@ KERNEL_TARGETS: dict[tuple[Arch, str], TlaKernelTarget] = {
 
 def get_current_arch() -> Arch:
     return Arch.from_string(resolve_npu_arch(DEFAULT_NPU_ARCH))
+
+
+def get_arch_version_int(arch: str | Arch | None = None) -> int:
+    """Return the public numeric NPU architecture version (e.g. ``3510``)."""
+    resolved_arch = get_current_arch() if arch is None else Arch.from_string(arch)
+    try:
+        return _TARGET_TO_NPU_ARCH[resolved_arch.value]
+    except KeyError as exc:
+        raise ValueError(
+            f"No public numeric version registered for target architecture {resolved_arch.value!r}."
+        ) from exc
 
 
 def parse_arch_scope(arch_scope: str) -> tuple[str, str]:

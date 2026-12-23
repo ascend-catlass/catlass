@@ -1081,6 +1081,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         [["end_to_end/warp_activemask.py", *dev]],
     )
     yield "scalar-ctrl", [["end_to_end/scalar_ctrl.py", *dev]]
+    yield "sys-var-queries", [["end_to_end/sys_var_queries.py", *dev]]
     yield (
         "simt-warp-vote-ballot",
         [["end_to_end/warp_vote_ballot.py", *dev], ["end_to_end/warp_vote_predicate.py", *dev]],

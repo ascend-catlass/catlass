@@ -1016,6 +1016,34 @@ mlir::LogicalResult ArchGetICachePrefetchStatusOp::verify()
     return mlir::success();
 }
 
+mlir::LogicalResult ArchDynamicUbSizeOp::verify()
+{
+    mlir::Operation* op = getOperation();
+    if (op->getParentOfType<mlir::func::FuncOp>() || op->getParentOfType<FuncOp>())
+        return mlir::success();
+    return emitOpError("must be nested inside a kernel function");
+}
+
+mlir::LogicalResult ArchGetProgramCounterOp::verify()
+{
+    mlir::Operation* op = getOperation();
+    if (auto vf = op->getParentOfType<VecFuncOp>()) {
+        if (!hasSimdMode(vf))
+            return emitOpError("is unavailable inside tla.vec.func(mode=\"simt\")");
+        return emitOpError(
+            "reads the AI Core scalar PC register and cannot execute inside "
+            "tla.vec.func(mode=\"simd\"); place it in an enclosing scalar scope "
+            "(tla.vector, tla.cube, or kernel top level)");
+    }
+    if (op->getParentOfType<VectorOp>() && op->getParentOfType<CubeOp>())
+        return emitOpError("cannot be nested inside both tla.vector and tla.cube");
+    bool inKernel = op->getParentOfType<VectorOp>() || op->getParentOfType<CubeOp>() ||
+                    op->getParentOfType<mlir::func::FuncOp>() || op->getParentOfType<FuncOp>();
+    if (inKernel)
+        return mlir::success();
+    return emitOpError("must be nested inside a kernel function");
+}
+
 namespace {
 constexpr std::pair<unsigned, unsigned> ctrlFields[] = {{6, 8},   {9, 10},  {45, 45}, {48, 48}, {49, 49},
                                                         {50, 50}, {53, 53}, {59, 59}, {60, 60}};

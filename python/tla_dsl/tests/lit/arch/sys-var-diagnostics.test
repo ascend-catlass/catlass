@@ -1,0 +1,43 @@
+// RUN: split-file %s %t
+// RUN: not %tla_compile %t/ub_outside_func.mlir -o /dev/null 2>&1 | %filecheck %s --check-prefix=UB_OUTSIDE
+// RUN: not %tla_compile %t/pc_in_simd.mlir -o /dev/null 2>&1 | %filecheck %s --check-prefix=PC_SIMD
+// RUN: not %tla_compile %t/pc_in_simt.mlir -o /dev/null 2>&1 | %filecheck %s --check-prefix=PC_SIMT
+// RUN: not %tla_compile %t/pc_outside_func.mlir -o /dev/null 2>&1 | %filecheck %s --check-prefix=PC_OUTSIDE
+
+//--- ub_outside_func.mlir
+module {
+  %0 = tla.arch.dynamic_ub_size -> i32
+}
+// UB_OUTSIDE: must be nested inside a kernel function
+
+//--- pc_in_simd.mlir
+module {
+  func.func @pc_simd() {
+    "tla.vector"() ({
+      "tla.vec.func"() ({
+        %0 = tla.arch.get_program_counter -> i64
+      }) {mode = "simd"} : () -> ()
+    }) : () -> ()
+    return
+  }
+}
+// PC_SIMD: cannot execute inside tla.vec.func(mode="simd")
+
+//--- pc_in_simt.mlir
+module {
+  func.func @pc_simt() {
+    "tla.vector"() ({
+      "tla.vec.func"() ({
+        %0 = tla.arch.get_program_counter -> i64
+      }) {mode = "simt", thread_block_dim = array<i64: 32, 1, 1>} : () -> ()
+    }) : () -> ()
+    return
+  }
+}
+// PC_SIMT: unavailable inside tla.vec.func(mode="simt")
+
+//--- pc_outside_func.mlir
+module {
+  %0 = tla.arch.get_program_counter -> i64
+}
+// PC_OUTSIDE: must be nested inside a kernel function

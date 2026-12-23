@@ -481,3 +481,39 @@ def Tla_ArchAtomicExchOp : Tla_Op<"arch.atomic_exch", [MemoryEffects<[MemRead, M
     $ptr `,` $value attr-dict `:` qualified(type($ptr)) `,` type($value) `->` type($result)
   }];
 }
+
+//===----------------------------------------------------------------------===//
+// Runtime system resource and variable queries.
+//===----------------------------------------------------------------------===//
+
+def Tla_ArchDynamicUbSizeOp : Tla_Op<"arch.dynamic_ub_size", [Pure]> {
+  let summary = "Return the launch-time dynamic Unified Buffer size in bytes";
+  let description = [{
+    Return the dynamic Unified Buffer size in bytes requested at kernel launch
+    (``ub=``) as a signless ``i32``.
+
+    ``tla-lower-ptr`` folds this op to ``0`` when the kernel declares no dynamic
+    UB region (``tla.dynamic_ub_base``), or lowers it to a hidden ``i64`` kernel
+    argument carrying the launch ``ub=`` byte count truncated to ``i32``.
+
+    The value is constant for the lifetime of a kernel launch, so the op is
+    marked ``Pure`` and repeated reads may be merged or hoisted.
+  }];
+  let results = (outs I32:$size);
+  let hasVerifier = 1;
+  let assemblyFormat = [{ attr-dict `->` type($size) }];
+}
+
+def Tla_ArchGetProgramCounterOp : Tla_Op<"arch.get_program_counter", []> {
+  let summary = "Read the issuing core's scalar program counter (low 48 bits)";
+  let description = [{
+    Return the issuing core's current scalar program counter with the low 48
+    bits preserved and upper 16 bits zeroed as a signless ``i64``.
+
+    Keep this op non-``Pure`` to preserve PC reads during IR lowering.
+    The backend may share a PC read instruction across source call sites.
+  }];
+  let results = (outs I64:$pc);
+  let hasVerifier = 1;
+  let assemblyFormat = [{ attr-dict `->` type($pc) }];
+}

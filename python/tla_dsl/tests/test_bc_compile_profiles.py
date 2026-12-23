@@ -50,7 +50,7 @@ def helper_sources():
         ),
         # Shared core-agnostic stubs, compiled once per core type and linked
         # into both meta-op bitcodes (see bc_compile._SHARED_SUBDIRS).
-        "Scalar": ("data_sync_barrier", "nop", "scalar_bit_op", "store_bypass_dcache"),
+        "Scalar": ("data_sync_barrier", "nop", "program_counter", "scalar_bit_op", "store_bypass_dcache"),
     }
 
 
@@ -102,7 +102,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
 
     # Link order follows the combined sorted glob: Cube/ < Scalar/ but
     # Scalar/ < Vector/, so the shared stubs land last for aic, first for aiv.
-    shared = "data_sync_barrier\nnop\nscalar_bit_op\nstore_bypass_dcache\n"
+    shared = "data_sync_barrier\nnop\nprogram_counter\nscalar_bit_op\nstore_bypass_dcache\n"
     vector = sorted(helper_sources["Vector"])
     print_only = {"print_tensor", "printf", "vf_print"}
     assert (cache / "meta_op.aic.c310.bc").read_text() == (
@@ -145,6 +145,7 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
         "Cube/dma.cpp",
         "Cube/print_tensor.cpp",
         "Scalar/nop.cpp",
+        "Scalar/program_counter.cpp",
         "Scalar/scalar_bit_op.cpp",
         "Scalar/store_bypass_dcache.cpp",
         "Vector/system_counter.cpp",
@@ -291,7 +292,7 @@ def test_force_rebuild_replaces_legacy_aggregate_without_removing_kernel_cache(
 
     assert (
         legacy_aggregate.read_text()
-        == "dma\nmmad\nsystem_counter\ndata_sync_barrier\nnop\nscalar_bit_op\nstore_bypass_dcache\n"
+        == "dma\nmmad\nsystem_counter\ndata_sync_barrier\nnop\nprogram_counter\nscalar_bit_op\nstore_bypass_dcache\n"
     )
     assert (
         (cache / "meta_op.aic.print.c310.bc").read_text().startswith("debug_tunnel\n")

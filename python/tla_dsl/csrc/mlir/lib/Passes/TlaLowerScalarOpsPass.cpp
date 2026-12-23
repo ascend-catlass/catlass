@@ -405,6 +405,34 @@ static LogicalResult lowerScalarICacheOps(ModuleOp module)
     return success();
 }
 
+static LogicalResult lowerProgramCounterOps(ModuleOp module)
+{
+    SmallVector<ArchGetProgramCounterOp, 4> pcOps;
+    module.walk([&](ArchGetProgramCounterOp op) { pcOps.push_back(op); });
+    for (ArchGetProgramCounterOp op : pcOps) {
+        if (!hasC310TargetAttrs(module)) {
+            op->emitOpError("requires an Ascend 950 target");
+            return failure();
+        }
+        auto func = op->getParentOfType<func::FuncOp>();
+        auto issuer = func ? func->getAttrOfType<hivm::TFuncCoreTypeAttr>(hivm::TFuncCoreTypeAttr::name) : nullptr;
+        if (!issuer || (issuer.getFuncCoreType() != hivm::TFuncCoreType::AIV &&
+                        issuer.getFuncCoreType() != hivm::TFuncCoreType::AIC)) {
+            op->emitOpError("requires a lowered scalar AIC or AIV function");
+            return failure();
+        }
+        auto core = issuer.getFuncCoreType();
+        StringRef callee = core == hivm::TFuncCoreType::AIV ? "_mlir_ciface_tla_get_program_counter_aiv" :
+                                                              "_mlir_ciface_tla_get_program_counter_aic";
+        auto helper = getOrCreateHelper(module, callee, {}, op->getResultTypes(), core);
+        OpBuilder builder(op);
+        auto call = builder.create<func::CallOp>(op.getLoc(), helper, ValueRange{});
+        op.replaceAllUsesWith(call.getResult(0));
+        op.erase();
+    }
+    return success();
+}
+
 class TlaLowerScalarOpsPass : public PassWrapper<TlaLowerScalarOpsPass, OperationPass<ModuleOp>> {
 public:
     MLIR_DEFINE_EXPLICIT_INTERNAL_INLINE_TYPE_ID(TlaLowerScalarOpsPass)
@@ -431,6 +459,8 @@ public:
     {
         ModuleOp module = getOperation();
         if (failed(lowerScalarICacheOps(module)))
+            return signalPassFailure();
+        if (failed(lowerProgramCounterOps(module)))
             return signalPassFailure();
         lowerCtrlAccess(module);
         lowerCeilDivConstantDivisor(module);

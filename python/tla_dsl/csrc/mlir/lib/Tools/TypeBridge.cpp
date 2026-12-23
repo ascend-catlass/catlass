@@ -715,7 +715,8 @@ std::optional<py::dict> buildKernelAbi(ModuleOp module, const KernelPointerProve
             if (function.getArgAttr(index, "tla.simt_print.workspace") ||
                 function.getArgAttr(index, "tla.debug_print.workspace") ||
                 function.getArgAttr(index, "tla.print_tensor.workspace") ||
-                function.getArgAttr(index, "tla.debug_tunnel.state"))
+                function.getArgAttr(index, "tla.debug_tunnel.state") ||
+                function.getArgAttr(index, "tla.dynamic_ub_size"))
                 continue;
             // originShape0/1 are already folded into the 13-slot memref_field list.
             if (skipOriginIndexArgs > 0) {
@@ -1049,6 +1050,24 @@ py::dict lowerToMlir(
     // none. Zero is a real base -- a kernel can have a region and no static
     // allocations at all -- so absence needs a value outside the range.
     result["ub_dynamic_base"] = moduleI64("tla.ub_dynamic_base", -1);
+    bool usesDynamicUbSize = false;
+    bool sawEntryDynamicUbSize = false;
+    for (func::FuncOp function : module.getOps<func::FuncOp>()) {
+        if (function.isDeclaration() || !function->hasAttr("hacc.entry"))
+            continue;
+        bool hasArg = false;
+        for (unsigned index = 0; index < function.getNumArguments(); ++index) {
+            if (function.getArgAttr(index, "tla.dynamic_ub_size")) {
+                hasArg = true;
+                break;
+            }
+        }
+        if (sawEntryDynamicUbSize && hasArg != usesDynamicUbSize)
+            throw std::runtime_error("Mixed AIC/AIV entrypoints disagree on tla.dynamic_ub_size launch argument.");
+        usesDynamicUbSize = hasArg;
+        sawEntryDynamicUbSize = true;
+    }
+    result["uses_dynamic_ub_size"] = usesDynamicUbSize;
 
     // A failed pass may leave partially rewritten functions behind. ABI
     // collection is meaningful only for successful lowering and must never
