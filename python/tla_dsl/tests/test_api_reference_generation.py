@@ -266,7 +266,7 @@ def test_new_math_namespace_apis_are_generated(
 
 
 def test_math_namespace_trig_is_generated(monkeypatch) -> None:
-    """The formal ``tla.math.sin/cos/tan`` spellings come from the namespace binding."""
+    """The trigonometric and hyperbolic API names come from the namespace binding."""
     package_root = pathlib.Path(__file__).resolve().parents[1]
     monkeypatch.syspath_prepend(str(package_root / "tools"))
     generator = importlib.import_module("generate_kernel_api_reference")
@@ -275,7 +275,7 @@ def test_math_namespace_trig_is_generated(monkeypatch) -> None:
     page = generator.generate_pages(docs_dir=package_root / "docs" / "en" / "api")[
         pathlib.Path("language/simd/arithmetic.md")
     ]
-    for name in ("sin", "cos", "tan"):
+    for name in ("sin", "cos", "tan", "sinh", "cosh", "tanh"):
         entry = entries[f"tla.math.{name}"]
         assert entry.qualified_name == f"catlass.core_api.{name}"
         assert [(param.name, param.annotation) for param in entry.params] == [("operand", "Numeric")]

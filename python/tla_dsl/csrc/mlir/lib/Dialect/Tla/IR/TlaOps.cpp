@@ -1209,6 +1209,21 @@ mlir::LogicalResult SimtTanOp::verify()
     return requireSimtVecFunc(getOperation());
 }
 
+mlir::LogicalResult SimtSinhOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
+mlir::LogicalResult SimtCoshOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
+mlir::LogicalResult SimtTanhOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
 mlir::LogicalResult SimtErfcOp::verify()
 {
     return requireSimtVecFunc(getOperation());

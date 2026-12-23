@@ -33,6 +33,9 @@ Do not regenerate this file from a glossary.
 | [`tla.math.sin`](#tlamathsin) | 逐线程标量的正弦值，角度单位为弧度。 |
 | [`tla.math.cos`](#tlamathcos) | 逐线程标量的余弦值，角度单位为弧度。 |
 | [`tla.math.tan`](#tlamathtan) | 逐线程 f32 标量的正切值，角度单位为弧度。 |
+| [`tla.math.sinh`](#tlamathsinh) | 逐线程 f32 标量的双曲正弦值。 |
+| [`tla.math.cosh`](#tlamathcosh) | 逐线程 f32 标量的双曲余弦值。 |
+| [`tla.math.tanh`](#tlamathtanh) | 逐线程 f32 标量的双曲正切值。 |
 | [`tla.neg`](#tlaneg) | vector 逐元素取负。 |
 | [`tla.addc`](#tlaaddc) | 在每个有效 lane 上将操作数的位模式与输入进位相加，返回 `(sum, carry_out)`，即和的低 32 位与进位。 |
 | [`tla.subc`](#tlasubc) | 在每个有效 lane 上计算 `lhs - rhs - (1 - carry_in)`，返回 `(diff, carry_out)`，即差的低 32 位与进位。 |
@@ -683,6 +686,119 @@ tla.math.tan(operand: Numeric) -> Numeric
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
     y = tla.math.tan(x)
+```
+
+---
+
+## `tla.math.sinh`
+
+**源码：** [`catlass.core_api.sinh`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+逐线程 f32 标量的双曲正弦值。
+
+有两个调用方式：`tla.math.sinh`（正式名）和 `tla.sinh`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.sinh(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数须为 `tla.Float32`。
+- 调用底层 SIMT `sinhf` 数学函数。
+- 支持的有限输入范围：`[-89.4, 89.4]`。
+- 特殊值：`sinh(+0.0)` 返回 `+0.0`，`sinh(-0.0)` 返回 `-0.0`；`sinh(+Inf)` 返回 `+Inf`，`sinh(-Inf)` 返回 `-Inf`；NaN 返回 NaN。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.sinh(x)
+```
+
+---
+
+## `tla.math.cosh`
+
+**源码：** [`catlass.core_api.cosh`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+逐线程 f32 标量的双曲余弦值。
+
+有两个调用方式：`tla.math.cosh`（正式名）和 `tla.cosh`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.cosh(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数须为 `tla.Float32`。
+- 调用底层 SIMT `coshf` 数学函数。
+- 支持的有限输入范围：`[-89.4, 89.4]`。
+- 特殊值：`cosh(+0.0)` 和 `cosh(-0.0)` 均返回 `1.0`；`cosh(+Inf)` 和 `cosh(-Inf)` 均返回 `+Inf`；NaN 返回 NaN。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.cosh(x)
+```
+
+---
+
+## `tla.math.tanh`
+
+**源码：** [`catlass.core_api.tanh`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+逐线程 f32 标量的双曲正切值。
+
+有两个调用方式：`tla.math.tanh`（正式名）和 `tla.tanh`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.tanh(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数须为 `tla.Float32`。
+- 调用底层 SIMT `tanhf` 数学函数。
+- 特殊值：`tanh(+0.0)` 返回 `+0.0`，`tanh(-0.0)` 返回 `-0.0`；`tanh(+Inf)` 返回 `+1.0`，`tanh(-Inf)` 返回 `-1.0`；NaN 返回 NaN。有限输入的结果保持在 `[-1, 1]` 内。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.tanh(x)
 ```
 
 ---

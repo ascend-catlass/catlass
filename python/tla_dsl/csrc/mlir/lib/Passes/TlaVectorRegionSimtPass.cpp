@@ -1561,6 +1561,9 @@ public:
         lowerSimtBitcodeUnaryIn<::tla::SimtSinOp>(vf, "_mlir_ciface_tla_simt_sin");
         lowerSimtBitcodeUnaryIn<::tla::SimtCosOp>(vf, "_mlir_ciface_tla_simt_cos");
         lowerSimtBitcodeUnaryIn<::tla::SimtTanOp>(vf, "_mlir_ciface_tla_simt_tan");
+        lowerSimtBitcodeUnaryIn<::tla::SimtSinhOp>(vf, "_mlir_ciface_tla_simt_sinh");
+        lowerSimtBitcodeUnaryIn<::tla::SimtCoshOp>(vf, "_mlir_ciface_tla_simt_cosh");
+        lowerSimtBitcodeUnaryIn<::tla::SimtTanhOp>(vf, "_mlir_ciface_tla_simt_tanh");
         lowerSimtBitcodeUnaryIn<::tla::SimtErfcOp>(vf, "_mlir_ciface_tla_simt_erfc");
         lowerSimtBitcodeUnaryIn<::tla::SimtErfinvOp>(vf, "_mlir_ciface_tla_simt_erfinv");
         lowerSimtBitcodeUnaryIn<::tla::SimtExpm1Op>(vf, "_mlir_ciface_tla_simt_expm1");

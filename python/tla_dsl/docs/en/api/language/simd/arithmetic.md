@@ -33,6 +33,9 @@ Element-wise arithmetic and unary math ops. `VectorSSA` overloads `+` / `-` / `*
 | [`tla.math.sin`](#tlamathsin) | Sine of a per-thread scalar, in radians. |
 | [`tla.math.cos`](#tlamathcos) | Cosine of a per-thread scalar, in radians. |
 | [`tla.math.tan`](#tlamathtan) | Tangent of a per-thread f32 scalar, in radians. |
+| [`tla.math.sinh`](#tlamathsinh) | Hyperbolic sine of a per-thread f32 scalar. |
+| [`tla.math.cosh`](#tlamathcosh) | Hyperbolic cosine of a per-thread f32 scalar. |
+| [`tla.math.tanh`](#tlamathtanh) | Hyperbolic tangent of a per-thread f32 scalar. |
 | [`tla.neg`](#tlaneg) | Element-wise negation on a vector. |
 | [`tla.addc`](#tlaaddc) | Add the operand bit patterns and the carry-in per active lane. |
 | [`tla.subc`](#tlasubc) | Compute `lhs - rhs - (1 - carry_in)` per active lane. |
@@ -737,6 +740,127 @@ Example:
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
     y = tla.math.tan(x)
+```
+
+---
+
+## `tla.math.sinh`
+
+**Source:** [`catlass.core_api.sinh`](../../../../../catlass/core_api.py)
+
+Description:
+
+Hyperbolic sine of a per-thread f32 scalar.
+
+Two calling forms are available: `tla.math.sinh` (preferred name) and
+`tla.sinh` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.sinh(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand must be `tla.Float32`.
+- Calls the underlying SIMT math function `sinhf`.
+- Supported finite input range: `[-89.4, 89.4]`.
+- Special values: `sinh(+0.0)` returns `+0.0`, `sinh(-0.0)` returns
+  `-0.0`; `sinh(+Inf)` returns `+Inf`, `sinh(-Inf)` returns `-Inf`; NaN
+  returns NaN.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.sinh(x)
+```
+
+---
+
+## `tla.math.cosh`
+
+**Source:** [`catlass.core_api.cosh`](../../../../../catlass/core_api.py)
+
+Description:
+
+Hyperbolic cosine of a per-thread f32 scalar.
+
+Two calling forms are available: `tla.math.cosh` (preferred name) and
+`tla.cosh` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.cosh(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand must be `tla.Float32`.
+- Calls the underlying SIMT math function `coshf`.
+- Supported finite input range: `[-89.4, 89.4]`.
+- Special values: `cosh(+0.0)` and `cosh(-0.0)` return `1.0`;
+  `cosh(+Inf)` and `cosh(-Inf)` return `+Inf`; NaN returns NaN.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.cosh(x)
+```
+
+---
+
+## `tla.math.tanh`
+
+**Source:** [`catlass.core_api.tanh`](../../../../../catlass/core_api.py)
+
+Description:
+
+Hyperbolic tangent of a per-thread f32 scalar.
+
+Two calling forms are available: `tla.math.tanh` (preferred name) and
+`tla.tanh` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.tanh(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand must be `tla.Float32`.
+- Calls the underlying SIMT math function `tanhf`.
+- Special values: `tanh(+0.0)` returns `+0.0`, `tanh(-0.0)` returns
+  `-0.0`; `tanh(+Inf)` returns `+1.0`, `tanh(-Inf)` returns `-1.0`; NaN
+  returns NaN. Finite results lie in `[-1, 1]`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.tanh(x)
 ```
 
 ---

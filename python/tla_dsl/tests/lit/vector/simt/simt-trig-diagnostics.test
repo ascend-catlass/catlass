@@ -2,13 +2,18 @@
 // RUN: not %tla_compile %t/outside.mlir -o %t/outside.out 2>&1 | %filecheck %s --check-prefix=OUTSIDE
 // RUN: not %tla_compile %t/sin_bad_type.mlir -o %t/sin_bad_type.out 2>&1 | %filecheck %s --check-prefix=SIN_TYPE
 // RUN: not %tla_compile %t/tan_bad_type.mlir -o %t/tan_bad_type.out 2>&1 | %filecheck %s --check-prefix=TAN_TYPE
+// RUN: not %tla_compile %t/outside_hyperbolic.mlir -o %t/outside_hyperbolic.out 2>&1 | %filecheck %s --check-prefix=OUTSIDE
+// RUN: not %tla_compile %t/sinh_bad_type.mlir -o %t/sinh_bad_type.out 2>&1 | %filecheck %s --check-prefix=SINH_TYPE
+// RUN: not %tla_compile %t/tanh_bad_type.mlir -o %t/tanh_bad_type.out 2>&1 | %filecheck %s --check-prefix=TANH_TYPE
 
-// A per-thread trigonometric op is only meaningful inside a SIMT region.
+// A per-thread trigonometric or hyperbolic op is only meaningful inside a SIMT region.
 // OUTSIDE: must be nested inside a tla.vec.func with mode='simt'
 
-// sin/cos accept f16, bf16 and f32; tan stays f32-only.
+// sin/cos accept f16, bf16 and f32; tan and hyperbolic ops are f32-only.
 // SIN_TYPE: 'tla.simt_sin' op operand #0 must be 16-bit float or bfloat16 type or 32-bit float
 // TAN_TYPE: 'tla.simt_tan' op operand #0 must be 32-bit float, but got 'f16'
+// SINH_TYPE: 'tla.simt_sinh' op operand #0 must be 32-bit float, but got 'f16'
+// TANH_TYPE: 'tla.simt_tanh' op operand #0 must be 32-bit float, but got 'bf16'
 
 //--- outside.mlir
 module {
@@ -31,5 +36,29 @@ module {
   func.func @bad(%x: f16) -> f16 {
     %y = tla.simt_tan %x : f16
     return %y : f16
+  }
+}
+
+//--- outside_hyperbolic.mlir
+module {
+  func.func @bad(%x: f32) -> f32 {
+    %y = tla.simt_sinh %x : f32
+    return %y : f32
+  }
+}
+
+//--- sinh_bad_type.mlir
+module {
+  func.func @bad(%x: f16) -> f16 {
+    %y = tla.simt_sinh %x : f16
+    return %y : f16
+  }
+}
+
+//--- tanh_bad_type.mlir
+module {
+  func.func @bad(%x: bf16) -> bf16 {
+    %y = tla.simt_tanh %x : bf16
+    return %y : bf16
   }
 }

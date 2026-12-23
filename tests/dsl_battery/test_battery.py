@@ -2035,6 +2035,9 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
     yield ("simt-trig", [["end_to_end/simt_trig.py", *dev]])
     yield ("simt-special-math", [["end_to_end/simt_special_math.py", *dev]])
 
+    # --- SIMT scalar hyperbolic: f32 sinh/cosh/tanh ---
+    yield ("simt-hyperbolic", [["end_to_end/simt_hyperbolic.py", *dev]])
+
 
 def battery_cases(device: int = 0) -> list[tuple[str, list[list[str]]]]:
     """The whole battery as data. Used for the tests, and to audit coverage."""
