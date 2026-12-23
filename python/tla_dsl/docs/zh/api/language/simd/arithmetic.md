@@ -33,6 +33,9 @@ Do not regenerate this file from a glossary.
 | [`tla.math.sin`](#tlamathsin) | 逐线程标量的正弦值，角度单位为弧度。 |
 | [`tla.math.cos`](#tlamathcos) | 逐线程标量的余弦值，角度单位为弧度。 |
 | [`tla.math.tan`](#tlamathtan) | 逐线程 f32 标量的正切值，角度单位为弧度。 |
+| [`tla.math.asin`](#tlamathasin) | 逐线程 f32 标量的反正弦值，角度单位为弧度。 |
+| [`tla.math.acos`](#tlamathacos) | 逐线程 f32 标量的反余弦值，角度单位为弧度。 |
+| [`tla.math.atan`](#tlamathatan) | 逐线程 f32 标量的反正切值，角度单位为弧度。 |
 | [`tla.math.sinh`](#tlamathsinh) | 逐线程 f32 标量的双曲正弦值。 |
 | [`tla.math.cosh`](#tlamathcosh) | 逐线程 f32 标量的双曲余弦值。 |
 | [`tla.math.tanh`](#tlamathtanh) | 逐线程 f32 标量的双曲正切值。 |
@@ -686,6 +689,114 @@ tla.math.tan(operand: Numeric) -> Numeric
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
     y = tla.math.tan(x)
+```
+
+---
+
+## `tla.math.asin`
+
+**源码：** [`catlass.core_api.asin`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+逐线程 f32 标量的反正弦值，角度单位为弧度。结果为 [-π/2, π/2] 内的主值；[-1, 1] 之外的输入返回 NaN。
+
+有两个调用方式：`tla.math.asin`（正式名）和 `tla.asin`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.asin(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数须为 `tla.Float32`。
+- 调用底层 SIMT `asinf` 数学函数。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.asin(x)
+```
+
+---
+
+## `tla.math.acos`
+
+**源码：** [`catlass.core_api.acos`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+逐线程 f32 标量的反余弦值，角度单位为弧度。结果为 [0, π] 内的主值；[-1, 1] 之外的输入返回 NaN。
+
+有两个调用方式：`tla.math.acos`（正式名）和 `tla.acos`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.acos(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数须为 `tla.Float32`。
+- 调用底层 SIMT `acosf` 数学函数。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.acos(x)
+```
+
+---
+
+## `tla.math.atan`
+
+**源码：** [`catlass.core_api.atan`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+逐线程 f32 标量的反正切值，角度单位为弧度。结果为 [-π/2, π/2] 内的主值；无穷输入返回 ±π/2。
+
+有两个调用方式：`tla.math.atan`（正式名）和 `tla.atan`（兼容别名）；两者是同一个函数对象。
+
+函数原型：
+
+```python
+tla.math.atan(operand: Numeric) -> Numeric
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数须为 `tla.Float32`。
+- 调用底层 SIMT `atanf` 数学函数。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.atan(x)
 ```
 
 ---

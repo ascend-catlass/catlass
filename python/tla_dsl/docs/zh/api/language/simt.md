@@ -144,7 +144,7 @@ op：`+` / `-` / `*` / `/` 变为 `tla.simt_add` / `simt_sub` / `simt_mul` /
 `simt_` 形态。`tla.math.ceil` 及其兼容别名 `tla.ceil` 均生成 `tla.simt_ceil`。条目与 [SIMD 向量计算 / 基础算术](simd/arithmetic.md#基础算术) 共用，各条约束说明中写明
 SIMT 形态。
 
-`tla.exp`、`tla.log`、`tla.math.floor`（兼容别名 `tla.floor`）、`tla.math.ceil`（兼容别名 `tla.ceil`）、`tla.math.trunc`（兼容别名 `tla.trunc`）、`tla.math.log1p` 和 `tla.math.rsqrt` 的标量形态仅支持在 `tla.vec.func(mode="simt")` 内调用。`tla.math.sin`、`tla.math.cos`、`tla.math.tan`、`tla.math.sinh`、`tla.math.cosh` 和 `tla.math.tanh` 也仅支持在 SIMT 区域内调用。
+`tla.exp`、`tla.log`、`tla.math.floor`（兼容别名 `tla.floor`）、`tla.math.ceil`（兼容别名 `tla.ceil`）、`tla.math.trunc`（兼容别名 `tla.trunc`）、`tla.math.log1p` 和 `tla.math.rsqrt` 的标量形态仅支持在 `tla.vec.func(mode="simt")` 内调用。`tla.math.sin`、`tla.math.cos`、`tla.math.tan`、`tla.math.asin`、`tla.math.acos`、`tla.math.atan`、`tla.math.sinh`、`tla.math.cosh` 和 `tla.math.tanh` 也仅支持在 SIMT 区域内调用。
 
 `tla.math.erfc`、`tla.math.erfinv` 和 `tla.math.expm1` 仅支持在 SIMT 区域内调用，每个线程接收并返回一个 `Float32` 标量。
 

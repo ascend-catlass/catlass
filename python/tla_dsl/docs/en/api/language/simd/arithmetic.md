@@ -33,6 +33,9 @@ Element-wise arithmetic and unary math ops. `VectorSSA` overloads `+` / `-` / `*
 | [`tla.math.sin`](#tlamathsin) | Sine of a per-thread scalar, in radians. |
 | [`tla.math.cos`](#tlamathcos) | Cosine of a per-thread scalar, in radians. |
 | [`tla.math.tan`](#tlamathtan) | Tangent of a per-thread f32 scalar, in radians. |
+| [`tla.math.asin`](#tlamathasin) | Arcsine of a per-thread f32 scalar, in radians. |
+| [`tla.math.acos`](#tlamathacos) | Arccosine of a per-thread f32 scalar, in radians. |
+| [`tla.math.atan`](#tlamathatan) | Arctangent of a per-thread f32 scalar, in radians. |
 | [`tla.math.sinh`](#tlamathsinh) | Hyperbolic sine of a per-thread f32 scalar. |
 | [`tla.math.cosh`](#tlamathcosh) | Hyperbolic cosine of a per-thread f32 scalar. |
 | [`tla.math.tanh`](#tlamathtanh) | Hyperbolic tangent of a per-thread f32 scalar. |
@@ -740,6 +743,120 @@ Example:
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
     y = tla.math.tan(x)
+```
+
+---
+
+## `tla.math.asin`
+
+**Source:** [`catlass.core_api.asin`](../../../../../catlass/core_api.py)
+
+Description:
+
+Arcsine of a per-thread f32 scalar, in radians. The result is the principal
+value in [-pi/2, pi/2]; inputs outside [-1, 1] produce NaN.
+
+Two calling forms are available: `tla.math.asin` (preferred name) and
+`tla.asin` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.asin(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand must be `tla.Float32`.
+- Calls the underlying SIMT math function `asinf`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.asin(x)
+```
+
+---
+
+## `tla.math.acos`
+
+**Source:** [`catlass.core_api.acos`](../../../../../catlass/core_api.py)
+
+Description:
+
+Arccosine of a per-thread f32 scalar, in radians. The result is the
+principal value in [0, pi]; inputs outside [-1, 1] produce NaN.
+
+Two calling forms are available: `tla.math.acos` (preferred name) and
+`tla.acos` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.acos(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand must be `tla.Float32`.
+- Calls the underlying SIMT math function `acosf`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.acos(x)
+```
+
+---
+
+## `tla.math.atan`
+
+**Source:** [`catlass.core_api.atan`](../../../../../catlass/core_api.py)
+
+Description:
+
+Arctangent of a per-thread f32 scalar, in radians. The result is the
+principal value in [-pi/2, pi/2]; infinite inputs return +/-pi/2.
+
+Two calling forms are available: `tla.math.atan` (preferred name) and
+`tla.atan` (compatibility alias); both refer to the same function object.
+
+Prototype:
+
+```python
+tla.math.atan(operand: Numeric) -> Numeric
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand must be `tla.Float32`.
+- Calls the underlying SIMT math function `atanf`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.atan(x)
 ```
 
 ---

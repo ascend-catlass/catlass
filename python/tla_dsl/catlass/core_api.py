@@ -12336,6 +12336,90 @@ Description:
     """,
     allowed_types=(Float32,),
 )
+asin = _make_simt_helper_unary_op(
+    "asin",
+    doc="""Directory: SIMD Vector Compute / Basic Arithmetic
+
+Description:
+    Arcsine of a per-thread f32 scalar, in radians. The result is the principal
+    value in [-pi/2, pi/2]; inputs outside [-1, 1] produce NaN.
+
+    Two calling forms are available: `tla.math.asin` (preferred name) and
+    `tla.asin` (compatibility alias); both refer to the same function object.
+
+    Parameters:
+    - `operand` (`Numeric`): Source f32 scalar. Required.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - Must be called inside a `tla.vec.func(mode="simt")` region.
+    - The operand must be `tla.Float32`.
+    - Calls the underlying SIMT math function `asinf`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        y = tla.math.asin(x)
+    ```
+    """,
+    allowed_types=(Float32,),
+)
+acos = _make_simt_helper_unary_op(
+    "acos",
+    doc="""Directory: SIMD Vector Compute / Basic Arithmetic
+
+Description:
+    Arccosine of a per-thread f32 scalar, in radians. The result is the
+    principal value in [0, pi]; inputs outside [-1, 1] produce NaN.
+
+    Two calling forms are available: `tla.math.acos` (preferred name) and
+    `tla.acos` (compatibility alias); both refer to the same function object.
+
+    Parameters:
+    - `operand` (`Numeric`): Source f32 scalar. Required.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - Must be called inside a `tla.vec.func(mode="simt")` region.
+    - The operand must be `tla.Float32`.
+    - Calls the underlying SIMT math function `acosf`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        y = tla.math.acos(x)
+    ```
+    """,
+    allowed_types=(Float32,),
+)
+atan = _make_simt_helper_unary_op(
+    "atan",
+    doc="""Directory: SIMD Vector Compute / Basic Arithmetic
+
+Description:
+    Arctangent of a per-thread f32 scalar, in radians. The result is the
+    principal value in [-pi/2, pi/2]; infinite inputs return +/-pi/2.
+
+    Two calling forms are available: `tla.math.atan` (preferred name) and
+    `tla.atan` (compatibility alias); both refer to the same function object.
+
+    Parameters:
+    - `operand` (`Numeric`): Source f32 scalar. Required.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - Must be called inside a `tla.vec.func(mode="simt")` region.
+    - The operand must be `tla.Float32`.
+    - Calls the underlying SIMT math function `atanf`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        y = tla.math.atan(x)
+    ```
+    """,
+    allowed_types=(Float32,),
+)
 
 sinh = _make_simt_helper_unary_op(
     "sinh",
@@ -19611,6 +19695,9 @@ _require_generated("simt_tan")
 _require_generated("simt_erfc")
 _require_generated("simt_erfinv")
 _require_generated("simt_expm1")
+_require_generated("simt_asin")
+_require_generated("simt_acos")
+_require_generated("simt_atan")
 _require_generated("simt_sinh")
 _require_generated("simt_cosh")
 _require_generated("simt_tanh")
@@ -20268,6 +20355,9 @@ __all__ = [
     "erfc",
     "erfinv",
     "expm1",
+    "asin",
+    "acos",
+    "atan",
     "sinh",
     "cosh",
     "tanh",
@@ -20374,6 +20464,9 @@ _math_namespace._set("expm1", expm1)
 _math_namespace._set("isnan", isnan)
 _math_namespace._set("isinf", isinf)
 _math_namespace._set("isfinite", isfinite)
+_math_namespace._set("asin", asin)
+_math_namespace._set("acos", acos)
+_math_namespace._set("atan", atan)
 _math_namespace._set("sinh", sinh)
 _math_namespace._set("cosh", cosh)
 _math_namespace._set("tanh", tanh)

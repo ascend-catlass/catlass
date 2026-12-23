@@ -174,7 +174,7 @@ def Tla_SimtCmpOp : Tla_Op<"simt_cmp", [Pure, AllTypesMatch<["lhs", "rhs"]>]> {
 
 // Most per-thread scalar math ops lower through --convert-math-to-llvm.
 // Scalar math ops backed by AIV bitcode use Tla_SimtHelperUnaryOp.
-// round, log2/exp2 and erf/atan also need bitcode helpers.
+// round, log2/exp2 and tanh/erf/atan also need bitcode helpers.
 // floor and ceil use regbase intrinsics. ceilh (f16), ceily (bf16) and
 // ceilf (f32) map to native F2F instructions. For the floor and LLVM log
 // lowering paths, see Tla_SimtFloorOp and Tla_SimtLogOp below.
@@ -265,6 +265,9 @@ def Tla_SimtSinOp : Tla_SimtHelperUnaryOp<"simt_sin", "Per-thread scalar sine",
 def Tla_SimtCosOp : Tla_SimtHelperUnaryOp<"simt_cos", "Per-thread scalar cosine",
     AnyTypeOf<[F16, BF16, F32]>>;
 def Tla_SimtTanOp : Tla_SimtHelperUnaryOp<"simt_tan", "Per-thread scalar tangent", F32>;
+def Tla_SimtAsinOp : Tla_SimtHelperUnaryOp<"simt_asin", "Per-thread scalar arcsine", F32>;
+def Tla_SimtAcosOp : Tla_SimtHelperUnaryOp<"simt_acos", "Per-thread scalar arccosine", F32>;
+def Tla_SimtAtanOp : Tla_SimtHelperUnaryOp<"simt_atan", "Per-thread scalar arctangent", F32>;
 def Tla_SimtSinhOp : Tla_SimtHelperUnaryOp<"simt_sinh", "Per-thread scalar hyperbolic sine", F32>;
 def Tla_SimtCoshOp : Tla_SimtHelperUnaryOp<"simt_cosh", "Per-thread scalar hyperbolic cosine", F32>;
 def Tla_SimtTanhOp : Tla_SimtHelperUnaryOp<"simt_tanh", "Per-thread scalar hyperbolic tangent", F32>;

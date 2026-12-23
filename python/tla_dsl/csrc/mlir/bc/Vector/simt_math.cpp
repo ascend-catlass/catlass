@@ -13,8 +13,9 @@
  * Ascend950PR (3510) vector core.
  *
  * Trigonometric operations use the f32 ABI for f32 and promoted bfloat16
- * operands. Half sin/cos use hsin/hcos. Classification helpers take the
- * original input type and return a predicate.
+ * operands. Half sin/cos use hsin/hcos. Inverse trigonometric helpers are
+ * f32-only. Classification helpers take the original input type and return a
+ * predicate.
  */
 
 #if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
@@ -99,6 +100,21 @@ __simt_callee__ __attribute__((always_inline)) bool _mlir_ciface_tla_simt_isinf_
 }
 
 #endif
+
+__simt_callee__ __attribute__((always_inline)) float _mlir_ciface_tla_simt_asin_f32(float x)
+{
+    return asinf(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) float _mlir_ciface_tla_simt_acos_f32(float x)
+{
+    return acosf(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) float _mlir_ciface_tla_simt_atan_f32(float x)
+{
+    return atanf(x);
+}
 
 #ifdef TLA_SIMT_HAS_BF16_MATH
 

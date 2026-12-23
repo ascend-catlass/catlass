@@ -2044,6 +2044,8 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
 
     # --- SIMT scalar hyperbolic: f32 sinh/cosh/tanh ---
     yield ("simt-hyperbolic", [["end_to_end/simt_hyperbolic.py", *dev]])
+    # --- SIMT scalar inverse trig: f32 asin/acos/atan ---
+    yield ("simt-inverse-trig", [["end_to_end/simt_inverse_trig.py", *dev]])
 
 
 def battery_cases(device: int = 0) -> list[tuple[str, list[list[str]]]]:
