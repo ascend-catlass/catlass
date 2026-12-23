@@ -106,6 +106,7 @@ __all__ = [
     "symm",
     "ascend950_basic_syrk",
     "ascend950_syrk",
+    "matmul_layer_norm_matmul",
     "ascend950_syrk_polynomial",
     "ascend950_hstu_backward",
     "__version__",

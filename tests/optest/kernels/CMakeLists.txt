@@ -106,6 +106,7 @@ macro(add_kernel)
 
                 set(_JIT_INCLUDE_DIRS
                     "${CATLASS_INCLUDE_DIR}"
+                    "${CATLASS_DIR}"
                     "${CMAKE_CURRENT_SOURCE_DIR}"
                     "${CMAKE_CURRENT_SOURCE_DIR}/.."
                     "${CMAKE_CURRENT_SOURCE_DIR}/../../include"
@@ -335,6 +336,7 @@ add_subdirectory(81_ascend950_rain_fusion_attention)
 add_subdirectory(82_ascend950_basic_syrk)
 add_subdirectory(83_ascend950_hstu_infer)
 add_subdirectory(84_ascend950_syrk)
+add_subdirectory(90_matmul_layer_norm_matmul)
 add_subdirectory(87_fag_tla)
 add_subdirectory(106_ascend950_conv3d)
 

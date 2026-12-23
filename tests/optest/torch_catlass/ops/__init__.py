@@ -144,7 +144,9 @@ from .ascend950_basic_syrk import (  # example 82
     ascend950_syrk_polynomial,
 )
 from .ascend950_syrk import ascend950_syrk  # example 84
+
 from .ascend950_iterbatch_broadcast_matmul import ascend950_iterbatch_broadcast_matmul  # example 85
+from .matmul_layer_norm_matmul import matmul_layer_norm_matmul  # 90
 from .ascend950_quant_matmul import (  # example 79, 81
     ascend950_fp4_mx_quant_matmul,
     ascend950_fp8_e4m3_quant_matmul,
@@ -267,4 +269,5 @@ __all__ = [
     "ascend950_iterbatch_broadcast_matmul",  # example 85
     "ascend950_conv2d_wgrad",
     "ascend950_conv3d_wgrad",
+    "matmul_layer_norm_matmul",  # 90
 ]

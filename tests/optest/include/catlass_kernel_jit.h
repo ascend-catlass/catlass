@@ -147,6 +147,17 @@ struct SyrkParams : public MatmulParams {
 };
 
 /**
+ * @brief Runtime parameters for experimental/matmul/matmul_layer_norm_matmul.
+ *
+ * ``inputAddr`` = [A0, B0, B1, gamma, beta], ``outputAddr[0]`` = C1. ``m`` is M0, ``k`` is K0 and
+ * ``n`` is M1. ``n0`` is the LayerNorm row width, which is the N of the first Matmul and the K of
+ * the second; its intermediates stay in a kernel-private workspace and are not addressable here.
+ */
+struct MatmulLayerNormMatmulParams : public MatmulParams {
+    uint32_t n0 = 0; ///< LayerNorm row width: N of the first Matmul, K of the second.
+};
+
+/**
  * @brief Runtime parameters for the Ascend950 SYRK polynomial:
  *        D = alpha * X @ X^T + beta * C + diagonal * I.
  *
@@ -646,6 +657,15 @@ __attribute__((weak)) void Ascend950Fp8E4M3QuantMatmul(
  */
 __attribute__((weak)) void Ascend950MatmulGatherScatter(
     const uint32_t blockNum, aclrtStream stream, const TParams& tParams, const MatmulGatherScatterParams& params);
+
+/**
+ * @brief JIT interface for experimental/matmul/matmul_layer_norm_matmul.
+ *
+ * Single-launch fusion of C1 = LayerNorm(A0 @ B0, gamma, beta) @ B1 on Ascend 950.
+ */
+__attribute__((weak)) void MatmulLayerNormMatmul(
+    const uint32_t blockNum, aclrtStream stream, const TParams& tParams,
+    const MatmulLayerNormMatmulParams& params);
 
 /**
  * @brief JIT interface for example 88_ascend950_matmul_permute.

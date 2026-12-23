@@ -70,6 +70,7 @@
 #endif
 #include "template/basic_syrk.h"
 #include "template/syrk.h"
+#include "template/matmul_layer_norm_matmul.h"
 #include "template/trmm.h"
 #include "template/conv_bias.h"
 #include "template/conv2d_bias_silu.h"
@@ -567,5 +568,10 @@ static auto& ascend950_conv2d_wgrad = Ascend950ConvWgradOp<2>::Run;
 REGISTER_TORCH_FUNC(ascend950_conv2d_wgrad);
 static auto& ascend950_conv3d_wgrad = Ascend950ConvWgradOp<3>::Run;
 REGISTER_TORCH_FUNC(ascend950_conv3d_wgrad);
+
+// -- 90_matmul_layer_norm_matmul (experimental/matmul/matmul_layer_norm_matmul) --
+using MatmulLayerNormMatmulOp = MatmulLayerNormMatmulLike<CatlassKernel::MatmulLayerNormMatmul>;
+static auto& matmul_layer_norm_matmul = MatmulLayerNormMatmulOp::Run;
+REGISTER_TORCH_FUNC(matmul_layer_norm_matmul);
 
 } // namespace CatlassKernelWrapper

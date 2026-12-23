@@ -85,6 +85,7 @@ Python API (`torch_catlass.ops.*`)
 - [x] 78_ascend950_dual_matmul_silu_mul (Ascend 950)
 - [x] 74_ascend950_weight_quant_a8w4_grouped_mx_matmul (Ascend 950)
 - [x] 78_x_attention
+
 - [x] 79_ascend950_matmul_gather_scatter (Ascend950)
 - [x] 82_ascend950_basic_syrk (Ascend950)
 - [x] 84_ascend950_syrk (Ascend950)
@@ -93,10 +94,12 @@ Python API (`torch_catlass.ops.*`)
 - [x] 87_fag_tla
 - [x] 88_ascend950_bmm_broadcast (Ascend950)
 - [x] 89_ascend950_hif8_quant_batch_matmul (Ascend950)
+
 - [x] 104_ascend950_hstu_backward (Ascend 950)
 - [x] 105_ascend950_fmha_backward (Ascend 950)
 - [x] 107_ascend950_mla (Ascend 950)
 - [x] 108_ascend950_mamba_ssd
+- [x] 90_matmul_layer_norm_matmul (Ascend950)
 
 ### 暂未接入
 

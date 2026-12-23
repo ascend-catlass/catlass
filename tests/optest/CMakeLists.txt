@@ -128,6 +128,16 @@ install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/kernels/common/
     PATTERN "*.hpp"
 )
 
+# Samples under experimental/ keep their private Kernel / Block components next to the sample.
+# matmul_layer_norm_matmul is one of them and its JIT template includes those headers by relative
+# path, so the sample tree is installed beside the catlass headers the JIT compiler searches.
+install(DIRECTORY ${CATLASS_DIR}/experimental/matmul/matmul_layer_norm_matmul/
+    DESTINATION jit/experimental/matmul/matmul_layer_norm_matmul
+    FILES_MATCHING
+    PATTERN "*.hpp"
+    PATTERN "*.h"
+)
+
 add_subdirectory(kernels)
 add_subdirectory(utils)
 add_subdirectory(src)
