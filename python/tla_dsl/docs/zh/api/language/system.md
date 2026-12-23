@@ -1015,9 +1015,23 @@ with tla.vector():
 
 把 `ptr` 指向的元素原子替换为 `value`（`tla.arch.atomic_exch(ptr, value)`），返回该元素的旧值。
 
-交换是一次原子互换，不是 compare-and-swap：无论元素此前是什么，都会被写成 `value`，旧内容作为返回值给出。适合发布槽位或抢占位置而无需重试循环。与 `tla.arch.atomic_add` 一样，`tla.vector()` 与 `tla.cube()` 都可使用。
+交换是一次原子互换，不是 compare-and-swap：无论元素此前是什么，都会被写成 `value`，旧内容作为返回值给出。适合发布槽位或抢占位置而无需重试循环。
 
-返回值是交换前该元素的内容，类型与指针的元素类型一致：`u32` 返回 `UInt32`，`u64` 返回 `UInt64`。与 `tla.arch.atomic_add` 相同，旧值可直接同类型写回张量。
+指针同时携带元素类型与地址空间。元素地址由调用方给出：`t.ptr` 是存储基址，
+`t.ptr + i` 指向第 `i` 个元素；对视图，`t.ptr_with_coord` 指向它的首元素。
+对 `f32`，交换搬运原始 32 位位模式：写入值与返回的旧值都保持完全相同的位模式，
+包括 NaN payload 与 `-0.0`。
+
+该入口同时服务标量形态与 SIMT 形态：
+
+- 标量形态：位于 `tla.vector()` 或 `tla.cube()` 内、且不在任何 `tla.vec.func` 中。
+  原子单元是共享的，AIV/AIC 混合 kernel 可以从任一侧命中同一元素。`ptr` 须位于
+  `gm`，元素类型须为 `u32` 或 `u64`。返回值是交换前该元素的内容，类型与指针的
+  元素类型一致：`u32` 返回 `UInt32`，`u64` 返回 `UInt64`，且可直接同类型写回张量。
+- SIMT 形态：位于 `tla.vec.func(mode="simt")` 内，每个线程各自发起原子交换并拿到
+  旧值。指针须在区域内构造，可指向 `gm` 或 `ub`；元素类型为 `i32`、`u32`、`i64`、
+  `u64` 或 `f32`，其中 64 位类型仅支持 `gm`。所有支持类型都返回旧值（`u32` 返回
+  `UInt32`，`u64` 返回 `UInt64`）。
 
 函数原型：
 
@@ -1027,19 +1041,28 @@ tla.arch.atomic_exch(ptr: Pointer, value: Any) -> Numeric
 
 参数说明：
 
-- `ptr`（`Pointer`）：指向被交换元素的 GM 指针。必选。
-- `value`（`Numeric | int`）：替换值。宿主字面量会转换为指针的元素类型；`Numeric` 必须已是该类型。必选。
+- `ptr`（`Pointer`）：指向被交换元素的指针。必选。
+- `value`（`Numeric | int | float`）：替换值。宿主字面量会转换为指针的元素类型；
+  `Numeric` 必须已是该类型。必选。
 
 返回值：
-- `Numeric`：交换前该元素的值，类型同元素类型。
+
+- `Numeric`：交换前该元素的值，类型同元素类型：`u32` 指针返回 `UInt32`，
+  `u64` 指针返回 `UInt64`。
 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- 须在 `tla.vector()` 或 `tla.cube()` 内，且不得位于任何 `tla.vec.func` 中：原子单元是标量指令，
-  不能作为向量函数的一部分执行。请直接写在 `tla.vector()` 的标量部分，或 `tla.cube()` 中的任意位置。
-- `ptr` 须为 `gm` 指针；原子单元没有 UB 形态。
-- 元素类型须为 `u32` 或 `u64`；交换指令没有有符号与浮点形态。
+- 标量形态：须在 `tla.vector()` 或 `tla.cube()` 内，且不得位于任何 `tla.vec.func`
+  中；`ptr` 须为 `gm` 指针；元素类型须为 `u32` 或 `u64`。
+- SIMT 形态：须在 `tla.vec.func(mode="simt")` 内；`ptr` 须位于 `gm` 或 `ub`，且
+  须在区域内通过 `tensor.ptr` / `tensor.ptr_with_coord` 或 `tla.make_ptr` /
+  `inttoptr` 构造。区域外构造的指针会被拒绝，但由 `inttoptr` 产生的指针（例如在
+  区域外通过 `tla.make_ptr` 构造）除外：其整数地址会被捕获，并由 SIMT pass 在区域内
+  重建。元素类型须为 `i32`、`u32`、`i64`、`u64` 或 `f32`，其中 64 位类型仅支持
+  `gm`；不支持标量 `f16` / `bf16` 以及 packed x2 类型。
+- 在 kernel 顶层或 `tla.vec.func(mode="simd")` 内调用会被拒绝，不会回退为标量或
+  SIMD op。
 - 仅 Ascend 950（架构 3510）。
 
 调用示例：
@@ -1047,6 +1070,10 @@ tla.arch.atomic_exch(ptr: Pointer, value: Any) -> Numeric
 ```python
 with tla.vector():
     old = tla.arch.atomic_exch(flag.ptr_with_coord, tla.UInt32(1))
+
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        old = tla.arch.atomic_exch(slot.ptr + tid, tla.Float32(1.0))
 ```
 
 ---

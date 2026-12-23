@@ -1035,13 +1035,30 @@ Atomically replace the element `ptr` addresses with `value`
 Exchange is a single atomic swap, not a compare-and-swap: the element
 becomes `value` whatever it held before, and the previous contents are
 returned. Use it to publish a slot or to claim a location without a
-retry loop. Like `tla.arch.atomic_add`, it is available from
-`tla.vector()` and `tla.cube()`.
+retry loop.
 
-The returned value is the element's contents before the swap, in the
-pointer's own type: `u32` returns `UInt32`, `u64` returns `UInt64`. As
-with `tla.arch.atomic_add`, the old value can be written straight back
-into a same-type tensor.
+The pointer carries both the element type and the address space. The
+caller passes the element address -- `t.ptr` is the storage base, so
+`t.ptr + i` addresses element `i`; for a view, `t.ptr_with_coord` names
+its first element. For `f32`, the swap moves the raw 32-bit pattern:
+the stored value and the returned old value preserve the exact bits,
+including NaN payloads and `-0.0`.
+
+The entry serves both scalar and SIMT code:
+
+- Scalar form, inside `tla.vector()` or `tla.cube()` outside any
+  `tla.vec.func`: the atom unit is shared, so a mixed AIV/AIC kernel
+  may target the same element from either core. `ptr` must be in `gm`
+  and the pointee must be `u32` or `u64`. The returned value is the
+  element's contents before the swap, in the pointer's own type:
+  `u32` returns `UInt32`, `u64` returns `UInt64`, and it can be written
+  straight back into a same-type tensor.
+- SIMT form, inside `tla.vec.func(mode="simt")`: every thread issues
+  its own atomic swap and receives the old value. The pointer must be
+  built inside the region and may name `gm` or `ub`; pointee types are
+  `i32`, `u32`, `i64`, `u64` and `f32`, with the 64-bit types only in
+  `gm`. Every supported type returns the old value (`u32` returns
+  `UInt32`, `u64` returns `UInt64`).
 
 Prototype:
 
@@ -1051,25 +1068,34 @@ tla.arch.atomic_exch(ptr: Pointer, value: Any) -> Numeric
 
 Parameters:
 
-- `ptr` (`Pointer`): GM pointer to the element that is exchanged.
+- `ptr` (`Pointer`): pointer to the element that is exchanged.
   Required.
-- `value` (`Numeric | int`): Replacement value. A host literal is
-  converted to the pointer's pointee type; a `Numeric` must already be
-  that type. Required.
+- `value` (`Numeric | int | float`): Replacement value. A host literal
+  is converted to the pointer's pointee type; a `Numeric` must already
+  be that type. Required.
 
 Returns:
-- `Numeric`: the element's value before the swap, typed like the pointee.
+
+- `Numeric`: the element's value before the swap, typed like the
+  pointee: a `u32` pointer returns `UInt32`, a `u64` pointer returns
+  `UInt64`.
 
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
-- Must be inside `tla.vector()` or `tla.cube()`, and must not be inside
-  any `tla.vec.func`: the atom unit is a scalar instruction, so it
-  cannot run as part of a vector function. Call it directly in the
-  scalar part of `tla.vector()`, or anywhere in `tla.cube()`.
-- `ptr` must be a `gm` pointer; the atom unit has no UB form.
-- Pointee type must be `u32` or `u64`; the exchange instruction has no
-  signed or floating-point form.
+- Scalar form: inside `tla.vector()` or `tla.cube()` and not inside any
+  `tla.vec.func`; `ptr` must be a `gm` pointer; pointee type must be
+  `u32` or `u64`.
+- SIMT form: inside `tla.vec.func(mode="simt")`; `ptr` must be in `gm`
+  or `ub` and built inside the region from `tensor.ptr` /
+  `tensor.ptr_with_coord` or `tla.make_ptr` / `inttoptr`. A pointer
+  built outside the region is rejected, except an `inttoptr`-backed
+  pointer (for example from `tla.make_ptr`), whose integer address is
+  captured and rebuilt inside the region. Pointee type must be `i32`,
+  `u32`, `i64`, `u64` or `f32`; the 64-bit types are only available in
+  `gm`. Scalar `f16` / `bf16` and packed x2 types are not supported.
+- Calls at kernel top level or inside `tla.vec.func(mode="simd")` are
+  rejected instead of falling back to a scalar or SIMD op.
 - Ascend 950 (arch 3510).
 
 Example:
@@ -1077,6 +1103,10 @@ Example:
 ```python
 with tla.vector():
     old = tla.arch.atomic_exch(flag.ptr_with_coord, tla.UInt32(1))
+
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        old = tla.arch.atomic_exch(slot.ptr + tid, tla.Float32(1.0))
 ```
 
 ---

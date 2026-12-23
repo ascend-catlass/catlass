@@ -145,7 +145,7 @@ static void rebuildOutsideAtomicPtrsInside(::tla::VecFuncOp vecFuncOp)
     SmallVector<Operation*, 8> atomics;
     region.walk([&](Operation* op) {
         if (isa<::tla::SimtAtomicAddOp, ::tla::SimtAtomicSubOp, ::tla::SimtAtomicMaxOp, ::tla::SimtAtomicCasOp,
-                ::tla::SimtAtomicOrOp>(op))
+                ::tla::SimtAtomicOrOp, ::tla::SimtAtomicExchOp>(op))
             atomics.push_back(op);
     });
     for (Operation* op : atomics) {
@@ -833,8 +833,8 @@ static std::optional<StringRef> simtAtomicMaxTypeToken(Type elementType)
     return std::nullopt;
 }
 
-// Compare-and-swap type suffixes carry both signed and unsigned integer forms
-// (s32/u32/s64/u64) plus fp32.
+// Compare-and-swap and exchange type suffixes carry both signed and unsigned
+// integer forms (s32/u32/s64/u64) plus fp32.
 static std::optional<StringRef> simtAtomicCasTypeToken(Type elementType)
 {
     if (auto integer = dyn_cast<IntegerType>(elementType)) {
@@ -1042,6 +1042,13 @@ static LogicalResult lowerSimtAtomicOr(OpBuilder& builder, ::tla::SimtAtomicOrOp
     return lowerSimtAtomicRmw(
         builder, op, op.getPtr(), ValueRange{op.getValue()}, "tla.simt_atomic_or", "atomic or", "OR",
         simtAtomicOrTypeToken);
+}
+
+static LogicalResult lowerSimtAtomicExch(OpBuilder& builder, ::tla::SimtAtomicExchOp op)
+{
+    return lowerSimtAtomicRmw(
+        builder, op, op.getPtr(), ValueRange{op.getValue()}, "tla.simt_atomic_exch", "atomic exch", "EXCH",
+        simtAtomicCasTypeToken);
 }
 
 // tla.arch.sync_threads is a block-wide barrier between the threads of a SIMT
@@ -1631,7 +1638,7 @@ private:
         SmallVector<Operation*, 8> stale;
         vf.walk([&](Operation* op) {
             if (isa<::tla::SimtLoadOp, ::tla::SimtStoreOp, ::tla::SimtAtomicAddOp, ::tla::SimtAtomicSubOp,
-                    ::tla::SimtAtomicMaxOp, ::tla::SimtAtomicCasOp, ::tla::SimtAtomicOrOp>(op))
+                    ::tla::SimtAtomicMaxOp, ::tla::SimtAtomicCasOp, ::tla::SimtAtomicOrOp, ::tla::SimtAtomicExchOp>(op))
                 stale.push_back(op);
         });
         for (Operation* op : stale) {
@@ -1662,6 +1669,9 @@ private:
                     return failure();
             } else if (auto atomicOr = dyn_cast<::tla::SimtAtomicOrOp>(op)) {
                 if (failed(lowerSimtAtomicOr(builder, atomicOr)))
+                    return failure();
+            } else if (auto atomicExch = dyn_cast<::tla::SimtAtomicExchOp>(op)) {
+                if (failed(lowerSimtAtomicExch(builder, atomicExch)))
                     return failure();
             } else {
                 auto store = cast<::tla::SimtStoreOp>(op);

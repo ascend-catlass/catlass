@@ -123,6 +123,7 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
         "simt_atomic_sub",
         "simt_atomic_max",
         "simt_atomic_or",
+        "simt_atomic_exch",
         "arch_sync_threads",
         "recast_ptr",
         "adds",

@@ -1042,6 +1042,13 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "simt-atomic-or",
         [["end_to_end/simt_atomic_or.py", *dev]],
     )
+    # tla.arch.atomic_exch: every supported pointee type on both GM and UB,
+    # the per-thread old-value check, contention over one address, and f32
+    # bit-pattern preservation.
+    yield (
+        "simt-atomic-exch",
+        [["end_to_end/simt_atomic_exch.py", *dev]],
+    )
     # floor: f32/f16/bf16 on the SIMT and whole-vector paths, including the
     # non-saturating and saturating f16/bf16 contracts and the -0.0 sign.
     yield (

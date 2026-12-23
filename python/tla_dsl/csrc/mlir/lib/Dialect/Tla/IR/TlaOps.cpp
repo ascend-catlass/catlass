@@ -4706,52 +4706,9 @@ static bool hasValidSimtAtomicPointerSource(mlir::Value ptr, mlir::Region& simtR
     return root.getDefiningOp<IntToPtrOp>() != nullptr;
 }
 
-mlir::LogicalResult SimtAtomicCasOp::verify()
-{
-    if (failed(requireSimtVecFunc(getOperation())))
-        return mlir::failure();
-    // The pointer must be built inside the SIMT region, from tensor.ptr /
-    // tensor.ptr_with_coord / make_ptr / inttoptr. A pointer value cannot be
-    // captured from outside; the only exception is an inttoptr-backed pointer
-    // (materialized by tla-lower-ptr or written outside with tla.make_ptr),
-    // whose i64 address is captured and the pointer rebuilt inside by the SIMT
-    // pass before lowering.
-    mlir::Region& simtRegion = getOperation()->getParentOfType<VecFuncOp>().getBody();
-    if (!hasValidSimtAtomicPointerSource(getPtr(), simtRegion))
-        return emitOpError(
-            "ptr must be built inside the SIMT region; a pointer value cannot be "
-            "captured from outside it");
-    auto ptrType = mlir::dyn_cast<PtrType>(getPtr().getType());
-    if (!ptrType)
-        return emitOpError("ptr must be a !tla.ptr");
-    mlir::Type elemType = ptrType.getPointee();
-    if (getCompare().getType() != elemType)
-        return emitOpError() << "compare type " << getCompare().getType() << " must match the pointer's pointee type "
-                             << elemType;
-    if (getValue().getType() != elemType)
-        return emitOpError() << "value type " << getValue().getType() << " must match the pointer's pointee type "
-                             << elemType;
-    if (getResult().getType() != elemType)
-        return emitOpError() << "result type " << getResult().getType() << " must match the pointer's pointee type "
-                             << elemType;
-
-    auto intType = mlir::dyn_cast<mlir::IntegerType>(elemType);
-    bool supported =
-        intType ? (intType.getWidth() == 32 || intType.getWidth() == 64) : mlir::isa<mlir::Float32Type>(elemType);
-    if (!supported)
-        return emitOpError() << "unsupported atomic cas element type " << elemType
-                             << " (expected i32, ui32, i64, ui64 or f32)";
-
-    // The hardware atom unit has 64-bit forms only for GM, and the UB (S)
-    // forms only exist for 32-bit and f32.
-    if (intType && intType.getWidth() == 64 && ptrType.getAddrspace() != AddressSpace::gm)
-        return emitOpError("64-bit atomic cas is only supported on gm pointers");
-    return mlir::success();
-}
-
 static mlir::LogicalResult verifySimtAtomicRmw(
     mlir::Operation* op, mlir::Value ptr, mlir::Value value, mlir::Value result, llvm::StringRef label,
-    bool allowFloats = true)
+    mlir::Value compare = mlir::Value(), bool allowFloats = true, bool allowHalfFloats = true)
 {
     if (failed(requireSimtVecFunc(op)))
         return mlir::failure();
@@ -4769,6 +4726,9 @@ static mlir::LogicalResult verifySimtAtomicRmw(
     if (!ptrType)
         return op->emitOpError("ptr must be a !tla.ptr");
     mlir::Type elemType = ptrType.getPointee();
+    if (compare && compare.getType() != elemType)
+        return op->emitOpError() << "compare type " << compare.getType() << " must match the pointer's pointee type "
+                                 << elemType;
     if (value.getType() != elemType)
         return op->emitOpError() << "value type " << value.getType() << " must match the pointer's pointee type "
                                  << elemType;
@@ -4777,19 +4737,36 @@ static mlir::LogicalResult verifySimtAtomicRmw(
                                  << elemType;
 
     auto intType = mlir::dyn_cast<mlir::IntegerType>(elemType);
-    bool supported = allowFloats ?
-                         (intType ? (intType.getWidth() == 32 || intType.getWidth() == 64) :
-                                    mlir::isa<mlir::Float32Type, mlir::Float16Type, mlir::BFloat16Type>(elemType)) :
-                         (intType && (intType.getWidth() == 32 || intType.getWidth() == 64));
-    if (!supported)
+    bool integerSupported = intType && (intType.getWidth() == 32 || intType.getWidth() == 64);
+    bool floatSupported =
+        allowFloats && (mlir::isa<mlir::Float32Type>(elemType) ||
+                        (allowHalfFloats && mlir::isa<mlir::Float16Type, mlir::BFloat16Type>(elemType)));
+    if (!integerSupported && !floatSupported)
         return op->emitOpError() << "unsupported " << label << " element type " << elemType
-                                 << (allowFloats ? " (expected i32, ui32, i64, ui64, f32, f16 or bf16)" :
-                                                   " (expected i32, ui32, i64 or ui64)");
+                                 << (allowFloats ?
+                                         (allowHalfFloats ? " (expected i32, ui32, i64, ui64, f32, f16 or bf16)" :
+                                                            " (expected i32, ui32, i64, ui64 or f32)") :
+                                         " (expected i32, ui32, i64 or ui64)");
 
-    // The hardware atom unit has 64-bit forms only for GM.
+    // The hardware atom unit has 64-bit forms only for GM, and the UB (S)
+    // forms only exist for 32-bit and f32.
     if (intType && intType.getWidth() == 64 && ptrType.getAddrspace() != AddressSpace::gm)
         return op->emitOpError() << "64-bit " << label << " is only supported on gm pointers";
     return mlir::success();
+}
+
+mlir::LogicalResult SimtAtomicCasOp::verify()
+{
+    return verifySimtAtomicRmw(
+        getOperation(), getPtr(), getValue(), getResult(), "atomic cas", getCompare(), /*allowFloats=*/true,
+        /*allowHalfFloats=*/false);
+}
+
+mlir::LogicalResult SimtAtomicExchOp::verify()
+{
+    return verifySimtAtomicRmw(
+        getOperation(), getPtr(), getValue(), getResult(), "atomic exch", /*compare=*/mlir::Value(),
+        /*allowFloats=*/true, /*allowHalfFloats=*/false);
 }
 
 mlir::LogicalResult SimtAtomicSubOp::verify()
@@ -4804,7 +4781,9 @@ mlir::LogicalResult SimtAtomicMaxOp::verify()
 
 mlir::LogicalResult SimtAtomicOrOp::verify()
 {
-    return verifySimtAtomicRmw(getOperation(), getPtr(), getValue(), getResult(), "atomic or", /*allowFloats=*/false);
+    return verifySimtAtomicRmw(
+        getOperation(), getPtr(), getValue(), getResult(), "atomic or", /*compare=*/mlir::Value(),
+        /*allowFloats=*/false, /*allowHalfFloats=*/false);
 }
 
 mlir::LogicalResult CmpOp::verify()
