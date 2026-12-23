@@ -35,25 +35,42 @@ Create a dynamic loop range for kernel-side iteration.
 Prototype:
 
 ```python
-tla.range(start: IndexLike, end: IndexLike | None = None, step: IndexLike | None = None) -> _ast_helpers.FrontendRange
+tla.range(start: IndexLike, end: IndexLike | None = None, step: IndexLike | None = None, *, unroll: int = -1, unroll_full: bool = False) -> _ast_helpers.FrontendRange
 ```
 
 Parameters:
 
 - `start` (`IndexLike`): Loop start (or exclusive end when `end` is omitted, with start 0). Required.
 - `end` (`IndexLike | None`): Exclusive loop end; when omitted, `start` is treated as the end. Optional, default `None`.
-- `step` (`IndexLike | None`): Step; defaults to 1. Optional, default `None`.
+- `step` (`IndexLike | None`): Loop step. Negative steps count down. Defaults to 1.
+- `unroll` (`int`): Keyword-only compile-time integer. The default `-1` leaves unrolling to the compiler.
+  Use `1` to disable unrolling or `2` to `2147483647` to request an unroll factor.
+- `unroll_full` (`bool`): Keyword-only compile-time flag. Set to `True` to request full unrolling.
+  Defaults to `False` and requires `unroll=-1` when enabled.
 
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
-- Dynamic range; the loop body must satisfy front-end dynamic-for constraints.
+- The loop body must satisfy the rules for device-side loops.
+- Only loops inside `tla.vec.func(mode="simt", ...)` accept explicit unroll hints.
+  The built-in `range` accepts positional arguments only.
+- The compiler decides whether it can apply a requested expansion. A runtime trip count
+  can prevent full unrolling. Use `tla.range_constexpr` for expansion during kernel construction.
+- In a SIMT region, the compiler folds `tla.arch.thread_block_dim()` to the declared dimensions.
+  A step passed as a runtime kernel argument may still require a bounds check on each iteration.
 
 Example:
 
 ```python
-for i in tla.range(0, n, 1):
-    ...
+@tla.kernel
+def increment(src: tla.Tensor, dst: tla.Tensor, n: tla.Int32):
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=128):
+            tid, _, _ = tla.arch.thread_idx()
+            step, _, _ = tla.arch.thread_block_dim()
+            for i in tla.range(tid, n, step, unroll=4):
+                dst[i] = src[i] + 1
+        tla.pipe_barrier(tla.pipes.ALL)
 ```
 
 ---

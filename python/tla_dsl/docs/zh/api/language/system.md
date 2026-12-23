@@ -1782,9 +1782,11 @@ nblocks = tla.arch.block_num()
 
 返回当前 thread block 的 `(x, y, z)` 规模。
 
-即 `tla.vec.func(thread_block_dim=...)` 声明的值，读回为 `Int32`，供索引
-运算（常见作 `tla.range` 的步长）。这是单 block 的线程几何，不是 grid；
-launch 的 block 数见 `tla.arch.block_num()`。
+编译器将用到的各个分量折叠为 `tla.vec.func(thread_block_dim=...)` 声明的值。
+即使循环没有指定展开提示，也会进行折叠。接口返回的 `Int32` 值可用于索引计算，
+例如作为每个线程遍历所分配元素时的循环步长。
+
+本次启动的 block 数量见 `tla.arch.block_num()`。
 
 函数原型：
 

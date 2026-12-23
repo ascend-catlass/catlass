@@ -9579,6 +9579,8 @@ def range(
     end: IndexLike | None = None,
     step: IndexLike | None = None,
     *,
+    unroll: int = -1,
+    unroll_full: bool = False,
     loc: mlir_ir.Location | None = None,
 ) -> _ast_helpers.FrontendRange:
     """Directory: Scopes and Control Flow
@@ -9589,32 +9591,53 @@ def range(
         Parameters:
         - `start` (`IndexLike`): Loop start (or exclusive end when `end` is omitted, with start 0). Required.
         - `end` (`IndexLike | None`): Exclusive loop end; when omitted, `start` is treated as the end. Optional, default `None`.
-        - `step` (`IndexLike | None`): Step; defaults to 1. Optional, default `None`.
+        - `step` (`IndexLike | None`): Loop step. Negative steps count down. Defaults to 1.
+        - `unroll` (`int`): Keyword-only compile-time integer. The default `-1` leaves unrolling to the compiler.
+          Use `1` to disable unrolling or `2` to `2147483647` to request an unroll factor.
+        - `unroll_full` (`bool`): Keyword-only compile-time flag. Set to `True` to request full unrolling.
+          Defaults to `False` and requires `unroll=-1` when enabled.
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
-        - Dynamic range; the loop body must satisfy front-end dynamic-for constraints.
+        - The loop body must satisfy the rules for device-side loops.
+        - Only loops inside `tla.vec.func(mode="simt", ...)` accept explicit unroll hints.
+          The built-in `range` accepts positional arguments only.
+        - The compiler decides whether it can apply a requested expansion. A runtime trip count
+          can prevent full unrolling. Use `tla.range_constexpr` for expansion during kernel construction.
+        - In a SIMT region, the compiler folds `tla.arch.thread_block_dim()` to the declared dimensions.
+          A step passed as a runtime kernel argument may still require a bounds check on each iteration.
 
         Example:
         ```python
-        for i in tla.range(0, n, 1):
-            ...
+        @tla.kernel
+        def increment(src: tla.Tensor, dst: tla.Tensor, n: tla.Int32):
+            with tla.vector():
+                with tla.vec.func(mode="simt", thread_block_dim=128):
+                    tid, _, _ = tla.arch.thread_idx()
+                    step, _, _ = tla.arch.thread_block_dim()
+                    for i in tla.range(tid, n, step, unroll=4):
+                        dst[i] = src[i] + 1
+                tla.pipe_barrier(tla.pipes.ALL)
         ```
     """
     del loc
-    if end is None and step is None:
+    if isinstance(unroll, bool) or not isinstance(unroll, int) or not (unroll == -1 or 1 <= unroll <= 0x7FFFFFFF):
+        _op_error("range", "unroll must be a compile-time integer equal to -1 or in [1, 2147483647]")
+    if not isinstance(unroll_full, bool):
+        _op_error("range", "unroll_full must be a compile-time bool")
+    if unroll_full and unroll != -1:
+        _op_error("range", "unroll_full=True requires unroll=-1")
+
+    if end is None:
+        if step is not None:
+            _op_error("range", "expected 1, 2, or 3 arguments")
         _require_index_or_numeric("range", "end", start, 0)
-        return _ast_helpers.range(start)
-    if step is None:
+    else:
         _require_index_or_numeric("range", "start", start, 0)
         _require_index_or_numeric("range", "end", end, 1)
-        return _ast_helpers.range(start, end)
-    if end is None:
-        _op_error("range", "expected 1, 2, or 3 arguments")
-    _require_index_or_numeric("range", "start", start, 0)
-    _require_index_or_numeric("range", "end", end, 1)
-    _require_index_or_numeric("range", "step", step, 2)
-    return _ast_helpers.range(start, end, step)
+        if step is not None:
+            _require_index_or_numeric("range", "step", step, 2)
+    return _ast_helpers.range(start, end, step, unroll=unroll, unroll_full=unroll_full)
 
 
 def _require_constexpr_range_bound(op_name: str, name: str, value: Any) -> int:
@@ -18049,13 +18072,12 @@ def arch_thread_block_dim(*, loc: mlir_ir.Location | None = None) -> tuple[Int32
     Description:
         Return the enclosing thread block's `(x, y, z)` extents.
 
-        These are the values the region was declared with in
-        `tla.vec.func(thread_block_dim=...)`, read back as `Int32` so a thread
-        can use them in index arithmetic -- most often as the stride of the loop
-        over the elements it owns.
+        The compiler folds each used component to the value declared in
+        `tla.vec.func(thread_block_dim=...)`, even for loops without unroll hints.
+        The API returns `Int32` values for index arithmetic, such as the step of
+        a loop over the elements assigned to each thread.
 
-        This is the *thread* geometry of one block, not the grid: the number of
-        blocks (AI Cores) in the launch is `tla.arch.block_num()`.
+        Use `tla.arch.block_num()` for the number of blocks in the launch.
 
         Parameters:
         - None.

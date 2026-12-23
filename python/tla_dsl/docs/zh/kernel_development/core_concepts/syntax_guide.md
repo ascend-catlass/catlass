@@ -31,6 +31,8 @@ CATLASS Python 采用 Python 作为 kernel 描述语言，但受 NPU 架构、�
 
 在 kernel 及其调用的 `@tla.jit` 辅助函数中，`for i in range(...)` 和 `for i in tla.range(...)` 的计数循环语义相同。即使边界是常量，两者也在 NPU 上执行。在普通 Host Python 代码中，`range(...)` 沿用 Python 语义。
 
+在 SIMT 区域中，用 `step, _, _ = tla.arch.thread_block_dim()` 取得线程块宽度。编译器将 `step` 折叠为该区域声明的宽度。例如，`tla.range(tid, n, step, unroll=4)` 请求每组处理 4 次迭代。即使最后一组不足 4 次，循环仍只访问原有索引。如果步长由 kernel 的运行时参数传入，展开后仍可能需要逐次检查边界。展开可能增加寄存器用量，建议按实际输入测量性能。
+
 ### 编译期求值
 
 kernel 调用的普通 Python 辅助函数在编译期于 Host 执行，可以计算编译期常量，也可以调用受支持的 TLA API。辅助函数包含运行时控制流时，使用 `@tla.jit` 装饰。

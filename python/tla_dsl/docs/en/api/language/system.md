@@ -1978,13 +1978,12 @@ Description:
 
 Return the enclosing thread block's `(x, y, z)` extents.
 
-These are the values the region was declared with in
-`tla.vec.func(thread_block_dim=...)`, read back as `Int32` so a thread
-can use them in index arithmetic -- most often as the stride of the loop
-over the elements it owns.
+The compiler folds each used component to the value declared in
+`tla.vec.func(thread_block_dim=...)`, even for loops without unroll hints.
+The API returns `Int32` values for index arithmetic, such as the step of
+a loop over the elements assigned to each thread.
 
-This is the *thread* geometry of one block, not the grid: the number of
-blocks (AI Cores) in the launch is `tla.arch.block_num()`.
+Use `tla.arch.block_num()` for the number of blocks in the launch.
 
 Prototype:
 

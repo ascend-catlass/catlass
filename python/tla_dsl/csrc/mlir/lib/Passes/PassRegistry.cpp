@@ -55,6 +55,7 @@ void registerTlaPasses()
     registerTlaPrologueEpiloguePass();
     registerTlaLowerProfilingPass();
     registerTlaLowerAVEToRegbaseIntrinsPass();
+    registerTlaLowerControlFlowPass();
     registerTlaLowerDoubleVlControlFlowPass();
     registerTlaLowerScalarOpsPass();
 }
@@ -138,7 +139,7 @@ void buildTlaPipeline(OpPassManager& pm, const PipelineExtension& extension)
         pm.addPass(std::move(hivmaveToIntrin));
     }
     pm.addPass(createTlaLowerAVEToRegbaseIntrinsPass());
-    pm.addPass(createConvertSCFToCFPass());
+    pm.addPass(createTlaLowerControlFlowPass());
     pm.addPass(createTlaLowerDoubleVlControlFlowPass());
 }
 

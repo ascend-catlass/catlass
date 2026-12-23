@@ -1,0 +1,15 @@
+// RUN: not %tla_compile %s -o - 2>&1 | %filecheck %s
+
+// Multiplying all three extents before checking them would overflow i64.
+module {
+  func.func @overflow() {
+    "tla.vector"() ({
+      "tla.vec.func"() ({
+        %x, %y, %z = tla.arch.thread_block_dim -> i32, i32, i32
+      }) {mode = "simt", thread_block_dim = array<i64: 8, 4, 576460752303423488>} : () -> ()
+    }) : () -> ()
+    return
+  }
+}
+
+// CHECK: 'thread_block_dim' entry at index 2 exceeds 2048

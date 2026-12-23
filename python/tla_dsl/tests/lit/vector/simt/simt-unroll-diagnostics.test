@@ -1,0 +1,36 @@
+// RUN: sed 's/HINT/tla.unroll_count = 0 : i32/' %s > %t.mlir
+// RUN: not %tla_compile %t.mlir -o %t 2>&1 | %filecheck %s --check-prefix=COUNT
+// RUN: sed 's/HINT/tla.unroll_count = 4 : i64/' %s > %t.mlir
+// RUN: not %tla_compile %t.mlir -o %t 2>&1 | %filecheck %s --check-prefix=COUNT
+// RUN: sed 's/HINT/tla.unroll_full = true/' %s > %t.mlir
+// RUN: not %tla_compile %t.mlir -o %t 2>&1 | %filecheck %s --check-prefix=FULL
+// RUN: sed 's/HINT/tla.unroll_count = 4 : i32, tla.unroll_full/' %s > %t.mlir
+// RUN: not %tla_compile %t.mlir -o %t 2>&1 | %filecheck %s --check-prefix=CONFLICT
+// RUN: sed 's/HINT/tla.unroll_full/; s/mode = "simt", thread_block_dim = array<i64: 32, 1, 1>/mode = "simd"/' %s > %t.mlir
+// RUN: not %tla_compile %t.mlir -o %t 2>&1 | %filecheck %s --check-prefix=SCOPE
+// RUN: sed 's/HINT/tla.simt_loop_annotation = #llvm.loop_annotation<unroll = <disable = true>>/' %s > %t.internal.mlir
+// RUN: sed 's/tla.simt_loop_annotation/tla.unroll_count = 4 : i32, tla.simt_loop_annotation/' %t.internal.mlir > %t.mlir
+// RUN: not %tla_compile %t.mlir -o %t 2>&1 | %filecheck %s --check-prefix=RESERVED
+// RUN: sed 's/mode = "simt", thread_block_dim = array<i64: 32, 1, 1>/mode = "simd"/' %t.internal.mlir > %t.mlir
+// RUN: not %tla_compile %t.mlir -o %t 2>&1 | %filecheck %s --check-prefix=RESERVED
+
+module {
+  func.func @bad_hint(%n: i32) {
+    "tla.vector"() ({
+      "tla.vec.func"() ({
+        %zero = arith.constant 0 : i32
+        %one = arith.constant 1 : i32
+        scf.for %i = %zero to %n step %one : i32 {
+          %x = arith.addi %i, %one : i32
+        } {HINT}
+      }) {mode = "simt", thread_block_dim = array<i64: 32, 1, 1>} : () -> ()
+    }) : () -> ()
+    return
+  }
+}
+
+// COUNT: error: 'scf.for' op tla.unroll_count must be a positive i32
+// FULL: error: 'scf.for' op tla.unroll_full must be a unit attribute
+// CONFLICT: error: 'scf.for' op conflicting loop unroll annotations
+// SCOPE: error: 'scf.for' op unroll hints require a SIMT tla.vec.func region
+// RESERVED: error: 'scf.for' op tla.simt_loop_annotation is reserved for SIMT lowering

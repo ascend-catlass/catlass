@@ -1252,6 +1252,9 @@ mlir::LogicalResult VecFuncOp::verify()
         int64_t extent = dimsAttr[i];
         if (extent < 1)
             return emitOpError() << "'thread_block_dim' entries must be positive, got " << extent << " at index " << i;
+        // Bound each factor before multiplying dimensions from hand-written IR.
+        if (extent > kMaxSimtThreadsPerBlock)
+            return emitOpError() << "'thread_block_dim' entry at index " << i << " exceeds " << kMaxSimtThreadsPerBlock;
         product *= extent;
     }
     if (product > kMaxSimtThreadsPerBlock)

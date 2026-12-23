@@ -75,6 +75,24 @@ using LowerBlockDimPattern = LowerSimtTripleOpPattern<
     ::tla::ThreadBlockDimOp, hivm_regbaseintrins::BlockDimXOp, hivm_regbaseintrins::BlockDimYOp,
     hivm_regbaseintrins::BlockDimZOp>;
 
+// Fold before outlining, while each query still has its own launch geometry.
+static void foldKnownThreadBlockDims(func::FuncOp funcOp)
+{
+    funcOp.walk([](::tla::ThreadBlockDimOp op) {
+        auto region = op->getParentOfType<::tla::VecFuncOp>();
+        if (!region || !isSimtVecFunc(region))
+            return;
+        // VecFuncOp::verify guarantees three positive extents within the thread limit.
+        auto dims = region->getAttrOfType<DenseI64ArrayAttr>("thread_block_dim");
+        OpBuilder builder(op);
+        for (auto [result, extent] : llvm::zip_equal(op->getResults(), dims.asArrayRef())) {
+            if (!result.use_empty())
+                result.replaceAllUsesWith(builder.create<arith::ConstantIntOp>(op.getLoc(), extent, 32));
+        }
+        op.erase();
+    });
+}
+
 // ---------------------------------------------------------------------------
 // SIMT vec.func outlining
 //
@@ -1532,9 +1550,6 @@ public:
         lowerSimtTripleOpsIn<
             ::tla::ThreadIdxOp, hivm_regbaseintrins::ThreadIdXOp, hivm_regbaseintrins::ThreadIdYOp,
             hivm_regbaseintrins::ThreadIdZOp>(vf);
-        lowerSimtTripleOpsIn<
-            ::tla::ThreadBlockDimOp, hivm_regbaseintrins::BlockDimXOp, hivm_regbaseintrins::BlockDimYOp,
-            hivm_regbaseintrins::BlockDimZOp>(vf);
         if (failed(lowerSimtArithmeticIn(vf)))
             return failure();
         lowerSimtNativeBitcodeUnaryIn<::tla::SimtLog1pOp>(vf, "_mlir_ciface_tla_simt_log1p");
@@ -1833,6 +1848,53 @@ LogicalResult runSimtPreChecks(func::FuncOp funcOp)
 
 namespace {
 
+// Validate the hints while the enclosing vec.func still identifies the mode.
+// The outlined function keeps the annotation until SCF is lowered to branches.
+static LogicalResult lowerSimtUnrollHints(ModuleOp module)
+{
+    MLIRContext* ctx = module.getContext();
+    auto result = module.walk([&](scf::ForOp loop) {
+        if (loop->hasAttr(kSimtLoopAnnotationAttrName)) {
+            loop.emitOpError("tla.simt_loop_annotation is reserved for SIMT lowering");
+            return WalkResult::interrupt();
+        }
+        Attribute countAttr = loop->getAttr("tla.unroll_count");
+        Attribute fullAttr = loop->getAttr("tla.unroll_full");
+        if (!countAttr && !fullAttr)
+            return WalkResult::advance();
+        auto region = loop->getParentOfType<::tla::VecFuncOp>();
+        if (!region || !isSimtVecFunc(region)) {
+            loop.emitOpError("unroll hints require a SIMT tla.vec.func region");
+            return WalkResult::interrupt();
+        }
+        if ((countAttr && fullAttr) || loop->hasAttr("loop_annotation")) {
+            loop.emitOpError("conflicting loop unroll annotations");
+            return WalkResult::interrupt();
+        }
+        auto count = dyn_cast_or_null<IntegerAttr>(countAttr);
+        if (countAttr && (!count || !count.getType().isSignlessInteger(32) || count.getInt() <= 0)) {
+            loop.emitOpError("tla.unroll_count must be a positive i32");
+            return WalkResult::interrupt();
+        }
+        if (fullAttr && !isa<UnitAttr>(fullAttr)) {
+            loop.emitOpError("tla.unroll_full must be a unit attribute");
+            return WalkResult::interrupt();
+        }
+
+        BoolAttr enabled = BoolAttr::get(ctx, true);
+        bool disable = count && count.getInt() == 1;
+        auto unroll = LLVM::LoopUnrollAttr::get(
+            ctx, disable ? enabled : BoolAttr{}, disable ? IntegerAttr{} : count, {}, fullAttr ? enabled : BoolAttr{},
+            {}, {}, {});
+        auto annotation =
+            LLVM::LoopAnnotationAttr::get(ctx, {}, {}, {}, unroll, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {});
+        loop->removeAttr(countAttr ? "tla.unroll_count" : "tla.unroll_full");
+        loop->setAttr(kSimtLoopAnnotationAttrName, annotation);
+        return WalkResult::advance();
+    });
+    return failure(result.wasInterrupted());
+}
+
 /// Lower the SIMT half of the tla.vector lowering: a `tla.vec.func(mode="simt")`
 /// describes per-thread scalar work, which is a different machine model from the
 /// whole-vector AVE instructions the SIMD pass emits. The two share no code.
@@ -1866,6 +1928,8 @@ public:
     void runOnOperation() override
     {
         ModuleOp module = getOperation();
+        if (failed(lowerSimtUnrollHints(module)))
+            return signalPassFailure();
         nextSimtRegionId = 0;
 
         // Snapshot up front: lowering a vec.func appends an outlined helper to the
@@ -1889,6 +1953,7 @@ public:
                 signalPassFailure();
                 return;
             }
+            foldKnownThreadBlockDims(funcOp);
             inlineVectorRegionWrappers(funcOp);
             ::tla::TlaTensorMemrefLowering lowering;
             RewritePatternSet patterns(&getContext());

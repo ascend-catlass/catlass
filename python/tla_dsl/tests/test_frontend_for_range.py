@@ -530,7 +530,7 @@ def test_builtin_range_arities_and_runtime_bounds_lower_to_scf_for() -> None:
 
     assert "scf.for" in start_stop_mlir
     assert "scf.for" in dynamic_mlir
-    assert "scf.if" in dynamic_mlir
+    assert "arith.select" in dynamic_mlir
     assert "arith.subi" in dynamic_mlir
 
 def test_nested_builtin_range_carries_runtime_state() -> None:
@@ -668,7 +668,7 @@ def test_range_constexpr_kernel_warning_covers_legal_forms(kernel) -> None:
     assert mlir.count("tla.make_coord") == 64
 
 
-def test_range_negative_step_rewrites_at_ast_level() -> None:
+def test_range_negative_step_uses_positive_scf_stride() -> None:
     mem = make_fake_tensor(
               tla.Float16,
               (16, 16),
@@ -686,7 +686,7 @@ def test_range_negative_step_rewrites_at_ast_level() -> None:
     assert "tla.tile_view" in mlir
 
 
-def test_range_dynamic_step_rewrites_at_ast_level() -> None:
+def test_range_dynamic_step_selects_direction() -> None:
     mem = make_fake_tensor(
               tla.Float16,
               (16, 16),
@@ -696,12 +696,32 @@ def test_range_dynamic_step_rewrites_at_ast_level() -> None:
           )
     mlir = range_dynamic_step_kernel.dump_mlir(type_args=(mem, 4, 0, -1))
     assert "scf.for" in mlir
-    assert "scf.if" in mlir
+    assert "arith.select" in mlir
     assert "arith.cmpi" in mlir
     assert "arith.subi" in mlir
     assert "tla.range" not in mlir
     assert "tla.for" not in mlir
     assert "tla.tile_view" in mlir
+
+
+def test_descending_range_keywords_and_aliases_match_positional_bounds() -> None:
+    @tla.kernel
+    def descending() -> None:
+        for i in tla.range(7, -1, -3):
+            tla.make_coord(i)
+        for j in tla.range(7, -1, step=-3):
+            tla.make_coord(j)
+        for k in tla.range(start=7, end=-1, step=-3):
+            tla.make_coord(k)
+        saved = tla.range(7, -1, -3)
+        for m in saved:
+            tla.make_coord(m)
+
+    mlir = descending.dump_mlir(type_args=())
+    loops = re.findall(r"scf.for %\w+ = (%[\w-]+) to (%[\w-]+) step (%[\w-]+)", mlir)
+    constants = dict(re.findall(r"(%[\w-]+) = arith.constant (-?\d+) : i32", mlir))
+    assert [tuple(int(constants[arg]) for arg in loop) for loop in loops] == [(-1, 7, 3)] * 4
+    assert mlir.count("arith.subi") == 4
 
 
 def test_range_structured_carried_values_lower_to_scf_for_results() -> None:

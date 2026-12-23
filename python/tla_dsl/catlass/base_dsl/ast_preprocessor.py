@@ -42,8 +42,6 @@ _INTERNAL_MAX = "__tladsl_internal_max__"
 _INTERNAL_CF_SYMBOL_CHECK = "__tladsl_internal_cf_symbol_check__"
 _INTERNAL_CHECKED_DSL_MEMBER = "__tladsl_internal_checked_dsl_member__"
 _INTERNAL_CHECKED_DSL_IDENTITY = "__tladsl_internal_checked_dsl_identity__"
-_INTERNAL_INDEX_ADD = "__tladsl_internal_index_add__"
-_INTERNAL_INDEX_SUB = "__tladsl_internal_index_sub__"
 _INTERNAL_ATTACH_SOURCE_INFO = "__tladsl_internal_attach_source_info__"
 _INTERNAL_UNKNOWN_EFFECT_CALL = "__tladsl_internal_unknown_effect_call__"
 _INTERNAL_RUNTIME_BINDING_IS_COMPILETIME = "__tladsl_internal_runtime_binding_is_compiletime__"
@@ -1847,10 +1845,6 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             self._tla_module_aliases,
             self._recognition_scope(),
         )
-        if recognized_range:
-            negative_step_prelude = self._rewrite_negative_step_range(node)
-        else:
-            negative_step_prelude = []
         node.iter = self.visit(node.iter)
         if is_range_constexpr:
             if not isinstance(node.iter, ast.Call):
@@ -2002,11 +1996,10 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         ast.copy_location(helper_stmt, node)
 
         result: list[ast.stmt] = []
-        if recognized_range and not negative_step_prelude:
+        if recognized_range:
             result.extend(_cf_symbol_check_stmts(node.iter))
         result.extend(
             [
-                *negative_step_prelude,
                 range_assign,
                 *self._runtime_write_guards(analysis),
                 body_fn,
@@ -2015,117 +2008,6 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             ]
         )
         return result
-
-    def _rewrite_negative_step_range(self, node: ast.For) -> list[ast.stmt]:
-        if not isinstance(node.iter, ast.Call) or not isinstance(node.target, ast.Name):
-            return []
-        bounds = _extract_range_call_bounds(node.iter)
-        if bounds is None or not bounds.has_explicit_step:
-            return []
-
-        start_original = self._fresh("start_ori")
-        stop_original = self._fresh("stop_ori")
-        step_original = self._fresh("step_ori")
-        is_negative = self._fresh("is_negative")
-        start_name = self._fresh("start")
-        stop_name = self._fresh("stop")
-        step_name = self._fresh("step")
-        offset_name = self._fresh("offset")
-        callable_name = self._fresh("range_callable")
-        module_path = self._module_qualified_dsl_path(node.iter.func)
-        direct_path = self._direct_dsl_path(node.iter.func)
-        if module_path == "range":
-            checked_callable = self._checked_module_callable(node.iter.func, "range")
-        elif direct_path in {"range", "builtin_range"}:
-            checked_callable = self._checked_direct_callable(node.iter.func, direct_path)
-        else:
-            raise RuntimeError("recognized explicit-step range lost its callable role")
-
-        prelude: list[ast.stmt] = [
-            _assign_name(callable_name, checked_callable, node),
-            _assign_name(start_original, bounds.start, node),
-            _assign_name(stop_original, bounds.end, node),
-            _assign_name(step_original, bounds.step, node),
-            _assign_name(
-                is_negative,
-                ast.Compare(
-                    left=ast.Name(id=step_original, ctx=ast.Load()),
-                    ops=[ast.Lt()],
-                    comparators=[ast.Constant(value=0)],
-                ),
-                node,
-            ),
-            _assign_name(
-                start_name,
-                _if_expr(
-                    is_negative,
-                    ast.Name(id=stop_original, ctx=ast.Load()),
-                    ast.Name(id=start_original, ctx=ast.Load()),
-                ),
-                node,
-            ),
-            _assign_name(
-                stop_name,
-                _if_expr(
-                    is_negative,
-                    ast.Name(id=start_original, ctx=ast.Load()),
-                    ast.Name(id=stop_original, ctx=ast.Load()),
-                ),
-                node,
-            ),
-            _assign_name(
-                step_name,
-                _if_expr(
-                    is_negative,
-                    _index_sub_call(
-                        ast.Constant(value=0),
-                        ast.Name(id=step_original, ctx=ast.Load()),
-                    ),
-                    ast.Name(id=step_original, ctx=ast.Load()),
-                ),
-                node,
-            ),
-            _assign_name(
-                offset_name,
-                _if_expr(
-                    is_negative,
-                    _index_add_call(
-                        ast.Name(id=start_name, ctx=ast.Load()),
-                        ast.Name(id=stop_name, ctx=ast.Load()),
-                    ),
-                    ast.Constant(value=0),
-                ),
-                node,
-            ),
-        ]
-
-        node.iter.args = [
-            ast.Name(id=start_name, ctx=ast.Load()),
-            ast.Name(id=stop_name, ctx=ast.Load()),
-            ast.Name(id=step_name, ctx=ast.Load()),
-        ]
-        node.iter.func = ast.copy_location(ast.Name(id=callable_name, ctx=ast.Load()), node.iter.func)
-
-        target_name = node.target.id
-        remap = _assign_name(
-            target_name,
-            _if_expr(
-                is_negative,
-                _index_sub_call(
-                    ast.Name(id=offset_name, ctx=ast.Load()),
-                    ast.Name(id=target_name, ctx=ast.Load()),
-                ),
-                ast.Name(id=target_name, ctx=ast.Load()),
-            ),
-            node.target,
-        )
-        node.body.insert(0, remap)
-
-        transformed: list[ast.stmt] = []
-        for stmt in prelude:
-            visited = self.visit(stmt)
-            transformed.extend(visited if isinstance(visited, list) else [visited])
-        return transformed
 
     def visit_If(self, node: ast.If) -> Any:
         self._validate_reserved_module_call(node.test)
@@ -2764,6 +2646,10 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
     def visit_Call(self, node: ast.Call) -> Any:
         module_path = self._module_qualified_dsl_path(node.func)
         direct_path = self._direct_dsl_path(node.func)
+        if direct_path == "builtin_range" and node.keywords:
+            self._raise_source_syntax(
+                node, "built-in range accepts only positional arguments. To specify unroll hints, use tla.range"
+            )
         if self._lazy_operand_context is not None and not (
             module_path is not None or direct_path is not None or self._is_dsl_call(node)
         ):
@@ -3696,8 +3582,6 @@ def _bind_rewrite_plan(
     exec_globals[_INTERNAL_RUNTIME_WRITE_CHECK] = _runtime_write_check
     exec_globals[_INTERNAL_CHECKED_DSL_MEMBER] = _checked_dsl_member
     exec_globals[_INTERNAL_CHECKED_DSL_IDENTITY] = _checked_dsl_identity
-    exec_globals[_INTERNAL_INDEX_ADD] = _index_add
-    exec_globals[_INTERNAL_INDEX_SUB] = _index_sub
     exec_globals[plan.tensor_store_helper_name] = _tensor_store
     exec_globals[plan.source_snapshot_name] = plan.source_snapshot
     exec_globals[_INTERNAL_ATTACH_SOURCE_INFO] = _attach_source_info
@@ -4444,96 +4328,6 @@ def _static_range_call_from_range_constexpr(node: ast.Call) -> ast.Call:
         keywords=node.keywords,
     )
     return ast.copy_location(rewritten, node)
-
-
-class _RangeCallBounds:
-    def __init__(
-        self,
-        *,
-        start: ast.expr,
-        end: ast.expr,
-        step: ast.expr,
-        has_explicit_step: bool,
-    ) -> None:
-        self.start = start
-        self.end = end
-        self.step = step
-        self.has_explicit_step = has_explicit_step
-
-
-def _extract_range_call_bounds(node: ast.Call) -> _RangeCallBounds | None:
-    if len(node.args) > 3:
-        return None
-
-    start: ast.expr
-    end: ast.expr
-    step: ast.expr
-    has_explicit_step = False
-    if len(node.args) == 1:
-        start = ast.Constant(value=0)
-        end = node.args[0]
-        step = ast.Constant(value=1)
-    elif len(node.args) == 2:
-        start = node.args[0]
-        end = node.args[1]
-        step = ast.Constant(value=1)
-    elif len(node.args) == 3:
-        start = node.args[0]
-        end = node.args[1]
-        step = node.args[2]
-        has_explicit_step = True
-    else:
-        return None
-
-    return _RangeCallBounds(
-        start=start,
-        end=end,
-        step=step,
-        has_explicit_step=has_explicit_step,
-    )
-
-
-def _assign_name(name: str, value: ast.expr, location: ast.AST) -> ast.Assign:
-    return ast.copy_location(
-        ast.Assign(targets=[ast.Name(id=name, ctx=ast.Store())], value=value),
-        location,
-    )
-
-
-def _if_expr(test_name: str, body: ast.expr, orelse: ast.expr) -> ast.IfExp:
-    return ast.IfExp(
-        test=ast.Name(id=test_name, ctx=ast.Load()),
-        body=body,
-        orelse=orelse,
-    )
-
-
-def _index_add_call(lhs: ast.expr, rhs: ast.expr) -> ast.Call:
-    return ast.Call(
-        func=ast.Name(id=_INTERNAL_INDEX_ADD, ctx=ast.Load()),
-        args=[lhs, rhs],
-        keywords=[],
-    )
-
-
-def _index_sub_call(lhs: ast.expr, rhs: ast.expr) -> ast.Call:
-    return ast.Call(
-        func=ast.Name(id=_INTERNAL_INDEX_SUB, ctx=ast.Load()),
-        args=[lhs, rhs],
-        keywords=[],
-    )
-
-
-def _index_add(lhs: Any, rhs: Any) -> Any:
-    from catlass.base_dsl.typing import as_numeric
-
-    return as_numeric(lhs) + as_numeric(rhs)
-
-
-def _index_sub(lhs: Any, rhs: Any) -> Any:
-    from catlass.base_dsl.typing import as_numeric
-
-    return as_numeric(lhs) - as_numeric(rhs)
 
 
 def _tensor_store(value: Any, target: Any, index: Any) -> None:

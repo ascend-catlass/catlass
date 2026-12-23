@@ -29,6 +29,8 @@ This distinguishes two kinds of control flow:
 
 In a kernel body or a `@tla.jit` helper called by a kernel, `for i in range(...)` and `for i in tla.range(...)` are equivalent counted loops. Both execute on the NPU even with constant bounds. In ordinary Host Python code, `range(...)` follows Python semantics.
 
+In a SIMT region, use `step, _, _ = tla.arch.thread_block_dim()` to get the block width. The compiler folds `step` to the declared width. For example, `tla.range(tid, n, step, unroll=4)` requests four iterations per group. The loop visits only the original indices, even if the last group is incomplete. If the kernel takes the step as a runtime argument, each iteration may still need a bounds check. Unrolling can increase register use. Measure performance with representative inputs.
+
 ### Compile-time evaluation
 
 Ordinary Python helpers called from a kernel run on the Host during compilation. They can compute compile-time constants and call supported TLA APIs. Decorate helpers that use runtime control flow with `@tla.jit`.

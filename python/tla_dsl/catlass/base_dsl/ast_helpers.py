@@ -39,6 +39,8 @@ class FrontendRange:
     start: Any
     end: Any
     step: Any
+    unroll: int = -1
+    unroll_full: bool = False
 
     def __iter__(self) -> Any:
         raise RuntimeError("tla.range is only iterable during lowering")
@@ -48,14 +50,15 @@ def range(
     start: Any,
     end: Any | None = None,
     step: Any | None = None,
+    *,
+    unroll: int = -1,
+    unroll_full: bool = False,
 ) -> FrontendRange:
     """Create a frontend-only dynamic range descriptor."""
 
     if end is None and step is None:
-        return FrontendRange(0, start, 1)
-    if step is None:
-        return FrontendRange(start, end, 1)
-    return FrontendRange(start, end, step)
+        start, end = 0, start
+    return FrontendRange(start, end, 1 if step is None else step, unroll, unroll_full)
 
 
 def range_constexpr(start: int, end: int | None = None, step: int | None = None) -> builtins.range:

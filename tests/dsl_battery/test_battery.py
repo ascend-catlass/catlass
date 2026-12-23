@@ -1125,6 +1125,7 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
     )
 
     yield "simt-mul-hi", [["end_to_end/simt_mul_hi.py", *dev]]
+    yield "simt-unroll", [["end_to_end/simt_unroll.py", *dev]]
 
     # --- multi_core_splitk_matmul and tail_multi_core_splitk_matmul ---
     for script in ("multi_core_splitk_matmul.py", "tail_multi_core_splitk_matmul.py"):

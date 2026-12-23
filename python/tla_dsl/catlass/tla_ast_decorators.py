@@ -500,6 +500,35 @@ def _reject_host_captures(
         )
 
 
+def _normalize_for_range(bounds: FrontendRange) -> tuple[Any, Any, Any, Callable[[Any], Any]]:
+    """Use a positive SCF step and recover the original induction variable."""
+    from catlass._mlir.dialects import arith
+
+    from . import core_api
+    from .base_dsl.typing import Int32, as_numeric
+
+    start = as_numeric(bounds.start).to(Int32)
+    end = as_numeric(bounds.end).to(Int32)
+    step = as_numeric(bounds.step).to(Int32)
+    if isinstance(step.value, int) and step.value >= 0:
+        return start, end, step, lambda iv: iv
+
+    # Count up from end and reflect each index about start + end. Keep the
+    # arithmetic on Numeric so SIMT regions use per-thread operations.
+    offset = start + end
+    if isinstance(step.value, int):
+        return end, start, -step, lambda iv: offset - iv
+
+    descending = step < 0
+
+    def select(negative: Int32, positive: Int32) -> Int32:
+        if _runtime._in_simt_vec_func():
+            return core_api.where(descending, negative, positive)
+        return Int32(arith.SelectOp(descending.ir_value(), negative.ir_value(), positive.ir_value()).result)
+
+    return select(end, start), select(start, end), select(0 - step, step), lambda iv: select(offset - iv, iv)
+
+
 def _internal_frontend_for(
     range_value: Any,
     body_fn: Callable[..., Any],
@@ -513,6 +542,9 @@ def _internal_frontend_for(
 
     if not isinstance(range_value, FrontendRange):
         raise TlaCoreAPIError("for loops over tla.range require frontend range metadata")
+    # A saved range may be created outside the region that consumes it.
+    if (range_value.unroll != -1 or range_value.unroll_full) and not _runtime._in_simt_vec_func():
+        raise TlaCoreAPIError('tla.range: unroll hints require a loop inside tla.vec.func(mode="simt")')
     all_names = tree_utils.normalize_frontend_if_carried_names(carried_names, len(carried_values))
     _reject_host_captures(captured_names, captured_values, "range")
     loop_values = carried_values
@@ -523,17 +555,22 @@ def _internal_frontend_for(
     carried_leaf_names = carried_pytree_def[1]
 
     mlir_loc = _capture_caller_location()
-    # ``as_numeric`` + promote to Int32 for ``scf.for`` bounds/IV.
-    from .base_dsl.typing import Int32, as_numeric
+    from .base_dsl.typing import as_numeric
 
-    start = as_numeric(range_value.start).to(Int32).ir_value()
-    end = as_numeric(range_value.end).to(Int32).ir_value()
-    step = as_numeric(range_value.step).to(Int32).ir_value()
-
+    start, end, step, original_index = _normalize_for_range(range_value)
     generator = ScfGenerator()
 
     def create_for_op(ir_values: list[Any]) -> Any:
-        return scf.ForOp(start, end, step, ir_values, loc=mlir_loc)
+        from catlass._mlir import ir
+
+        loop = scf.ForOp(start.ir_value(), end.ir_value(), step.ir_value(), ir_values, loc=mlir_loc)
+        if range_value.unroll_full:
+            loop.attributes["tla.unroll_full"] = ir.UnitAttr.get()
+        elif range_value.unroll != -1:
+            loop.attributes["tla.unroll_count"] = ir.IntegerAttr.get(
+                ir.IntegerType.get_signless(32), range_value.unroll
+            )
+        return loop
 
     def build_body(
         _op: Any,
@@ -544,8 +581,8 @@ def _internal_frontend_for(
         _full_write_args_count: int,
     ) -> list[Any]:
         loop_args = _core_api.pack_from_irvalue(block_args[1:], carried_pytree_def, loop_values, len(loop_values))
-        # ``as_numeric(induction_variable)``; IV SSA is already i32.
-        body_result = _call_with_control_flow_source(body_fn, as_numeric(block_args[0]), *list(loop_args))
+        index = original_index(as_numeric(block_args[0]))
+        body_result = _call_with_control_flow_source(body_fn, index, *loop_args)
         return tree_utils.extract_frontend_if_yields(
             body_result,
             loop_values,

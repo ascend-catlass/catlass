@@ -159,9 +159,9 @@ def Tla_ThreadBlockDimOp : Tla_Op<"arch.thread_block_dim", [Pure]> {
   let description = [{
     Return the enclosing thread block's ``(x, y, z)`` extents as signless
     ``i32``. This is the SIMT thread geometry; the number of blocks in the
-    launch is ``tla.arch.block_num``. Lowers to the three separate
-    ``hivm_regbaseintrins.block_dim_{x,y,z}`` intrinsics. Results with no uses
-    are not materialized.
+    launch is ``tla.arch.block_num``. Used components fold to constants when
+    the enclosing SIMT region specifies the dimensions. Without that context,
+    they lower to ``hivm_regbaseintrins.block_dim_{x,y,z}`` intrinsics.
   }];
   let results = (outs I32:$x, I32:$y, I32:$z);
   let assemblyFormat = [{

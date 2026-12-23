@@ -39,25 +39,42 @@ Cube / Vector / `vec.func` 区域以及 kernel 侧循环范围。
 函数原型：
 
 ```python
-tla.range(start: IndexLike, end: IndexLike | None = None, step: IndexLike | None = None) -> _ast_helpers.FrontendRange
+tla.range(start: IndexLike, end: IndexLike | None = None, step: IndexLike | None = None, *, unroll: int = -1, unroll_full: bool = False) -> _ast_helpers.FrontendRange
 ```
 
 参数说明：
 
-- `start`（`IndexLike`）：循环起点（或当 `end` 缺省时的终点，此时起点为 0）。必填。
-- `end`（`IndexLike | None`）：循环终点（不含）；缺省时 `start` 视为终点。可选，默认 `None`。
-- `step`（`IndexLike | None`）：步长；缺省为 1。可选，默认 `None`。
+- `start`（`IndexLike`）：循环起点。省略 `end` 时，`start` 表示终点，循环从 0 开始。必填。
+- `end`（`IndexLike | None`）：循环终点，不包含在迭代范围内。默认值为 `None`。
+- `step`（`IndexLike | None`）：步长。负步长表示倒序迭代，默认步长为 1。
+- `unroll`（`int`）：仅限关键字传入的编译期整数。默认值 `-1` 表示由编译器决定是否展开。
+  `1` 表示禁止展开，`2` 至 `2147483647` 表示请求按指定倍数展开。
+- `unroll_full`（`bool`）：仅限关键字传入的编译期布尔值。设置为 `True` 时请求完全展开。
+  默认值为 `False`，启用时要求 `unroll=-1`。
 
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- 动态范围；循环体须符合前端动态 for 约束。
+- 循环体须符合设备侧循环的控制流规则。
+- 只有 `tla.vec.func(mode="simt", ...)` 内的循环可使用显式展开提示。
+  内置 `range` 只接受位置参数。
+- 编译器决定能否按请求展开。迭代次数在运行时确定的循环可能无法完全展开。
+  如需在构建 kernel 时展开循环，请使用 `tla.range_constexpr`。
+- 在 SIMT 区域中，编译器将 `tla.arch.thread_block_dim()` 折叠为该区域声明的尺寸。
+  如果步长由 kernel 的运行时参数传入，展开后仍可能需要逐次检查边界。
 
 调用示例：
 
 ```python
-for i in tla.range(0, n, 1):
-    ...
+@tla.kernel
+def increment(src: tla.Tensor, dst: tla.Tensor, n: tla.Int32):
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=128):
+            tid, _, _ = tla.arch.thread_idx()
+            step, _, _ = tla.arch.thread_block_dim()
+            for i in tla.range(tid, n, step, unroll=4):
+                dst[i] = src[i] + 1
+        tla.pipe_barrier(tla.pipes.ALL)
 ```
 
 ---
