@@ -759,6 +759,7 @@ class JitExecutor:
                         block=record.block,
                         position=metadata.position if print_config.mixed_core else None,
                         subblock=record.subblock,
+                        desc=record.desc,
                     )
                 )
             for line in native_output.splitlines():

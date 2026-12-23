@@ -176,18 +176,24 @@ TLA printf: block=(0, 0, 0) thread=(0, 0, 0) tid=0 x=0.000000
 
 ### Tensor 打印输出
 
-外层和 SIMD Tensor 输出以 `DumpTensor:` 为前缀。下面展示 `tla.print(gm_a, 256)` 的格式，省略部分数值：
+只在一种核型上打印 Tensor 的 kernel 启动使用 Python 格式化输出。例如，`tla.print(gm_a, 256, desc=317)` 的输出如下，省略了部分数值：
 
 ```text
-DumpTensor: call=0, block=0, data_type=float16, position=GM, shape=[256,1024] dump_size=256 [-1.66015625, -2.26953125, 3.0703125, 0.9375, ...]
+tla.print desc=317 dtype=f16 shape=[256,1024] count=256 values=[-1.66015625, -2.26953125, ...]
+```
+
+只有调用时提供标签，才会显示 `desc` 字段。不同核型共享 FIFO，或与标量或 SIMD 打印共享 FIFO 时，使用 `tla.print:` 格式：
+
+```text
+tla.print: call=0, block=0, data_type=float16, position=GM, shape=[256,1024] dump_size=256 [-1.66015625, -2.26953125, 3.0703125, 0.9375, ...]
 ```
 
 `shape` 是传入 Tensor 视图的形状，`dump_size` 是本次打印的元素数。打印前缀时，两者的元素数可以不同。SIMD 寄存器的位置显示为 `REG`；MIX kernel 的 Vector 记录还包含 `subblock`，区分同一逻辑 block 的 Vector 子块。
 
-SIMT Tensor 输出同样使用 `DumpTensor:`，并显示 block／thread 坐标。例如，`simt_print.py` 中共享 UB 的前 8 个元素为：
+SIMT Tensor 输出同样使用 `tla.print:`，并显示 block／thread 坐标。例如，`simt_print.py` 中共享 UB 的前 8 个元素为：
 
 ```text
-DumpTensor: block=(0, 0, 0) thread=(0, 0, 0) dtype=float32 shape=(64,) [0, 2, 4, 6, 8, 10, 12, 14]
+tla.print: block=(0, 0, 0) thread=(0, 0, 0) dtype=float32 shape=(64,) [0, 2, 4, 6, 8, 10, 12, 14]
 ```
 
 实际数值和产物路径由输入及运行环境决定。不同线程、核和打印通道之间不保证输出顺序。

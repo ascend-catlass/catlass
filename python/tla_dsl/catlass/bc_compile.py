@@ -234,6 +234,7 @@ def _ccec_id(ccec: Path) -> str:
 _SIMT_REM_COMPILE_REVISION = "simt-rem-v1"
 
 _CACHE_SOURCE_FILES = (
+    "Cube/print_tensor.cpp",
     "Cube/system_counter.cpp",
     "Scalar/nop.cpp",
     "Scalar/scalar_bit_op.cpp",

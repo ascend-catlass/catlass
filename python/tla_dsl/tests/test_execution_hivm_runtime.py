@@ -2535,7 +2535,7 @@ def test_execute_kernel_decodes_and_formats_native_print_tensor_for_ordinary_cal
     _install_print_tensor_loader(
         monkeypatch,
         "CANN address=0xdeadbeef\n"
-        "DumpTensor: call=0, block=0, data_type=float32, "
+        "tla.print: call=0, block=0, data_type=float32, "
         "position=GM, shape=[2,2] dump_size=4 [0, 1.5, -2, 3]\n",
     )
 
@@ -2553,19 +2553,66 @@ def test_execute_kernel_decodes_and_formats_native_print_tensor_for_ordinary_cal
     )
 
 
+@pytest.mark.parametrize("untagged_shape", ("2,2", "4"))
+def test_tensor_only_launch_preserves_capture_and_validation_with_a_tag(
+    monkeypatch, tmp_path, untagged_shape
+) -> None:
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    _install_print_tensor_loader(
+        monkeypatch,
+        "tla.print: call=0, block=0, data_type=float32, "
+        f"position=GM, shape=[{untagged_shape}] dump_size=4 [0, 1, 2, 3]\n"
+        "tla.print: call=1, block=0, desc=4294967295, data_type=float32, "
+        "position=GM, shape=[2,2] dump_size=2 [0, 1]\n",
+    )
+    artifact = _replace_prepared_test_compiled_function(
+        _two_print_tensor_artifact(tmp_path), tensor_tags=((False, 1, 4294967295),)
+    )
+
+    def launch():
+        _execute_kernel_with_new_context(
+            artifact,
+            compile_option=execution.TlaCompileOption(
+                kernel_mode="aic", arch_scope="aic.c310"
+            ),
+            launch_args=[_TypedPointer(0x1000)],
+            launch_kwargs={"block_num": 1},
+        )
+
+    output = StringIO()
+    with redirect_stdout(output):
+        if untagged_shape == "2,2":
+            launch()
+        else:
+            with pytest.raises(execution.TlaExecutionError, match="unexpected shape records"):
+                launch()
+
+    if untagged_shape == "2,2":
+        assert output.getvalue() == (
+            "tla.print call=0 block=0 dtype=float32 shape=[2,2] "
+            "count=4 values=[0.0, 1.0, 2.0, 3.0]\n"
+            "tla.print call=1 block=0 desc=4294967295 dtype=float32 "
+            "shape=[2,2] count=2 values=[0.0, 1.0]\n"
+        )
+    else:
+        assert output.getvalue() == ""
+
+
 @pytest.mark.parametrize(("storage", "position"), (("gm", "GM"), ("ub", "UB")))
 def test_execute_kernel_formats_combined_calls_and_blocks_in_arrival_order(
     monkeypatch, tmp_path, capfd, storage, position
 ) -> None:
     _install_print_tensor_loader(
         monkeypatch,
-        "DumpTensor: call=1, block=1, data_type=float32, "
+        "tla.print: call=1, block=1, data_type=float32, "
         f"position={position}, shape=[2,2] dump_size=2 [10, 11]\n"
-        "DumpTensor: call=0, block=1, data_type=float32, "
+        "tla.print: call=0, block=1, data_type=float32, "
         f"position={position}, shape=[2,2] dump_size=4 [4, 5, 6, 7]\n"
-        "DumpTensor: call=1, block=0, data_type=float32, "
+        "tla.print: call=1, block=0, data_type=float32, "
         f"position={position}, shape=[2,2] dump_size=2 [8, 9]\n"
-        "DumpTensor: call=0, block=0, data_type=float32, "
+        "tla.print: call=0, block=0, data_type=float32, "
         f"position={position}, shape=[2,2] dump_size=4 [0, 1, 2, 3]\n",
     )
 
@@ -2643,7 +2690,7 @@ def _identified_print_tensor_record(
 ) -> str:
     rendered_subblock = f"subblock={subblock}, " if subblock is not None else ""
     return (
-        f"DumpTensor: call={call}, block={block}, "
+        f"tla.print: call={call}, block={block}, "
         f"{rendered_subblock}"
         f"data_type={native_dtype}, position={position}, shape=[{shape}] "
         f"dump_size={count} "
@@ -2742,13 +2789,13 @@ def test_mixed_aiv_print_tensor_record_set_allows_one_executed_subblock() -> Non
             "malformed records",
         ),
         (
-            "DumpTensor: bogus header\n"
+            "tla.print: bogus header\n"
             + _identified_print_tensor_record(call=0)
             + _identified_print_tensor_record(call=1, count=2, values="8, 9"),
             "malformed native record",
         ),
         (
-            "DumpTensor: data_type=float32 position=GM dump_size=4 [0, 1, 2, 3]\n",
+            "tla.print: data_type=float32 position=GM dump_size=4 [0, 1, 2, 3]\n",
             "malformed native record",
         ),
     ),

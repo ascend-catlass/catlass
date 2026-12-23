@@ -41,7 +41,7 @@ def simt_print(source: tla.Tensor, output: tla.Tensor, count: tla.Int32):
 def _verify_simt_print_output(output: str, *, input_offset: int) -> None:
     if output.count("outer=8") != 1 or output.count("simd=8") != 1:
         raise RuntimeError(f"Unexpected outer or SIMD output: {output!r}")
-    if output.count("tid=") != 4 or output.count("DumpTensor:") != 2:
+    if output.count("tid=") != 4 or output.count("tla.print:") != 2:
         raise RuntimeError(f"Unexpected SIMT record count: {output!r}")
     for thread in range(4):
         if f"tid={thread} x={float((thread + input_offset) * 2):f}" not in output:

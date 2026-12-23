@@ -918,6 +918,7 @@ py::dict buildRuntimeMetadata(ModuleOp module, StringRef entrypoint, const py::d
     result["print_argument_layout"] = contextLayout;
 
     bool aicTensor = false, aivTensor = false, l1 = false, l0c = false, simtScalar = false;
+    py::list tensorTags;
     module.walk([&](func::CallOp call) {
         StringRef callee = call.getCallee();
         callee.consume_front("_mlir_ciface_");
@@ -930,6 +931,11 @@ py::dict buildRuntimeMetadata(ModuleOp module, StringRef entrypoint, const py::d
             throw std::runtime_error("Tensor print helper has no enclosing core type.");
         aicTensor |= core.getFuncCoreType() == hivm::TFuncCoreType::AIC;
         aivTensor |= core.getFuncCoreType() == hivm::TFuncCoreType::AIV;
+        if (auto tag = call->getAttrOfType<IntegerAttr>("tla.print.desc")) {
+            auto id = call->getAttrOfType<IntegerAttr>("tla.print.call_id");
+            tensorTags.append(py::make_tuple(
+                core.getFuncCoreType() == hivm::TFuncCoreType::AIV, id.getInt(), tag.getValue().getZExtValue()));
+        }
         l1 |= callee.starts_with("l1_");
         l0c |= callee.starts_with("l0c_");
     });
@@ -949,6 +955,8 @@ py::dict buildRuntimeMetadata(ModuleOp module, StringRef entrypoint, const py::d
     result["simt_print_formats"] = simt ? py::cast(formats ? formats.getValue().str() : "") : py::none();
     bool sharedRecords = scalar || simt || (aicTensor && aivTensor);
     auto key = py::str(entrypoint.str());
+    if (py::len(tensorTags))
+        result["tensor_tags"] = tensorTags;
     result["tensor_records"] = py::list();
     if (tensor && !sharedRecords && sourceTensors.contains(key))
         result["tensor_records"] = sourceTensors[key];

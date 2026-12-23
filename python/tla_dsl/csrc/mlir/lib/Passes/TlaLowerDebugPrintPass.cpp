@@ -883,12 +883,12 @@ static LogicalResult lowerPrintTensor(
         if (isL1) {
             op.emitWarning(
                 "dynamic L1 tensor print length is not runtime-validated; "
-                "it must stay within 1..8 elements at an aligned address, "
+                "it must stay within 1..64 elements at an aligned address, "
                 "or no native record is emitted");
         } else {
             op.emitWarning(
                 "dynamic L0C tensor print length is not runtime-validated; "
-                "it must equal 256 elements, or no native record is emitted");
+                "it must stay within 1..256 elements, or no native record is emitted");
         }
     }
     Value localRuntimeMemref;
@@ -929,7 +929,10 @@ static LogicalResult lowerPrintTensor(
         Value colElements = rewriter.createOrFold<arith::AddIOp>(op.getLoc(), term2, term3);
         elementOffset = rewriter.createOrFold<arith::AddIOp>(op.getLoc(), rowElements, colElements);
     }
-    Value elementBytes = rewriter.create<arith::ConstantIndexOp>(op.getLoc(), elementType.getIntOrFloatBitWidth() / 8);
+    FailureOr<int64_t> byteWidth = ::tla::getElementByteWidth(elementType);
+    if (failed(byteWidth))
+        return op.emitError("unsupported Tensor print storage width");
+    Value elementBytes = rewriter.create<arith::ConstantIndexOp>(op.getLoc(), *byteWidth);
     Value byteOffset = rewriter.create<arith::MulIOp>(op.getLoc(), elementOffset, elementBytes);
     Value tensorI64;
     Value byteOffsetI64;
@@ -960,7 +963,19 @@ static LogicalResult lowerPrintTensor(
     Value packedShape = rewriter.create<arith::OrIOp>(op.getLoc(), shape0, packedShape1);
     Value encodedCallId = rewriter.create<arith::ConstantIntOp>(op.getLoc(), callId, 64);
     std::string diagnostic;
-    FailureOr<StringRef> helperSuffix = getPrintTensorHelperSuffix(elementType, diagnostic);
+    std::string token = printTensorDiagnosticTypeToken(elementType);
+    StringRef extended = llvm::StringSwitch<StringRef>(token)
+                             .Case("i1", "i1")
+                             .Case("bf16", "bf16")
+                             .Case("i64", "i64")
+                             .Case("u64", "u64")
+                             .Case("f8E4M3FN", "f8e4m3fn")
+                             .Case("f8E5M2", "f8e5m2")
+                             .Case("!tla.f8e8m0", "f8e8m0")
+                             .Case("!tla.hif8", "hif8")
+                             .Default("");
+    FailureOr<StringRef> helperSuffix =
+        extended.empty() ? getPrintTensorHelperSuffix(elementType, diagnostic) : FailureOr<StringRef>(extended);
     if (failed(helperSuffix))
         return op.emitError(diagnostic);
     std::string calleeName;
@@ -997,7 +1012,12 @@ static LogicalResult lowerPrintTensor(
     if (debugTunnelState) {
         callee->setAttr("llvm.emit_c_interface", UnitAttr::get(rewriter.getContext()));
     }
-    rewriter.create<func::CallOp>(op.getLoc(), callee, callOperands);
+    auto call = rewriter.create<func::CallOp>(op.getLoc(), callee, callOperands);
+    if (auto tag = op->getAttrOfType<IntegerAttr>("tla.print.desc")) {
+        call->setAttr("tla.print.desc", tag);
+        call->setAttr("tla.print.call_id", rewriter.getI32IntegerAttr(callId));
+    }
+
     rewriter.eraseOp(op);
     return success();
 }

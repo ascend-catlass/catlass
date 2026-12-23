@@ -206,7 +206,7 @@ def _print_tensor_length_too_large(value: tla.Tensor) -> None:
 
 def test_print_has_positional_only_variadic_surface() -> None:
     signature = inspect.signature(tla.print)
-    assert str(signature) == "(value, *args, /)"
+    assert str(signature) == "(value, /, *args, desc=None)"
     assert signature.parameters["value"].kind is inspect.Parameter.POSITIONAL_ONLY
     assert signature.parameters["args"].kind is inspect.Parameter.VAR_POSITIONAL
 
@@ -359,24 +359,22 @@ def test_print_tensor_rejects_unsupported_tensor_contract(
 
 
 @pytest.mark.parametrize(
-    ("dtype", "token"),
-    (
-        (tla.BFloat16, "bf16"),
-        (tla.Int64, "i64"),
-        (tla.UInt64, "u64"),
-        (tla.Bool, "i1"),
-    ),
+    ("code", "payload", "expected"),
+    [
+        (9, b"\0" * 7 + b"\x80", "-9223372036854775808"),
+        (10, bytes.fromhex("1032547698badcfe"), "18364758544493064720"),
+        (12, b"\x01", "1"),
+        (27, b"\xc0\x3f", "1.5"),
+        (34, b"\x0c", "1.5"),
+        (35, b"\x3e", "1.5"),
+        (36, b"\x3c", "1.5"),
+        (37, b"\x80", "2"),
+    ],
 )
-def test_print_tensor_rejects_deferred_dtype_exact(
-    dtype: type[tla.Numeric], token: str
-) -> None:
-    expected = (
-        f"unsupported tensor dtype {token}; supported dtypes: "
-        "f16, f32, i8, i16, i32, u8, u16, u32"
-    )
-    with pytest.raises(tla.TlaCoreAPIError) as exc_info:
-        _aiv_print_tensor.dump_mlir(type_args=(_host_tensor(dtype=dtype),))
-    assert expected in str(exc_info.value)
+def test_print_tensor_decodes_extended_native_payload(code, payload, expected) -> None:
+    from catlass.base_dsl.runtime.ascend_debug_fifo import _format_tensor_value
+
+    assert _format_tensor_value(code, payload, 0) == expected
 
 
 def test_print_tensor_rejects_host_call() -> None:
@@ -436,12 +434,12 @@ def test_print_tensor_rejects_length_above_tensor_size() -> None:
             "32-byte aligned L0C address",
         ),
         (_l0c_print_kernel(tla.Float32), _host_tensor((8, 16)), "complete 16x16"),
-        (_l0c_print_kernel(tla.Float32, 128), _host_tensor((16, 16)), "exactly 256"),
+        (_l0c_print_kernel(tla.Float32, 257), _host_tensor((16, 16)), "between 1 and 256"),
         (_l1_print_kernel(vector=True), _host_tensor((4, 8)), "requires AIC placement"),
         (
             _l1_print_kernel(layout=tla.arch.RowMajor),
             _host_tensor((4, 8)),
-            "requires a zN or nZ layout",
+            "requires a zN, nZ, or VectorLayout layout",
         ),
         (_l1_print_kernel(), _host_tensor((4, 4)), r"logical shape \[M, 8\]"),
         (
@@ -449,7 +447,7 @@ def test_print_tensor_rejects_length_above_tensor_size() -> None:
             _host_tensor((4, 8)),
             "32-byte aligned L1 address",
         ),
-        (_l1_print_kernel(length=9), _host_tensor((4, 8)), "between 1 and 8 elements"),
+        (_l1_print_kernel(length=65), _host_tensor((4, 8)), "between 1 and 64 elements"),
     ),
 )
 def test_print_tensor_rejects_invalid_local_contract(kernel, tensor, match) -> None:

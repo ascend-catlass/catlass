@@ -25,6 +25,7 @@ class _PrintLaunchConfig:
     simt_print_formats: bytes | None = None
     print_argument_layout: tuple[str, ...] = ()
     aiv_subblock_count: int = 1
+    tensor_tags: tuple[tuple[bool, int, int], ...] = ()
 
     @property
     def uses_tensor_print(self) -> bool:

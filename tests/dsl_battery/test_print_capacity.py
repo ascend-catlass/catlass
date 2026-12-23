@@ -75,7 +75,7 @@ def test_shared_print_capacity(device, monkeypatch, capfd):
         torch.testing.assert_close(destination.cpu(), source.cpu() + 1, rtol=0, atol=0)
         assert (guarded[:16].cpu() == -99).all() and (guarded[80:].cpu() == -99).all()
         assert ("output truncated" in output) == truncated, output
-        assert output.count("DumpTensor:") == records, output
+        assert output.count("tla.print:") == records, output
         assert "malformed" not in output
 
 
@@ -102,7 +102,7 @@ def test_mixed_print_core_ratio(device, subblocks, capfd):
     compiled = kernel.compile(type_args=(fake, fake), options="--npu-arch 3510")
     assert compiled.jit_module.print_config.aiv_subblock_count == subblocks
     pattern = re.compile(
-        r"DumpTensor: call=([01]), block=(\d+), subblock=([01]), "
+        r"tla\.print: call=([01]), block=(\d+), subblock=([01]), "
         r"data_type=float32, position=(REG|UB), shape=\[(?:4|64)\] dump_size=4 \[(.*?)\]"
     )
     for update in (0, 17):
@@ -154,9 +154,9 @@ def test_mixed_print_core_ratio(device, subblocks, capfd):
                     == 1
                 ), output
         assert (
-            len(re.findall(r"DumpTensor: call=2, block=\d+, subblock=", output))
+            len(re.findall(r"tla\.print: call=2, block=\d+, subblock=", output))
             == blocks * subblocks
         ), output
-        assert output.count("DumpTensor: call=3,") == blocks * subblocks, output
-        assert output.count("DumpTensor: block=(") == blocks * subblocks, output
+        assert output.count("tla.print: call=3,") == blocks * subblocks, output
+        assert output.count("tla.print: block=(") == blocks * subblocks, output
         assert "malformed" not in output and "output truncated" not in output

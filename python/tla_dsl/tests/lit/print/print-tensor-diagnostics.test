@@ -1,9 +1,6 @@
 // RUN: sed -n '/BEGIN-REGION$/,/END-REGION$/p' %s | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=REGION
 // RUN: sed -n '/BEGIN-SHAPE-MISMATCH$/,/END-SHAPE-MISMATCH$/p' %s | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=SHAPE-MISMATCH
-// RUN: sed -n '/BEGIN-BF16$/,/END-BF16$/p' %s | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=BF16
-// RUN: sed -n '/BEGIN-BF16$/,/END-BF16$/p' %s | sed 's/bf16/i64/g' | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=I64
-// RUN: sed -n '/BEGIN-BF16$/,/END-BF16$/p' %s | sed 's/bf16/ui64/g' | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=U64
-// RUN: sed -n '/BEGIN-BF16$/,/END-BF16$/p' %s | sed 's/bf16/i1/g' | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=I1
+// RUN: sed -n '/BEGIN-F64$/,/END-F64$/p' %s | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=F64
 // RUN: sed -n '/BEGIN-EMPTY$/,/END-EMPTY$/p' %s | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=EMPTY
 // RUN: sed -n '/BEGIN-TOO-LARGE$/,/END-TOO-LARGE$/p' %s | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=TOO-LARGE
 // RUN: sed -n '/BEGIN-LENGTH-EXCEEDS-SHAPE$/,/END-LENGTH-EXCEEDS-SHAPE$/p' %s | not %tla_compile - -o - 2>&1 | %filecheck %s --check-prefix=LENGTH-EXCEEDS-SHAPE
@@ -34,21 +31,18 @@ module {
 // END-SHAPE-MISMATCH
 // SHAPE-MISMATCH: 'tla.print_tensor' op shape must match the logical tensor shape
 
-// BEGIN-BF16
+// BEGIN-F64
 module {
-  tla.func @bf16(%x: !tla.tensor<!tla.layout<!tla.shape<4>, !tla.stride<1>, !tla.shape<4>, RowMajor>, !tla.coord<0>, !tla.ptr<bf16, gm, 2>>) {
+  tla.func @f64(%x: !tla.tensor<!tla.layout<!tla.shape<4>, !tla.stride<1>, !tla.shape<4>, RowMajor>, !tla.coord<0>, !tla.ptr<f64, gm, 8>>) {
     %c4 = arith.constant 4 : i64
     "tla.vector"() ({
-      tla.print_tensor %x length = %c4 shape = [4] : !tla.tensor<!tla.layout<!tla.shape<4>, !tla.stride<1>, !tla.shape<4>, RowMajor>, !tla.coord<0>, !tla.ptr<bf16, gm, 2>>, i64
+      tla.print_tensor %x length = %c4 shape = [4] : !tla.tensor<!tla.layout<!tla.shape<4>, !tla.stride<1>, !tla.shape<4>, RowMajor>, !tla.coord<0>, !tla.ptr<f64, gm, 8>>, i64
     }) : () -> ()
     tla.return
   }
 }
-// END-BF16
-// BF16: 'tla.print_tensor' op unsupported dtype bf16; supported dtypes: f16, f32, i8, i16, i32, u8, u16, u32
-// I64: 'tla.print_tensor' op unsupported dtype i64; supported dtypes: f16, f32, i8, i16, i32, u8, u16, u32
-// U64: 'tla.print_tensor' op unsupported dtype u64; supported dtypes: f16, f32, i8, i16, i32, u8, u16, u32
-// I1: 'tla.print_tensor' op unsupported dtype i1; supported dtypes: f16, f32, i8, i16, i32, u8, u16, u32
+// END-F64
+// F64: 'tla.print_tensor' op unsupported dtype f64; supported dtypes: f16, f32, i8, i16, i32, u8, u16, u32
 
 // BEGIN-EMPTY
 module {

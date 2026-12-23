@@ -30,7 +30,7 @@ module {
 }
 // END-DYNAMIC
 // DYNAMIC: warning: dynamic L0C tensor print length is not runtime-validated
-// DYNAMIC-SAME: it must equal 256 elements, or no native record is emitted
+// DYNAMIC-SAME: it must stay within 1..256 elements, or no native record is emitted
 
 // BEGIN-MIXED-DEBUG
 module {
@@ -97,7 +97,7 @@ module {
 }
 // END-DYNAMIC-L1
 // DYNAMIC-L1: warning: dynamic L1 tensor print length is not runtime-validated
-// DYNAMIC-L1-SAME: it must stay within 1..8 elements at an aligned address, or no native record is emitted
+// DYNAMIC-L1-SAME: it must stay within 1..64 elements at an aligned address, or no native record is emitted
 
 // BEGIN-L1-MAX
 module {

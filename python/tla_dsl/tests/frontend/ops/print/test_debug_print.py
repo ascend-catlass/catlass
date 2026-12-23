@@ -162,8 +162,8 @@ def _host_vector_tensor() -> tla.Tensor:
 
 def test_print_signature_is_variadic() -> None:
     signature = inspect.signature(tla.print)
-    assert str(signature) == "(value, *args, /)"
-    assert list(signature.parameters) == ["value", "args"]
+    assert str(signature) == "(value, /, *args, desc=None)"
+    assert list(signature.parameters) == ["value", "args", "desc"]
     assert signature.parameters["value"].kind is inspect.Parameter.POSITIONAL_ONLY
     assert signature.parameters["args"].kind is inspect.Parameter.VAR_POSITIONAL
 

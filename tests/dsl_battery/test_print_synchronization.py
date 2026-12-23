@@ -81,7 +81,7 @@ def _buffers(device):
 def _tensor_records(output):
     records = []
     for line in output.splitlines():
-        if line.startswith("DumpTensor:"):
+        if line.startswith("tla.print:"):
             metadata, values = line.rsplit(" [", 1)
             records.append(
                 (
@@ -160,3 +160,40 @@ def test_simt_print_snapshots_survive_ub_reuse(device, capfd):
     torch.testing.assert_close(guarded[16:80].cpu(), reference, rtol=0, atol=0)
     _check_guard_and_source(source, guarded)
     assert "dropped" not in output and "malformed" not in output, output
+
+
+def test_l1_vector_tensor_only_print_keeps_rank_with_optional_tag(device):
+    from contextlib import redirect_stdout
+    from io import StringIO
+
+    global tla
+    import torch
+    import torch_npu  # noqa: F401
+    import catlass.tla as tla
+
+    @tla.kernel
+    def print_l1(source: tla.Tensor):
+        with tla.cube():
+            ptr = tla.allocate(512, tla.Int8, tla.AddressSpace.l1, 256)
+            stage = tla.make_tensor_like(ptr, source, tla.arch.zN)
+            tla.copy(stage, source)
+            tla.pipe_barrier(tla.pipes.ALL)
+            layout = tla.make_layout(
+                tla.make_shape(64), tla.make_stride(1), layoutTag=tla.arch.VectorLayout
+            )
+            values = tla.make_tensor(tla.recast_ptr(ptr, dtype=tla.Int64), layout)
+            tla.print(values, 8)
+            tla.print(values, 8, desc=4294967295)
+
+    torch.npu.set_device(device)
+    raw = torch.arange(64, dtype=torch.int64).view(torch.int8).reshape(16, 32)
+    owner = raw.to(f"npu:{device}")
+    source = tla.from_dlpack(owner, layout_tag=tla.arch.RowMajor)
+    compiled = tla.compile(print_l1, source, options="--npu-arch 3510")
+    output = StringIO()
+    with redirect_stdout(output):
+        compiled(source, block_num=1)
+    assert output.getvalue().splitlines() == [
+        "tla.print call=0 block=0 dtype=i64 shape=[64] count=8 values=[0, 1, 2, 3, 4, 5, 6, 7]",
+        "tla.print call=1 block=0 desc=4294967295 dtype=i64 shape=[64] count=8 values=[0, 1, 2, 3, 4, 5, 6, 7]",
+    ]

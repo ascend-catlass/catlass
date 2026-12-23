@@ -41,16 +41,17 @@ tla.print(*args: object, **kwargs: object) -> None
 Parameters:
 
 - *`args`* (`object`): Values to print (variadic positional arguments). Required.
-- **`kwargs`** (`object`): Keyword arguments are not accepted; passing any raises an error. Optional.
+- `desc` (`int | None`): Optional compile-time uint32 tag for a scalar-region tensor print.
 
 Constraints:
 
 - Call inside `tla.cube()` / `tla.vector()` or their SIMD/SIMT `tla.vec.func` regions; output order across threads, cores and channels is unspecified.
 - Supported dtypes are `f16`, `f32`, `i8`, `i16`, `i32`, `u8`, `u16` and `u32`. Cube prints GM/L1/L0C Tensors, outer Vector prints GM/UB Tensors, SIMD prints scalars, registers and UB Tensors, and SIMT prints per-thread scalars and statically shaped GM/UB Tensors.
+- Scalar-region tensor printing also supports Bool, BF16, Int64, UInt64 and the FP8 E4M3FN, E5M2, E8M0 and HiFloat8 formats.
 - Strings must be host-side `str` values with ASCII characters only and no NUL bytes. A format string accepts at most eight empty `{}` fields, whose count must equal the number of arguments; format specifiers, indexes and names such as `{:d}`, `{0}` and `{name}` are rejected. `{{`/`}}` print literal braces and `%` prints literally.
 - GM/UB Tensors are rank 1 or 2; printing reads a contiguous prefix from the view start and ignores strides. The caller ensures the data is ready and readable.
 - `length` is an integer element count, omitted only for a static Tensor whose elements all fit one call. A register defaults to its valid element count, or its physical capacity when that count is dynamic.
-- L1 requires Cube placement, a 32-byte-aligned zN/nZ dense prefix with a 32-byte C0 dimension, and at most 8 elements; L0C requires Cube placement, L0Clayout and a 32-byte-aligned 16x16 view (256 elements). L1 and L0C cannot be combined, and L0A/L0B are unsupported.
+- L1 requires Cube placement, a 32-byte-aligned contiguous VectorLayout prefix or a zN/nZ dense prefix with a 32-byte C0 dimension, and at most 64 elements; L0C requires Cube placement, L0Clayout and a 32-byte-aligned 16x16 backing view. L1 and L0C cannot be combined, and L0A/L0B are unsupported.
 - SIMD orders print reads against preceding/subsequent Vector stores. SIMT printing does not synchronize threads; shared UB requires a block-wide barrier. Other dependencies remain the caller's responsibility.
 - Printing adds buffer, transfer and stream-synchronization costs; remove calls before performance measurements.
 - Per-call limits, alignment, runtime length handling, synchronization examples, log capacity, truncation and error recovery are described in the Printing Guide.

@@ -175,18 +175,24 @@ TLA printf: block=(0, 0, 0) thread=(0, 0, 0) tid=0 x=0.000000
 
 ### Tensor Printing Output
 
-Outer and SIMD Tensor output uses the `DumpTensor:` prefix. The following shows the format for `tla.print(gm_a, 256)`, with some values omitted:
+A tensor-only launch that prints from one core type uses the Python renderer. For example, `tla.print(gm_a, 256, desc=317)` produces the following line, with some values omitted:
 
 ```text
-DumpTensor: call=0, block=0, data_type=float16, position=GM, shape=[256,1024] dump_size=256 [-1.66015625, -2.26953125, 3.0703125, 0.9375, ...]
+tla.print desc=317 dtype=f16 shape=[256,1024] count=256 values=[-1.66015625, -2.26953125, ...]
+```
+
+The `desc` field appears only for calls that supply a tag. A launch that shares the FIFO across core types or with scalar or SIMD printing uses the `tla.print:` format:
+
+```text
+tla.print: call=0, block=0, data_type=float16, position=GM, shape=[256,1024] dump_size=256 [-1.66015625, -2.26953125, 3.0703125, 0.9375, ...]
 ```
 
 `shape` is the input Tensor view's shape, and `dump_size` counts the elements printed by this call. For a prefix, these element counts may differ. SIMD register output uses position `REG`; Vector records in a MIX kernel also include `subblock` to distinguish Vector subblocks of the same logical block.
 
-SIMT Tensor output also uses `DumpTensor:`, with block/thread coordinates. For example, the first eight shared-UB elements in `simt_print.py` are:
+SIMT Tensor output also uses `tla.print:`, with block/thread coordinates. For example, the first eight shared-UB elements in `simt_print.py` are:
 
 ```text
-DumpTensor: block=(0, 0, 0) thread=(0, 0, 0) dtype=float32 shape=(64,) [0, 2, 4, 6, 8, 10, 12, 14]
+tla.print: block=(0, 0, 0) thread=(0, 0, 0) dtype=float32 shape=(64,) [0, 2, 4, 6, 8, 10, 12, 14]
 ```
 
 Actual values and artifact paths depend on the input and runtime environment. Output order across threads, cores, and print channels is unspecified.

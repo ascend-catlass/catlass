@@ -118,7 +118,7 @@ def test_shared_decoder_distinguishes_native_and_vf(monkeypatch, capfd, position
         + _tensor_record(vf=True, subblock=1, position=position),
     )
     output = capfd.readouterr().out
-    assert output.index("x=17") < output.index("DumpTensor:")
+    assert output.index("x=17") < output.index("tla.print:")
     assert "block=0, subblock=0" in output
     assert "block=0, subblock=1" in output
     assert output.count("[1.5, -2]") == 2

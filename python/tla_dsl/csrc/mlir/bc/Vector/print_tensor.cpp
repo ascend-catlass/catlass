@@ -39,7 +39,8 @@ template <typename ElementType>
 {
     int32_t signedShape0 = static_cast<int32_t>(packed_shape);
     int32_t signedShape1 = static_cast<int32_t>(packed_shape >> 32);
-    if (signedShape0 <= 0 || signedShape1 < 0 || count == 0 || count > kMaxFloat32Elements ||
+    if (signedShape0 <= 0 || signedShape1 < 0 || count == 0 ||
+        count > kMaxFloat32Elements / (sizeof(ElementType) > 4 ? 2 : 1) ||
         (tensor_address & (sizeof(ElementType) - 1U)) != 0U ||
         count > static_cast<uint64_t>(signedShape0) * (signedShape1 == 0 ? 1U : static_cast<uint32_t>(signedShape1)))
         return;
@@ -70,8 +71,8 @@ template <typename ElementType>
 {
     int32_t signedShape0 = static_cast<int32_t>(packed_shape);
     int32_t signedShape1 = static_cast<int32_t>(packed_shape >> 32);
-    if (signedShape0 <= 0 || signedShape1 < 0 || count == 0 || count > kMaxFloat32Elements ||
-        (tensor_address & 31U) != 0U ||
+    if (signedShape0 <= 0 || signedShape1 < 0 || count == 0 ||
+        count > kMaxFloat32Elements / (sizeof(ElementType) > 4 ? 2 : 1) || (tensor_address & 31U) != 0U ||
         count > static_cast<uint64_t>(signedShape0) * (signedShape1 == 0 ? 1U : static_cast<uint32_t>(signedShape1)))
         return;
 
@@ -116,6 +117,14 @@ TLA_PRINT_TENSOR_WRAPPER(i32, int32_t)
 TLA_PRINT_TENSOR_WRAPPER(u8, uint8_t)
 TLA_PRINT_TENSOR_WRAPPER(u16, uint16_t)
 TLA_PRINT_TENSOR_WRAPPER(u32, uint32_t)
+TLA_PRINT_TENSOR_WRAPPER(i1, bool)
+TLA_PRINT_TENSOR_WRAPPER(bf16, bfloat16_t)
+TLA_PRINT_TENSOR_WRAPPER(i64, int64_t)
+TLA_PRINT_TENSOR_WRAPPER(u64, uint64_t)
+TLA_PRINT_TENSOR_WRAPPER(f8e4m3fn, fp8_e4m3fn_t)
+TLA_PRINT_TENSOR_WRAPPER(f8e5m2, fp8_e5m2_t)
+TLA_PRINT_TENSOR_WRAPPER(f8e8m0, fp8_e8m0_t)
+TLA_PRINT_TENSOR_WRAPPER(hif8, hifloat8_t)
 #undef TLA_PRINT_TENSOR_WRAPPER
 
 #define TLA_PRINT_TENSOR_AIV_WRAPPER(SUFFIX, TYPE)                                                \
@@ -132,6 +141,14 @@ TLA_PRINT_TENSOR_AIV_WRAPPER(i32, int32_t)
 TLA_PRINT_TENSOR_AIV_WRAPPER(u8, uint8_t)
 TLA_PRINT_TENSOR_AIV_WRAPPER(u16, uint16_t)
 TLA_PRINT_TENSOR_AIV_WRAPPER(u32, uint32_t)
+TLA_PRINT_TENSOR_AIV_WRAPPER(i1, bool)
+TLA_PRINT_TENSOR_AIV_WRAPPER(bf16, bfloat16_t)
+TLA_PRINT_TENSOR_AIV_WRAPPER(i64, int64_t)
+TLA_PRINT_TENSOR_AIV_WRAPPER(u64, uint64_t)
+TLA_PRINT_TENSOR_AIV_WRAPPER(f8e4m3fn, fp8_e4m3fn_t)
+TLA_PRINT_TENSOR_AIV_WRAPPER(f8e5m2, fp8_e5m2_t)
+TLA_PRINT_TENSOR_AIV_WRAPPER(f8e8m0, fp8_e8m0_t)
+TLA_PRINT_TENSOR_AIV_WRAPPER(hif8, hifloat8_t)
 #undef TLA_PRINT_TENSOR_AIV_WRAPPER
 
 #define TLA_PRINT_TENSOR_UB_WRAPPER(SUFFIX, TYPE)                                                      \
@@ -148,6 +165,14 @@ TLA_PRINT_TENSOR_UB_WRAPPER(i32, int32_t)
 TLA_PRINT_TENSOR_UB_WRAPPER(u8, uint8_t)
 TLA_PRINT_TENSOR_UB_WRAPPER(u16, uint16_t)
 TLA_PRINT_TENSOR_UB_WRAPPER(u32, uint32_t)
+TLA_PRINT_TENSOR_UB_WRAPPER(i1, bool)
+TLA_PRINT_TENSOR_UB_WRAPPER(bf16, bfloat16_t)
+TLA_PRINT_TENSOR_UB_WRAPPER(i64, int64_t)
+TLA_PRINT_TENSOR_UB_WRAPPER(u64, uint64_t)
+TLA_PRINT_TENSOR_UB_WRAPPER(f8e4m3fn, fp8_e4m3fn_t)
+TLA_PRINT_TENSOR_UB_WRAPPER(f8e5m2, fp8_e5m2_t)
+TLA_PRINT_TENSOR_UB_WRAPPER(f8e8m0, fp8_e8m0_t)
+TLA_PRINT_TENSOR_UB_WRAPPER(hif8, hifloat8_t)
 #undef TLA_PRINT_TENSOR_UB_WRAPPER
 #endif
 

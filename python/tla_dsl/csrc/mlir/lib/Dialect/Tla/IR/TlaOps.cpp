@@ -63,7 +63,7 @@ static constexpr uint64_t kDebugPrintFormatTlvBytes = 24;
 static constexpr uint64_t kDebugPrintFormatSlotBytes = 8;
 
 static std::optional<uint64_t> getLocalPrintTensorByteOffset(
-    const std::array<uint64_t, 4>& packedCoord, llvm::ArrayRef<int64_t> packedStride, uint64_t elementBytes)
+    llvm::ArrayRef<uint64_t> packedCoord, llvm::ArrayRef<int64_t> packedStride, uint64_t elementBytes)
 {
     uint64_t elementOffset = 0;
     uint64_t maxElementOffset = std::numeric_limits<uint32_t>::max() / elementBytes;
@@ -4674,6 +4674,14 @@ mlir::LogicalResult PrintVectorOp::verify()
 
 mlir::LogicalResult PrintTensorOp::verify()
 {
+    if (auto desc = (*this)->getAttr("tla.print.desc")) {
+        auto tag = mlir::dyn_cast<mlir::IntegerAttr>(desc);
+        if (!tag || !tag.getValue().isIntN(32))
+            return emitOpError("desc must be a uint32 integer");
+        if (hasEnclosing<VecFuncOp>(getOperation()))
+            return emitOpError("desc requires scalar code outside tla.vec.func");
+    }
+
     // CANN's 1 MiB debug FIFO reserves 48 bytes for the shape TLV and 72 bytes
     // for the tensor TLV. Its 32-byte payload alignment leaves 262112 f32 values:
     // floor((1 MiB - 48 - 72) / 32) * (32 / sizeof(float)).
@@ -4692,11 +4700,17 @@ mlir::LogicalResult PrintTensorOp::verify()
     if (ptr.getAddrspace() != AddressSpace::gm && ptr.getAddrspace() != AddressSpace::ub &&
         ptr.getAddrspace() != AddressSpace::l1 && ptr.getAddrspace() != AddressSpace::l0c)
         return emitOpError("requires a GM-, UB-, L1-, or L0C-resident tensor");
-    if (!elementType.isF16() && !elementType.isF32() && !isSupportedPrintTensorInteger(elementType)) {
+    bool extended = elementType.isSignlessInteger(1) || elementType.isSignlessInteger(64) ||
+                    elementType.isUnsignedInteger(64) || elementType.isBF16() || elementType.isFloat8E4M3FN() ||
+                    elementType.isFloat8E5M2() || mlir::isa<Float8E8M0Type, HiFloat8Type>(elementType);
+    if (extended && hasEnclosing<VecFuncOp>(getOperation()))
+        return emitOpError("this tensor print dtype requires scalar code outside tla.vec.func");
+    if (!extended && !elementType.isF16() && !elementType.isF32() && !isSupportedPrintTensorInteger(elementType)) {
         std::string diagnostic = "unsupported dtype " + printTensorDiagnosticTypeToken(elementType) +
                                  "; supported dtypes: " + kPrintTensorSupportedDtypes.str();
         return emitOpError(diagnostic);
     }
+    const uint64_t elementBytes = elementStorageBytes(elementType);
     if (!hasEnclosingRegion<CubeOp>(getOperation()) && !hasEnclosingRegion<VectorOp>(getOperation()))
         return emitOpError("must be nested inside a tla.cube or tla.vector region");
     if (ptr.getAddrspace() == AddressSpace::ub) {
@@ -4707,43 +4721,60 @@ mlir::LogicalResult PrintTensorOp::verify()
         if (!hasEnclosingRegion<CubeOp>(getOperation()))
             return emitOpError("requires L1 tensors to be nested in a tla.cube region");
         auto layoutTag = tensorType.getLayout().getLayoutTag();
-        if (layoutTag != LayoutTag::zN && layoutTag != LayoutTag::nZ)
-            return emitOpError("requires an L1 zN or nZ tensor");
-        llvm::SmallVector<int64_t, 4> originShape;
-        llvm::SmallVector<int64_t, 4> packedShape;
-        llvm::SmallVector<int64_t, 4> packedStride;
-        llvm::SmallVector<int64_t, 4> coords;
-        if (failed(getIndexTreeLeavesForVerify(
-                getOperation(), tensorType.getLayout().getOrigin(), originShape, "tensor origin shape")) ||
-            failed(getIndexTreeLeavesForVerify(
-                getOperation(), tensorType.getLayout().getShape(), packedShape, "tensor packed shape")) ||
-            failed(getIndexTreeLeavesForVerify(
-                getOperation(), tensorType.getLayout().getStride(), packedStride, "tensor packed stride")) ||
-            failed(getIndexTreeLeavesForVerify(getOperation(), tensorType.getCoord(), coords, "tensor coordinates")))
-            return mlir::failure();
-        if (originShape.size() != 2 || packedShape.size() != 4 || packedStride.size() != 4 || coords.size() != 2)
-            return emitOpError("requires a static rank-2 L1 view");
-        int64_t rows = originShape[0];
-        int64_t cols = originShape[1];
-        int64_t row = coords[0];
-        int64_t col = coords[1];
-        uint64_t elementBytes = elementType.getIntOrFloatBitWidth() / 8;
-        uint64_t c0Elements = 32 / elementBytes;
-        if (rows < 1 || cols < 1 || row < 0 || col < 0 ||
-            llvm::any_of(packedShape, [](int64_t value) { return value <= 0; }) ||
-            llvm::any_of(packedStride, [](int64_t value) { return value < 0; }))
-            return emitOpError("requires static valid L1 shape, stride, and coordinates");
-        if (layoutTag == LayoutTag::zN) {
-            if (cols != static_cast<int64_t>(c0Elements))
-                return emitOpError("requires zN L1 logical C0 width ") << c0Elements << " elements";
+        std::optional<uint64_t> byteOffset;
+        if (layoutTag == LayoutTag::VectorLayout) {
+            llvm::SmallVector<int64_t, 4> shape, stride, coords;
+            if (failed(getIndexTreeLeavesForVerify(
+                    getOperation(), tensorType.getLayout().getShape(), shape, "tensor shape")) ||
+                failed(getIndexTreeLeavesForVerify(
+                    getOperation(), tensorType.getLayout().getStride(), stride, "tensor stride")) ||
+                failed(
+                    getIndexTreeLeavesForVerify(getOperation(), tensorType.getCoord(), coords, "tensor coordinates")))
+                return mlir::failure();
+            if (shape.size() != 1 || shape[0] <= 0 || stride.size() != 1 || stride[0] != 1 || coords.size() != 1 ||
+                coords[0] < 0)
+                return emitOpError("requires a static contiguous rank-1 L1 VectorLayout view");
+            std::array<uint64_t, 1> coord = {static_cast<uint64_t>(coords[0])};
+            byteOffset = getLocalPrintTensorByteOffset(coord, stride, elementBytes);
         } else {
-            if (rows != static_cast<int64_t>(c0Elements))
-                return emitOpError("requires nZ L1 logical C0 width ") << c0Elements << " elements";
+            if (layoutTag != LayoutTag::zN && layoutTag != LayoutTag::nZ)
+                return emitOpError("requires an L1 zN, nZ, or VectorLayout tensor");
+            llvm::SmallVector<int64_t, 4> originShape;
+            llvm::SmallVector<int64_t, 4> packedShape;
+            llvm::SmallVector<int64_t, 4> packedStride;
+            llvm::SmallVector<int64_t, 4> coords;
+            if (failed(getIndexTreeLeavesForVerify(
+                    getOperation(), tensorType.getLayout().getOrigin(), originShape, "tensor origin shape")) ||
+                failed(getIndexTreeLeavesForVerify(
+                    getOperation(), tensorType.getLayout().getShape(), packedShape, "tensor packed shape")) ||
+                failed(getIndexTreeLeavesForVerify(
+                    getOperation(), tensorType.getLayout().getStride(), packedStride, "tensor packed stride")) ||
+                failed(
+                    getIndexTreeLeavesForVerify(getOperation(), tensorType.getCoord(), coords, "tensor coordinates")))
+                return mlir::failure();
+            if (originShape.size() != 2 || packedShape.size() != 4 || packedStride.size() != 4 || coords.size() != 2)
+                return emitOpError("requires a static rank-2 L1 view");
+            int64_t rows = originShape[0];
+            int64_t cols = originShape[1];
+            int64_t row = coords[0];
+            int64_t col = coords[1];
+            uint64_t c0Elements = 32 / elementBytes;
+            if (rows < 1 || cols < 1 || row < 0 || col < 0 ||
+                llvm::any_of(packedShape, [](int64_t value) { return value <= 0; }) ||
+                llvm::any_of(packedStride, [](int64_t value) { return value < 0; }))
+                return emitOpError("requires static valid L1 shape, stride, and coordinates");
+            if (layoutTag == LayoutTag::zN) {
+                if (cols != static_cast<int64_t>(c0Elements))
+                    return emitOpError("requires zN L1 logical C0 width ") << c0Elements << " elements";
+            } else {
+                if (rows != static_cast<int64_t>(c0Elements))
+                    return emitOpError("requires nZ L1 logical C0 width ") << c0Elements << " elements";
+            }
+            std::array<uint64_t, 4> packedCoord = {
+                static_cast<uint64_t>(row % packedShape[0]), static_cast<uint64_t>(row / packedShape[0]),
+                static_cast<uint64_t>(col % packedShape[2]), static_cast<uint64_t>(col / packedShape[2])};
+            byteOffset = getLocalPrintTensorByteOffset(packedCoord, packedStride, elementBytes);
         }
-        std::array<uint64_t, 4> packedCoord = {
-            static_cast<uint64_t>(row % packedShape[0]), static_cast<uint64_t>(row / packedShape[0]),
-            static_cast<uint64_t>(col % packedShape[2]), static_cast<uint64_t>(col / packedShape[2])};
-        auto byteOffset = getLocalPrintTensorByteOffset(packedCoord, packedStride, elementBytes);
         if (!byteOffset)
             return emitOpError("requires an L1 byte offset representable as uint32");
         if (std::gcd<uint64_t>(ptr.getAlignment(), *byteOffset) < 32)
@@ -4781,7 +4812,6 @@ mlir::LogicalResult PrintTensorOp::verify()
         std::array<uint64_t, 4> packedCoord = {
             static_cast<uint64_t>(row % packedShape[0]), static_cast<uint64_t>(row / packedShape[0]),
             static_cast<uint64_t>(col % packedShape[2]), static_cast<uint64_t>(col / packedShape[2])};
-        uint64_t elementBytes = elementType.getIntOrFloatBitWidth() / 8;
         auto byteOffset = getLocalPrintTensorByteOffset(packedCoord, packedStride, elementBytes);
         if (!byteOffset)
             return emitOpError("requires an L0C byte offset representable as uint32");
@@ -4794,8 +4824,9 @@ mlir::LogicalResult PrintTensorOp::verify()
     if (ptr.getAddrspace() == AddressSpace::l0c) {
         tensorShape.assign({16, 16});
     } else {
-        auto shapeType = ptr.getAddrspace() == AddressSpace::l1 ? tensorType.getLayout().getOrigin() :
-                                                                  tensorType.getLayout().getShape();
+        auto shapeType = tensorType.getLayout().getShape();
+        if (ptr.getAddrspace() == AddressSpace::l1 && tensorType.getLayout().getLayoutTag() != LayoutTag::VectorLayout)
+            shapeType = tensorType.getLayout().getOrigin();
         if (failed(getIndexTreeLeavesForVerify(getOperation(), shapeType, tensorShape, "tensor shape")))
             return mlir::failure();
         if (tensorShape.size() > 2) {
@@ -4829,8 +4860,9 @@ mlir::LogicalResult PrintTensorOp::verify()
         if (!lengthAttr)
             return emitOpError("constant length must be an integer");
         int64_t length = lengthAttr.getInt();
-        int64_t maxLength = ptr.getAddrspace() == AddressSpace::l1  ? 8 :
+        int64_t maxLength = ptr.getAddrspace() == AddressSpace::l1  ? 64 :
                             ptr.getAddrspace() == AddressSpace::l0c ? 256 :
+                            elementBytes == 8                       ? kMaxFloat32Elements / 2 :
                                                                       kMaxFloat32Elements;
         if (auto vf = getOperation()->getParentOfType<VecFuncOp>()) {
             auto mode = vf->getAttrOfType<mlir::StringAttr>("mode");
@@ -4841,8 +4873,6 @@ mlir::LogicalResult PrintTensorOp::verify()
             return emitOpError() << "length must be between 1 and " << maxLength << " elements";
         if (product && length > *product)
             return emitOpError("length must not exceed the tensor element count");
-        if (ptr.getAddrspace() == AddressSpace::l0c && length != 256)
-            return emitOpError("L0C tensor printing requires exactly 256 elements");
     }
     return mlir::success();
 }

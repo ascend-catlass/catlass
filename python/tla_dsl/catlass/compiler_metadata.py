@@ -46,6 +46,7 @@ class KernelRuntimeMetadata:
     tensor_records: tuple[PrintTensorMetadata, ...] = ()
     schema_version: int = 2
     aiv_subblock_count: int = 1
+    tensor_tags: tuple[tuple[bool, int, int], ...] = ()
 
     @property
     def uses_simt_print(self) -> bool:
@@ -61,11 +62,24 @@ class KernelRuntimeMetadata:
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> KernelRuntimeMetadata:
         """Reject absent/old schemas and inconsistent launch facts explicitly."""
-        if not isinstance(data, Mapping) or set(data) != {f.name for f in fields(cls)}:
+        if not isinstance(data, Mapping) or set(data) | {"tensor_tags"} != {f.name for f in fields(cls)}:
             raise ValueError("missing or unknown runtime metadata fields; rebuild the DSL or recompile the cache")
         if type(data["schema_version"]) is not int or data["schema_version"] != 2:
             raise ValueError("unsupported runtime metadata schema")
         values = dict(data)
+        tags = values.get("tensor_tags", ())
+        if not isinstance(tags, (tuple, list)) or any(
+            not isinstance(tag, (tuple, list))
+            or len(tag) != 3
+            or type(tag[0]) is not bool
+            or type(tag[1]) is not int
+            or not 0 <= tag[1] < 2**16
+            or type(tag[2]) is not int
+            or not 0 <= tag[2] < 2**32
+            for tag in tags
+        ):
+            raise ValueError("invalid Tensor print tag metadata")
+        values["tensor_tags"] = tuple(tuple(tag) for tag in tags)
         for name in (
             "print_argument_layout",
             "local_print_positions",
@@ -88,7 +102,8 @@ class KernelRuntimeMetadata:
             count = raw["count"]
             if count is not None and (type(count) is not int or count <= 0):
                 raise ValueError("invalid Tensor print count metadata")
-            dtype = {"ui8": "u8", "ui16": "u16", "ui32": "u32"}.get(raw["dtype"], raw["dtype"])
+            raw_dtype = str(raw["dtype"]).removeprefix("!tla.").lower()
+            dtype = {"ui8": "u8", "ui16": "u16", "ui32": "u32", "ui64": "u64"}.get(raw_dtype, raw_dtype)
             position = str(raw["position"]).upper()
             if dtype not in {
                 "f16",
@@ -99,9 +114,17 @@ class KernelRuntimeMetadata:
                 "u8",
                 "u16",
                 "u32",
+                "i1",
+                "bf16",
+                "i64",
+                "u64",
+                "f8e4m3fn",
+                "f8e5m2",
+                "f8e8m0",
+                "hif8",
             } or position not in {"GM", "UB", "L1", "L0C"}:
                 raise ValueError("invalid Tensor print dtype or position metadata")
-            maximum = 8 if position == "L1" else 256 if position == "L0C" else 262112
+            maximum = {"L1": 64, "L0C": 256}.get(position, 131056 if dtype in {"i64", "u64"} else 262112)
             if count is not None and (count > maximum or (all(n > 0 for n in shape) and count > prod(shape))):
                 raise ValueError("Tensor print count exceeds the shape or record limit")
             if (count is None or any(n < 0 for n in shape)) and not raw["dynamic_execution"]:

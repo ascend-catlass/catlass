@@ -118,7 +118,10 @@ def launch_with_print(
         if launch_error is not None:
             raise launch_error
         if debug_fifo is not None:
-            fifo.read_print_fifo(debug_fifo)
+            if print_config.tensor_tags:
+                fifo.read_print_fifo(debug_fifo, tensor_tags=print_config.tensor_tags)
+            else:
+                fifo.read_print_fifo(debug_fifo)
         if simt_host is not None:
             size = simt.HEADER_BYTES + simt.DATA_CAPACITY
             fifo._acl_memcpy(

@@ -4651,6 +4651,7 @@ _PRINT_TENSOR_SUPPORTED_DTYPES = (
     "u32",
 )
 _PRINT_TENSOR_SUPPORTED_DTYPES_TEXT = ", ".join(_PRINT_TENSOR_SUPPORTED_DTYPES)
+_EXTENDED_TENSOR_PRINT_DTYPES = ('i1', 'bf16', 'i64', 'u64', 'f8e4m3fn', 'f8e5m2', 'f8e8m0', 'hif8')
 _DEBUG_PRINT_SUPPORTED_DTYPES = _PRINT_TENSOR_SUPPORTED_DTYPES
 _DEBUG_PRINT_SUPPORTED_DTYPES_TEXT = _PRINT_TENSOR_SUPPORTED_DTYPES_TEXT
 
@@ -4679,7 +4680,7 @@ _DEBUG_PRINT_FORMAT_SLOT_BYTES = 8
 
 class _TlaPrintSignature(inspect.Signature):
     def __str__(self) -> str:
-        return "(value, *args, /)"
+        return "(value, /, *args, desc=None)"
 
 
 def _validate_debug_print_format_text(format_value: str) -> None:
@@ -4895,7 +4896,7 @@ def _static_nz_physical_element_offset(descriptor: TlaTensorTypeDescriptor, coor
     return sum(index * stride for index, stride in zip(packed_coord, packed_stride, strict=True))
 
 
-def _emit_tensor_print(value: Any, length: Any, *, loc: mlir_ir.Location | None) -> None:
+def _emit_tensor_print(value: Any, length: Any, *, desc: int | None = None, loc: mlir_ir.Location | None) -> None:
     """Dump a physical prefix of one rank-1/rank-2 supported GM, UB, L1, or L0C tensor.
 
     Read contiguously from the view's starting address without following strides.
@@ -4923,19 +4924,21 @@ def _emit_tensor_print(value: Any, length: Any, *, loc: mlir_ir.Location | None)
         _op_error("print", "tensor printing inside a SIMD vec.func requires UB storage")
     if addrspace not in ("gm", "ub", "l1", "l0c"):
         _op_error("print", "requires a GM-, UB-, L1-, or L0C-resident tensor")
-    if descriptor.element_type not in _PRINT_TENSOR_SUPPORTED_DTYPES:
+    supported_dtypes = _PRINT_TENSOR_SUPPORTED_DTYPES
+    if not in_vf:
+        supported_dtypes += _EXTENDED_TENSOR_PRINT_DTYPES
+    if descriptor.element_type not in supported_dtypes:
         _op_error(
             "print",
-            f"unsupported tensor dtype {descriptor.element_type}; supported dtypes: "
-            f"{_PRINT_TENSOR_SUPPORTED_DTYPES_TEXT}",
+            f"unsupported tensor dtype {descriptor.element_type}; supported dtypes: {', '.join(supported_dtypes)}",
         )
     if addrspace == "ub" and not in_vector:
         _op_error("print", "UB tensor printing requires AIV placement")
     if addrspace == "l1":
         if not in_cube:
             _op_error("print", "L1 tensor printing requires AIC placement")
-        if descriptor.layout_tag not in ("zN", "nZ"):
-            _op_error("print", "L1 tensor printing requires a zN or nZ layout")
+        if descriptor.layout_tag not in ("zN", "nZ", "VectorLayout"):
+            _op_error("print", "L1 tensor printing requires a zN, nZ, or VectorLayout layout")
     if addrspace == "l0c":
         if not in_cube:
             _op_error("print", "L0C tensor printing requires AIC placement")
@@ -4943,8 +4946,7 @@ def _emit_tensor_print(value: Any, length: Any, *, loc: mlir_ir.Location | None)
             _op_error("print", "L0C tensor printing requires L0Clayout")
     logical_shape = (
         descriptor.origin_shape
-        if addrspace in ("l1", "l0c")
-        or descriptor.layout_tag
+        if descriptor.layout_tag
         in (
             "zN",
             "nZ",
@@ -4964,27 +4966,33 @@ def _emit_tensor_print(value: Any, length: Any, *, loc: mlir_ir.Location | None)
     dynamic_shape = any(extent < 0 for extent in shape)
     if addrspace == "l1":
         coord = _print_tensor_shape_pattern_leaves(descriptor.coord)
-        if len(shape) != 2 or len(coord) != 2 or any(value < 0 for value in (*shape, *coord)):
-            _op_error(
-                "print",
-                "L1 tensor printing requires static rank-2 shape and coordinates",
-            )
-        rows, cols = shape
-        row, col = coord
-        c0_elements, _ = _c0_geometry(dtype_size_bits(descriptor.element_type))
-        if descriptor.layout_tag == "zN":
-            if cols != c0_elements:
-                _op_error(
-                    "print",
-                    f"zN L1 tensor printing requires logical shape [M, {c0_elements}] for {descriptor.element_type}",
-                )
+        if descriptor.layout_tag == "VectorLayout":
+            stride = _print_tensor_shape_pattern_leaves(descriptor.stride)
+            if len(shape) != 1 or len(coord) != 1 or stride != (1,) or any(value < 0 for value in (*shape, *coord)):
+                _op_error("print", "L1 VectorLayout printing requires a static contiguous rank-1 view")
+            element_offset = coord[0]
         else:
-            if rows != c0_elements:
+            if len(shape) != 2 or len(coord) != 2 or any(value < 0 for value in (*shape, *coord)):
                 _op_error(
                     "print",
-                    f"nZ L1 tensor printing requires logical shape [{c0_elements}, N] for {descriptor.element_type}",
+                    "L1 tensor printing requires static rank-2 shape and coordinates",
                 )
-        element_offset = _static_nz_physical_element_offset(descriptor, (row, col))
+            rows, cols = shape
+            row, col = coord
+            c0_elements, _ = _c0_geometry(dtype_size_bits(descriptor.element_type))
+            if descriptor.layout_tag == "zN":
+                if cols != c0_elements:
+                    _op_error(
+                        "print",
+                        f"zN L1 tensor printing requires logical shape [M, {c0_elements}] for {descriptor.element_type}",
+                    )
+            else:
+                if rows != c0_elements:
+                    _op_error(
+                        "print",
+                        f"nZ L1 tensor printing requires logical shape [{c0_elements}, N] for {descriptor.element_type}",
+                    )
+            element_offset = _static_nz_physical_element_offset(descriptor, (row, col))
         element_bytes = dtype_size_bytes(descriptor.element_type)
         byte_offset = element_offset * element_bytes
         if byte_offset > _LOCAL_PRINT_MAX_BYTE_OFFSET:
@@ -5016,7 +5024,12 @@ def _emit_tensor_print(value: Any, length: Any, *, loc: mlir_ir.Location | None)
             _op_error("print", "requires a statically proven 32-byte aligned L0C address")
         shape = (16, 16)
     element_count = None if dynamic_shape else math.prod(shape)
-    max_length = 8 if addrspace == "l1" else 256 if addrspace == "l0c" else _PRINT_TENSOR_MAX_F32_ELEMENTS
+    element_bytes = dtype_size_bytes(descriptor.element_type)
+    max_length = _builtins.min(_PRINT_TENSOR_MAX_F32_ELEMENTS, _PRINT_TENSOR_MAX_F32_ELEMENTS * 4 // element_bytes)
+    if addrspace == "l1":
+        max_length = 64
+    elif addrspace == "l0c":
+        max_length = 256
     if in_vf and not _runtime._in_simt_vec_func():
         max_length = 1952 // dtype_size_bytes(descriptor.element_type)
     if length is None:
@@ -5049,12 +5062,12 @@ def _emit_tensor_print(value: Any, length: Any, *, loc: mlir_ir.Location | None)
             )
         if element_count is not None and static_length > element_count:
             _op_error("print", "length must not exceed the tensor element count")
-        if addrspace == "l0c" and static_length != 256:
-            _op_error("print", "L0C tensor printing requires exactly 256 elements")
     length_value = _as_i64_value(static_length if static_length is not None else length, loc=loc)
 
     print_op = _tla_ops_gen.print_tensor(value, length_value, shape, loc=loc)
     operation = print_op.operation
+    if desc is not None:
+        operation.attributes["tla.print.desc"] = mlir_ir.IntegerAttr.get(mlir_ir.IntegerType.get_signless(64), desc)
     parent = operation.parent
     while parent is not None:
         if parent.name in {"scf.if", "scf.for", "scf.while"}:
@@ -5096,15 +5109,16 @@ def print(*args: object, **kwargs: object) -> None:
 
         Parameters:
         - *`args`* (`object`): Values to print (variadic positional arguments). Required.
-        - **`kwargs`** (`object`): Keyword arguments are not accepted; passing any raises an error. Optional.
+        - `desc` (`int | None`): Optional compile-time uint32 tag for a scalar-region tensor print.
 
         Constraints:
         - Call inside `tla.cube()` / `tla.vector()` or their SIMD/SIMT `tla.vec.func` regions; output order across threads, cores and channels is unspecified.
         - Supported dtypes are `f16`, `f32`, `i8`, `i16`, `i32`, `u8`, `u16` and `u32`. Cube prints GM/L1/L0C Tensors, outer Vector prints GM/UB Tensors, SIMD prints scalars, registers and UB Tensors, and SIMT prints per-thread scalars and statically shaped GM/UB Tensors.
+        - Scalar-region tensor printing also supports Bool, BF16, Int64, UInt64 and the FP8 E4M3FN, E5M2, E8M0 and HiFloat8 formats.
         - Strings must be host-side `str` values with ASCII characters only and no NUL bytes. A format string accepts at most eight empty `{}` fields, whose count must equal the number of arguments; format specifiers, indexes and names such as `{:d}`, `{0}` and `{name}` are rejected. `{{`/`}}` print literal braces and `%` prints literally.
         - GM/UB Tensors are rank 1 or 2; printing reads a contiguous prefix from the view start and ignores strides. The caller ensures the data is ready and readable.
         - `length` is an integer element count, omitted only for a static Tensor whose elements all fit one call. A register defaults to its valid element count, or its physical capacity when that count is dynamic.
-        - L1 requires Cube placement, a 32-byte-aligned zN/nZ dense prefix with a 32-byte C0 dimension, and at most 8 elements; L0C requires Cube placement, L0Clayout and a 32-byte-aligned 16x16 view (256 elements). L1 and L0C cannot be combined, and L0A/L0B are unsupported.
+        - L1 requires Cube placement, a 32-byte-aligned contiguous VectorLayout prefix or a zN/nZ dense prefix with a 32-byte C0 dimension, and at most 64 elements; L0C requires Cube placement, L0Clayout and a 32-byte-aligned 16x16 backing view. L1 and L0C cannot be combined, and L0A/L0B are unsupported.
         - SIMD orders print reads against preceding/subsequent Vector stores. SIMT printing does not synchronize threads; shared UB requires a block-wide barrier. Other dependencies remain the caller's responsibility.
         - Printing adds buffer, transfer and stream-synchronization costs; remove calls before performance measurements.
         - Per-call limits, alignment, runtime length handling, synchronization examples, log capacity, truncation and error recovery are described in the Printing Guide.
@@ -5128,8 +5142,15 @@ def print(*args: object, **kwargs: object) -> None:
                     tla.print(source_gm, 8)
         ```
     """
-    if kwargs:
-        _op_error("print", "does not accept keyword arguments")
+    if kwargs and (kwargs.keys() != {"desc"} or not args or _category(args[0]) != "tensor"):
+        _op_error("print", "does not accept keyword arguments other than desc for tensor printing")
+    desc = kwargs.get("desc")
+    if desc is not None:
+        if type(desc) is not int or not 0 <= desc < 2**32:
+            _op_error("print", "desc must be a compile-time uint32 integer")
+        if _runtime._has_enclosing_region("vec.func"):
+            _op_error("print", "desc requires scalar code outside tla.vec.func")
+
     if len(args) < 1:
         _op_error("print", f"expects at least one positional argument; got {len(args)}")
 
@@ -5147,10 +5168,11 @@ def print(*args: object, **kwargs: object) -> None:
                 f"tensor printing expects one tensor and optional length; got {len(args)} arguments",
             )
         if _runtime._current_frontend_state() is None:
-            return _emit_tensor_print(value, args[1] if len(args) == 2 else None, loc=None)
+            return _emit_tensor_print(value, args[1] if len(args) == 2 else None, desc=desc, loc=None)
         return _emit_tensor_print(
             value,
             args[1] if len(args) == 2 else None,
+            desc=desc,
             loc=_capture_user_loc(),
         )
     if isinstance(value, str):
@@ -5168,6 +5190,7 @@ print.__signature__ = _TlaPrintSignature(
     [
         inspect.Parameter("value", inspect.Parameter.POSITIONAL_ONLY),
         inspect.Parameter("args", inspect.Parameter.VAR_POSITIONAL),
+        inspect.Parameter("desc", inspect.Parameter.KEYWORD_ONLY, default=None),
     ]
 )
 

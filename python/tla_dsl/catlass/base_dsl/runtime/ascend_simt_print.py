@@ -75,7 +75,7 @@ def decode_log(data: bytes, formats: bytes, *, capacity: int = DATA_CAPACITY) ->
                 raise fifo.AscDebugFifoError("SIMT tensor record length is invalid")
             values = ", ".join(fifo._format_tensor_value(metadata, payload, index) for index in range(count))
             shape = (columns,) if rank == 1 else (rows, columns)
-            lines.append(f"DumpTensor: {prefix} dtype={name} shape={shape} [{values}]\n")
+            lines.append(f"tla.print: {prefix} dtype={name} shape={shape} [{values}]\n")
         else:
             raise fifo.AscDebugFifoError("SIMT print record kind is invalid")
         offset += size

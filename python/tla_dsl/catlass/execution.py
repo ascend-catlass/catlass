@@ -119,7 +119,8 @@ _PRINT_TENSOR_HEADER_BYTES = 72  # sizeof(PrintTensorTlv)
 _PRINT_TENSOR_PAYLOAD_ALIGNMENT = 32  # tensor payload alignment
 _PRINT_TENSOR_MAX_F32_ELEMENTS = 262_112
 _NATIVE_PRINT_TENSOR_RECORD_RE = re.compile(
-    r"^DumpTensor: call=(?P<call>\d+), block=(?P<block>\d+), "
+    r"^tla\.print: call=(?P<call>\d+), block=(?P<block>\d+), "
+    r"(?:desc=(?P<desc>[0-9]{1,10}), )?"
     r"(?:subblock=(?P<subblock>[01]), )?"
     r"data_type=(?P<dtype>[A-Za-z0-9_]+), "
     r"position=(?P<position>[A-Za-z0-9_]+), "
@@ -235,6 +236,7 @@ class _NativePrintTensorRecord:
     call: int
     block: int
     subblock: int | None
+    desc: int | None
 
 
 _PRINT_TENSOR_DTYPES = {
@@ -246,6 +248,14 @@ _PRINT_TENSOR_DTYPES = {
     "u8": _PrintTensorDTypeSpec("uint8", "integer", 0, 255),
     "u16": _PrintTensorDTypeSpec("uint16", "integer", 0, 65535),
     "u32": _PrintTensorDTypeSpec("uint32", "integer", 0, 4294967295),
+    "i1": _PrintTensorDTypeSpec("bool", "integer", 0, 1),
+    "i64": _PrintTensorDTypeSpec("int64", "integer", -(1 << 63), (1 << 63) - 1),
+    "u64": _PrintTensorDTypeSpec("uint64", "integer", 0, (1 << 64) - 1),
+    "bf16": _PrintTensorDTypeSpec("bfloat16", "float"),
+    "f8e4m3fn": _PrintTensorDTypeSpec("float8_e4m3fn", "float"),
+    "f8e5m2": _PrintTensorDTypeSpec("float8_e5m2", "float"),
+    "f8e8m0": _PrintTensorDTypeSpec("float8_e8m0", "float"),
+    "hif8": _PrintTensorDTypeSpec("hifloat8", "float"),
 }
 _PRINT_TENSOR_DTYPES_BY_NATIVE = {spec.native_name: token for token, spec in _PRINT_TENSOR_DTYPES.items()}
 
@@ -775,6 +785,7 @@ def _new_jit_compiled_function(
                     else None
                 ),
                 print_argument_layout=runtime_metadata.print_argument_layout,
+                tensor_tags=runtime_metadata.tensor_tags,
             ),
             ub_static_bytes=ub_static_bytes,
             ub_programmable_bytes=ub_programmable_bytes,
@@ -1468,12 +1479,15 @@ def _parse_native_print_tensor_records(output: str) -> list[_NativePrintTensorRe
     records: list[_NativePrintTensorRecord] = []
     for raw_line in output.splitlines():
         line = raw_line.strip()
-        if not line.startswith("DumpTensor:"):
+        if not line.startswith("tla.print:"):
             continue
         match = _NATIVE_PRINT_TENSOR_RECORD_RE.fullmatch(line)
         if match is None:
             raise _print_tensor_decode_error("malformed native record")
         shape = tuple(int(item.strip()) for item in match.group("shape").split(","))
+        desc = int(match.group("desc")) if match.group("desc") is not None else None
+        if desc is not None and desc >= 2**32:
+            raise _print_tensor_decode_error("malformed native record")
         records.append(
             _NativePrintTensorRecord(
                 native_dtype=match.group("dtype"),
@@ -1484,6 +1498,7 @@ def _parse_native_print_tensor_records(output: str) -> list[_NativePrintTensorRe
                 call=int(match.group("call")),
                 block=int(match.group("block")),
                 subblock=(int(match.group("subblock")) if match.group("subblock") is not None else None),
+                desc=desc,
             )
         )
     return records
@@ -1619,6 +1634,7 @@ def _format_print_tensor_record(
     block: int | None = None,
     position: str | None = None,
     subblock: int | None = None,
+    desc: int | None = None,
 ) -> str:
     spec = _PRINT_TENSOR_DTYPES.get(dtype)
     if spec is None:
@@ -1640,10 +1656,11 @@ def _format_print_tensor_record(
         rendered_values = ", ".join(str(value) for value in values)
     public_dtype = "float32" if dtype == "f32" else dtype
     identity = "" if call is None else f"call={call} block={block} "
+    rendered_desc = f"desc={desc} " if desc is not None else ""
     rendered_position = f"position={position} " if position is not None else ""
     rendered_subblock = f"subblock={subblock} " if subblock is not None else ""
     return (
-        f"tla.print {identity}dtype={public_dtype} "
+        f"tla.print {identity}{rendered_desc}dtype={public_dtype} "
         f"{rendered_position}{rendered_subblock}"
         f"shape=[{rendered_shape}] count={count} "
         f"values=[{rendered_values}]"

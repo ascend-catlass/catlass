@@ -63,7 +63,7 @@ def _verify_mixed_print_output(
     expected_values: list[float],
 ) -> None:
     record = re.compile(
-        r"DumpTensor: call=([01]), block=(\d+), subblock=([01]), data_type=float32, position=(REG|UB), shape=\[(4|64)\] dump_size=4 \[(.*?)\]"
+        r"tla\.print: call=([01]), block=(\d+), subblock=([01]), data_type=float32, position=(REG|UB), shape=\[(4|64)\] dump_size=4 \[(.*?)\]"
     )
     matches = record.findall(output)
     if len(matches) != block_num * 4:
@@ -91,7 +91,7 @@ def _verify_mixed_print_output(
     # Native AIV GM records must retain subblock identity even though AIC
     # uses the same dtype and storage in this kernel.
     native_gm = re.findall(
-        r"DumpTensor: call=2, block=(\d+), subblock=([01]), "
+        r"tla\.print: call=2, block=(\d+), subblock=([01]), "
         r"data_type=float32, position=GM, shape=\[64\] dump_size=4 \[(.*?)\]",
         output,
     )
@@ -103,14 +103,14 @@ def _verify_mixed_print_output(
             raise RuntimeError(f"Unexpected AIV GM values: {output!r}")
     if output.count("position=GM") != block_num * 3:
         raise RuntimeError(f"Unexpected GM record count: {output!r}")
-    if output.count("DumpTensor: call=3,") != block_num * 2:
+    if output.count("tla.print: call=3,") != block_num * 2:
         raise RuntimeError(f"Unexpected outer UB record count: {output!r}")
     for tile in range(block_num * 2):
         if output.count(f"vector_before={tile}\n") != 1:
             raise RuntimeError(f"Unexpected Vector entry output: {output!r}")
         if output.count(f"vector_after={tile}\n") != 1:
             raise RuntimeError(f"Unexpected Vector exit output: {output!r}")
-    if output.count("DumpTensor: block=(") != block_num * 2:
+    if output.count("tla.print: block=(") != block_num * 2:
         raise RuntimeError(f"Unexpected SIMT Tensor record count: {output!r}")
     if "malformed" in output or "no records captured" in output:
         raise RuntimeError(f"Invalid print records: {output!r}")
