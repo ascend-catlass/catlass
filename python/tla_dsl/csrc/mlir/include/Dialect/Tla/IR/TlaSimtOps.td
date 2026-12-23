@@ -460,3 +460,33 @@ def Tla_SimtAtomicMaxOp : Tla_Op<"simt_atomic_max", [MemoryEffects<[MemRead, Mem
     $ptr `,` $value attr-dict `:` qualified(type($ptr)) `,` type($value) `->` type($result)
   }];
 }
+
+def Tla_SimtAtomicOrOp : Tla_Op<"simt_atomic_or", [MemoryEffects<[MemRead, MemWrite]>]> {
+  let summary = "Per-thread atomic pointer bitwise OR";
+  let description = [{
+    Atomically compute ``old | value`` on the element a ``!tla.ptr`` points at,
+    store the result back and return the old element, from inside a
+    ``tla.vec.func`` with ``mode = "simt"``. Any number of threads may target
+    the same address; the read-modify-write is atomic, so no update is lost.
+
+    The pointer carries the element type and address space, so this operation
+    has no coordinate: the caller computes the element address. The pointee may
+    be ``i32``/``ui32`` in GM or UB; ``i64``/``ui64`` only in GM, which is what
+    the hardware provides. Bitwise OR is identical for signed and unsigned
+    operands; the result keeps the pointee type. Floating-point and packed x2
+    types are not supported and are rejected.
+
+    The pointer chain must be built inside the region -- from ``tla.tensor_ptr``
+    (with ``tla.ptr_add`` for the element offset) or ``tla.inttoptr``. A
+    ``!tla.ptr`` value cannot cross the region boundary, so ``tla-lower-ptr``
+    folds the chain to its i64 address and ``tla-vector-region-simt`` rebuilds
+    the pointer inside before lowering it to the
+    ``llvm.hivm.atom.OR.{G,S}.<type>`` intrinsic.
+  }];
+  let arguments = (ins Tla_PtrType:$ptr, Tla_ScalarValueType:$value);
+  let results = (outs Tla_ScalarValueType:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = [{
+    $ptr `,` $value attr-dict `:` qualified(type($ptr)) `,` type($value) `->` type($result)
+  }];
+}

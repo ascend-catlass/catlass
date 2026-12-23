@@ -31,6 +31,7 @@ Layout tags, vector length selection, and block helpers on `tla.arch`, pipe iden
 | [`tla.arch.atomic_cas`](#tlaarchatomic_cas) | Atomically compare the element `ptr` addresses with `compare` and, when equal, replace it with `value` (`tla.arch.atomic_cas(ptr, compare, value)`), returning the element's old value. |
 | [`tla.arch.atomic_sub`](#tlaarchatomic_sub) | Atomically subtract `value` from the element `ptr` addresses (`tla.arch.atomic_sub(ptr, value)`), returning the old element: the element becomes `old - value`, and its previous contents are returned. |
 | [`tla.arch.atomic_max`](#tlaarchatomic_max) | Atomically replace the element `ptr` addresses with `max(old, value)` (`tla.arch.atomic_max(ptr, value)`), returning the old element. |
+| [`tla.arch.atomic_or`](#tlaarchatomic_or) | Atomically bitwise-OR the element `ptr` addresses with `value` (`tla.arch.atomic_or(ptr, value)`), returning the old element: the element becomes `old \| value`, and its previous contents are returned. |
 | [`tla.arch.atomic_exch`](#tlaarchatomic_exch) | Atomically replace the element `ptr` addresses with `value` (`tla.arch.atomic_exch(ptr, value)`), returning the old element. |
 | [`tla.arch.get_saturation_mode`](#tlaarchget_saturation_mode) | Read the selected global saturation flag on the issuing Ascend 950 core. |
 | [`tla.arch.set_saturation_mode`](#tlaarchset_saturation_mode) | Set the selected global saturation flag on the issuing Ascend 950 core. |
@@ -933,6 +934,88 @@ with tla.vector():
     with tla.vec.func(mode="simt", thread_block_dim=32):
         tid, _, _ = tla.arch.thread_idx()
         old = tla.arch.atomic_max(peak.ptr + tid, score)
+```
+
+---
+
+### `tla.arch.atomic_or`
+
+**Source:** [`catlass.core_api.arch_atomic_or`](../../../../catlass/core_api.py)
+
+Description:
+
+Atomically bitwise-OR the element `ptr` addresses with `value`
+(`tla.arch.atomic_or(ptr, value)`), returning the old element: the
+element becomes `old | value`, and its previous contents are returned.
+
+The pointer carries both the element type and the address space. The
+caller passes the element address -- `t.ptr` is the storage base, so
+`t.ptr + i` addresses element `i`; for a view, `t.ptr_with_coord`
+names its first element -- and the read-modify-write is atomic, so any
+number of threads may target the same element without losing an
+update. Typical uses are feature bitmasks and flag aggregation.
+
+The public entry is shared across execution regions. Currently only the
+SIMT form inside `tla.vec.func(mode="simt")` is supported. Bitwise OR is
+identical for signed and unsigned operands, so the signed and unsigned
+pointees have the same bitwise semantics; the result is typed like the
+pointee: a `u32` pointer returns `UInt32`, a `u64` pointer returns
+`UInt64`. Scalar PIPE_S `atomic_or` is not implemented yet, and
+`tla.vec.func(mode="simd")` / kernel top-level calls raise an explicit
+error.
+
+SIMT form:
+
+- Supported pointee types: `i32`, `u32`, `i64`, `u64`. The 64-bit types
+  are only available in `gm`; the 32-bit types work in both `gm` and
+  `ub`. Floating-point types (`f32`, `f16`, `bf16`) and packed x2 types
+  are not supported and are rejected.
+- The element's value before the update is returned for every supported
+  type.
+
+Prototype:
+
+```python
+tla.arch.atomic_or(ptr: Pointer, value: Any) -> Numeric
+```
+
+Parameters:
+
+- `ptr` (`Pointer`): pointer to the element that is updated. Required.
+- `value` (`Numeric | int`): bit mask to OR in. A host literal is
+  converted to the pointer's pointee type; a `Numeric` must already be
+  that type. Required.
+
+Returns:
+
+- `Numeric`: the element's value before the update, typed like the
+  pointee.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Currently only the SIMT form inside `tla.vec.func(mode="simt")` is
+  supported; scalar PIPE_S forms are not implemented and
+  `tla.vec.func(mode="simd")` / kernel top-level calls raise an explicit
+  error.
+- SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
+  region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
+  `inttoptr`; an in-region `ptr_add` or `recast_ptr` cannot launder a
+  pointer built outside the region. A pointer built outside the region
+  is rejected, except an `inttoptr`-backed pointer (for example from
+  `tla.make_ptr`), whose integer address is captured and rebuilt inside
+  the region. Pointee type must be `i32`, `u32`, `i64` or `u64`, with
+  the 64-bit types only in `gm`. Floating-point and packed x2 types are
+  rejected.
+- Ascend 950 (arch 3510).
+
+Example:
+
+```python
+with tla.vector():
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        old = tla.arch.atomic_or(flags.ptr + tid, tla.UInt32(1))
 ```
 
 ---

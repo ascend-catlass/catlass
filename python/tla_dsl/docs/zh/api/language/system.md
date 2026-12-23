@@ -38,6 +38,7 @@ Do not regenerate this file from a glossary.
 | [`tla.arch.atomic_cas`](#tlaarchatomic_cas) | 对 `ptr` 指向的元素执行原子比较交换（`tla.arch.atomic_cas(ptr, compare, value)`），返回该元素的旧值。 |
 | [`tla.arch.atomic_sub`](#tlaarchatomic_sub) | 对 `ptr` 指向的元素原子减去 `value`（`tla.arch.atomic_sub(ptr, value)`），返回该元素的旧值：元素变为 `old - value`，并返回更新前的内容。 |
 | [`tla.arch.atomic_max`](#tlaarchatomic_max) | 对 `ptr` 指向的元素原子替换为 `max(old, value)`（`tla.arch.atomic_max(ptr, value)`），返回该元素的旧值。 |
+| [`tla.arch.atomic_or`](#tlaarchatomic_or) | 对 `ptr` 指向的元素与 `value` 执行原子按位或（`tla.arch.atomic_or(ptr, value)`），返回该元素的旧值：元素变为 `old \| value`，并返回更新前的内容。 |
 | [`tla.arch.atomic_exch`](#tlaarchatomic_exch) | 把 `ptr` 指向的元素原子替换为 `value`（`tla.arch.atomic_exch(ptr, value)`），返回该元素的旧值。 |
 | [`tla.arch.get_ctrl`](#tlaarchget_ctrl) | 读取本核 CTRL 寄存器。 |
 | [`tla.arch.set_ctrl`](#tlaarchset_ctrl) | 更新一个公开字段，或通过一次读改写更新 `tla.params.CTRLValue` 指定的多个字段。 |
@@ -937,6 +938,72 @@ with tla.vector():
     with tla.vec.func(mode="simt", thread_block_dim=32):
         tid, _, _ = tla.arch.thread_idx()
         old = tla.arch.atomic_max(peak.ptr + tid, score)
+```
+
+---
+
+### `tla.arch.atomic_or`
+
+**源码：** [`catlass.core_api.arch_atomic_or`](../../../../catlass/core_api.py)
+
+功能说明：
+
+对 `ptr` 指向的元素与 `value` 执行原子按位或（`tla.arch.atomic_or(ptr, value)`），返回该元素的旧值：元素变为 `old | value`，其先前内容作为返回值。
+
+指针同时携带元素类型与地址空间。元素地址由调用方给出：`t.ptr` 是存储基址，
+`t.ptr + i` 指向第 `i` 个元素；对视图，`t.ptr_with_coord` 指向它的首元素。
+读-改-写是原子的，任意多个线程同时命中同一元素都不会丢失更新。典型用途是
+功能位掩码与标志聚合。
+
+该公共入口在各执行区域间共享。当前仅支持 `tla.vec.func(mode="simt")` 内的
+SIMT 形态。按位或对有符号与无符号操作数位等价，因此有符号与无符号元素具有
+相同的按位语义；返回值类型同元素类型：`u32` 指针返回 `UInt32`，`u64` 指针返回
+`UInt64`。标量 PIPE_S `atomic_or` 暂未实现；`tla.vec.func(mode="simd")` 与 kernel
+顶层调用不支持，会抛出明确错误。
+
+SIMT 形态：
+
+- 支持的元素类型：`i32`、`u32`、`i64`、`u64`。64 位类型仅支持 `gm`；32 位类型在
+  `gm` 与 `ub` 均可用。不支持浮点类型（`f32`、`f16`、`bf16`）与 x2 packed 类型，
+  会被拒绝。
+- 所有支持的类型都返回更新前元素的值。
+
+函数原型：
+
+```python
+tla.arch.atomic_or(ptr: Pointer, value: Any) -> Numeric
+```
+
+参数说明：
+
+- `ptr`（`Pointer`）：指向被更新元素的指针。必填。
+- `value`（`Numeric | int`）：要或入的位掩码。宿主字面量会转换为指针的元素类型；
+  `Numeric` 必须已是该类型。必填。
+
+返回值：
+
+- `Numeric`：更新前该元素的值，类型同元素类型。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 当前仅支持 `tla.vec.func(mode="simt")` 内的 SIMT 形态；标量 PIPE_S 形态暂未实现，
+  `tla.vec.func(mode="simd")` 与 kernel 顶层调用会抛出明确错误。
+- SIMT 形态：`ptr` 须指向 `gm` 或 `ub`。应在区域内通过 `tensor.ptr` /
+  `tensor.ptr_with_coord` 或 `tla.make_ptr` / `inttoptr` 构造；区域内的 `ptr_add`
+  或 `recast_ptr` 不能洗白区域外构造的指针。区域外构造的指针会被拒绝，但由
+  `inttoptr` 产生的指针（例如在区域外通过 `tla.make_ptr` 构造）除外：其整数地址
+  会被捕获，并由 SIMT pass 在区域内重建。元素类型须为 `i32`、`u32`、`i64` 或
+  `u64`，64 位类型仅支持 `gm`。浮点与 x2 packed 类型会被拒绝。
+- 仅 Ascend 950（架构 3510）。
+
+调用示例：
+
+```python
+with tla.vector():
+    with tla.vec.func(mode="simt", thread_block_dim=32):
+        tid, _, _ = tla.arch.thread_idx()
+        old = tla.arch.atomic_or(flags.ptr + tid, tla.UInt32(1))
 ```
 
 ---

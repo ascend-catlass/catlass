@@ -1036,6 +1036,12 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "simt-atomic-sub-max",
         [["end_to_end/simt_atomic_sub_max.py", *dev]],
     )
+    # tla.arch.atomic_or: SIMT bitwise-or contention, old-value checks and the
+    # GM/UB type matrix.
+    yield (
+        "simt-atomic-or",
+        [["end_to_end/simt_atomic_or.py", *dev]],
+    )
     # floor: f32/f16/bf16 on the SIMT and whole-vector paths, including the
     # non-saturating and saturating f16/bf16 contracts and the -0.0 sign.
     yield (

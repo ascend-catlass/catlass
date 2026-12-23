@@ -4530,7 +4530,8 @@ mlir::LogicalResult SimtAtomicCasOp::verify()
 }
 
 static mlir::LogicalResult verifySimtAtomicRmw(
-    mlir::Operation* op, mlir::Value ptr, mlir::Value value, mlir::Value result, llvm::StringRef label)
+    mlir::Operation* op, mlir::Value ptr, mlir::Value value, mlir::Value result, llvm::StringRef label,
+    bool allowFloats = true)
 {
     if (failed(requireSimtVecFunc(op)))
         return mlir::failure();
@@ -4556,11 +4557,14 @@ static mlir::LogicalResult verifySimtAtomicRmw(
                                  << elemType;
 
     auto intType = mlir::dyn_cast<mlir::IntegerType>(elemType);
-    bool supported = intType ? (intType.getWidth() == 32 || intType.getWidth() == 64) :
-                               mlir::isa<mlir::Float32Type, mlir::Float16Type, mlir::BFloat16Type>(elemType);
+    bool supported = allowFloats ?
+                         (intType ? (intType.getWidth() == 32 || intType.getWidth() == 64) :
+                                    mlir::isa<mlir::Float32Type, mlir::Float16Type, mlir::BFloat16Type>(elemType)) :
+                         (intType && (intType.getWidth() == 32 || intType.getWidth() == 64));
     if (!supported)
         return op->emitOpError() << "unsupported " << label << " element type " << elemType
-                                 << " (expected i32, ui32, i64, ui64, f32, f16 or bf16)";
+                                 << (allowFloats ? " (expected i32, ui32, i64, ui64, f32, f16 or bf16)" :
+                                                   " (expected i32, ui32, i64 or ui64)");
 
     // The hardware atom unit has 64-bit forms only for GM.
     if (intType && intType.getWidth() == 64 && ptrType.getAddrspace() != AddressSpace::gm)
@@ -4576,6 +4580,11 @@ mlir::LogicalResult SimtAtomicSubOp::verify()
 mlir::LogicalResult SimtAtomicMaxOp::verify()
 {
     return verifySimtAtomicRmw(getOperation(), getPtr(), getValue(), getResult(), "atomic max");
+}
+
+mlir::LogicalResult SimtAtomicOrOp::verify()
+{
+    return verifySimtAtomicRmw(getOperation(), getPtr(), getValue(), getResult(), "atomic or", /*allowFloats=*/false);
 }
 
 mlir::LogicalResult CmpOp::verify()

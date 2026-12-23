@@ -15347,6 +15347,7 @@ def _simt_atomic_finish(
 
 _RMW_ATOMIC_TOKENS = ("i32", "u32", "i64", "u64", "f32", "f16", "bf16")
 _CAS_ATOMIC_TOKENS = ("i32", "u32", "i64", "u64", "f32")
+_OR_ATOMIC_TOKENS = ("i32", "u32", "i64", "u64")
 
 
 def _arch_atomic_add_simt(
@@ -15453,6 +15454,24 @@ def _arch_atomic_cas_simt(
         element_token,
         loc=loc,
     )
+
+
+def _arch_atomic_or_simt(
+    ptr: Pointer,
+    value: Any,
+    *,
+    loc: mlir_ir.Location | None = None,
+) -> Numeric:
+    """Per-thread atomic bitwise OR from the SIMT entry of `tla.arch.atomic_or`."""
+    p, elem_type, element_token = _simt_atomic_prepare("atomic_or", ptr, _OR_ATOMIC_TOKENS, loc=loc)
+    or_value = _simt_atomic_bridge_operand(
+        elem_type,
+        _simt_atomic_operand("atomic_or", elem_type, value, "value", 1, loc=loc),
+        loc=loc,
+    )
+    _simt_atomic_check_operand_type("atomic_or", elem_type, or_value, "value")
+    old_value = _tla_ops_gen.simt_atomic_or(elem_type, p.value, or_value, loc=loc)
+    return _simt_atomic_finish("atomic_or", elem_type, old_value, element_token, loc=loc)
 
 
 @dsl_user_op
@@ -16602,6 +16621,83 @@ def arch_atomic_max(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = 
     _op_error(
         "atomic_max",
         "SIMD/scalar form of atomic_max is not implemented yet; current support is inside tla.vec.func(mode='simt')",
+    )
+
+
+@dsl_user_op
+def arch_atomic_or(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = None) -> Numeric:
+    """Directory: System Variable Access / Architecture Helpers
+    Description:
+        Atomically bitwise-OR the element `ptr` addresses with `value`
+        (`tla.arch.atomic_or(ptr, value)`), returning the old element: the
+        element becomes `old | value`, and its previous contents are returned.
+
+        The pointer carries both the element type and the address space. The
+        caller passes the element address -- `t.ptr` is the storage base, so
+        `t.ptr + i` addresses element `i`; for a view, `t.ptr_with_coord`
+        names its first element -- and the read-modify-write is atomic, so any
+        number of threads may target the same element without losing an
+        update. Typical uses are feature bitmasks and flag aggregation.
+
+        The public entry is shared across execution regions. Currently only the
+        SIMT form inside `tla.vec.func(mode="simt")` is supported. Bitwise OR is
+        identical for signed and unsigned operands, so the signed and unsigned
+        pointees have the same bitwise semantics; the result is typed like the
+        pointee: a `u32` pointer returns `UInt32`, a `u64` pointer returns
+        `UInt64`. Scalar PIPE_S `atomic_or` is not implemented yet, and
+        `tla.vec.func(mode="simd")` / kernel top-level calls raise an explicit
+        error.
+
+        SIMT form:
+
+        - Supported pointee types: `i32`, `u32`, `i64`, `u64`. The 64-bit types
+          are only available in `gm`; the 32-bit types work in both `gm` and
+          `ub`. Floating-point types (`f32`, `f16`, `bf16`) and packed x2 types
+          are not supported and are rejected.
+        - The element's value before the update is returned for every supported
+          type.
+
+        Parameters:
+        - `ptr` (`Pointer`): pointer to the element that is updated. Required.
+        - `value` (`Numeric | int`): bit mask to OR in. A host literal is
+          converted to the pointer's pointee type; a `Numeric` must already be
+          that type. Required.
+
+        Returns:
+
+        - `Numeric`: the element's value before the update, typed like the
+          pointee.
+
+        Constraints:
+        - Must be called inside a `@tla.kernel`-decorated kernel function.
+        - Currently only the SIMT form inside `tla.vec.func(mode="simt")` is
+          supported; scalar PIPE_S forms are not implemented and
+          `tla.vec.func(mode="simd")` / kernel top-level calls raise an explicit
+          error.
+        - SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
+          region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
+          `inttoptr`; an in-region `ptr_add` or `recast_ptr` cannot launder a
+          pointer built outside the region. A pointer built outside the region
+          is rejected, except an `inttoptr`-backed pointer (for example from
+          `tla.make_ptr`), whose integer address is captured and rebuilt inside
+          the region. Pointee type must be `i32`, `u32`, `i64` or `u64`, with
+          the 64-bit types only in `gm`. Floating-point and packed x2 types are
+          rejected.
+        - Ascend 950 (arch 3510).
+
+        Example:
+        ```python
+        with tla.vector():
+            with tla.vec.func(mode="simt", thread_block_dim=32):
+                tid, _, _ = tla.arch.thread_idx()
+                old = tla.arch.atomic_or(flags.ptr + tid, tla.UInt32(1))
+        ```
+    """
+    if _runtime._in_simt_vec_func():
+        return _arch_atomic_or_simt(ptr, value, loc=loc)
+    _op_error(
+        "atomic_or",
+        "SIMD/scalar form of atomic_or is not implemented yet; current support is inside tla.vec.func(mode='simt')",
     )
 
 
@@ -19008,6 +19104,7 @@ _require_generated("simt_atomic_add")
 _require_generated("simt_atomic_cas")
 _require_generated("simt_atomic_sub")
 _require_generated("simt_atomic_max")
+_require_generated("simt_atomic_or")
 _require_generated("arch_sync_threads")
 _require_generated("arch_dcci_cacheline")
 _require_generated("arch_dcci_ub_cacheline")
@@ -19081,6 +19178,7 @@ arch._set("atomic_add", arch_atomic_add)
 arch._set("atomic_cas", arch_atomic_cas)
 arch._set("atomic_sub", arch_atomic_sub)
 arch._set("atomic_max", arch_atomic_max)
+arch._set("atomic_or", arch_atomic_or)
 arch._set("mul_inplace_add", arch_mul_inplace_add)
 arch._set("get_capacity_in_bytes", arch_get_capacity_in_bytes)
 arch._set("get_vec_len_in_bytes", arch_get_vec_len_in_bytes)

@@ -126,7 +126,8 @@ static void rebuildOutsideAtomicPtrsInside(::tla::VecFuncOp vecFuncOp)
     Region& region = vecFuncOp.getBody();
     SmallVector<Operation*, 8> atomics;
     region.walk([&](Operation* op) {
-        if (isa<::tla::SimtAtomicAddOp, ::tla::SimtAtomicSubOp, ::tla::SimtAtomicMaxOp, ::tla::SimtAtomicCasOp>(op))
+        if (isa<::tla::SimtAtomicAddOp, ::tla::SimtAtomicSubOp, ::tla::SimtAtomicMaxOp, ::tla::SimtAtomicCasOp,
+                ::tla::SimtAtomicOrOp>(op))
             atomics.push_back(op);
     });
     for (Operation* op : atomics) {
@@ -831,6 +832,21 @@ static std::optional<StringRef> simtAtomicCasTypeToken(Type elementType)
     return std::nullopt;
 }
 
+// Atomic OR is bitwise, so the signed and unsigned integer forms differ only
+// in their type suffix; the OR atom unit has s32/u32/s64/u64 forms only.
+static std::optional<StringRef> simtAtomicOrTypeToken(Type elementType)
+{
+    if (auto integer = dyn_cast<IntegerType>(elementType)) {
+        bool isUnsigned = integer.isUnsigned();
+        if (integer.getWidth() == 32)
+            return isUnsigned ? "u32" : "s32";
+        if (integer.getWidth() == 64)
+            return isUnsigned ? "u64" : "s64";
+        return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 // A per-thread atomic becomes llvm.hivm.atom.<KIND>.<G|S>.<type> at the address
 // the caller computed. The address is rebuilt here rather than carried across the
 // launch: a !tla.ptr cannot cross the region boundary, so the chain's root is
@@ -1001,6 +1017,13 @@ static LogicalResult lowerSimtAtomicCas(OpBuilder& builder, ::tla::SimtAtomicCas
     return lowerSimtAtomicRmw(
         builder, op, op.getPtr(), ValueRange{op.getCompare(), op.getValue()}, "tla.simt_atomic_cas", "atomic cas",
         "CAS", simtAtomicCasTypeToken);
+}
+
+static LogicalResult lowerSimtAtomicOr(OpBuilder& builder, ::tla::SimtAtomicOrOp op)
+{
+    return lowerSimtAtomicRmw(
+        builder, op, op.getPtr(), ValueRange{op.getValue()}, "tla.simt_atomic_or", "atomic or", "OR",
+        simtAtomicOrTypeToken);
 }
 
 // tla.arch.sync_threads is a block-wide barrier between the threads of a SIMT
@@ -1590,7 +1613,7 @@ private:
         SmallVector<Operation*, 8> stale;
         vf.walk([&](Operation* op) {
             if (isa<::tla::SimtLoadOp, ::tla::SimtStoreOp, ::tla::SimtAtomicAddOp, ::tla::SimtAtomicSubOp,
-                    ::tla::SimtAtomicMaxOp, ::tla::SimtAtomicCasOp>(op))
+                    ::tla::SimtAtomicMaxOp, ::tla::SimtAtomicCasOp, ::tla::SimtAtomicOrOp>(op))
                 stale.push_back(op);
         });
         for (Operation* op : stale) {
@@ -1618,6 +1641,9 @@ private:
                     return failure();
             } else if (auto atomicCas = dyn_cast<::tla::SimtAtomicCasOp>(op)) {
                 if (failed(lowerSimtAtomicCas(builder, atomicCas)))
+                    return failure();
+            } else if (auto atomicOr = dyn_cast<::tla::SimtAtomicOrOp>(op)) {
+                if (failed(lowerSimtAtomicOr(builder, atomicOr)))
                     return failure();
             } else {
                 auto store = cast<::tla::SimtStoreOp>(op);
