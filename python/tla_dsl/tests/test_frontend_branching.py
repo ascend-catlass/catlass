@@ -175,6 +175,73 @@ def const_expr_branch_preserves_origin_kernel(
     tla.make_coord(offset, 0)
 
 @tla.kernel
+def const_expr_unmatched_static_branch_kernel(
+    limit: int,
+    mode: tla.Constexpr[int],
+) -> None:
+    if const_expr(mode == 0):
+        acc = 0
+        for i in tla.range(0, limit, 1):
+            acc = tla.as_numeric(i)
+    elif const_expr(mode == 1):
+        acc = 1
+    tla.make_coord(limit, 0)
+
+@tla.kernel
+def const_expr_nested_static_if_in_preflight_kernel(
+    limit: int,
+    fast: tla.Constexpr[bool],
+    preflight_coord: tla.Constexpr[bool],
+) -> None:
+    acc = tla.as_numeric(0)
+    if tla.const_expr(fast):
+        for i in tla.range(limit):
+            acc = acc + i
+    else:
+        for j in tla.range(limit):
+            if tla.const_expr(preflight_coord):
+                tla.make_coord(j, 0)
+        for i in tla.range(limit):
+            acc = acc + i
+    tla.make_coord(acc, 0)
+
+@tla.kernel
+def const_expr_conditional_assignment_before_static_if_kernel(
+    limit: int,
+    mode: tla.Constexpr[int],
+    fast: tla.Constexpr[bool],
+) -> None:
+    if const_expr(mode == 0):
+        acc = tla.as_numeric(0)
+    if const_expr(fast):
+        for i in tla.range(limit):
+            acc = acc + i
+    tla.make_coord(limit, 0)
+
+@tla.kernel
+def static_range_constexpr_zero_iteration_marker_kernel(
+    limit: int,
+    iterations: tla.Constexpr[int],
+) -> None:
+    acc = tla.as_numeric(0)
+    for i in tla.range_constexpr(iterations):
+        for j in tla.range(limit):
+            acc = acc + j
+    for j in tla.range(limit):
+        acc = acc + j
+    tla.make_coord(acc, 0)
+
+@tla.kernel
+def static_python_for_zero_iteration_marker_kernel(limit: int) -> None:
+    acc = tla.as_numeric(0)
+    for x in ():
+        for j in tla.range(limit):
+            acc = acc + j
+    for j in tla.range(limit):
+        acc = acc + j
+    tla.make_coord(acc, 0)
+
+@tla.kernel
 def bad_const_expr_dynamic_kernel(limit: int) -> None:
     for i in tla.range(0, limit, 1):
         if tla.const_expr(i == 0):
@@ -1107,6 +1174,38 @@ def test_const_expr_branch_preserves_origin_for_later_runtime_write() -> None:
             const_expr_branch_preserves_origin_kernel.dump_mlir(
                 type_args=(2, prefetch, advance)
             )
+
+def test_const_expr_unmatched_branches_do_not_read_unassigned_state() -> None:
+    for mode in (0, 1, 2):
+        mlir = const_expr_unmatched_static_branch_kernel.dump_mlir(
+            type_args=(2, mode)
+        )
+        assert "!tla.coord<?,0>" in mlir
+        assert ("scf.for" in mlir) == (mode == 0)
+
+def test_const_expr_nested_static_if_does_not_initialize_outer_marker() -> None:
+    for fast, preflight_coord in ((False, True), (False, False), (True, True), (True, False)):
+        mlir = const_expr_nested_static_if_in_preflight_kernel.dump_mlir(
+            type_args=(2, fast, preflight_coord)
+        )
+        assert "scf.for" in mlir
+
+def test_const_expr_conditional_assignment_does_not_pollute_later_static_if() -> None:
+    for mode, fast in ((0, True), (0, False), (2, False)):
+        mlir = const_expr_conditional_assignment_before_static_if_kernel.dump_mlir(
+            type_args=(2, mode, fast)
+        )
+        assert "!tla.coord<?,0>" in mlir
+        assert ("scf.for" in mlir) == fast
+
+def test_zero_iteration_static_for_does_not_leak_origin_marker() -> None:
+    for iterations in (0, 2):
+        mlir = static_range_constexpr_zero_iteration_marker_kernel.dump_mlir(
+            type_args=(2, iterations)
+        )
+        assert "scf.for" in mlir
+    mlir = static_python_for_zero_iteration_marker_kernel.dump_mlir(type_args=(2,))
+    assert "scf.for" in mlir
 
 def test_const_expr_rejects_dynamic_value() -> None:
     with pytest.raises(tla.TlaCoreAPIError, match="tla.const_expr"):

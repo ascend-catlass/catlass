@@ -1103,7 +1103,7 @@ class _BlockLastReadIndex:
 class _StaticBranchResult:
     body: list[ast.stmt]
     initialized_markers: set[str]
-    defined_names: set[str]
+    definitely_assigned: set[str]
     terminates: bool
 
 
@@ -1126,6 +1126,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         self._following_loads_stack: list[tuple[_BlockLastReadIndex, int]] = []
         self._binding_origin_markers: dict[Binding, str] = {}
         self._initialized_origin_markers: set[str] = set()
+        self._definite_scope_stack: list[set[str]] = []
         self._runtime_origin_initializers: dict[int, list[ast.stmt]] = {}
         self._runtime_transform_depth = 0
         self._runtime_local_bindings: set[Binding] = set()
@@ -1492,6 +1493,39 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
     def _local_scope(self) -> set[str]:
         return self._scope_manager.get_active_symbols()
 
+    def _definite_names(self) -> set[str]:
+        if not self._definite_scope_stack:
+            return set()
+        return set(self._definite_scope_stack[-1])
+
+    def _set_definite_names(self, names: set[str]) -> None:
+        if self._definite_scope_stack:
+            self._definite_scope_stack[-1] = set(names)
+
+    @contextlib.contextmanager
+    def _definite_scope(self, initial: set[str] | None = None) -> Iterator[None]:
+        if initial is None:
+            initial = self._definite_names()
+        self._definite_scope_stack.append(set(initial))
+        try:
+            yield
+        finally:
+            self._definite_scope_stack.pop()
+
+    @contextlib.contextmanager
+    def _static_loop_marker_scope(self) -> Iterator[None]:
+        # Static loops may execute zero times, so origin markers created or
+        # marked initialized inside the loop body must not leak to the
+        # enclosing path; otherwise the enclosing runtime control flow assumes
+        # its marker is already initialized and references an unassigned name.
+        saved_markers = dict(self._binding_origin_markers)
+        saved_initialized = set(self._initialized_origin_markers)
+        try:
+            yield
+        finally:
+            self._binding_origin_markers = saved_markers
+            self._initialized_origin_markers = saved_initialized
+
     def _trusted_symbol_shadows(self) -> set[str]:
         return {name for scope in self._lexical_shadow_stack for name in scope}
 
@@ -1653,14 +1687,36 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         finally:
             self._runtime_transform_depth -= 1
 
+    def _record_definite_assignment(self, stmt: ast.stmt) -> None:
+        if not self._definite_scope_stack:
+            return
+        definite = self._definite_scope_stack[-1]
+        if isinstance(stmt, ast.Assign):
+            for target in stmt.targets:
+                definite.update(_assigned_names(target))
+        elif isinstance(stmt, ast.AnnAssign):
+            if stmt.value is not None:
+                definite.update(_assigned_names(stmt.target))
+        elif isinstance(stmt, ast.AugAssign):
+            definite.update(_assigned_names(stmt.target))
+        elif isinstance(stmt, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            definite.add(stmt.name)
+        elif isinstance(stmt, (ast.Import, ast.ImportFrom)):
+            definite.update(_assigned_names(stmt))
+
     def _visit_statement_list(self, body: list[ast.stmt]) -> list[ast.stmt]:
         rewritten_body: list[ast.stmt] = []
         aliases = self._range_aliases()
         last_read_index = _BlockLastReadIndex.build(body, statement_facts=self._statement_facts)
+        terminated = False
         for index, stmt in enumerate(body):
             self._following_loads_stack.append((last_read_index, index))
             try:
                 rewritten = self.visit(stmt)
+                if not terminated:
+                    self._record_definite_assignment(stmt)
+                    if isinstance(stmt, (ast.Return, ast.Raise, ast.Break, ast.Continue)):
+                        terminated = True
                 stmts = rewritten if isinstance(rewritten, list) else [rewritten]
                 for out_stmt in stmts:
                     if out_stmt is None:
@@ -1711,7 +1767,9 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         self._call_shadow_stack.append(local_names)
         lexical_shadows = {binding.name for binding in function_plan.bindings}
         self._lexical_shadow_stack.append(lexical_shadows)
-        with self._scope_manager.enter_local_scope(_function_arg_names(node.args)):
+        arg_names = _function_arg_names(node.args)
+        with self._scope_manager.enter_local_scope(arg_names):
+            self._definite_scope_stack.append(set(arg_names))
             try:
                 node.args = self.visit(node.args)
                 node.body = self._visit_statement_list(node.body) or [ast.Pass()]
@@ -1720,6 +1778,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
                     node.returns = self.visit(node.returns)
                 return node
             finally:
+                self._definite_scope_stack.pop()
                 self._call_shadow_stack.pop()
                 self._lexical_shadow_stack.pop()
                 self._range_alias_stack.pop()
@@ -1857,15 +1916,17 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             node.iter = _static_range_call_from_range_constexpr(node.iter)
             self._scope_manager.add_names_to_scope(_assigned_names(node.target))
             self._range_alias_stack.append(set())
-            try:
-                node.body = self._visit_statement_list(node.body) or [ast.Pass()]
-            finally:
-                self._range_alias_stack.pop()
+            with self._definite_scope(), self._static_loop_marker_scope():
+                try:
+                    node.body = self._visit_statement_list(node.body) or [ast.Pass()]
+                finally:
+                    self._range_alias_stack.pop()
             self._range_alias_stack.append(set())
-            try:
-                node.orelse = self._visit_statement_list(node.orelse)
-            finally:
-                self._range_alias_stack.pop()
+            with self._definite_scope(), self._static_loop_marker_scope():
+                try:
+                    node.orelse = self._visit_statement_list(node.orelse)
+                finally:
+                    self._range_alias_stack.pop()
             return [*check_stmts, node]
 
         planned = self._source_plan_membership.get(id(node))
@@ -1893,15 +1954,17 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             self._record_runtime_for_target(node.target)
             self._scope_manager.add_names_to_scope(_assigned_names(node.target))
             self._range_alias_stack.append(set())
-            try:
-                node.body = self._visit_statement_list(node.body) or [ast.Pass()]
-            finally:
-                self._range_alias_stack.pop()
+            with self._definite_scope(), self._static_loop_marker_scope():
+                try:
+                    node.body = self._visit_statement_list(node.body) or [ast.Pass()]
+                finally:
+                    self._range_alias_stack.pop()
             self._range_alias_stack.append(set())
-            try:
-                node.orelse = self._visit_statement_list(node.orelse)
-            finally:
-                self._range_alias_stack.pop()
+            with self._definite_scope(), self._static_loop_marker_scope():
+                try:
+                    node.orelse = self._visit_statement_list(node.orelse)
+                finally:
+                    self._range_alias_stack.pop()
             return [*guards, node] if guards else node
         if not isinstance(node.target, ast.Name):
             raise SyntaxError("dynamic Tla for requires a simple local name target")
@@ -2016,12 +2079,13 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         if planned is False or (planned is None and self._is_static_control_flow_test(node.test)):
             node.test = self.visit(node.test)
             before_scope = set(self._local_scope())
+            before_definite = self._definite_names()
             before_markers = set(self._binding_origin_markers)
             before_initialized = set(self._initialized_origin_markers)
             then_result = self._transform_static_branch(node.body)
             else_result = self._transform_static_branch(node.orelse)
-            then_result = self._complete_static_branch(then_result, node)
-            else_result = self._complete_static_branch(else_result, node)
+            then_result = self._complete_static_branch(then_result, node, before_definite)
+            else_result = self._complete_static_branch(else_result, node, before_definite)
             # Keep provenance for bindings that already existed before the
             # branch, so later runtime control flow cannot bypass write
             # validation. Markers for names introduced inside a branch stay
@@ -2033,11 +2097,15 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
             fallthrough = [result for result in (then_result, else_result) if not result.terminates]
             if fallthrough:
                 merged_initialized = set(fallthrough[0].initialized_markers)
+                merged_definite = set(fallthrough[0].definitely_assigned)
                 for result in fallthrough[1:]:
                     merged_initialized &= result.initialized_markers
+                    merged_definite &= result.definitely_assigned
             else:
                 merged_initialized = before_initialized
+                merged_definite = set(before_definite)
             self._initialized_origin_markers = merged_initialized & surviving_markers
+            self._set_definite_names(merged_definite)
             node.body = then_result.body
             node.orelse = else_result.body
             if isinstance(node.test, ast.Call) and _is_constexpr_cf_test(
@@ -2344,13 +2412,19 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         initial_callables: set[str] | None = None,
         shadowed_range_aliases: set[str] | None = None,
     ) -> list[ast.stmt]:
+        # Nested helper functions have their own Python scope: marker
+        # initializers emitted inside them must not mark the enclosing
+        # function's markers as initialized.
+        saved_initialized = set(self._initialized_origin_markers)
         self._range_alias_stack.append(set(self._range_aliases()) - set(shadowed_range_aliases or ()))
         with self._runtime_transform_scope():
             with self._scope_manager.enter_local_scope(initial_scope, initial_callables):
-                try:
-                    transformed = self._visit_statement_list(body)
-                finally:
-                    self._range_alias_stack.pop()
+                with self._definite_scope(set(initial_scope or ())):
+                    try:
+                        transformed = self._visit_statement_list(body)
+                    finally:
+                        self._range_alias_stack.pop()
+                        self._initialized_origin_markers = saved_initialized
         return transformed or [ast.Pass()]
 
     def _transform_static_statement_region(self, body: list[ast.stmt]) -> list[ast.stmt]:
@@ -2360,12 +2434,13 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         saved_initialized = set(self._initialized_origin_markers)
         self._range_alias_stack.append(set(self._range_aliases()))
         with self._scope_manager.enter_local_scope(self._local_scope(), self._active_callables()):
-            try:
-                return self._visit_statement_list(body)
-            finally:
-                self._range_alias_stack.pop()
-                self._binding_origin_markers = saved_markers
-                self._initialized_origin_markers = saved_initialized
+            with self._definite_scope():
+                try:
+                    return self._visit_statement_list(body)
+                finally:
+                    self._range_alias_stack.pop()
+                    self._binding_origin_markers = saved_markers
+                    self._initialized_origin_markers = saved_initialized
 
     def _transform_static_branch(self, body: list[ast.stmt]) -> _StaticBranchResult:
         # Each arm starts from the state before the branch, while sharing the
@@ -2374,19 +2449,22 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         saved_initialized = set(self._initialized_origin_markers)
         self._range_alias_stack.append(set(self._range_aliases()))
         with self._scope_manager.enter_local_scope(self._local_scope(), self._active_callables()):
-            try:
-                transformed = self._visit_statement_list(body)
-                return _StaticBranchResult(
-                    body=transformed,
-                    initialized_markers=set(self._initialized_origin_markers),
-                    defined_names=set(self._local_scope()),
-                    terminates=bool(transformed) and isinstance(transformed[-1], (ast.Return, ast.Raise)),
-                )
-            finally:
-                self._range_alias_stack.pop()
-                self._initialized_origin_markers = saved_initialized
+            with self._definite_scope():
+                try:
+                    transformed = self._visit_statement_list(body)
+                    return _StaticBranchResult(
+                        body=transformed,
+                        initialized_markers=set(self._initialized_origin_markers),
+                        definitely_assigned=self._definite_names(),
+                        terminates=bool(transformed) and isinstance(transformed[-1], (ast.Return, ast.Raise)),
+                    )
+                finally:
+                    self._range_alias_stack.pop()
+                    self._initialized_origin_markers = saved_initialized
 
-    def _complete_static_branch(self, result: _StaticBranchResult, node: ast.If) -> _StaticBranchResult:
+    def _complete_static_branch(
+        self, result: _StaticBranchResult, node: ast.If, before_definite: set[str]
+    ) -> _StaticBranchResult:
         if result.terminates:
             return result
         statements = list(result.body)
@@ -2394,7 +2472,15 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         lineno = int(getattr(node, "lineno", 1) or 1)
         col_offset = int(getattr(node, "col_offset", 0) or 0)
         for binding, marker in sorted(self._binding_origin_markers.items(), key=lambda item: item[0].name):
-            if marker in initialized or binding.name not in result.defined_names:
+            # Only bindings that were definitely assigned before the static if
+            # are guaranteed to have a value on every path through this arm.
+            # Names introduced or conditionally assigned inside a branch must
+            # not be read here when that branch is skipped.
+            if (
+                marker in initialized
+                or binding.name not in result.definitely_assigned
+                or binding.name not in before_definite
+            ):
                 continue
             statements.append(
                 self._origin_marker_initializer(
@@ -2408,7 +2494,7 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         return _StaticBranchResult(
             body=statements,
             initialized_markers=initialized,
-            defined_names=result.defined_names,
+            definitely_assigned=result.definitely_assigned,
             terminates=False,
         )
 
@@ -2890,7 +2976,8 @@ class _FrontendControlFlowTransformer(ast.NodeTransformer):
         try:
             with self._runtime_transform_scope():
                 with self._scope_manager.enter_local_scope():
-                    node.body = self._visit_statement_list(node.body) or [ast.Pass()]
+                    with self._definite_scope():
+                        node.body = self._visit_statement_list(node.body) or [ast.Pass()]
         finally:
             self._range_alias_stack.pop()
         if len(node.items) != 1:
