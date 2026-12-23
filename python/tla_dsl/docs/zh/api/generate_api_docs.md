@@ -18,10 +18,8 @@ Host 与 Kernel 是条目内的调用上下文标签，不再作为一级文档�
 
 ## 前置条件
 
-Host 文档生成只需解析 Python 源码。Kernel 文档生成会导入 `catlass.core_api` 执行
-docstring hook，因此还需要 MLIR Python bindings。生成或检查 Kernel 参考前，先完成
-[Development 模式构建](../dsl_development/build_guide/build.md)，或安装包含这些 bindings
-的软件包；`--check` 也需要相同环境。
+Host 文档生成只需解析 Python 源码。Kernel 文档生成会导入 `catlass.core_api` 执行 docstring hook，因此还需要 MLIR Python bindings。
+从源码树运行时，源码中的 `catlass` 包会优先于已安装的 wheel 被导入，仅安装包含 MLIR Python bindings 的软件包无法保证满足依赖要求。因此，从源码树生成或检查 Kernel 参考文档前，需先完成 [Development 模式构建](../dsl_development/build_guide/build.md)。`--check` 也需要相同环境。
 
 构建 MkDocs 站点前安装文档依赖：
 

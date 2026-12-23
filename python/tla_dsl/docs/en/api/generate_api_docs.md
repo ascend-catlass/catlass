@@ -15,7 +15,8 @@ The shared parsing / Markdown rendering lives in `tools/common.py`.
 
 ## Prerequisites
 
-Host generation requires only Python source parsing. Kernel generation imports `catlass.core_api` to run its docstring hooks, so it also requires the MLIR Python bindings. Complete a [Development build](../dsl_development/build_guide/build.md) or install a package that provides those bindings before generating or checking the Kernel reference. The same requirement applies to `--check`.
+Host generation requires only Python source parsing. Kernel generation imports `catlass.core_api` to run its docstring hooks, so it also requires the MLIR Python bindings.
+Before generating or checking the Kernel reference from the source tree, complete a [Development build](../dsl_development/build_guide/build.md). Since the source tree's `catlass` package takes precedence over an installed wheel, installing a package containing the MLIR Python bindings alone may not satisfy this requirement. The same environment is required for `--check`.
 
 Install the documentation dependencies before building the MkDocs site:
 
