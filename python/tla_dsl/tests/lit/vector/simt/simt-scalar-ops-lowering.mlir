@@ -1,4 +1,4 @@
-// RUN: %tla_compile %s --mlir-print-ir-after=tla-vector-region-simt -o %t 2>&1 | %filecheck %s
+// RUN: %tla_compile %s --mlir-print-ir-after=tla-vector-region-simt -o %t 2>&1 | %filecheck %s --implicit-check-not=tla.simt_ --implicit-check-not=tla.vec.func
 
 // Every per-thread scalar arithmetic op in one SIMT region. tla-vector-region-simt
 // outlines the region into a vector function and rewrites each tla.simt_* op to
@@ -36,7 +36,8 @@ module {
       %lg  = tla.simt_log %ex : f32
       %ab  = tla.simt_abs %lg : f32
       %fl  = tla.simt_floor %ab : f32
-      tla.simt_store %dst[%i], %fl : <!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<f32, gm, 4>>, f32
+      %rt  = tla.simt_roundeven %fl : f32
+      tla.simt_store %dst[%i], %rt : <!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<f32, gm, 4>>, f32
     }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
     return
   }
@@ -56,6 +57,26 @@ module {
       %i = arith.constant 0 : index
       %x = tla.simt_load %src[%i] : <!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<bf16, gm, 4>> -> bf16
       %r = tla.simt_floor %x : bf16
+      tla.simt_store %dst[%i], %r : <!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<bf16, gm, 4>>, bf16
+    }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
+    return
+  }
+
+  // bf16 selects the rinty intrinsic; it keeps its native width rather than
+  // promoting through f32.
+  func.func @simt_roundeven_bf16(
+      %src_memref: memref<1xbf16, #hivm.address_space<gm>>,
+      %dst_memref: memref<1xbf16, #hivm.address_space<gm>>) {
+    %src_c0 = arith.constant 0 : index
+    %src_c1 = arith.constant 1 : index
+    %src = tla.tensor_desc %src_memref shape [%src_c1, %src_c1, %src_c1, %src_c1] stride [%src_c1, %src_c1, %src_c1, %src_c1] origin_shape [%src_c1, %src_c1] coord [%src_c0, %src_c0] : memref<1xbf16, #hivm.address_space<gm>> -> !bscalar
+    %dst_c0 = arith.constant 0 : index
+    %dst_c1 = arith.constant 1 : index
+    %dst = tla.tensor_desc %dst_memref shape [%dst_c1, %dst_c1, %dst_c1, %dst_c1] stride [%dst_c1, %dst_c1, %dst_c1, %dst_c1] origin_shape [%dst_c1, %dst_c1] coord [%dst_c0, %dst_c0] : memref<1xbf16, #hivm.address_space<gm>> -> !bscalar
+    "tla.vec.func"() ({
+      %i = arith.constant 0 : index
+      %x = tla.simt_load %src[%i] : <!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<bf16, gm, 4>> -> bf16
+      %r = tla.simt_roundeven %x : bf16
       tla.simt_store %dst[%i], %r : <!tla.layout<!tla.shape<1>, !tla.stride<1>, !tla.shape<1>, RowMajor>, !tla.coord<0>, !tla.ptr<bf16, gm, 4>>, bf16
     }) {mode = "simt", thread_block_dim = array<i64: 1, 1, 1>} : () -> ()
     return
@@ -89,30 +110,19 @@ module {
 // CHECK: llvm.intr.log
 // CHECK: math.absf
 // CHECK: hivm_regbaseintrins.floorf
+// CHECK: hivm_regbaseintrins.rintf
 // CHECK: memref.store
 
-// The bf16 case keeps its native width and selects floory.
+// The bf16 floor case keeps its native width and selects floory.
 // CHECK-LABEL: func.func @simt_floor_bf16_vf_simt
 // CHECK: memref.load
 // CHECK: hivm_regbaseintrins.floory
+
+// The bf16 roundeven case keeps its native width and selects rinty.
+// CHECK-LABEL: func.func @simt_roundeven_bf16_vf_simt
+// CHECK: memref.load
+// CHECK: hivm_regbaseintrins.rinty
 // CHECK: memref.store
 
-// Nothing SIMT-specific may be left behind for the later passes.
-// CHECK-NOT: tla.simt_add
-// CHECK-NOT: tla.simt_sub
-// CHECK-NOT: tla.simt_mul
-// CHECK-NOT: tla.simt_div
-// CHECK-NOT: tla.simt_pow
-// CHECK-NOT: tla.simt_max
-// CHECK-NOT: tla.simt_min
-// CHECK-NOT: tla.simt_cmp
-// CHECK-NOT: tla.simt_where
-// CHECK-NOT: tla.simt_cast
-// CHECK-NOT: tla.simt_sqrt
-// CHECK-NOT: tla.simt_floor
-// CHECK-NOT: tla.simt_exp
-// CHECK-NOT: tla.simt_log
-// CHECK-NOT: tla.simt_abs
-// CHECK-NOT: tla.simt_load
-// CHECK-NOT: tla.simt_store
-// CHECK-NOT: tla.vec.func
+// Nothing SIMT-specific may be left behind for the later passes; the RUN line
+// excludes every remaining tla.simt_* op and tla.vec.func globally.

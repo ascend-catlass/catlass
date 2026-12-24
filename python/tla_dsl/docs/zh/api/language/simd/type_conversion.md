@@ -57,9 +57,9 @@ Do not regenerate this file from a glossary.
 
 `round_mode` 使用 `RoundMode` 中的值。以下舍入规则适用于目标类型范围内的有限值。
 
-#### `CAST_RINT` 的中点取偶规则
+#### `CAST_ROUNDEVEN` 的中点取偶规则
 
-| 浮点转换 | 舍入到什么值 | `CAST_RINT` 在中点怎么取偶 |
+| 浮点转换 | 舍入到什么值 | `CAST_ROUNDEVEN` 在中点怎么取偶 |
 | --- | --- | --- |
 | 同类型（`Float16`、`BFloat16` 或 `Float32`） | 舍入到整数值，结果仍用原浮点类型表示。 | 选偶数。以 `Float32` → `Float32` 为例，`2.5` 得到 `2.0`，`3.5` 得到 `4.0`。 |
 | 不同精度（需要舍入时） | 舍入到目标浮点类型能精确表示的值。 | 选二进制尾数末位为 `0` 的值。以 `Float32` → `Float16` 为例，`256.375` 刚好在相邻的 `Float16` 值 `256.25` 和 `256.5` 中间。它们的二进制尾数分别以 `01` 和 `10` 结尾，所以得到 `256.5`。 |
@@ -69,7 +69,7 @@ Do not regenerate this file from a glossary.
 | 模式 | 怎么舍入 |
 | --- | --- |
 | `CAST_NONE` | 使用该转换方向的默认舍入规则。 |
-| `CAST_RINT` | 在候选值中选离输入最近的一个。输入刚好在两个候选值中间时取偶。转为整数类型时，`2.5` 得到 `2`，`3.5` 得到 `4`。 |
+| `CAST_ROUNDEVEN` | 在候选值中选离输入最近的一个。输入刚好在两个候选值中间时取偶。转为整数类型时，`2.5` 得到 `2`，`3.5` 得到 `4`。 |
 | `CAST_ROUND` | 在候选值中选离输入最近的一个。输入刚好在两个候选值中间时，选离零较远的那个。转为整数时，2.5 得到 3，-2.5 得到 -3。 |
 | `CAST_FLOOR` | 向下舍入。转为整数时，1.25 得到 1，-1.25 得到 -2。 |
 | `CAST_CEIL` | 向上舍入。转为整数时，1.25 得到 2，-1.25 得到 -1。 |
@@ -77,13 +77,15 @@ Do not regenerate this file from a glossary.
 | `CAST_ODD` | 目标类型能精确表示输入时，保留原值。需要丢弃精度时，先向零截断，再把结果保留的最低位设为 1。 |
 | `CAST_HYBRID` | 转为 `HiFloat8` 时，部分输入范围使用 `CAST_ROUND`。在其他范围，输入的二进制位决定是否向远离零的方向进位。结果可能偏离最近的可表示值。 |
 
+`CAST_RINT` 是 `CAST_ROUNDEVEN` 的兼容别名。
+
 ### `CAST_NONE` 的默认行为
 
 省略 `round_mode` 时，`CastParams` 使用 `CAST_NONE`，具体行为取决于转换方向。
 
 | 转换方向 | `CAST_NONE` 的默认行为 |
 | --- | --- |
-| 支持 `CAST_RINT` 的转换 | 按 `CAST_RINT` 舍入，同类型浮点转换也会取整。 |
+| 支持 `CAST_ROUNDEVEN` 的转换 | 按 `CAST_ROUNDEVEN` 舍入，同类型浮点转换也会取整。 |
 | `Float16`、`Float32` → `HiFloat8` | 按 `CAST_ROUND` 舍入。 |
 | 仅允许 `CAST_NONE` 的转换 | `CAST_NONE` 是占位值，转换按固定规则执行。 |
 
@@ -116,13 +118,13 @@ with tla.vector():
 
 | 转换方向 | 允许的 `round_mode` | 允许的 `sat_mode` |
 | --- | --- | --- |
-| `Float16`、`BFloat16` → `Float8E4M3FN`、`Float8E5M2` (复合)<br>`Float32` → `Float8E4M3FN`、`Float8E5M2` | `CAST_NONE`、`CAST_RINT` | `SAT`、`NOSAT` |
+| `Float16`、`BFloat16` → `Float8E4M3FN`、`Float8E5M2` (复合)<br>`Float32` → `Float8E4M3FN`、`Float8E5M2` | `CAST_NONE`、`CAST_ROUNDEVEN` | `SAT`、`NOSAT` |
 | `Float16`、`Float32` → `HiFloat8` | `CAST_NONE`、`CAST_ROUND`、`CAST_HYBRID` | `SAT`、`NOSAT` |
-| `Float16` → `Int4x2`、`Int8`、`Int16`、`UInt8`<br>`BFloat16` → `Float16`、`Int32`<br>`Float32` → `BFloat16`、`Int16`、`Int32`、`Int64` | `CAST_NONE`、`CAST_RINT`、`CAST_ROUND`、`CAST_FLOOR`、`CAST_CEIL`、`CAST_TRUNC` | `SAT`、`NOSAT` |
-| `Float32` → `Float16` | `CAST_NONE`、`CAST_RINT`、`CAST_ROUND`、`CAST_FLOOR`、`CAST_CEIL`、`CAST_TRUNC`、`CAST_ODD` | `SAT`、`NOSAT` |
+| `Float16` → `Int4x2`、`Int8`、`Int16`、`UInt8`<br>`BFloat16` → `Float16`、`Int32`<br>`Float32` → `BFloat16`、`Int16`、`Int32`、`Int64` | `CAST_NONE`、`CAST_ROUNDEVEN`、`CAST_ROUND`、`CAST_FLOOR`、`CAST_CEIL`、`CAST_TRUNC` | `SAT`、`NOSAT` |
+| `Float32` → `Float16` | `CAST_NONE`、`CAST_ROUNDEVEN`、`CAST_ROUND`、`CAST_FLOOR`、`CAST_CEIL`、`CAST_TRUNC`、`CAST_ODD` | `SAT`、`NOSAT` |
 | `Int16` → `Int4x2`、`UInt8`<br>`Int32` → `Int16`、`UInt8`、`UInt16`<br>`Int64` → `Int32`<br>`UInt16` → `UInt8`<br>`UInt32` → `Int16`、`UInt8`、`UInt16` | `CAST_NONE` | `SAT`、`NOSAT` |
 | `Int16`、`Int32` → `Int8` | `CAST_NONE` | `NOSAT` |
-| `Float16` → `Float16`、`BFloat16`、`Int32`<br>`BFloat16` → `BFloat16`、`Float4E2M1x2`、`Float4E1M2x2`<br>`Float32`、`Int32`、`Int64` → `Float32`<br>`Int16` → `Float16` | `CAST_NONE`、`CAST_RINT`、`CAST_ROUND`、`CAST_FLOOR`、`CAST_CEIL`、`CAST_TRUNC` | `UNKNOWN` |
+| `Float16` → `Float16`、`BFloat16`、`Int32`<br>`BFloat16` → `BFloat16`、`Float4E2M1x2`、`Float4E1M2x2`<br>`Float32`、`Int32`、`Int64` → `Float32`<br>`Int16` → `Float16` | `CAST_NONE`、`CAST_ROUNDEVEN`、`CAST_ROUND`、`CAST_FLOOR`、`CAST_CEIL`、`CAST_TRUNC` | `UNKNOWN` |
 | `Float16`、`BFloat16`、`Int16` → `Float32`<br>`Float8E4M3FN`、`Float8E5M2` → `Float16`、`BFloat16` (复合)<br>`Float8E4M3FN`、`Float8E5M2` → `Float32`<br>`HiFloat8` → `Float16`、`Float32`<br>`BFloat16` → `Float8E8M0` (复合)<br>`Float8E8M0` → `BFloat16` (复合)<br>`Float4E2M1x2`、`Float4E1M2x2` → `BFloat16`<br>`Int4x2` → `Int16`、`Float16`、`BFloat16`<br>`Int8` → `Int16`、`Int32`、`Float16`<br>`Int16` → `Int32`、`UInt32`<br>`Int32` → `Int64`<br>`UInt8` → `UInt16`、`UInt32`、`Float16`<br>`UInt8` → `Float32` (复合)<br>`UInt16` → `UInt32` | `CAST_NONE` | `UNKNOWN` |
 
 `BFloat16` 转为 `Float8E8M0` 时，正负无穷大均编码为 `0xfe`，表示最大有限缩放值。NaN 编码为 `0xff`。
@@ -156,7 +158,7 @@ tla.VectorSSA.to(dst_type: Any, params: CastParams, mask: Any | None = None, *, 
 约束说明：
 
 - 对完整的 `Int32` 源调用 `to(tla.Int64, params, length=tla.arch.VLx2)` 会对全部 64 个 lane 做符号扩展，舍入模式须为 `CAST_NONE`。
-- 对双 VL `Int64` 源调用 `to(tla.Float32, params, length=None)` 会返回包含 64 个 lane 的单 VL `Float32` 向量。支持的舍入模式包括 `CAST_NONE`、`CAST_RINT`、`CAST_ROUND`、`CAST_FLOOR`、`CAST_CEIL` 和 `CAST_TRUNC`。
+- 对双 VL `Int64` 源调用 `to(tla.Float32, params, length=None)` 会返回包含 64 个 lane 的单 VL `Float32` 向量。支持的舍入模式包括 `CAST_NONE`、`CAST_ROUNDEVEN`、`CAST_ROUND`、`CAST_FLOOR`、`CAST_CEIL` 和 `CAST_TRUNC`。
 - 两种涉及双 VL 的转换均要求 `RegSlot.ZERO` 和 `SatMode.UNKNOWN`。显式掩码须包含 64 个 lane。
 - CANN 9.2.0 上应避免在运行时循环内将 `Int32` 扩宽为双 VL `Int64`。BiSheng 编译此用法时可能报 `Unsupported Inst must be hoisted`。
 - 从支持的转换中选择源类型和目标类型，再按上文 [转换模式总表](#转换模式总表) 设置该方向允许的模式。无效组合会在编译时报错。

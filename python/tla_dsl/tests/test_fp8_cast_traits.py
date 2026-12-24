@@ -120,7 +120,7 @@ def test_fp8_narrow_rejects_unsupported_round_modes(src, dst, sat, rnd) -> None:
     params = tla.params.CastParams(sat_mode=sat, round_mode=rnd)
     with pytest.raises(
         tla.TlaCoreAPIError,
-        match=f"{src.dtype}->{dst.dtype} requires CAST_RINT or CAST_NONE",
+        match=f"{src.dtype}->{dst.dtype} requires CAST_ROUNDEVEN or CAST_NONE",
     ):
         _compile(src, dst, params)
 

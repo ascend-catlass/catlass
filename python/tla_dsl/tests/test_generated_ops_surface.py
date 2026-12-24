@@ -104,6 +104,7 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
         "simt_isnan",
         "simt_isinf",
         "simt_isfinite",
+        "simt_roundeven",
         "simt_exp",
         "simt_log2",
         "simt_log10",

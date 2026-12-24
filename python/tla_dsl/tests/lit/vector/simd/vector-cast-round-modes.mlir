@@ -4,7 +4,7 @@
 !f16 = !tla.tensor<!tla.layout<!tla.shape<128>, !tla.stride<1>, !tla.shape<128>, RowMajor>, !tla.coord<0>, !tla.ptr<f16, ub, 2>>
 !i32 = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<i32, ub, 4>>
 
-// CAST_NONE (4) and CAST_RINT (5) both lower to RINT when the cast rounds.
+// CAST_NONE (4) and CAST_ROUNDEVEN (5) both lower to RINT when the cast rounds.
 // CHECK-LABEL: func.func @f32_rounding(
 // CHECK: ave.hir.vtrc %{{.*}}, <trunc>, %{{.*}} : vector<64xf32>, vector<256xi1>, vector<64xf32>
 // CHECK-COUNT-2: ave.hir.vtrc %{{.*}}, <rint>, %{{.*}} : vector<64xf32>, vector<256xi1>, vector<64xf32>

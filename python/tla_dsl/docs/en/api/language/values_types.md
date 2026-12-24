@@ -40,6 +40,7 @@ Constraints:
 | [`tla.Float.sqrt`](#tlafloatsqrt) | Square root of a scalar float. |
 | [`tla.Float.floor`](#tlafloatfloor) | Round a scalar float toward negative infinity. |
 | [`tla.Float.trunc`](#tlafloattrunc) | Round a scalar float toward zero. |
+| [`tla.Float.roundeven`](#tlafloatroundeven) | Round a scalar float to the nearest integer, ties to even. |
 | [`tla.ceil_div`](#tlaceil_div) | Divide two integers and round the quotient up. |
 | [`tla.fast_div_get_divisor`](#tlafast_div_get_divisor) | Precompute a `FastDivDivisor` for unsigned fast division by a fixed `divisor`. |
 
@@ -382,6 +383,63 @@ Example:
 with tla.vec.func(mode="simt", thread_block_dim=64):
     tid, _, _ = tla.arch.thread_idx()
     out[tid] = tla.Float32(1.7).trunc()
+```
+
+---
+
+## `tla.Float.roundeven`
+
+**Source:** [`catlass.base_dsl.typing.Float.roundeven`](../../../../catlass/base_dsl/typing.py)
+
+Description:
+
+Round a scalar float to the nearest integer, ties to even.
+
+Same operation as `tla.math.roundeven` (also callable as
+`tla.roundeven`; both are the same function object), applied to a
+scalar value.
+
+Prototype:
+
+```python
+tla.Float.roundeven() -> 'Float'
+```
+
+Parameters:
+
+- (none besides `self`)
+
+Constraints:
+
+- Must be called inside a `@tla.kernel` body for runtime values.
+- Only `Float16`, `Float32` and `BFloat16` are supported; other
+  float types raise `TypeError`.
+- The runtime form is supported only inside
+  `tla.vec.func(mode="simt")`. Calling it outside a SIMT region
+  is rejected: a direct call raises `TypeError`, while compiling
+  a kernel reports the failure as `UnsupportedExecutionLowering`.
+- A float constant folds at compile time: the value is first
+  materialized at the declared type's precision (`Float16(1.4999)`
+  becomes `1.5`), then rounded to nearest with ties to even. A zero
+  result is `+0.0`, so `-0.0` and `-0.5` fold to `+0.0`. NaN
+  returns NaN, `+Inf` returns `+Inf`, and `-Inf` returns `-Inf`.
+  Constant folding uses the default non-saturating special-value
+  behavior; the global float saturation setting applies to runtime
+  values only.
+- For runtime values, a result that rounds to zero is `+0.0`. f32
+  keeps NaN, `+Inf` and `-Inf` unchanged. f16/bf16 follow the
+  global float saturation setting: with saturation enabled, NaN
+  returns `0`, `+Inf` returns the largest finite value, and `-Inf`
+  returns the most negative finite value; with saturation disabled
+  (the default), NaN returns NaN, `+Inf` returns `+Inf`, and `-Inf`
+  returns `-Inf`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=64):
+    tid, _, _ = tla.arch.thread_idx()
+    out[tid] = tla.Float32(1.5).roundeven()
 ```
 
 ---

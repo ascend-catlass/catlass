@@ -175,9 +175,10 @@ def Tla_SimtCmpOp : Tla_Op<"simt_cmp", [Pure, AllTypesMatch<["lhs", "rhs"]>]> {
 // Most per-thread scalar math ops lower through --convert-math-to-llvm.
 // Scalar math ops backed by AIV bitcode use Tla_SimtHelperUnaryOp.
 // round, log2/exp2 and tanh/erf/atan also need bitcode helpers.
-// floor and ceil use regbase intrinsics. ceilh (f16), ceily (bf16) and
-// ceilf (f32) map to native F2F instructions. For the floor and LLVM log
-// lowering paths, see Tla_SimtFloorOp and Tla_SimtLogOp below.
+// floor, ceil and roundeven use regbase intrinsics. ceilh (f16), ceily (bf16)
+// and ceilf (f32) map to native F2F instructions. For the floor, roundeven and
+// LLVM log lowering paths, see Tla_SimtFloorOp, Tla_SimtRoundevenOp and
+// Tla_SimtLogOp below.
 //
 // bf16 has no transcendental unit -- exp, log, sqrt and pow all fail to
 // select -- so for a bf16 operand tla-vector-region-simt evaluates these in f32 and
@@ -326,6 +327,12 @@ def Tla_SimtFastModOp : Tla_Op<"simt_fast_mod",
     $dividend `,` $divisor `,` $magic `,` $shift attr-dict `:` type($result)
   }];
 }
+// roundeven cannot go through `math`: hivmc has no `math.rint`, and
+// `math.roundeven` is lowered by LLVM to a libm `roundevenf` call, which leaves
+// an undefined symbol at device link. The regbase intrinsic is the instruction
+// route: rintf/rinth/rinty select the scalar F2F rounding form for f32/f16/bf16.
+def Tla_SimtRoundevenOp : Tla_SimtUnaryOp<"simt_roundeven", "Per-thread scalar round to nearest even",
+    "``hivm_regbaseintrins.rintf`` for f32, ``rinth`` for f16, and ``rinty`` for bf16">;
 
 def Tla_SimtLoadOp : Tla_Op<"simt_load", [MemoryEffects<[MemRead]>]> {
   let summary = "Per-thread tensor element read";

@@ -1085,6 +1085,13 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             [["end_to_end/simt_f32_math.py", "--op", "rsqrt", "--dtype", dtype, *dev]],
         )
     yield "simt-float-predicates", [["end_to_end/simt_float_predicates.py", *dev]]
+    # tla.roundeven / tla.math.roundeven: the SIMT and AVE forms over
+    # f16/f32/bf16, ties, signed zero, non-finite values, and both global
+    # float saturation settings.
+    yield (
+        "simt-roundeven",
+        [["end_to_end/simt_roundeven.py", *dev]],
+    )
 
     yield "dcache-prefetch", [["end_to_end/dcache_prefetch.py", *dev]]
     yield "system-cycle", [[

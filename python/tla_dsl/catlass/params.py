@@ -722,9 +722,11 @@ class SatMode(enum.Enum):
 class RoundMode(enum.Enum):
     """Rounding for register conversions in ``VectorSSA.to``.
 
-    The default ``CAST_NONE`` selects ``CAST_RINT`` on conversions that accept
+    The default ``CAST_NONE`` selects ``CAST_ROUNDEVEN`` on conversions that accept
     it and ``CAST_ROUND`` for Float16 or Float32 to HiFloat8. Conversions with
     fixed rounding behavior use ``CAST_NONE`` as a placeholder.
+
+    ``CAST_RINT`` is a compatibility alias of ``CAST_ROUNDEVEN``.
     """
 
     CAST_ROUND = "cast_round"  # round to nearest, tie away from zero
@@ -732,12 +734,19 @@ class RoundMode(enum.Enum):
     CAST_CEIL = "cast_ceil"  # round toward +inf
     CAST_TRUNC = "cast_trunc"  # round toward zero
     CAST_NONE = "cast_none"  # default behavior of the conversion
-    CAST_RINT = "cast_rint"  # round to nearest, tie to even (banker's)
+    CAST_ROUNDEVEN = "cast_roundeven"  # round to nearest, tie to even (banker's)
+    CAST_RINT = "cast_roundeven"  # compatibility alias of CAST_ROUNDEVEN
     CAST_ODD = "cast_odd"  # Von Neumann rounding (round to odd)
     CAST_HYBRID = "cast_hybrid"  # native HiFloat8 narrowing
 
     def __str__(self) -> str:
         return self.value
+
+    @classmethod
+    def _missing_(cls, value: object) -> "RoundMode | None":
+        if value == "cast_rint":
+            return cls.CAST_ROUNDEVEN
+        return None
 
 
 class ScalarRoundMode(enum.Enum):
@@ -746,8 +755,8 @@ class ScalarRoundMode(enum.Enum):
     Distinct from :class:`RoundMode`, which configures the AVE vector cast:
     these are the scalar unit's own conversion instructions, and the two sets
     are not interchangeable -- the scalar unit takes none of the AVE cast's
-    saturation or register-slot knobs. Vector ``CAST_RINT`` is the AVE peer of
-    scalar ``NEAREST_EVEN``.
+    saturation or register-slot knobs. Vector ``CAST_ROUNDEVEN`` is the AVE
+    peer of scalar ``NEAREST_EVEN``.
     """
 
     NEAREST_EVEN = "nearest_even"  # ties to even      (conv_f322s32r)
@@ -776,7 +785,7 @@ _ROUND_MODE_CODE = {
     RoundMode.CAST_CEIL: 2,
     RoundMode.CAST_TRUNC: 3,
     RoundMode.CAST_NONE: 4,
-    RoundMode.CAST_RINT: 5,
+    RoundMode.CAST_ROUNDEVEN: 5,
     RoundMode.CAST_ODD: 6,
     RoundMode.CAST_HYBRID: 7,
 }

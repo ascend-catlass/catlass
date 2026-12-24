@@ -453,6 +453,7 @@ _CORE_API_EXPORTS = (
     "floor",
     "ceil",
     "trunc",
+    "roundeven",
     "abs",
     "fma",
     "rem",

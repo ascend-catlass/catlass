@@ -875,12 +875,6 @@ def Tla_SqrtOp : Tla_VectorUnaryOp<"sqrt",
     "Vector square root on VectorSSA values",
     "Element-wise square root on VectorSSA values.">;
 
-def Tla_FloorOp : Tla_VectorUnaryOp<"floor",
-    "Vector floor on VectorSSA values",
-    "Element-wise round toward negative infinity on f16, f32, or bf16 "
-    "VectorSSA values. Lowers to the AVE vtrc rounding instruction in FLOOR "
-    "mode.">;
-
 def Tla_AbsOp : Tla_VectorUnaryOp<"abs",
     "Vector absolute value on VectorSSA values",
     "Element-wise absolute value on VectorSSA values.">;

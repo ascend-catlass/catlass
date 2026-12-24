@@ -24,6 +24,7 @@ def _vector_tensor(dtype: type[tla.Numeric] = tla.Float32) -> tla.Tensor:
 
 
 def _vector_bf16_tensor() -> tla.Tensor:
+    """A full 128-lane bf16 register (one 256-byte vector)."""
     return make_fake_tensor(
         tla.BFloat16,
         (128,),
@@ -46,6 +47,8 @@ def vector_float_unary_kernel(src: tla.Tensor) -> None:
             _ = tla.sqrt(src_reg)
             _ = tla.floor(src_reg)
             _ = tla.floor(src_reg, mask=lane_mask)
+            _ = tla.roundeven(src_reg)
+            _ = tla.roundeven(src_reg, mask=lane_mask)
             _ = tla.abs(src_reg)
             _ = tla.neg(src_reg, mask=lane_mask)
 
@@ -68,6 +71,7 @@ def vector_float16_unary_kernel(src: tla.Tensor) -> None:
             src_reg = src_tile.load()
             _ = tla.exp(src_reg)
             _ = tla.floor(src_reg)
+            _ = tla.roundeven(src_reg)
             _ = tla.abs(src_reg)
             _ = tla.neg(src_reg)
 
@@ -198,8 +202,32 @@ def vector_trunc_kernel(src: tla.Tensor) -> None:
             _ = tla.trunc(src_reg, mask=lane_mask)
 
 
+@tla.kernel
+def unary_roundeven_on_int_kernel(src: tla.Tensor) -> None:
+    src_tile = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            _ = tla.roundeven(src_tile.load())
+
+
+@tla.kernel
+def unary_bf16_roundeven_kernel(src: tla.Tensor) -> None:
+    src_tile = tla.tile_view(src, tla.make_shape(128), tla.make_coord(0))
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            _ = tla.roundeven(src_tile.load())
+
+
+@tla.kernel
+def vector_math_roundeven_kernel(src: tla.Tensor) -> None:
+    src_tile = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            _ = tla.math.roundeven(src_tile.load())
+
+
 def test_vector_unary_public_exports_exist() -> None:
-    for name in ("exp", "log", "sqrt", "floor", "trunc", "abs", "neg"):
+    for name in ("exp", "log", "sqrt", "floor", "trunc", "roundeven", "abs", "neg"):
         assert callable(getattr(tla, name))
 
 
@@ -223,7 +251,8 @@ def test_vector_math_floor_emits_the_same_ir_as_floor() -> None:
     assert alias_mlir.replace("vector_math_floor_kernel", "floor_kernel") == direct_mlir.replace(
         "vector_floor_kernel", "floor_kernel"
     )
-    assert alias_mlir.count("tla.floor") == 2
+    assert alias_mlir.count("tla.cast") == 2
+    assert alias_mlir.count("[0, 0, 1]") == 2
     assert "mask" in alias_mlir
 
 
@@ -296,6 +325,10 @@ def test_vector_unary_trunc_accepts_f16_and_bf16() -> None:
     assert "!tla.vector<128xbf16>" in bf16_mlir
 
 
+def test_vector_unary_math_namespace_exposes_roundeven() -> None:
+    assert tla.math.roundeven is tla.roundeven
+
+
 def test_vector_unary_ops_emit_tla_ops() -> None:
     float_mlir = vector_float_unary_kernel.dump_mlir(type_args=(_vector_tensor(),))
     float16_mlir = vector_float16_unary_kernel.dump_mlir(
@@ -306,10 +339,15 @@ def test_vector_unary_ops_emit_tla_ops() -> None:
         type_args=(_vector_tensor(tla.Int16),)
     )
 
-    for op_name in ("exp", "log", "sqrt", "floor", "abs", "neg"):
+    for op_name in ("exp", "log", "sqrt", "abs", "neg"):
         assert f"tla.{op_name}" in float_mlir
+    assert "tla.cast" in float_mlir
+    assert "[0, 0, 1]" in float_mlir
+    assert "[0, 0, 5]" in float_mlir
     assert "tla.exp" in float16_mlir
-    assert "tla.floor" in float16_mlir
+    assert "tla.cast" in float16_mlir
+    assert "[0, 0, 1]" in float16_mlir
+    assert "[0, 0, 5]" in float16_mlir
     assert "tla.abs" in float16_mlir
     assert "tla.neg" in float16_mlir
     assert "tla.abs" in int_mlir
@@ -320,7 +358,45 @@ def test_vector_unary_ops_emit_tla_ops() -> None:
 
 def test_vector_unary_floor_accepts_bf16() -> None:
     mlir = unary_bf16_floor_kernel.dump_mlir(type_args=(_vector_bf16_tensor(),))
-    assert "tla.floor" in mlir
+    assert "tla.cast" in mlir
+    assert "[0, 0, 1]" in mlir
+
+
+def test_vector_unary_roundeven_accepts_bf16() -> None:
+    mlir = unary_bf16_roundeven_kernel.dump_mlir(type_args=(_vector_bf16_tensor(),))
+    assert "tla.cast" in mlir
+    assert "[0, 0, 5]" in mlir
+    assert "!tla.vector<128xbf16>" in mlir
+
+
+def test_vector_math_roundeven_emits_roundeven() -> None:
+    mlir = vector_math_roundeven_kernel.dump_mlir(type_args=(_vector_tensor(),))
+    assert "tla.cast" in mlir
+    assert "[0, 0, 5]" in mlir
+
+
+@pytest.mark.parametrize("dtype", [tla.Float16, tla.BFloat16, tla.Float32])
+def test_vector_unary_roundeven_forwards_mask_to_cast(dtype) -> None:
+    @tla.kernel
+    def masked(src: tla.Tensor, dst: tla.Tensor) -> None:
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                mask = tla.create_mask(pattern=tla.mask.VL8, dtype=dtype)
+                dst.store(tla.roundeven(src.load(), mask=mask))
+
+    lanes = 2048 // dtype.width
+    tensor = make_fake_tensor(
+        dtype,
+        (lanes,),
+        (1,),
+        addrspace=tla.AddressSpace.ub,
+        origin_shape=(lanes,),
+        layout_tag=tla.arch.RowMajor,
+    )
+    mlir = masked.dump_mlir(type_args=(tensor, tensor))
+    cast = next(line for line in mlir.splitlines() if "tla.cast" in line)
+    assert "[0, 0, 5] mask " in cast
+    assert f"mask !tla.mask<{lanes}>" in cast
 
 
 def test_vector_unary_mask_keyword_is_preserved() -> None:
@@ -331,11 +407,17 @@ def test_vector_unary_mask_keyword_is_preserved() -> None:
     masked_floor = [
         line
         for line in mlir.splitlines()
-        if "tla.floor" in line and "mask" in line
+        if "tla.cast" in line and "[0, 0, 1]" in line and "mask" in line
+    ]
+    masked_roundeven = [
+        line
+        for line in mlir.splitlines()
+        if "tla.cast" in line and "[0, 0, 5]" in line and "mask" in line
     ]
     assert "mask" in exp_line
     assert "mask" in neg_line
     assert masked_floor
+    assert masked_roundeven
 
 
 def test_vector_unary_missing_operand_is_rejected() -> None:
@@ -365,6 +447,11 @@ def test_vector_unary_missing_operand_is_rejected() -> None:
             unary_trunc_on_int_kernel,
             tla.Int32,
             "tla.trunc requires f16, f32, or bf16 element type",
+        ),
+        (
+            unary_roundeven_on_int_kernel,
+            tla.Int32,
+            "tla.roundeven requires f16, f32, or bf16 element type",
         ),
         (
             unary_bf16_abs_kernel,

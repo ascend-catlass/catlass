@@ -98,6 +98,15 @@ def test_round_mode_trait_codes(mode, code) -> None:
     assert tla.params.CastParams(round_mode=mode).codes()[2] == code
 
 
+def test_round_mode_compatibility_aliases() -> None:
+    RoundMode = tla.params.RoundMode
+    assert RoundMode.CAST_RINT is RoundMode.CAST_ROUNDEVEN
+    assert tla.params.CastParams(round_mode=RoundMode.CAST_ROUNDEVEN).codes()[2] == 5
+    assert tla.params.CastParams(round_mode=RoundMode.CAST_RINT).codes()[2] == 5
+    assert tla.params.CastParams(round_mode=RoundMode.CAST_ODD).codes()[2] == 6
+    assert RoundMode("cast_rint") is RoundMode.CAST_ROUNDEVEN
+
+
 @pytest.mark.parametrize(
     "src,dst",
     [

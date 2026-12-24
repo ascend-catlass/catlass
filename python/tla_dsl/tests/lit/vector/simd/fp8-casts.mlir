@@ -6,8 +6,8 @@
 // RUN: not %tla_compile %t.f32-round.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ROUND-F32
 // RUN: sed '/128xf16>.*-> !tla.vector<256xf8E4M3FN>/s/array<i32: 1, 2, 4>/array<i32: 1, 2, 3>/' %s > %t.f16-trunc.mlir
 // RUN: not %tla_compile %t.f16-trunc.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ROUND-F16
-// ROUND-F32: {{.*}}f32{{.*}}->{{.*}}f8E4M3FN{{.*}} requires CAST_RINT or CAST_NONE
-// ROUND-F16: {{.*}}f16{{.*}}->{{.*}}f8E4M3FN{{.*}} requires CAST_RINT or CAST_NONE
+// ROUND-F32: {{.*}}f32{{.*}}->{{.*}}f8E4M3FN{{.*}} requires CAST_ROUNDEVEN or CAST_NONE
+// ROUND-F16: {{.*}}f16{{.*}}->{{.*}}f8E4M3FN{{.*}} requires CAST_ROUNDEVEN or CAST_NONE
 
 // FP8 <-> f32 uses a 4x byte selector (pp0 through pp3). A conversion
 // through f32 uses two 64-lane vectors for the even and odd 16-bit lanes.

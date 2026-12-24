@@ -515,7 +515,7 @@ def Tla_RoundMode_CastFloor : I32EnumAttrCase<"cast_floor", 1>;
 def Tla_RoundMode_CastCeil : I32EnumAttrCase<"cast_ceil", 2>;
 def Tla_RoundMode_CastTrunc : I32EnumAttrCase<"cast_trunc", 3>;
 def Tla_RoundMode_CastNone : I32EnumAttrCase<"cast_none", 4>;
-def Tla_RoundMode_CastRint : I32EnumAttrCase<"cast_rint", 5>;
+def Tla_RoundMode_CastRoundeven : I32EnumAttrCase<"cast_roundeven", 5>;
 def Tla_RoundMode_CastOdd : I32EnumAttrCase<"cast_odd", 6>;
 def Tla_RoundMode_CastHybrid : I32EnumAttrCase<"cast_hybrid", 7>;
 def Tla_RoundModeEnum : Tla_I32Enum<"RoundMode", "Register conversion rounding mode.", [
@@ -524,7 +524,7 @@ def Tla_RoundModeEnum : Tla_I32Enum<"RoundMode", "Register conversion rounding m
   Tla_RoundMode_CastCeil,
   Tla_RoundMode_CastTrunc,
   Tla_RoundMode_CastNone,
-  Tla_RoundMode_CastRint,
+  Tla_RoundMode_CastRoundeven,
   Tla_RoundMode_CastOdd,
   Tla_RoundMode_CastHybrid
 ]>;

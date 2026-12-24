@@ -15,7 +15,7 @@
 // ERR2: FP4x2 pairs with BFloat16; compose other routes explicitly
 // ERR3: trait must contain valid register-slot
 // ERR4: mask has 128 predicate lanes, expected 256
-// ERR5: BF16->FP4x2 supports CAST_ROUND/CAST_FLOOR/CAST_CEIL/CAST_TRUNC/CAST_RINT/CAST_NONE only
+// ERR5: BF16->FP4x2 supports CAST_ROUND/CAST_FLOOR/CAST_CEIL/CAST_TRUNC/CAST_ROUNDEVEN/CAST_NONE only
 
 //--- fp4-mask.mlir
 module {

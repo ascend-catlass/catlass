@@ -57,9 +57,9 @@ Convert the elements of a `VectorSSA` to `dst_type` and return a
 The `round_mode` parameter takes a `RoundMode` value.
 These rounding rules apply to finite values within the destination type's range.
 
-#### Ties to even with `CAST_RINT`
+#### Ties to even with `CAST_ROUNDEVEN`
 
-| Floating-point conversion | Values to round to | `CAST_RINT` at a midpoint |
+| Floating-point conversion | Values to round to | `CAST_ROUNDEVEN` at a midpoint |
 | --- | --- | --- |
 | Same type (`Float16`, `BFloat16`, or `Float32`) | Round to an integer value and keep the original floating-point type. | Choose the even integer. For `Float32` → `Float32`, `2.5` becomes `2.0` and `3.5` becomes `4.0`. |
 | Different precisions when rounding is needed | Round to a value that the destination floating-point type can represent. | Choose the value whose binary significand ends in `0`. For `Float32` → `Float16`, `256.375` is exactly halfway between adjacent `Float16` values `256.25` and `256.5`. Their binary significands end in `01` and `10`, so the result is `256.5`. |
@@ -69,13 +69,15 @@ These rounding rules apply to finite values within the destination type's range.
 | Mode | How it rounds |
 | --- | --- |
 | `CAST_NONE` | Uses the default rounding rule for the conversion. |
-| `CAST_RINT` | Picks the nearest candidate value. At a midpoint, rounds to even. When converting to an integer type, `2.5` becomes `2` and `3.5` becomes `4`. |
+| `CAST_ROUNDEVEN` | Picks the nearest candidate value. At a midpoint, rounds to even. When converting to an integer type, `2.5` becomes `2` and `3.5` becomes `4`. |
 | `CAST_ROUND` | Picks the nearest candidate value. At a midpoint, picks the one farther from zero. When converting to an integer, 2.5 becomes 3 and -2.5 becomes -3. |
 | `CAST_FLOOR` | Rounds down. When converting to an integer, 1.25 becomes 1 and -1.25 becomes -2. |
 | `CAST_CEIL` | Rounds up. When converting to an integer, 1.25 becomes 2 and -1.25 becomes -1. |
 | `CAST_TRUNC` | Rounds toward zero. When converting to an integer, 1.75 becomes 1 and -1.75 becomes -1. |
 | `CAST_ODD` | Keeps values that the destination type can represent exactly. If the conversion loses precision, it truncates toward zero and sets the lowest retained bit to 1. |
 | `CAST_HYBRID` | When converting to `HiFloat8`, uses `CAST_ROUND` for some input ranges. In other ranges, bits of the input determine whether to round away from zero. The result can differ from the nearest representable value. |
+
+`CAST_RINT` is a compatibility alias of `CAST_ROUNDEVEN`.
 
 ### Default rounding with `CAST_NONE`
 
@@ -84,7 +86,7 @@ Its behavior depends on the conversion direction.
 
 | Conversion | Default behavior of `CAST_NONE` |
 | --- | --- |
-| Conversions that support `CAST_RINT` | Uses `CAST_RINT`, including for rounding to an integer value in the same floating-point type. |
+| Conversions that support `CAST_ROUNDEVEN` | Uses `CAST_ROUNDEVEN`, including for rounding to an integer value in the same floating-point type. |
 | `Float16`, `Float32` → `HiFloat8` | Uses `CAST_ROUND`. |
 | Conversions that allow only `CAST_NONE` | Use `CAST_NONE` as a placeholder. The conversion follows a fixed rule. |
 
@@ -128,13 +130,13 @@ A direction marked (composite) uses more than one instruction to convert the val
 
 | Conversion | Allowed `round_mode` | Allowed `sat_mode` |
 | --- | --- | --- |
-| `Float16`, `BFloat16` → `Float8E4M3FN`, `Float8E5M2` (composite)<br>`Float32` → `Float8E4M3FN`, `Float8E5M2` | `CAST_NONE`, `CAST_RINT` | `SAT`, `NOSAT` |
+| `Float16`, `BFloat16` → `Float8E4M3FN`, `Float8E5M2` (composite)<br>`Float32` → `Float8E4M3FN`, `Float8E5M2` | `CAST_NONE`, `CAST_ROUNDEVEN` | `SAT`, `NOSAT` |
 | `Float16`, `Float32` → `HiFloat8` | `CAST_NONE`, `CAST_ROUND`, `CAST_HYBRID` | `SAT`, `NOSAT` |
-| `Float16` → `Int4x2`, `Int8`, `Int16`, `UInt8`<br>`BFloat16` → `Float16`, `Int32`<br>`Float32` → `BFloat16`, `Int16`, `Int32`, `Int64` | `CAST_NONE`, `CAST_RINT`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC` | `SAT`, `NOSAT` |
-| `Float32` → `Float16` | `CAST_NONE`, `CAST_RINT`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC`, `CAST_ODD` | `SAT`, `NOSAT` |
+| `Float16` → `Int4x2`, `Int8`, `Int16`, `UInt8`<br>`BFloat16` → `Float16`, `Int32`<br>`Float32` → `BFloat16`, `Int16`, `Int32`, `Int64` | `CAST_NONE`, `CAST_ROUNDEVEN`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC` | `SAT`, `NOSAT` |
+| `Float32` → `Float16` | `CAST_NONE`, `CAST_ROUNDEVEN`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC`, `CAST_ODD` | `SAT`, `NOSAT` |
 | `Int16` → `Int4x2`, `UInt8`<br>`Int32` → `Int16`, `UInt8`, `UInt16`<br>`Int64` → `Int32`<br>`UInt16` → `UInt8`<br>`UInt32` → `Int16`, `UInt8`, `UInt16` | `CAST_NONE` | `SAT`, `NOSAT` |
 | `Int16`, `Int32` → `Int8` | `CAST_NONE` | `NOSAT` |
-| `Float16` → `Float16`, `BFloat16`, `Int32`<br>`BFloat16` → `BFloat16`, `Float4E2M1x2`, `Float4E1M2x2`<br>`Float32`, `Int32`, `Int64` → `Float32`<br>`Int16` → `Float16` | `CAST_NONE`, `CAST_RINT`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC` | `UNKNOWN` |
+| `Float16` → `Float16`, `BFloat16`, `Int32`<br>`BFloat16` → `BFloat16`, `Float4E2M1x2`, `Float4E1M2x2`<br>`Float32`, `Int32`, `Int64` → `Float32`<br>`Int16` → `Float16` | `CAST_NONE`, `CAST_ROUNDEVEN`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC` | `UNKNOWN` |
 | `Float16`, `BFloat16`, `Int16` → `Float32`<br>`Float8E4M3FN`, `Float8E5M2` → `Float16`, `BFloat16` (composite)<br>`Float8E4M3FN`, `Float8E5M2` → `Float32`<br>`HiFloat8` → `Float16`, `Float32`<br>`BFloat16` → `Float8E8M0` (composite)<br>`Float8E8M0` → `BFloat16` (composite)<br>`Float4E2M1x2`, `Float4E1M2x2` → `BFloat16`<br>`Int4x2` → `Int16`, `Float16`, `BFloat16`<br>`Int8` → `Int16`, `Int32`, `Float16`<br>`Int16` → `Int32`, `UInt32`<br>`Int32` → `Int64`<br>`UInt8` → `UInt16`, `UInt32`, `Float16`<br>`UInt8` → `Float32` (composite)<br>`UInt16` → `UInt32` | `CAST_NONE` | `UNKNOWN` |
 
 The `BFloat16` to `Float8E8M0` conversion encodes positive and negative
@@ -180,7 +182,7 @@ Constraints:
   sign-extends all 64 lanes and requires `CAST_NONE`.
 - With a double-VL `Int64` source, `to(tla.Float32, params, length=None)`
   returns a single-VL `Float32` result with 64 lanes. Supported rounding
-  modes are `CAST_NONE`, `CAST_RINT`, `CAST_ROUND`, `CAST_FLOOR`,
+  modes are `CAST_NONE`, `CAST_ROUNDEVEN`, `CAST_ROUND`, `CAST_FLOOR`,
   `CAST_CEIL`, and `CAST_TRUNC`.
 - Both double-VL conversions require `RegSlot.ZERO` and `SatMode.UNKNOWN`.
   An explicit mask must have 64 lanes.

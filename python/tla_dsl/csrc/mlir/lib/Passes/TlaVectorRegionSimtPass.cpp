@@ -525,25 +525,27 @@ static void lowerSimtUnaryIn(func::FuncOp vf, bool promoteBF16 = true)
     }
 }
 
-// floor cannot ride `math`: math.floor lowers to a libm `floorf` call that
-// leaves an undefined symbol at device link. The regbase intrinsic selects
-// directly and keeps the native f16/bf16 width.
-static LogicalResult lowerSimtFloorIn(func::FuncOp vf)
+// floor and roundeven cannot ride `math`: math.floor lowers to a libm `floorf`
+// call and math.roundeven to a libm `roundevenf` call, both of which leave
+// undefined symbols at device link. The regbase intrinsics select directly and
+// keep the native f16/bf16 width.
+template <typename TlaOpTy, typename IntrinF32Op, typename IntrinF16Op, typename IntrinBF16Op>
+static LogicalResult lowerSimtRegbaseUnaryIn(func::FuncOp vf)
 {
-    SmallVector<::tla::SimtFloorOp, 8> ops;
-    vf.walk([&](::tla::SimtFloorOp op) { ops.push_back(op); });
-    for (::tla::SimtFloorOp op : ops) {
+    SmallVector<TlaOpTy, 8> ops;
+    vf.walk([&](TlaOpTy op) { ops.push_back(op); });
+    for (TlaOpTy op : ops) {
         OpBuilder builder(op);
         Location loc = op.getLoc();
         Type resultType = op.getResult().getType();
         Value operand = op.getOperand();
         Value lowered;
         if (resultType.isF32()) {
-            lowered = builder.create<hivm_regbaseintrins::FloorOpF32>(loc, resultType, operand).getResult();
+            lowered = builder.create<IntrinF32Op>(loc, resultType, operand).getResult();
         } else if (resultType.isF16()) {
-            lowered = builder.create<hivm_regbaseintrins::FloorOpF16>(loc, resultType, operand).getResult();
+            lowered = builder.create<IntrinF16Op>(loc, resultType, operand).getResult();
         } else if (resultType.isBF16()) {
-            lowered = builder.create<hivm_regbaseintrins::FloorOpBF16>(loc, resultType, operand).getResult();
+            lowered = builder.create<IntrinBF16Op>(loc, resultType, operand).getResult();
         } else {
             return op.emitOpError() << "requires f16, f32, or bf16 element type, got " << resultType;
         }
@@ -551,6 +553,13 @@ static LogicalResult lowerSimtFloorIn(func::FuncOp vf)
         op.erase();
     }
     return success();
+}
+
+static LogicalResult lowerSimtFloorIn(func::FuncOp vf)
+{
+    return lowerSimtRegbaseUnaryIn<
+        ::tla::SimtFloorOp, hivm_regbaseintrins::FloorOpF32, hivm_regbaseintrins::FloorOpF16,
+        hivm_regbaseintrins::FloorOpBF16>(vf);
 }
 
 // trunc is x > 0 ? floor(x) : ceil(x). HIVM has no standalone truncate
@@ -589,6 +598,16 @@ static LogicalResult lowerSimtTruncIn(func::FuncOp vf)
         op.erase();
     }
     return success();
+}
+
+// roundeven follows the same regbase route as floor: hivmc has no math.rint,
+// and math.roundeven becomes a libm `roundevenf` call that leaves an undefined
+// symbol at device link.
+static LogicalResult lowerSimtRoundevenIn(func::FuncOp vf)
+{
+    return lowerSimtRegbaseUnaryIn<
+        ::tla::SimtRoundevenOp, hivm_regbaseintrins::RintOpF32, hivm_regbaseintrins::RintOpF16,
+        hivm_regbaseintrins::RintOpBF16>(vf);
 }
 
 // Lower every tla.simt_* arithmetic op in the outlined vector function.
@@ -660,7 +679,9 @@ static LogicalResult lowerSimtArithmeticIn(func::FuncOp vf)
 
     if (failed(lowerSimtFloorIn(vf)))
         return failure();
-    return lowerSimtTruncIn(vf);
+    if (failed(lowerSimtTruncIn(vf)))
+        return failure();
+    return lowerSimtRoundevenIn(vf);
 }
 
 // Declare (once) a per-thread bitcode helper and mark it as a SIMT callable so

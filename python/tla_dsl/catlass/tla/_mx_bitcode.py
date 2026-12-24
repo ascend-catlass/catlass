@@ -833,7 +833,7 @@ def try_mx_tensor_bitcode(src, dst, params, mask, *, loc=None) -> bool:
     rows, cols = _rows_cols(shape)
     round_mode = params.codes()[2]
     # The meta-ops implement CAST_ROUND (0), the three directed modes (1-3) and,
-    # by leaving the hardware cast alone, CAST_NONE (4) and CAST_RINT (5).
+    # by leaving the hardware cast alone, CAST_NONE (4) and CAST_ROUNDEVEN (5).
     # CAST_ODD (6) has no implementation, so refuse it rather than silently
     # returning one of the others.
     if round_mode > 5:

@@ -1231,9 +1231,9 @@ class VectorSSA(_RegisterSSA):
             The `round_mode` parameter takes a `RoundMode` value.
             These rounding rules apply to finite values within the destination type's range.
 
-            ###### Ties to even with `CAST_RINT`
+            ###### Ties to even with `CAST_ROUNDEVEN`
 
-            | Floating-point conversion | Values to round to | `CAST_RINT` at a midpoint |
+            | Floating-point conversion | Values to round to | `CAST_ROUNDEVEN` at a midpoint |
             | --- | --- | --- |
             | Same type (`Float16`, `BFloat16`, or `Float32`) | Round to an integer value and keep the original floating-point type. | Choose the even integer. For `Float32` → `Float32`, `2.5` becomes `2.0` and `3.5` becomes `4.0`. |
             | Different precisions when rounding is needed | Round to a value that the destination floating-point type can represent. | Choose the value whose binary significand ends in `0`. For `Float32` → `Float16`, `256.375` is exactly halfway between adjacent `Float16` values `256.25` and `256.5`. Their binary significands end in `01` and `10`, so the result is `256.5`. |
@@ -1243,13 +1243,15 @@ class VectorSSA(_RegisterSSA):
             | Mode | How it rounds |
             | --- | --- |
             | `CAST_NONE` | Uses the default rounding rule for the conversion. |
-            | `CAST_RINT` | Picks the nearest candidate value. At a midpoint, rounds to even. When converting to an integer type, `2.5` becomes `2` and `3.5` becomes `4`. |
+            | `CAST_ROUNDEVEN` | Picks the nearest candidate value. At a midpoint, rounds to even. When converting to an integer type, `2.5` becomes `2` and `3.5` becomes `4`. |
             | `CAST_ROUND` | Picks the nearest candidate value. At a midpoint, picks the one farther from zero. When converting to an integer, 2.5 becomes 3 and -2.5 becomes -3. |
             | `CAST_FLOOR` | Rounds down. When converting to an integer, 1.25 becomes 1 and -1.25 becomes -2. |
             | `CAST_CEIL` | Rounds up. When converting to an integer, 1.25 becomes 2 and -1.25 becomes -1. |
             | `CAST_TRUNC` | Rounds toward zero. When converting to an integer, 1.75 becomes 1 and -1.75 becomes -1. |
             | `CAST_ODD` | Keeps values that the destination type can represent exactly. If the conversion loses precision, it truncates toward zero and sets the lowest retained bit to 1. |
             | `CAST_HYBRID` | When converting to `HiFloat8`, uses `CAST_ROUND` for some input ranges. In other ranges, bits of the input determine whether to round away from zero. The result can differ from the nearest representable value. |
+
+            `CAST_RINT` is a compatibility alias of `CAST_ROUNDEVEN`.
 
             ##### Default rounding with `CAST_NONE`
 
@@ -1258,7 +1260,7 @@ class VectorSSA(_RegisterSSA):
 
             | Conversion | Default behavior of `CAST_NONE` |
             | --- | --- |
-            | Conversions that support `CAST_RINT` | Uses `CAST_RINT`, including for rounding to an integer value in the same floating-point type. |
+            | Conversions that support `CAST_ROUNDEVEN` | Uses `CAST_ROUNDEVEN`, including for rounding to an integer value in the same floating-point type. |
             | `Float16`, `Float32` → `HiFloat8` | Uses `CAST_ROUND`. |
             | Conversions that allow only `CAST_NONE` | Use `CAST_NONE` as a placeholder. The conversion follows a fixed rule. |
 
@@ -1302,13 +1304,13 @@ class VectorSSA(_RegisterSSA):
 
             | Conversion | Allowed `round_mode` | Allowed `sat_mode` |
             | --- | --- | --- |
-            | `Float16`, `BFloat16` → `Float8E4M3FN`, `Float8E5M2` (composite)<br>`Float32` → `Float8E4M3FN`, `Float8E5M2` | `CAST_NONE`, `CAST_RINT` | `SAT`, `NOSAT` |
+            | `Float16`, `BFloat16` → `Float8E4M3FN`, `Float8E5M2` (composite)<br>`Float32` → `Float8E4M3FN`, `Float8E5M2` | `CAST_NONE`, `CAST_ROUNDEVEN` | `SAT`, `NOSAT` |
             | `Float16`, `Float32` → `HiFloat8` | `CAST_NONE`, `CAST_ROUND`, `CAST_HYBRID` | `SAT`, `NOSAT` |
-            | `Float16` → `Int4x2`, `Int8`, `Int16`, `UInt8`<br>`BFloat16` → `Float16`, `Int32`<br>`Float32` → `BFloat16`, `Int16`, `Int32`, `Int64` | `CAST_NONE`, `CAST_RINT`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC` | `SAT`, `NOSAT` |
-            | `Float32` → `Float16` | `CAST_NONE`, `CAST_RINT`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC`, `CAST_ODD` | `SAT`, `NOSAT` |
+            | `Float16` → `Int4x2`, `Int8`, `Int16`, `UInt8`<br>`BFloat16` → `Float16`, `Int32`<br>`Float32` → `BFloat16`, `Int16`, `Int32`, `Int64` | `CAST_NONE`, `CAST_ROUNDEVEN`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC` | `SAT`, `NOSAT` |
+            | `Float32` → `Float16` | `CAST_NONE`, `CAST_ROUNDEVEN`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC`, `CAST_ODD` | `SAT`, `NOSAT` |
             | `Int16` → `Int4x2`, `UInt8`<br>`Int32` → `Int16`, `UInt8`, `UInt16`<br>`Int64` → `Int32`<br>`UInt16` → `UInt8`<br>`UInt32` → `Int16`, `UInt8`, `UInt16` | `CAST_NONE` | `SAT`, `NOSAT` |
             | `Int16`, `Int32` → `Int8` | `CAST_NONE` | `NOSAT` |
-            | `Float16` → `Float16`, `BFloat16`, `Int32`<br>`BFloat16` → `BFloat16`, `Float4E2M1x2`, `Float4E1M2x2`<br>`Float32`, `Int32`, `Int64` → `Float32`<br>`Int16` → `Float16` | `CAST_NONE`, `CAST_RINT`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC` | `UNKNOWN` |
+            | `Float16` → `Float16`, `BFloat16`, `Int32`<br>`BFloat16` → `BFloat16`, `Float4E2M1x2`, `Float4E1M2x2`<br>`Float32`, `Int32`, `Int64` → `Float32`<br>`Int16` → `Float16` | `CAST_NONE`, `CAST_ROUNDEVEN`, `CAST_ROUND`, `CAST_FLOOR`, `CAST_CEIL`, `CAST_TRUNC` | `UNKNOWN` |
             | `Float16`, `BFloat16`, `Int16` → `Float32`<br>`Float8E4M3FN`, `Float8E5M2` → `Float16`, `BFloat16` (composite)<br>`Float8E4M3FN`, `Float8E5M2` → `Float32`<br>`HiFloat8` → `Float16`, `Float32`<br>`BFloat16` → `Float8E8M0` (composite)<br>`Float8E8M0` → `BFloat16` (composite)<br>`Float4E2M1x2`, `Float4E1M2x2` → `BFloat16`<br>`Int4x2` → `Int16`, `Float16`, `BFloat16`<br>`Int8` → `Int16`, `Int32`, `Float16`<br>`Int16` → `Int32`, `UInt32`<br>`Int32` → `Int64`<br>`UInt8` → `UInt16`, `UInt32`, `Float16`<br>`UInt8` → `Float32` (composite)<br>`UInt16` → `UInt32` | `CAST_NONE` | `UNKNOWN` |
 
             The `BFloat16` to `Float8E8M0` conversion encodes positive and negative
@@ -1346,7 +1348,7 @@ class VectorSSA(_RegisterSSA):
               sign-extends all 64 lanes and requires `CAST_NONE`.
             - With a double-VL `Int64` source, `to(tla.Float32, params, length=None)`
               returns a single-VL `Float32` result with 64 lanes. Supported rounding
-              modes are `CAST_NONE`, `CAST_RINT`, `CAST_ROUND`, `CAST_FLOOR`,
+              modes are `CAST_NONE`, `CAST_ROUNDEVEN`, `CAST_ROUND`, `CAST_FLOOR`,
               `CAST_CEIL`, and `CAST_TRUNC`.
             - Both double-VL conversions require `RegSlot.ZERO` and `SatMode.UNKNOWN`.
               An explicit mask must have 64 lanes.
@@ -1453,9 +1455,9 @@ class VectorSSA(_RegisterSSA):
         if (
             src_token in ("f16", "bf16", "f32")
             and dst_token in _CAST_FP8_DTYPES
-            and params.round_mode not in (RoundMode.CAST_RINT, RoundMode.CAST_NONE)
+            and params.round_mode not in (RoundMode.CAST_ROUNDEVEN, RoundMode.CAST_NONE)
         ):
-            _op_error("cast", f"{src_token}->{dst_token} requires CAST_RINT or CAST_NONE")
+            _op_error("cast", f"{src_token}->{dst_token} requires CAST_ROUNDEVEN or CAST_NONE")
         if dst_token == "i8" and src_token in ("i16", "i32") and params.sat_mode is not SatMode.NOSAT:
             src_name = "Int16" if src_token == "i16" else "Int32"
             _op_error("cast", f"{src_name} to Int8 requires SatMode.NOSAT")
@@ -1525,7 +1527,7 @@ class VectorSSA(_RegisterSSA):
             if fp4_narrow and params.round_mode is RoundMode.CAST_ODD:
                 _op_error(
                     "cast",
-                    "BF16->FP4x2 supports CAST_ROUND/CAST_FLOOR/CAST_CEIL/CAST_TRUNC/CAST_RINT/CAST_NONE only",
+                    "BF16->FP4x2 supports CAST_ROUND/CAST_FLOOR/CAST_CEIL/CAST_TRUNC/CAST_ROUNDEVEN/CAST_NONE only",
                 )
             if fp4_narrow and params.sat_mode is not SatMode.UNKNOWN:
                 _op_error(
@@ -11239,8 +11241,8 @@ def _emit_vector_shift(
 
 
 _FLOAT_UNARY_ELEMENT_TYPES = frozenset({"f16", "f32"})
-# floor and trunc are same-type rounding casts (AVE vtrc), which also have a
-# bf16 vector form; the other float unaries still reject bf16.
+# floor, trunc and roundeven are same-type rounding casts (AVE vtrc), which
+# also have a bf16 vector form; the other float unaries still reject bf16.
 _ROUNDING_ELEMENT_TYPES = _FLOAT_UNARY_ELEMENT_TYPES | {"bf16"}
 _INTEGER_ABS_ELEMENT_TYPES = frozenset({"i8", "i16", "i32", "i64"})
 _ABS_ELEMENT_TYPES = _FLOAT_UNARY_ELEMENT_TYPES | _INTEGER_ABS_ELEMENT_TYPES
@@ -11276,12 +11278,6 @@ def _emit_vector_unary(
             _op_error(
                 op_name,
                 f"tla.{op_name} requires f16 or f32 element type, got {element_type}",
-            )
-    elif op_name == "floor":
-        if element_type not in _ROUNDING_ELEMENT_TYPES:
-            _op_error(
-                op_name,
-                f"tla.{op_name} requires f16, f32, or bf16 element type, got {element_type}",
             )
     elif op_name == "relu":
         if element_type not in ("f16", "f32", "i32", "i64"):
@@ -11337,6 +11333,7 @@ _SIMT_UNARY_OPS = {
     "log": "tla.simt_log",
     "floor": "tla.simt_floor",
     "trunc": "tla.simt_trunc",
+    "roundeven": "tla.simt_roundeven",
     "math.log2": "tla.simt_log2",
     "math.log10": "tla.simt_log10",
     "log1p": "tla.simt_log1p",
@@ -11346,10 +11343,11 @@ _SIMT_UNARY_OPS = {
 
 # Scalar unaries that also have a form outside a SIMT region, on the core's own
 # scalar unit. These reach the backend as plain ``math`` ops, the same route
-# ``Numeric.__abs__`` takes. exp, log and floor are absent on purpose: probing
-# hivmc shows math.exp/log/floor on a non-SIMT scalar lower to a libm call and
-# leave an undefined expf/logf/floorf symbol, so none of them is usable on this
-# path.
+# ``Numeric.__abs__`` takes. exp, log, floor and roundeven are absent on
+# purpose: probing hivmc shows math.exp/log/floor on a non-SIMT scalar lower to
+# a libm call and leave an undefined expf/logf/floorf symbol, and math.roundeven
+# becomes a libm roundevenf call with the same undefined-symbol problem (hivmc
+# has no math.rint), so none of them is usable on this path.
 _SCALAR_UNARY_OPS = {
     "sqrt": "math.sqrt",
 }
@@ -11375,7 +11373,7 @@ def _emit_simt_unary(mnemonic: str, operand: Any, *, loc: mlir_ir.Location | Non
     num = operand if isinstance(operand, Numeric) else as_numeric(operand)
     if not type(num).is_float:
         _op_error(mnemonic, f"is float-only; got {type(num).__name__}")
-    if mnemonic in ("floor", "trunc") and type(num).dtype not in _ROUNDING_ELEMENT_TYPES:
+    if mnemonic in ("floor", "trunc", "roundeven") and type(num).dtype not in _ROUNDING_ELEMENT_TYPES:
         _op_error(
             mnemonic,
             f"requires f16, f32, or bf16 element type, got {type(num).dtype}",
@@ -11428,7 +11426,7 @@ def _emit_vector_rounding(
     mask: MaskSSA | None = None,
     loc: mlir_ir.Location | None = None,
 ) -> VectorSSA:
-    """Emit a same-type float cast for a whole-vector rounding op (e.g. trunc)."""
+    """Emit a same-type float cast for a whole-vector rounding op (e.g. floor, trunc or roundeven)."""
     _require_category(op_name, "operand", operand, "vector_ssa", 0)
     if mask is not None:
         _require_category(op_name, "mask", mask, "mask_ssa", 1)
@@ -11465,6 +11463,24 @@ def _emit_vector_trunc(
     loc: mlir_ir.Location | None = None,
 ) -> VectorSSA:
     return _emit_vector_rounding("trunc", RoundMode.CAST_TRUNC, operand, mask=mask, loc=loc)
+
+
+def _emit_vector_floor(
+    operand: VectorSSA,
+    *,
+    mask: MaskSSA | None = None,
+    loc: mlir_ir.Location | None = None,
+) -> VectorSSA:
+    return _emit_vector_rounding("floor", RoundMode.CAST_FLOOR, operand, mask=mask, loc=loc)
+
+
+def _emit_vector_roundeven(
+    operand: VectorSSA,
+    *,
+    mask: MaskSSA | None = None,
+    loc: mlir_ir.Location | None = None,
+) -> VectorSSA:
+    return _emit_vector_rounding("roundeven", RoundMode.CAST_ROUNDEVEN, operand, mask=mask, loc=loc)
 
 
 _SIMT_BINARY_OPS = {"max": "tla.simt_max", "min": "tla.simt_min"}
@@ -12018,6 +12034,7 @@ Description:
 )
 floor = _make_scalar_aware_unary_op(
     "floor",
+    vector_form=_emit_vector_floor,
     doc="""Directory: SIMD Vector Compute / Basic Arithmetic
 
 Description:
@@ -12108,6 +12125,53 @@ Description:
     with tla.vec.func(mode="simt", thread_block_dim=256):
         tid, _, _ = tla.arch.thread_idx()
         gm_out[tid] = tla.math.trunc(gm_in[tid])
+    ```
+    """,
+)
+roundeven = _make_scalar_aware_unary_op(
+    "roundeven",
+    vector_form=_emit_vector_roundeven,
+    doc="""Directory: SIMD Vector Compute / Basic Arithmetic
+
+Description:
+    Round to the nearest integer, ties to even, of a vector or of a scalar.
+
+    You can call it as `tla.math.roundeven` or `tla.roundeven`; both are the
+    same function object.
+
+    Given a `VectorSSA` this is the element-wise AVE op (f16/f32/bf16).
+    Given a float `Numeric` it is the runtime scalar form and is available
+    only inside `tla.vec.func(mode="simt")` (f16/f32/bf16). `x.roundeven()` on
+    a float `Numeric` is the same operation.
+
+    Parameters:
+    - `operand` (`VectorSSA | Numeric`): Source vector register, or a float scalar. Required.
+    - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Vector form only. Optional, default `None`.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - The vector form must be called inside `tla.vec.func()`; element type must be f16/f32/bf16.
+    - The scalar form is supported only inside `tla.vec.func(mode="simt")`.
+    - The scalar form is float-only (f16/f32/bf16) and takes no `mask`.
+    - A result that rounds to zero is `+0.0`, so `-0.0` and `-0.5` return `+0.0`.
+    - f32 keeps NaN, `+Inf` and `-Inf` unchanged: NaN returns NaN, `+Inf`
+      returns `+Inf`, and `-Inf` returns `-Inf`. f16/bf16 follow the global
+      float saturation setting (`tla.arch.set_ctrl` with
+      `CTRLValue(float_saturation=True,
+      saturation_strategy=OverrideStrategy.USE_GLOBAL)`): with saturation
+      enabled, NaN returns `0`, `+Inf` returns the largest finite value, and
+      `-Inf` returns the most negative finite value; with saturation disabled
+      (the default), NaN returns NaN, `+Inf` returns `+Inf`, and `-Inf`
+      returns `-Inf`.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simd"):
+        y = tla.math.roundeven(x_reg)
+
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        tid, _, _ = tla.arch.thread_idx()
+        gm_out[tid] = tla.math.roundeven(gm_in[tid])
     ```
     """,
 )
@@ -19840,7 +19904,7 @@ _require_generated("mull")
 _require_generated("deinterleave")
 _require_generated("pack")
 _require_generated("unpack")
-for _unary_op_name in ("exp", "log", "log2", "log10", "sqrt", "floor", "abs", "neg"):
+for _unary_op_name in ("exp", "log", "log2", "log10", "sqrt", "abs", "neg"):
     _require_generated(_unary_op_name)
 _require_generated("cmp")
 _require_generated("arch_block_idx")
@@ -19878,6 +19942,7 @@ _require_generated("simt_floor")
 _require_generated("simt_trunc")
 _require_generated("simt_fma")
 _require_generated("simt_rem")
+_require_generated("simt_roundeven")
 _require_generated("simt_sin")
 _require_generated("simt_cos")
 _require_generated("simt_tan")
@@ -20539,6 +20604,7 @@ __all__ = [
     "floor",
     "ceil",
     "trunc",
+    "roundeven",
     "abs",
     "fma",
     "rem",
@@ -20636,8 +20702,10 @@ _tla_ast_decorators._register_trusted_dsl_types(
 )
 
 # Document functions under ``tla.math.*`` and keep their top-level aliases.
-# Keep it under a private name -- this module already imports the stdlib
-# ``math`` module and must not shadow it.
+# ``tla.math.floor`` and ``tla.math.roundeven`` are the documented spellings
+# and ``tla.floor`` / ``tla.roundeven`` stay as compatibility aliases; both
+# names are the same objects. Keep it under a private name -- this module
+# already imports the stdlib ``math`` module and must not shadow it.
 _math_namespace = _Namespace()
 _math_namespace._set("log2", log2)
 _math_namespace._set("log10", log10)
@@ -20648,6 +20716,7 @@ _math_namespace._set("log1p", log1p)
 _math_namespace._set("rsqrt", rsqrt)
 _math_namespace._set("fma", fma)
 _math_namespace._set("rem", rem)
+_math_namespace._set("roundeven", roundeven)
 _math_namespace._set("sin", sin)
 _math_namespace._set("cos", cos)
 _math_namespace._set("tan", tan)

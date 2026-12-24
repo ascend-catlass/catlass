@@ -40,6 +40,7 @@ def _simt_arith_kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
                 m = tla.min(m, src[i])
                 m = tla.floor(m)
                 m = tla.trunc(m)
+                m = tla.roundeven(m)
                 dst[i] = m + v ** tla.Float32(2.0)
 
 
@@ -75,6 +76,15 @@ def _simt_math_trunc_bf16_kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
         with tla.vec.func(mode="simt", thread_block_dim=64):
             tid, _, _ = tla.arch.thread_idx()
             dst[tid] = tla.math.trunc(src[tid])
+
+
+@tla.kernel
+def _simt_roundeven_bf16_kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
+    """bf16 keeps its native width: it selects rinty, not an f32 promotion."""
+    with tla.vector():
+        with tla.vec.func(mode="simt", thread_block_dim=64):
+            tid, _, _ = tla.arch.thread_idx()
+            dst[tid] = tla.roundeven(src[tid])
 
 
 @tla.kernel
@@ -118,7 +128,7 @@ def _tensors():
 def test_generated_bindings_exist_for_simt_scalar_ops() -> None:
     for symbol in (
         "simt_add", "simt_sub", "simt_mul", "simt_div", "simt_pow",
-        "simt_sqrt", "simt_floor", "simt_trunc", "simt_exp", "simt_abs", "simt_log",
+        "simt_sqrt", "simt_floor", "simt_trunc", "simt_roundeven", "simt_exp", "simt_abs", "simt_log",
         "simt_max", "simt_min", "simt_cmp", "simt_where", "simt_cast",
     ):
         assert hasattr(tla_ops_gen, symbol), f"missing generated binding: {symbol}"
@@ -147,6 +157,7 @@ def test_simt_region_emits_simt_math_ops() -> None:
         "tla.simt_max",
         "tla.simt_min",
         "tla.simt_pow",
+        "tla.simt_roundeven",
     ):
         assert op_name in mlir, f"{op_name} not emitted inside a SIMT region"
 
@@ -168,6 +179,25 @@ def test_simt_floor_accepts_bf16() -> None:
     )
     mlir = _simt_floor_bf16_kernel.dump_mlir(type_args=(src, dst))
     assert "tla.simt_floor" in mlir
+
+
+def test_simt_roundeven_accepts_bf16() -> None:
+    src = make_fake_tensor(
+        tla.BFloat16,
+        (64,),
+        (1,),
+        addrspace=tla.AddressSpace.gm,
+        origin_shape=(64,),
+    )
+    dst = make_fake_tensor(
+        tla.BFloat16,
+        (64,),
+        (1,),
+        addrspace=tla.AddressSpace.gm,
+        origin_shape=(64,),
+    )
+    mlir = _simt_roundeven_bf16_kernel.dump_mlir(type_args=(src, dst))
+    assert "tla.simt_roundeven" in mlir
 
 
 def test_simt_math_floor_emits_the_same_ir_as_floor() -> None:
@@ -241,7 +271,7 @@ def test_simt_region_does_not_emit_raw_math() -> None:
     src, dst = _tensors()
     mlir = _simt_arith_kernel.dump_mlir(type_args=(src, dst))
     for op_name in ("math.sqrt", "math.exp", "math.absf", "math.powf", "math.log",
-                    "math.floor", "math.trunc"):
+                    "math.floor", "math.trunc", "math.roundeven"):
         assert op_name not in mlir, f"{op_name} leaked into a SIMT region"
 
 

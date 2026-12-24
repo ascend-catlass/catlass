@@ -1853,6 +1853,74 @@ class Float(Numeric, metaclass=FloatMeta, width=32, mlir_type=_mlir_f32, is_abst
         result = mlir_ir.Operation.create("tla.simt_trunc", operands=[v], results=[v.type], loc=loc).results[0]
         return type(self)(result)
 
+    @dsl_user_op
+    def roundeven(self, *, loc: mlir_ir.Location | None = None) -> "Float":
+        """Directory: Scalar Compute
+
+        Description:
+            Round a scalar float to the nearest integer, ties to even.
+
+            Same operation as `tla.math.roundeven` (also callable as
+            `tla.roundeven`; both are the same function object), applied to a
+            scalar value.
+
+            Parameters:
+            - (none besides `self`)
+
+            Constraints:
+            - Must be called inside a `@tla.kernel` body for runtime values.
+            - Only `Float16`, `Float32` and `BFloat16` are supported; other
+              float types raise `TypeError`.
+            - The runtime form is supported only inside
+              `tla.vec.func(mode="simt")`. Calling it outside a SIMT region
+              is rejected: a direct call raises `TypeError`, while compiling
+              a kernel reports the failure as `UnsupportedExecutionLowering`.
+            - A float constant folds at compile time: the value is first
+              materialized at the declared type's precision (`Float16(1.4999)`
+              becomes `1.5`), then rounded to nearest with ties to even. A zero
+              result is `+0.0`, so `-0.0` and `-0.5` fold to `+0.0`. NaN
+              returns NaN, `+Inf` returns `+Inf`, and `-Inf` returns `-Inf`.
+              Constant folding uses the default non-saturating special-value
+              behavior; the global float saturation setting applies to runtime
+              values only.
+            - For runtime values, a result that rounds to zero is `+0.0`. f32
+              keeps NaN, `+Inf` and `-Inf` unchanged. f16/bf16 follow the
+              global float saturation setting: with saturation enabled, NaN
+              returns `0`, `+Inf` returns the largest finite value, and `-Inf`
+              returns the most negative finite value; with saturation disabled
+              (the default), NaN returns NaN, `+Inf` returns `+Inf`, and `-Inf`
+              returns `-Inf`.
+
+            Example:
+            ```python
+            with tla.vec.func(mode="simt", thread_block_dim=64):
+                tid, _, _ = tla.arch.thread_idx()
+                out[tid] = tla.Float32(1.5).roundeven()
+            ```
+        """
+        if type(self).dtype not in ("f16", "f32", "bf16"):
+            raise TypeError(f"roundeven requires f16, f32, or bf16 element type, got {type(self).dtype}")
+        if isinstance(self.value, (int, float, bool)):
+            # Materialize at the declared precision first: the device rounds the
+            # literal as encoded in its own type (Float16(1.4999) is 1.5), so
+            # folding the raw Python value would disagree with the instruction.
+            value = _round_host_float_to_dtype(float(self.value), type(self))
+            return type(self)(value if not math.isfinite(value) else round(value))
+        if _current_frontend_state() is None:
+            raise RuntimeError("Float.roundeven on SSA requires frontend context")
+        from ..runtime import _in_simt_vec_func
+
+        if not _in_simt_vec_func():
+            raise TypeError(
+                "roundeven on a scalar is only available inside a "
+                "tla.vec.func(mode='simt'); got "
+                f"{type(self).__name__}. Use a SIMT region, or pass a "
+                "VectorSSA for the whole-vector form"
+            )
+        v = self.ir_value(loc=loc)
+        result = mlir_ir.Operation.create("tla.simt_roundeven", operands=[v], results=[v.type], loc=loc).results[0]
+        return type(self)(result)
+
     def __c_pointers__(self) -> list[int]:
         cls = type(self)
         if isinstance(self.value, mlir_ir.Value):

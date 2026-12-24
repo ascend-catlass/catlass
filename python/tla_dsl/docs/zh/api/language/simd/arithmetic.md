@@ -27,6 +27,7 @@ Do not regenerate this file from a glossary.
 | [`tla.sqrt`](#tlasqrt) | vector 或标量的平方根。 |
 | [`tla.math.floor`](#tlamathfloor) | vector 或标量的向负无穷取整，即小于或等于输入数据的最大整数。 |
 | [`tla.math.trunc`](#tlamathtrunc) | vector 或标量的向零取整，返回同类型的浮点值。 |
+| [`tla.math.roundeven`](#tlamathroundeven) | vector 或标量的就近取整，中点取偶。 |
 | [`tla.abs`](#tlaabs) | vector 逐元素绝对值。 |
 | [`tla.math.fma`](#tlamathfma) | 每个线程计算 `x * y + z`，仅在最后将结果舍入到操作数的类型。 |
 | [`tla.math.rem`](#tlamathrem) | 使用 `fmodf` 计算 `x` 除以 `y` 的 `tla.Float32` 余数。 |
@@ -461,6 +462,58 @@ with tla.vec.func(mode="simd"):
 with tla.vec.func(mode="simt", thread_block_dim=256):
     tid, _, _ = tla.arch.thread_idx()
     gm_out[tid] = tla.math.trunc(gm_in[tid])
+```
+
+---
+
+## `tla.math.roundeven`
+
+**源码：** [`catlass.core_api.roundeven`](../../../../../catlass/core_api.py)
+
+功能说明：
+
+vector 或标量的"就近取整到最近整数，中点取偶"。
+
+可通过 `tla.math.roundeven` 或 `tla.roundeven` 调用；两者是同一个函数对象。
+
+对 `VectorSSA`：逐元素 AVE 运算（f16/f32/bf16）。
+对浮点 `Numeric`：运行时标量形态，仅可在 `tla.vec.func(mode="simt")` 内调用（f16/f32/bf16）。
+浮点 `Numeric` 上的 `x.roundeven()` 是同一操作。
+
+函数原型：
+
+```python
+tla.math.roundeven(operand: VectorSSA | Numeric, *, mask: MaskSSA | None = None) -> VectorSSA | Numeric
+```
+
+参数说明：
+
+- `operand`（`VectorSSA | Numeric`）：源 vector 寄存器，或浮点标量。必填。
+- `mask`（`MaskSSA | None`）：可选执行掩码；`None` 表示全有效。仅 vector 形态。可选，默认 `None`。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- vector 形态须在 `tla.vec.func()` 内调用；元素类型须为 f16/f32/bf16。
+- 标量形态仅支持在 `tla.vec.func(mode="simt")` 内调用。
+- 标量形态仅支持浮点（f16/f32/bf16），且不接受 `mask`。
+- 取整结果为零时为 `+0.0`，因此 `-0.0` 与 `-0.5` 返回 `+0.0`。
+- f32 的 NaN、`+Inf`、`-Inf` 保持不变：NaN 返回 NaN，`+Inf` 返回 `+Inf`，`-Inf` 返回 `-Inf`。
+  f16/bf16 跟随全局浮点饱和设置
+  （`tla.arch.set_ctrl`，`CTRLValue(float_saturation=True,
+  saturation_strategy=OverrideStrategy.USE_GLOBAL)`）：启用饱和时，
+  NaN 返回 `0`，`+Inf` 返回最大有限值，`-Inf` 返回绝对值最大的负有限值；
+  未启用饱和（默认）时，NaN 返回 NaN，`+Inf` 返回 `+Inf`，`-Inf` 返回 `-Inf`。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simd"):
+    y = tla.math.roundeven(x_reg)
+
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.roundeven(gm_in[tid])
 ```
 
 ---

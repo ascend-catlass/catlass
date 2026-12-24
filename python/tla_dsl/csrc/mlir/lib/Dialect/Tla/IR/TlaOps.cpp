@@ -1981,7 +1981,6 @@ mlir::LogicalResult ShiftRightsOp::verify()
 TLA_VERIFY_MASKED_VECTOR_OPERAND(ExpOp)
 TLA_VERIFY_MASKED_VECTOR_OPERAND(LogOp)
 TLA_VERIFY_MASKED_VECTOR_OPERAND(SqrtOp)
-TLA_VERIFY_MASKED_VECTOR_OPERAND(FloorOp)
 TLA_VERIFY_MASKED_VECTOR_OPERAND(AbsOp)
 TLA_VERIFY_MASKED_VECTOR_OPERAND(NegOp)
 
@@ -2775,8 +2774,9 @@ mlir::LogicalResult CastOp::verify()
         return emitOpError() << source << "->" << dest << " requires CAST_NONE";
     if (((fromFp8 && toHalf) || (fromHalf && toFp8)) && quarterSlot)
         return emitOpError("casts between FP8 and Float16/BFloat16 require slot ZERO or ONE");
-    if (toFp8 && (fromHalf || source.isF32()) && round != ::RoundMode::cast_rint && round != ::RoundMode::cast_none)
-        return emitOpError() << source << "->" << dest << " requires CAST_RINT or CAST_NONE";
+    if (toFp8 && (fromHalf || source.isF32()) && round != ::RoundMode::cast_roundeven &&
+        round != ::RoundMode::cast_none)
+        return emitOpError() << source << "->" << dest << " requires CAST_ROUNDEVEN or CAST_NONE";
     if (toE8M0 || fromE8M0) {
         if (!source.isBF16() && !dest.isBF16())
             return emitOpError("E8M0 pairs with BFloat16");
@@ -2835,7 +2835,7 @@ mlir::LogicalResult CastOp::verify()
             return emitOpError("BF16->FP4x2 requires SatMode.UNKNOWN");
         if (fp4Narrow && round == ::RoundMode::cast_odd)
             return emitOpError(
-                "BF16->FP4x2 supports CAST_ROUND/CAST_FLOOR/CAST_CEIL/CAST_TRUNC/CAST_RINT/CAST_NONE only");
+                "BF16->FP4x2 supports CAST_ROUND/CAST_FLOOR/CAST_CEIL/CAST_TRUNC/CAST_ROUNDEVEN/CAST_NONE only");
     }
     if (sat == ::SatMode::unknown && !(fixedModes || noSaturationOperand || fp4Narrow))
         return emitOpError() << source << "->" << dest << " requires explicit SatMode.SAT or SatMode.NOSAT";
