@@ -97,8 +97,13 @@ Python API (`torch_catlass.ops.*`)
 
 - [x] 104_ascend950_hstu_backward (Ascend 950)
 - [x] 105_ascend950_fmha_backward (Ascend 950)
+- [x] 106_ascend950_conv3d
 - [x] 107_ascend950_mla (Ascend 950)
 - [x] 108_ascend950_mamba_ssd
+- [x] 109_ascend950_conv3d_wgrad
+- [x] 110_ascend950_conv2d_wgrad
+- [x] 111_ascend950_conv3d_dgrad
+- [x] 112_ascend950_conv2d_dgrad
 - [x] 90_matmul_layer_norm_matmul (Ascend950)
 
 ### 暂未接入
@@ -106,7 +111,6 @@ Python API (`torch_catlass.ops.*`)
 - [ ] 24_conv_bias
 - [ ] 33_basic_conv2d
 - [ ] 56_ascend950_basic_conv2d_tla
-- [x] 106_ascend950_conv3d
 - [ ] 70_ascend950_flash_attention_chunk_prefill (Ascend 950)
 - [ ] 81_ascend950_rain_fusion_attention (Ascend 950)
 - [ ] 102_dynamic_optimized_matmul
