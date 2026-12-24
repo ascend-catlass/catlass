@@ -20,31 +20,6 @@
 
 namespace tla {
 
-inline mlir::FailureOr<int64_t> mapTlaAddressSpaceToMlirMemRefSpaceValue(AddressSpace addressSpace)
-{
-    switch (addressSpace) {
-        case AddressSpace::generic:
-            return 0;
-        case AddressSpace::gm:
-            return 1;
-        case AddressSpace::l1:
-            return 2;
-        case AddressSpace::l0a:
-            return 3;
-        case AddressSpace::l0b:
-            return 4;
-        case AddressSpace::l0c:
-            return 5;
-        case AddressSpace::ub:
-            return 6;
-        case AddressSpace::biasbuf:
-            return 12;
-        case AddressSpace::rmem:
-            return mlir::failure();
-    }
-    return mlir::failure();
-}
-
 /// True when memref carries GM memory space (hivm GM attr or legacy int 1).
 inline bool isGmMemRef(mlir::MemRefType memrefType)
 {

@@ -311,6 +311,10 @@ static std::string memrefAddressSpaceName(MemRefType type)
                 return "l0c";
             case hivm::AddressSpace::UB:
                 return "ub";
+            case hivm::AddressSpace::FixBUF:
+                return "fixbuf";
+            case hivm::AddressSpace::SSBUF:
+                return "ssbuf";
             case hivm::AddressSpace::BiasBUF:
                 return "biasbuf";
         }
