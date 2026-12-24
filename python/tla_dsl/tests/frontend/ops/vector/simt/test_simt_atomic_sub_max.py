@@ -140,22 +140,30 @@ def test_atomic_op_accepts_non_tensor_pointer(op: str, op_name: str) -> None:
 
 
 @pytest.mark.parametrize("op", ["atomic_sub", "atomic_max"])
-def test_atomic_op_rejects_non_simt_region(op: str) -> None:
+def test_atomic_op_in_vector_region(op: str) -> None:
     @tla.kernel
     def kernel(dst: tla.Tensor) -> None:
         with tla.vector():
             _atomic(op)(dst.ptr, 1.0)
 
+    if op == "atomic_max":
+        ir = kernel.dump_mlir(type_args=(_tensor(tla.Float32),))
+        assert "tla.arch.atomic_max" in ir and "tla.simt_atomic_max" not in ir
+        return
     with pytest.raises(Exception, match=f"SIMD/scalar form of {op} is not implemented yet.*tla.vec.func"):
         kernel.dump_mlir(type_args=(_tensor(tla.Float32),))
 
 
 @pytest.mark.parametrize("op", ["atomic_sub", "atomic_max"])
-def test_atomic_op_rejects_scalar_region(op: str) -> None:
+def test_atomic_op_at_kernel_top_level(op: str) -> None:
     @tla.kernel
     def kernel(dst: tla.Tensor) -> None:
         _atomic(op)(dst.ptr, 1.0)
 
+    if op == "atomic_max":
+        ir = kernel.dump_mlir(type_args=(_tensor(tla.Float32),))
+        assert "tla.arch.atomic_max" in ir and "tla.simt_atomic_max" not in ir
+        return
     with pytest.raises(Exception, match=f"SIMD/scalar form of {op} is not implemented yet"):
         kernel.dump_mlir(type_args=(_tensor(tla.Float32),))
 

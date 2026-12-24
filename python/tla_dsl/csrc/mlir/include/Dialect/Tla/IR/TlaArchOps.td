@@ -509,6 +509,50 @@ def Tla_ArchAtomicCasOp : Tla_Op<"arch.atomic_cas", [MemoryEffects<[MemRead, Mem
   }];
 }
 
+// Scalar GM atomic max/min on PIPE_S. These are not Pure: each one is a
+// read-modify-write of one global address, and CSE or LICM must not merge or
+// hoist repeated updates. ``tla-lower-ptr`` rewrites the ``!tla.ptr`` operand
+// to an i64 byte address; ``tla-lower-scalar-ops`` then emits an ALWAYS_INLINE
+// call into ``bc/Scalar/atomic.cpp``. The value type selects the signed,
+// unsigned, or floating-point implementation.
+def Tla_ArchAtomicMaxOp : Tla_Op<"arch.atomic_max", [MemoryEffects<[MemRead, MemWrite]>]> {
+  let summary = "Scalar atomic maximum of one global-memory element";
+  let description = [{
+    Atomically replace the global element ``ptr`` addresses with the maximum of
+    its current value and ``value``, using the signed, unsigned, or float
+    comparison of the element type, and return the previous value.
+
+    The address is a ``gm`` ``!tla.ptr`` before ``tla-lower-ptr``, and an i64
+    byte address afterwards. The op runs on the scalar unit
+    of AIC or AIV and must not appear inside ``tla.vec.func``.
+  }];
+  let arguments = (ins AnyTypeOf<[Tla_PtrType, I64]>:$ptr,
+                       Tla_ScalarValueType:$value);
+  let results = (outs Tla_ScalarValueType:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = [{
+    $ptr `,` $value attr-dict `:` qualified(type($ptr)) `,` type($value) `->` type($result)
+  }];
+}
+
+def Tla_ArchAtomicMinOp : Tla_Op<"arch.atomic_min", [MemoryEffects<[MemRead, MemWrite]>]> {
+  let summary = "Scalar atomic minimum of one global-memory element";
+  let description = [{
+    Atomically replace the global element ``ptr`` addresses with the minimum of
+    its current value and ``value``, using the signed, unsigned, or float
+    comparison of the element type, and return the previous value.
+
+    Address and placement rules match ``tla.arch.atomic_max``.
+  }];
+  let arguments = (ins AnyTypeOf<[Tla_PtrType, I64]>:$ptr,
+                       Tla_ScalarValueType:$value);
+  let results = (outs Tla_ScalarValueType:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = [{
+    $ptr `,` $value attr-dict `:` qualified(type($ptr)) `,` type($value) `->` type($result)
+  }];
+}
+
 //===----------------------------------------------------------------------===//
 // Runtime system resource and variable queries.
 //===----------------------------------------------------------------------===//

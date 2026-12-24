@@ -278,6 +278,11 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
         "data before the region, or "
         "let each thread address global memory directly.\n"
         "- `tla.local_mem_bar`, `tla.data_sync_barrier`, `tla.pipe_barrier` and `tla.nop`.\n"
+        "- `tla.arch.atomic_min`: scalar PIPE_S atomic. "
+        "Use `tla.vector()` or `tla.cube()` in MIX kernels. Only non-MIX kernels "
+        "allow top-level calls. Calls inside `tla.vec.func` are rejected, "
+        "including `mode=\"simt\"`. "
+        "See **System Variable Access**.\n"
         "- `while` loops, in any `tla.vec.func`; carry the iteration through "
         "`tla.range` instead.\n"
         "- A nested `tla.vec.func`.",

@@ -826,7 +826,9 @@ public:
         patterns.add<LowerDynamicUbBasePattern>(converter, context, *ubBytes);
         patterns.add<
             LowerIntToPtrPattern, LowerRecastPtrPattern, LowerPtrAddPattern, LowerPrefetchPattern,
-            LowerExternOperandsPattern, LowerScalarAtomicPtrPattern<::tla::ArchAtomicCasOp>>(converter, context);
+            LowerExternOperandsPattern, LowerScalarAtomicPtrPattern<::tla::ArchAtomicCasOp>,
+            LowerScalarAtomicPtrPattern<::tla::ArchAtomicMaxOp>, LowerScalarAtomicPtrPattern<::tla::ArchAtomicMinOp>>(
+            converter, context);
         scf::populateSCFStructuralTypeConversionsAndLegality(converter, patterns, target);
         populateFunctionOpInterfaceTypeConversionPattern<func::FuncOp>(patterns, converter);
         populateCallOpTypeConversionPattern(patterns, converter);
@@ -840,8 +842,12 @@ public:
             ArchDcachePrefetchOp, ::tla::AllocPtrOp, ::tla::DynamicUbBaseOp, ::tla::RecastPtrOp, ::tla::PtrAddOp>();
         target.addDynamicallyLegalOp<::tla::TensorPtrOp>([](::tla::TensorPtrOp op) { return op.use_empty(); });
         target.addDynamicallyLegalOp<::tla::IntToPtrOp>(isPointerConsumerBoundary);
-        target.addDynamicallyLegalOp<::tla::ArchAtomicCasOp>(
-            [](Operation* op) { return op->getNumOperands() > 0 && op->getOperand(0).getType().isInteger(64); });
+        auto scalarAtomicAddressIsI64 = [](Operation* op) {
+            return op->getNumOperands() > 0 && op->getOperand(0).getType().isInteger(64);
+        };
+        target.addDynamicallyLegalOp<::tla::ArchAtomicCasOp>(scalarAtomicAddressIsI64);
+        target.addDynamicallyLegalOp<::tla::ArchAtomicMaxOp>(scalarAtomicAddressIsI64);
+        target.addDynamicallyLegalOp<::tla::ArchAtomicMinOp>(scalarAtomicAddressIsI64);
         target.addDynamicallyLegalOp<::tla::CallExternOp>(
             [&](::tla::CallExternOp op) { return converter.isLegal(op.getOperandTypes()); });
         // Leave memref↔tensor scaffolding legal so tla-finalize-memref can DCE

@@ -613,9 +613,10 @@ def check_error_paths(torch, npu_arch):
             tla.arch.atomic_sub(dst.ptr, tla.Int32(1))
 
     @tla.kernel
-    def scalar_max(dst: tla.Tensor) -> None:
+    def simd_max(dst: tla.Tensor) -> None:
         with tla.vector():
-            tla.arch.atomic_max(dst.ptr, tla.Int32(1))
+            with tla.vec.func(mode="simd"):
+                tla.arch.atomic_max(dst.ptr, tla.Int32(1))
 
     x = torch.zeros((64,), dtype=torch.int32, device="npu")
     x_arg = _from_view(torch, x, None)
@@ -627,7 +628,7 @@ def check_error_paths(torch, npu_arch):
         ("ub64-sub", ub64_sub, y_arg, "only supported on gm"),
         ("ub64-max", ub64_max, y_arg, "only supported on gm"),
         ("scalar-sub", scalar_sub, x_arg, "not implemented yet"),
-        ("scalar-max", scalar_max, x_arg, "not implemented yet"),
+        ("simd-max", simd_max, x_arg, "cannot run inside tla.vec.func"),
     ):
         try:
             kernel.compile(type_args=(arg,), options=f"--npu-arch {npu_arch}")

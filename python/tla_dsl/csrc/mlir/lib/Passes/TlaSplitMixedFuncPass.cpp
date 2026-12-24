@@ -117,7 +117,7 @@ static LogicalResult validateMixedFunction(func::FuncOp funcOp)
     // there would update the same GM address once on AIC and once on AIV.
     LogicalResult placement = success();
     funcOp.walk([&](Operation* op) {
-        if (!isa<ArchAtomicCasOp>(op))
+        if (!isa<ArchAtomicCasOp, ArchAtomicMaxOp, ArchAtomicMinOp>(op))
             return WalkResult::advance();
         if (op->getParentOfType<CubeOp>() || op->getParentOfType<VectorOp>())
             return WalkResult::advance();

@@ -64,6 +64,7 @@ These are not, and are rejected when the kernel is compiled:
 - Register-vector and mask ops -- `VectorSSA` / `MaskSSA` values, the arithmetic and mask APIs under **SIMD Vector Compute**, `Tensor.load` / `Tensor.store`, `tla.full`, `tla.create_mask`. These APIs operate on SIMD register-vector values.
 - `tla.copy`: a DMA needs the tensor itself, and a SIMT region may capture only scalar runtime values and tensor pointers. Stage data before the region, or let each thread address global memory directly.
 - `tla.local_mem_bar`, `tla.data_sync_barrier`, `tla.pipe_barrier` and `tla.nop`.
+- `tla.arch.atomic_min`: scalar PIPE_S atomic. Use `tla.vector()` or `tla.cube()` in MIX kernels. Only non-MIX kernels allow top-level calls. Calls inside `tla.vec.func` are rejected, including `mode="simt"`. See **System Variable Access**.
 - `while` loops, in any `tla.vec.func`; carry the iteration through `tla.range` instead.
 - A nested `tla.vec.func`.
 

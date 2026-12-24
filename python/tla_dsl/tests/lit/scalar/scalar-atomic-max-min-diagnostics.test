@@ -1,0 +1,83 @@
+// RUN: sed -n '/^\/\/ BEGIN_UB$/,/^\/\/ END_UB$/p' %s | sed '1d;$d;s|^// ||' > %t.UB.mlir && not %tla_compile %t.UB.mlir -o %t 2>&1 | %filecheck %s --check-prefix=UB
+// UB: error: 'tla.arch.atomic_max' op requires a gm pointer, got ub
+// RUN: sed -n '/^\/\/ BEGIN_F16$/,/^\/\/ END_F16$/p' %s | sed '1d;$d;s|^// ||' > %t.F16.mlir && not %tla_compile %t.F16.mlir -o %t 2>&1 | %filecheck %s --check-prefix=F16
+// F16: error: 'tla.arch.atomic_max' op supports i32, ui32, i64, ui64 and f32
+// RUN: sed -n '/^\/\/ BEGIN_ALIGN$/,/^\/\/ END_ALIGN$/p' %s | sed '1d;$d;s|^// ||' > %t.ALIGN.mlir && not %tla_compile %t.ALIGN.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ALIGN
+// ALIGN: error: 'tla.arch.atomic_max' op requires 8-byte alignment, got 4
+// RUN: sed -n '/^\/\/ BEGIN_VEC_FUNC$/,/^\/\/ END_VEC_FUNC$/p' %s | sed '1d;$d;s|^// ||' > %t.VEC_FUNC.mlir && not %tla_compile %t.VEC_FUNC.mlir -o %t 2>&1 | %filecheck %s --check-prefix=VEC_FUNC
+// VEC_FUNC: error: 'tla.arch.atomic_max' op must not be nested inside tla.vec.func
+// RUN: sed -n '/^\/\/ BEGIN_MIX_TOP$/,/^\/\/ END_MIX_TOP$/p' %s | sed '1d;$d;s|^// ||' > %t.MIX_TOP.mlir && not %tla_compile %t.MIX_TOP.mlir -o %t 2>&1 | %filecheck %s --check-prefix=MIX_TOP
+// MIX_TOP: error: {{.*}}scalar atomic at mixed-kernel top level runs on both AIC and AIV
+
+// BEGIN_UB
+// module {
+//   func.func @ub_max() {
+//     "tla.vector"() ({
+//       %a = arith.constant 0 : i64
+//       %p = tla.inttoptr %a : i64 -> !tla.ptr<i32, ub, 4>
+//       %v = arith.constant 1 : i32
+//       %o = tla.arch.atomic_max %p, %v : !tla.ptr<i32, ub, 4>, i32 -> i32
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_UB
+
+// BEGIN_F16
+// module {
+//   func.func @f16_max() {
+//     "tla.vector"() ({
+//       %a = arith.constant 0 : i64
+//       %p = tla.inttoptr %a : i64 -> !tla.ptr<f16, gm, 4>
+//       %v = arith.constant 1.0 : f16
+//       %o = tla.arch.atomic_max %p, %v : !tla.ptr<f16, gm, 4>, f16 -> f16
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_F16
+
+// BEGIN_ALIGN
+// module {
+//   func.func @align_max() {
+//     "tla.vector"() ({
+//       %a = arith.constant 0 : i64
+//       %p = tla.inttoptr %a : i64 -> !tla.ptr<i64, gm, 4>
+//       %v = arith.constant 1 : i64
+//       %o = tla.arch.atomic_max %p, %v : !tla.ptr<i64, gm, 4>, i64 -> i64
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_ALIGN
+
+// BEGIN_VEC_FUNC
+// module {
+//   func.func @vec_func_max() {
+//     "tla.vector"() ({
+//       "tla.vec.func"() ({
+//         %a = arith.constant 0 : i64
+//         %p = tla.inttoptr %a : i64 -> !tla.ptr<i32, gm, 4>
+//         %v = arith.constant 1 : i32
+//         %o = tla.arch.atomic_max %p, %v : !tla.ptr<i32, gm, 4>, i32 -> i32
+//       }) {mode = "simd"} : () -> ()
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_VEC_FUNC
+
+// BEGIN_MIX_TOP
+// !gm_i32 = !tla.tensor<!tla.layout<!tla.shape<8>, !tla.stride<1>, !tla.shape<8>, RowMajor>, !tla.coord<0>, !tla.ptr<i32, gm, 4>>
+// module {
+//   "tla.func"() ({
+//   ^bb0(%d: !gm_i32):
+//     %p = tla.tensor_ptr %d : !gm_i32 -> !tla.ptr<i32, gm, 4>
+//     %v = arith.constant 1 : i32
+//     %o = tla.arch.atomic_max %p, %v : !tla.ptr<i32, gm, 4>, i32 -> i32
+//     "tla.cube"() ({ }) : () -> ()
+//     "tla.vector"() ({ }) : () -> ()
+//     "tla.return"() : () -> ()
+//   }) {function_type = (!gm_i32) -> (), sym_name = "mix_top_max"} : () -> ()
+// }
+// END_MIX_TOP

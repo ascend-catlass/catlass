@@ -16664,6 +16664,7 @@ def arch_store_bypass_dcache(ptr: Pointer, value: IndexLike, *, loc: mlir_ir.Loc
 _ATOMIC_ADD_ELEMENT_TOKENS = ("i32", "u32", "f32", "i64", "u64")
 _ATOMIC_EXCH_ELEMENT_TOKENS = ("u32", "u64")
 _ATOMIC_CAS_ELEMENT_TOKENS = ("u32", "u64")
+_ATOMIC_EXTREME_ELEMENT_TOKENS = ("i32", "u32", "f32", "i64", "u64")
 
 
 def _scalar_element_token(element_type: mlir_ir.Type) -> str:
@@ -16726,17 +16727,15 @@ def _require_scalar_atomic_region(op_name: str) -> None:
         _op_error(op_name, "must be called inside a @tla.kernel-decorated kernel")
     _require_frontend_state(op_name)
     if _runtime._has_enclosing_region("vec.func"):
-        _op_error(
-            op_name,
-            'is a scalar PIPE_S operation and cannot run inside tla.vec.func(mode="simd")',
-        )
+        mode = "simt" if _runtime._in_simt_vec_func() else "simd"
+        _op_error(op_name, f'is a scalar PIPE_S operation and cannot run inside tla.vec.func(mode="{mode}")')
     if _runtime._has_enclosing_region("cube") and _runtime._has_enclosing_region("vector"):
         _op_error(op_name, "mixed cube/vector placement is unsupported")
 
 
 def _prepare_scalar_atomic_pointer(
     op_name: str, ptr: Pointer, element_tokens: tuple[str, ...], *, check_alignment: bool = True
-) -> tuple[_Pointer, mlir_ir.Type, str]:
+) -> tuple[_Pointer, mlir_ir.Type]:
     _require_category(op_name, "ptr", ptr, "pointer", 0)
     pointer = _coerce_pointer_arg(ptr)
     if pointer.addrspace is not AddressSpace.gm:
@@ -16754,16 +16753,33 @@ def _prepare_scalar_atomic_pointer(
     need = 8 if token in ("i64", "u64") else 4
     if check_alignment and _scalar_pointer_alignment(pointer) < need:
         _op_error(op_name, f"ptr must be {need}-byte aligned for {token}")
-    return pointer, element_type, token
+    return pointer, element_type
 
 
 def _emit_arch_atomic_cas(ptr: Pointer, compare: Any, value: Any, *, loc: mlir_ir.Location | None) -> Numeric:
     op_name = "atomic_cas"
     _require_scalar_atomic_region(op_name)
-    pointer, element_type, _token = _prepare_scalar_atomic_pointer(op_name, ptr, _ATOMIC_CAS_ELEMENT_TOKENS)
+    pointer, element_type = _prepare_scalar_atomic_pointer(op_name, ptr, _ATOMIC_CAS_ELEMENT_TOKENS)
     compare_value = _atomic_scalar_operand(op_name, element_type, compare, loc=loc, argument_name="compare", position=1)
     stored_value = _atomic_scalar_operand(op_name, element_type, value, loc=loc, argument_name="value", position=2)
     old_value = _tla_ops_gen.arch_atomic_cas(element_type, pointer.value, compare_value, stored_value, loc=loc)
+    if str(old_value.type) != str(element_type):
+        raise TlaLoweringError(f"tla.{op_name} result type mismatch: expected {element_type}, got {old_value.type}")
+    return Numeric.from_mlir_type(element_type)(old_value)
+
+
+def _emit_arch_atomic_extreme(
+    op_name: str,
+    emitter: Any,
+    ptr: Pointer,
+    value: Any,
+    *,
+    loc: mlir_ir.Location | None,
+) -> Numeric:
+    _require_scalar_atomic_region(op_name)
+    pointer, element_type = _prepare_scalar_atomic_pointer(op_name, ptr, _ATOMIC_EXTREME_ELEMENT_TOKENS)
+    stored_value = _atomic_scalar_operand(op_name, element_type, value, loc=loc)
+    old_value = emitter(element_type, pointer.value, stored_value, loc=loc)
     if str(old_value.type) != str(element_type):
         raise TlaLoweringError(f"tla.{op_name} result type mismatch: expected {element_type}, got {old_value.type}")
     return Numeric.from_mlir_type(element_type)(old_value)
@@ -16780,7 +16796,7 @@ def _emit_scalar_atomic(
 ) -> Numeric:
     _require_frontend_state(op_name)
     _require_core_region(op_name)
-    p, element_type, _ = _prepare_scalar_atomic_pointer(op_name, ptr, element_tokens, check_alignment=False)
+    p, element_type = _prepare_scalar_atomic_pointer(op_name, ptr, element_tokens, check_alignment=False)
     operand = _atomic_scalar_operand(op_name, element_type, value, loc=loc)
     old_value = emitter(element_type, p.value, operand, loc=loc)
     if str(old_value.type) != str(element_type):
@@ -17059,13 +17075,10 @@ def arch_atomic_max(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = 
         number of cores or threads may target the same element without losing
         an update.
 
-        The public entry is shared across execution regions. Currently only the
-        SIMT form inside `tla.vec.func(mode="simt")` is supported: `i32`,
-        `u32`, `i64`, `u64`, `f32`, `f16` and `bf16` in `gm` or `ub` (64-bit
-        types in `gm` only), with `f16`/`bf16` returning `None`. Scalar PIPE_S
-        `atomic_max` will be wired in by the follow-up PR #2313; scalar PIPE_S
-        `atomic_sub` is not implemented yet. `tla.vec.func(mode="simd")` and
-        kernel top-level calls are not supported and raise an explicit error.
+        Inside `tla.vec.func(mode="simt")`, each thread performs its own
+        update. In scalar code, PIPE_S updates one GM element per call on
+        AIC or AIV. The pointee type selects signed, unsigned or floating-point
+        comparison.
 
         SIMT form:
 
@@ -17104,10 +17117,17 @@ def arch_atomic_max(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = 
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
-        - Currently only the SIMT form inside `tla.vec.func(mode="simt")` is
-          supported; scalar PIPE_S forms are not implemented (`atomic_max` will
-          be wired in by PR #2313) and `tla.vec.func(mode="simd")` / kernel
-          top-level calls raise an explicit error.
+        - Scalar form: call inside `tla.vector()` or `tla.cube()`. Only
+          non-MIX kernels allow top-level calls. A MIX kernel would execute
+          a top-level update on both AIC and AIV after splitting.
+        - Scalar `ptr` must address a `gm` element of type `i32`, `u32`,
+          `f32`, `i64` or `u64`. Align 32-bit elements to 4 bytes and
+          64-bit elements to 8 bytes. Keep dynamic offsets aligned.
+        - Do not pass PCIe host memory to scalar operations. Scalar updates
+          bypass DCache, so clean dirty lines before the update. Use
+          `pipe_barrier` or `set_flag` / `wait_flag` for dependencies
+          across pipelines.
+        - Calls inside `tla.vec.func(mode="simd")` are unsupported.
         - SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
           region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
           `inttoptr`. A pointer built outside the region is rejected, except an
@@ -17120,6 +17140,9 @@ def arch_atomic_max(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = 
         Example:
         ```python
         with tla.vector():
+            old = tla.arch.atomic_max(scores.ptr, local_score)
+
+        with tla.vector():
             with tla.vec.func(mode="simt", thread_block_dim=32):
                 tid, _, _ = tla.arch.thread_idx()
                 old = tla.arch.atomic_max(peak.ptr + tid, score)
@@ -17127,10 +17150,7 @@ def arch_atomic_max(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = 
     """
     if _runtime._in_simt_vec_func():
         return _arch_atomic_max_simt(ptr, value, loc=loc)
-    _op_error(
-        "atomic_max",
-        "SIMD/scalar form of atomic_max is not implemented yet; current support is inside tla.vec.func(mode='simt')",
-    )
+    return _emit_arch_atomic_extreme("atomic_max", _tla_ops_gen.arch_atomic_max, ptr, value, loc=loc)
 
 
 @dsl_user_op
@@ -17295,6 +17315,55 @@ def arch_atomic_exch(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None =
         value,
         loc=loc,
     )
+
+
+@dsl_user_op
+def arch_atomic_min(ptr: Pointer, value: Any, *, loc: mlir_ir.Location | None = None) -> Numeric:
+    """Directory: System Variable Access / Architecture Helpers
+    Description:
+        Atomically store the minimum of the element `ptr` addresses and
+        `value` (`tla.arch.atomic_min(ptr, value)`), returning the old element.
+
+        The comparison follows the pointee: signed integer, unsigned integer,
+        or `f32`. Placement, alignment and the returned old value match
+        the scalar form of `tla.arch.atomic_max`.
+
+        Parameters:
+        - `ptr` (`Pointer`): GM pointer to the element. Required.
+        - `value` (`Numeric | int | float`): Candidate minimum. A host literal
+          is converted to the pointee type; a `Numeric` must already be that
+          type. Required.
+
+        Returns:
+
+        - `Numeric`: the element's value before the update.
+
+        Constraints:
+        - Must be called inside a `@tla.kernel`-decorated kernel function.
+        - In a MIX kernel, call inside `tla.vector()` or `tla.cube()`. A
+          top-level call is rejected because splitting the kernel would
+          duplicate the atomic operation on AIC and AIV. Other kernels
+          also allow top-level calls.
+        - Do not call inside `tla.vec.func`, including `mode="simt"`.
+        - `ptr` must be a `gm` pointer. 32-bit pointees require 4-byte
+          alignment and 64-bit pointees require 8-byte alignment.
+        - Pointee type must be `i32`, `u32`, `f32`, `i64` or `u64`.
+        - Ascend 950 (arch 3510).
+        - A `gm` pointer is not a PCIe host address. Do not pass PCIe memory;
+          the frontend and verifier only check the address space.
+        - These atomics do not order with each other or with a later use on
+          PIPE_MTE2, PIPE_MTE3 or PIPE_FIX. Insert `pipe_barrier` or
+          `set_flag` / `wait_flag` for a cross-pipe dependence.
+        - The instruction bypasses DCache. Clean a dirty line for the same
+          address before the atomic, or the update can miss that data.
+
+        Example:
+        ```python
+        with tla.vector():
+            old = tla.arch.atomic_min(indexes.ptr, local_index)
+        ```
+    """
+    return _emit_arch_atomic_extreme("atomic_min", _tla_ops_gen.arch_atomic_min, ptr, value, loc=loc)
 
 
 def _saturation_bit(name: str, mode: SaturationMode) -> int:
@@ -19826,6 +19895,8 @@ _require_generated("arch_dci")
 _require_generated("arch_atomic_add")
 _require_generated("arch_atomic_exch")
 _require_generated("arch_atomic_cas")
+_require_generated("arch_atomic_max")
+_require_generated("arch_atomic_min")
 _require_generated("arch_get_ar")
 _require_generated("arch_clear_ar")
 _require_generated("arch_dynamic_ub_size")
@@ -19894,6 +19965,7 @@ arch._set("atomic_add", arch_atomic_add)
 arch._set("atomic_cas", arch_atomic_cas)
 arch._set("atomic_sub", arch_atomic_sub)
 arch._set("atomic_max", arch_atomic_max)
+arch._set("atomic_min", arch_atomic_min)
 arch._set("atomic_or", arch_atomic_or)
 arch._set("mul_inplace_add", arch_mul_inplace_add)
 arch._set("get_capacity_in_bytes", arch_get_capacity_in_bytes)

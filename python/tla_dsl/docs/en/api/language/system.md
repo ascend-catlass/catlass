@@ -33,6 +33,7 @@ Layout tags, vector length selection, and block helpers on `tla.arch`, pipe iden
 | [`tla.arch.atomic_max`](#tlaarchatomic_max) | Atomically replace the element `ptr` addresses with `max(old, value)` (`tla.arch.atomic_max(ptr, value)`), returning the old element. |
 | [`tla.arch.atomic_or`](#tlaarchatomic_or) | Atomically bitwise-OR the element `ptr` addresses with `value` (`tla.arch.atomic_or(ptr, value)`), returning the old element: the element becomes `old \| value`, and its previous contents are returned. |
 | [`tla.arch.atomic_exch`](#tlaarchatomic_exch) | Atomically replace the element `ptr` addresses with `value` (`tla.arch.atomic_exch(ptr, value)`), returning the old element. |
+| [`tla.arch.atomic_min`](#tlaarchatomic_min) | Atomically store the minimum of the element `ptr` addresses and `value` (`tla.arch.atomic_min(ptr, value)`), returning the old element. |
 | [`tla.arch.get_saturation_mode`](#tlaarchget_saturation_mode) | Read the selected global saturation flag on the issuing Ascend 950 core. |
 | [`tla.arch.set_saturation_mode`](#tlaarchset_saturation_mode) | Set the selected global saturation flag on the issuing Ascend 950 core. |
 | [`tla.arch.get_saturation_strategy`](#tlaarchget_saturation_strategy) | Read the issuing Ascend 950 core's live saturation strategy. |
@@ -868,13 +869,10 @@ names its first element -- and the read-modify-write is atomic, so any
 number of cores or threads may target the same element without losing
 an update.
 
-The public entry is shared across execution regions. Currently only the
-SIMT form inside `tla.vec.func(mode="simt")` is supported: `i32`,
-`u32`, `i64`, `u64`, `f32`, `f16` and `bf16` in `gm` or `ub` (64-bit
-types in `gm` only), with `f16`/`bf16` returning `None`. Scalar PIPE_S
-`atomic_max` will be wired in by the follow-up PR #2313; scalar PIPE_S
-`atomic_sub` is not implemented yet. `tla.vec.func(mode="simd")` and
-kernel top-level calls are not supported and raise an explicit error.
+Inside `tla.vec.func(mode="simt")`, each thread performs its own
+update. In scalar code, PIPE_S updates one GM element per call on
+AIC or AIV. The pointee type selects signed, unsigned or floating-point
+comparison.
 
 SIMT form:
 
@@ -921,10 +919,17 @@ Returns:
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
-- Currently only the SIMT form inside `tla.vec.func(mode="simt")` is
-  supported; scalar PIPE_S forms are not implemented (`atomic_max` will
-  be wired in by PR #2313) and `tla.vec.func(mode="simd")` / kernel
-  top-level calls raise an explicit error.
+- Scalar form: call inside `tla.vector()` or `tla.cube()`. Only
+  non-MIX kernels allow top-level calls. A MIX kernel would execute
+  a top-level update on both AIC and AIV after splitting.
+- Scalar `ptr` must address a `gm` element of type `i32`, `u32`,
+  `f32`, `i64` or `u64`. Align 32-bit elements to 4 bytes and
+  64-bit elements to 8 bytes. Keep dynamic offsets aligned.
+- Do not pass PCIe host memory to scalar operations. Scalar updates
+  bypass DCache, so clean dirty lines before the update. Use
+  `pipe_barrier` or `set_flag` / `wait_flag` for dependencies
+  across pipelines.
+- Calls inside `tla.vec.func(mode="simd")` are unsupported.
 - SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
   region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
   `inttoptr`. A pointer built outside the region is rejected, except an
@@ -937,6 +942,9 @@ Constraints:
 Example:
 
 ```python
+with tla.vector():
+    old = tla.arch.atomic_max(scores.ptr, local_score)
+
 with tla.vector():
     with tla.vec.func(mode="simt", thread_block_dim=32):
         tid, _, _ = tla.arch.thread_idx()
@@ -1111,6 +1119,65 @@ with tla.vector():
     with tla.vec.func(mode="simt", thread_block_dim=32):
         tid, _, _ = tla.arch.thread_idx()
         old = tla.arch.atomic_exch(slot.ptr + tid, tla.Float32(1.0))
+```
+
+---
+
+### `tla.arch.atomic_min`
+
+**Source:** [`catlass.core_api.arch_atomic_min`](../../../../catlass/core_api.py)
+
+Description:
+
+Atomically store the minimum of the element `ptr` addresses and
+`value` (`tla.arch.atomic_min(ptr, value)`), returning the old element.
+
+The comparison follows the pointee: signed integer, unsigned integer,
+or `f32`. Placement, alignment and the returned old value match
+the scalar form of `tla.arch.atomic_max`.
+
+Prototype:
+
+```python
+tla.arch.atomic_min(ptr: Pointer, value: Any) -> Numeric
+```
+
+Parameters:
+
+- `ptr` (`Pointer`): GM pointer to the element. Required.
+- `value` (`Numeric | int | float`): Candidate minimum. A host literal
+  is converted to the pointee type; a `Numeric` must already be that
+  type. Required.
+
+Returns:
+
+- `Numeric`: the element's value before the update.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- In a MIX kernel, call inside `tla.vector()` or `tla.cube()`. A
+  top-level call is rejected because splitting the kernel would
+  duplicate the atomic operation on AIC and AIV. Other kernels
+  also allow top-level calls.
+- Do not call inside `tla.vec.func`, including `mode="simt"`.
+- `ptr` must be a `gm` pointer. 32-bit pointees require 4-byte
+  alignment and 64-bit pointees require 8-byte alignment.
+- Pointee type must be `i32`, `u32`, `f32`, `i64` or `u64`.
+- Ascend 950 (arch 3510).
+- A `gm` pointer is not a PCIe host address. Do not pass PCIe memory;
+  the frontend and verifier only check the address space.
+- These atomics do not order with each other or with a later use on
+  PIPE_MTE2, PIPE_MTE3 or PIPE_FIX. Insert `pipe_barrier` or
+  `set_flag` / `wait_flag` for a cross-pipe dependence.
+- The instruction bypasses DCache. Clean a dirty line for the same
+  address before the atomic, or the update can miss that data.
+
+Example:
+
+```python
+with tla.vector():
+    old = tla.arch.atomic_min(indexes.ptr, local_index)
 ```
 
 ---

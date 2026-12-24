@@ -3804,6 +3804,16 @@ static mlir::LogicalResult verifyScalarAtomicPlacement(mlir::Operation* op)
     return mlir::success();
 }
 
+static mlir::LogicalResult verifyScalarAtomicExtremeElementType(mlir::Operation* op, mlir::Type elementType)
+{
+    auto intType = mlir::dyn_cast<mlir::IntegerType>(elementType);
+    bool supported = elementType.isF32() ||
+                     (intType && !intType.isSigned() && (intType.getWidth() == 32 || intType.getWidth() == 64));
+    if (!supported)
+        return op->emitOpError() << "supports i32, ui32, i64, ui64 and f32, got " << elementType;
+    return mlir::success();
+}
+
 static mlir::LogicalResult verifyScalarAtomicAddress(mlir::Operation* op, mlir::Value address, mlir::Type elementType)
 {
     if (auto ptrType = mlir::dyn_cast<PtrType>(address.getType())) {
@@ -3812,8 +3822,9 @@ static mlir::LogicalResult verifyScalarAtomicAddress(mlir::Operation* op, mlir::
         if (ptrType.getPointee() != elementType)
             return op->emitOpError() << "pointer pointee " << ptrType.getPointee() << " must match the value type "
                                      << elementType;
-        auto intType = mlir::dyn_cast<mlir::IntegerType>(elementType);
-        unsigned need = intType ? intType.getWidth() / 8 : 0u;
+        unsigned need = elementType.isF32() ? 4u : 0u;
+        if (auto intType = mlir::dyn_cast<mlir::IntegerType>(elementType))
+            need = intType.getWidth() / 8;
         if (need == 0 || ptrType.getAlignment() < need)
             return op->emitOpError() << "requires " << need << "-byte alignment, got " << ptrType.getAlignment();
         return mlir::success();
@@ -3837,6 +3848,35 @@ mlir::LogicalResult ArchAtomicCasOp::verify()
     if (getResult().getType() != elementType)
         return emitOpError() << "result type " << getResult().getType() << " must match the value type " << elementType;
     return verifyScalarAtomicAddress(getOperation(), getPtr(), elementType);
+}
+
+static mlir::LogicalResult verifyScalarAtomicResult(mlir::Operation* op, mlir::Type elementType, mlir::Type resultType)
+{
+    if (resultType != elementType)
+        return op->emitOpError() << "result type " << resultType << " must match the value type " << elementType;
+    return mlir::success();
+}
+
+static mlir::LogicalResult verifyScalarAtomicExtremeOp(
+    mlir::Operation* op, mlir::Value ptr, mlir::Value value, mlir::Value result)
+{
+    mlir::Type elementType = value.getType();
+    if (mlir::failed(verifyScalarAtomicPlacement(op)) ||
+        mlir::failed(verifyScalarAtomicExtremeElementType(op, elementType)) ||
+        mlir::failed(verifyScalarAtomicResult(op, elementType, result.getType())) ||
+        mlir::failed(verifyScalarAtomicAddress(op, ptr, elementType)))
+        return mlir::failure();
+    return mlir::success();
+}
+
+mlir::LogicalResult ArchAtomicMaxOp::verify()
+{
+    return verifyScalarAtomicExtremeOp(getOperation(), getPtr(), getValue(), getResult());
+}
+
+mlir::LogicalResult ArchAtomicMinOp::verify()
+{
+    return verifyScalarAtomicExtremeOp(getOperation(), getPtr(), getValue(), getResult());
 }
 
 mlir::LogicalResult BitwiseNotOp::verify()

@@ -85,6 +85,10 @@ with tla.vector():
 - `tla.copy`：DMA 需要捕获 tensor 本身，而 SIMT 区域只能捕获标量运行期值和
   tensor 指针。可在进入区域前完成搬数，或让各线程直接按索引访问全局内存。
 - `tla.local_mem_bar`、`tla.data_sync_barrier`、`tla.pipe_barrier`、`tla.nop`。
+- `tla.arch.atomic_min`：标量 PIPE_S 原子操作。在 MIX 核中，必须在
+  `tla.vector()` 或 `tla.cube()` 内调用。仅非 MIX 核允许在顶层调用。
+  不得在 `tla.vec.func` 内调用，包括 `mode="simt"`。见
+  [系统变量访问](system.md#tlaarchatomic_min)。
 - 任意 `tla.vec.func` 内的 `while`；迭代请用 `tla.range`。
 - 嵌套的 `tla.vec.func`。
 

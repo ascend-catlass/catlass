@@ -417,6 +417,12 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         [["end_to_end/scalar_atomic_cas.py", *dev]],
     )
 
+    # PIPE_S scalar atomic max/min over i32/u32/f32/i64/u64 on AIV and AIC.
+    yield (
+        "scalar-atomic-max-min",
+        [["end_to_end/scalar_atomic_max_min.py", *dev]],
+    )
+
     # --- basic_matmul_bias: a required 1 x N bias operand, loaded GM -> L1 ->
     # biasbuf through the flat VectorLayout routes and consumed by the first MMAD of
     # every block. Operand dtypes follow basic_matmul.py, and the output follows

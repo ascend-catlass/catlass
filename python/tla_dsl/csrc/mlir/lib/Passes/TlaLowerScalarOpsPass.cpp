@@ -261,7 +261,8 @@ static StringRef scalarSimdFastDivCallee(mlir::Type dividendType)
 }
 
 // Signless carrier the device ABI uses. A uiN operand is either the frontend's
-// unrealized cast from a signless constant, or a value we cast here.
+// unrealized cast from a signless constant, or a value we cast here. The
+// helper symbol still encodes signedness (s32 vs u32).
 static Value asSignlessAtomicOperand(OpBuilder& builder, Location loc, Value value)
 {
     auto integer = dyn_cast<IntegerType>(value.getType());
@@ -277,6 +278,20 @@ static Value asSignlessAtomicOperand(OpBuilder& builder, Location loc, Value val
     }
     return builder.create<UnrealizedConversionCastOp>(loc, builder.getIntegerType(integer.getWidth()), value)
         .getResult(0);
+}
+
+static std::string scalarAtomicSuffix(Type type)
+{
+    if (type.isF32())
+        return "f32";
+    auto integer = dyn_cast<IntegerType>(type);
+    if (!integer || (integer.getWidth() != 32 && integer.getWidth() != 64))
+        return {};
+    if (integer.isSigned())
+        return {};
+    if (integer.getWidth() == 32)
+        return integer.isUnsigned() ? "u32" : "s32";
+    return integer.isUnsigned() ? "u64" : "s64";
 }
 
 // The call is not Pure. Repeated updates of the same address must stay
@@ -318,16 +333,35 @@ static LogicalResult lowerOneScalarAtomic(
 
 static LogicalResult lowerScalarAtomics(ModuleOp module)
 {
-    SmallVector<ArchAtomicCasOp, 8> atomics;
-    module.walk([&](ArchAtomicCasOp op) { atomics.push_back(op); });
-    for (ArchAtomicCasOp cas : atomics) {
-        auto integer = dyn_cast<IntegerType>(cas.getValue().getType());
-        if (!integer || !integer.isUnsigned() || (integer.getWidth() != 32 && integer.getWidth() != 64))
-            return cas.emitOpError() << "unsupported scalar atomic type " << cas.getValue().getType();
-        StringRef callee =
-            integer.getWidth() == 32 ? "_mlir_ciface_tla_atomic_cas_u32" : "_mlir_ciface_tla_atomic_cas_u64";
-        if (failed(lowerOneScalarAtomic(
-                cas, cas.getPtr(), ValueRange{cas.getCompare(), cas.getValue()}, cas.getResult().getType(), callee)))
+    SmallVector<Operation*, 8> atomics;
+    module.walk([&](Operation* op) {
+        if (isa<ArchAtomicCasOp, ArchAtomicMaxOp, ArchAtomicMinOp>(op))
+            atomics.push_back(op);
+    });
+    for (Operation* op : atomics) {
+        if (auto cas = dyn_cast<ArchAtomicCasOp>(op)) {
+            auto integer = dyn_cast<IntegerType>(cas.getValue().getType());
+            if (!integer || !integer.isUnsigned() || (integer.getWidth() != 32 && integer.getWidth() != 64))
+                return cas.emitOpError() << "unsupported scalar atomic type " << cas.getValue().getType();
+            StringRef callee =
+                integer.getWidth() == 32 ? "_mlir_ciface_tla_atomic_cas_u32" : "_mlir_ciface_tla_atomic_cas_u64";
+            if (failed(lowerOneScalarAtomic(
+                    cas, cas.getPtr(), ValueRange{cas.getCompare(), cas.getValue()}, cas.getResult().getType(),
+                    callee)))
+                return failure();
+            continue;
+        }
+        bool isMax = isa<ArchAtomicMaxOp>(op);
+        Value value = isMax ? cast<ArchAtomicMaxOp>(op).getValue() : cast<ArchAtomicMinOp>(op).getValue();
+        Value address = isMax ? cast<ArchAtomicMaxOp>(op).getPtr() : cast<ArchAtomicMinOp>(op).getPtr();
+        Type resultType = op->getResult(0).getType();
+        std::string suffix = scalarAtomicSuffix(value.getType());
+        if (suffix.empty())
+            return op->emitOpError() << "unsupported scalar atomic type " << value.getType();
+        std::string callee =
+            (isMax ? std::string("_mlir_ciface_tla_atomic_max_") : std::string("_mlir_ciface_tla_atomic_min_")) +
+            suffix;
+        if (failed(lowerOneScalarAtomic(op, address, ValueRange{value}, resultType, callee)))
             return failure();
     }
     return success();

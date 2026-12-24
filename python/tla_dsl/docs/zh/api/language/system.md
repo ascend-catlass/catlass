@@ -40,6 +40,7 @@ Do not regenerate this file from a glossary.
 | [`tla.arch.atomic_max`](#tlaarchatomic_max) | 对 `ptr` 指向的元素原子替换为 `max(old, value)`（`tla.arch.atomic_max(ptr, value)`），返回该元素的旧值。 |
 | [`tla.arch.atomic_or`](#tlaarchatomic_or) | 对 `ptr` 指向的元素与 `value` 执行原子按位或（`tla.arch.atomic_or(ptr, value)`），返回该元素的旧值：元素变为 `old \| value`，并返回更新前的内容。 |
 | [`tla.arch.atomic_exch`](#tlaarchatomic_exch) | 把 `ptr` 指向的元素原子替换为 `value`（`tla.arch.atomic_exch(ptr, value)`），返回该元素的旧值。 |
+| [`tla.arch.atomic_min`](#tlaarchatomic_min) | 把 `ptr` 指向的元素原子更新为它与 `value` 中的较小者（`tla.arch.atomic_min(ptr, value)`），返回该元素的旧值。 |
 | [`tla.arch.get_ctrl`](#tlaarchget_ctrl) | 读取本核 CTRL 寄存器。 |
 | [`tla.arch.set_ctrl`](#tlaarchset_ctrl) | 更新一个公开字段，或通过一次读改写更新 `tla.params.CTRLValue` 指定的多个字段。 |
 | [`tla.arch.warpsize`](#tlaarchwarpsize) | 返回 SIMT warp 大小，即 `Int32` 常量 32。 |
@@ -898,7 +899,7 @@ with tla.vector():
 `t.ptr + i` 指向第 `i` 个元素；对视图，`t.ptr_with_coord` 指向它的首元素。
 读-改-写是原子的，任意多个核或线程同时命中同一元素都不会丢失更新。
 
-该公共入口在各执行区域间共享。当前仅支持 `tla.vec.func(mode="simt")` 内的 SIMT 形态：支持 `i32`、`u32`、`i64`、`u64`、`f32`、`f16`、`bf16`，可用 `gm`/`ub`（64 位类型仅支持 `gm`），`f16`/`bf16` 返回 `None`。标量 PIPE_S `atomic_max` 将由后续 PR #2313 接入，标量 PIPE_S `atomic_sub` 暂未实现；`tla.vec.func(mode="simd")` 与 kernel 顶层调用不支持，会抛出明确错误。
+在 `tla.vec.func(mode="simt")` 内，每个线程独立执行更新。在标量代码中，AIC 或 AIV 通过 PIPE_S 每次更新一个 GM 元素。指针的元素类型决定采用有符号整数、无符号整数或浮点数比较。
 
 SIMT 形态：
 
@@ -927,13 +928,19 @@ tla.arch.atomic_max(ptr: Pointer, value: Any) -> Numeric | None
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- 当前仅支持 `tla.vec.func(mode="simt")` 内的 SIMT 形态；标量 PIPE_S 形态暂未实现（`atomic_max` 将由后续 PR #2313 接入），`tla.vec.func(mode="simd")` 与 kernel 顶层调用会抛出明确错误。
+- 标量形态在 `tla.vector()` 或 `tla.cube()` 内调用。仅非 MIX 核允许顶层调用，以免拆分后 AIC 和 AIV 重复执行同一原子操作。
+- 标量 `ptr` 须指向 `gm` 中的 `i32`、`u32`、`f32`、`i64` 或 `u64` 元素。32 位元素要求 4 字节对齐，64 位元素要求 8 字节对齐。动态偏移由调用方保证对齐。
+- 标量形态不得传入 PCIe 宿主内存。该指令绕过 DCache，更新前应清理对应的脏缓存行。跨流水依赖使用 `pipe_barrier` 或 `set_flag` / `wait_flag` 同步。
+- 不支持在 `tla.vec.func(mode="simd")` 内调用。
 - SIMT 形态：`ptr` 须指向 `gm` 或 `ub`。应在区域内通过 `tensor.ptr` / `tensor.ptr_with_coord` 或 `tla.make_ptr` / `inttoptr` 构造；区域外构造的指针会被拒绝，但由 `inttoptr` 产生的指针（例如在区域外通过 `tla.make_ptr` 构造）除外：其整数地址会被捕获，并由 SIMT pass 在区域内重建。元素类型须为 `i32`、`u32`、`i64`、`u64`、`f32`、`f16` 或 `bf16`，64 位类型仅支持 `gm`。x2 packed 类型会被拒绝。
 - 仅 Ascend 950（架构 3510）。
 
 调用示例：
 
 ```python
+with tla.vector():
+    old = tla.arch.atomic_max(scores.ptr, local_score)
+
 with tla.vector():
     with tla.vec.func(mode="simt", thread_block_dim=32):
         tid, _, _ = tla.arch.thread_idx()
@@ -1075,6 +1082,52 @@ with tla.vector():
     with tla.vec.func(mode="simt", thread_block_dim=32):
         tid, _, _ = tla.arch.thread_idx()
         old = tla.arch.atomic_exch(slot.ptr + tid, tla.Float32(1.0))
+```
+
+---
+
+### `tla.arch.atomic_min`
+
+**源码：** [`catlass.core_api.arch_atomic_min`](../../../../catlass/core_api.py)
+
+功能说明：
+
+把 `ptr` 指向的元素原子更新为它与 `value` 中的较小者（`tla.arch.atomic_min(ptr, value)`），返回该元素的旧值。
+
+比较方式跟随元素类型：有符号整数、无符号整数或 `f32`。放置位置、对齐要求和返回的旧值与 `tla.arch.atomic_max` 的标量形态相同。
+
+函数原型：
+
+```python
+tla.arch.atomic_min(ptr: Pointer, value: Any) -> Numeric
+```
+
+参数说明：
+
+- `ptr`（`Pointer`）：指向该元素的 GM 指针。必选。
+- `value`（`Numeric | int | float`）：参与比较的候选最小值。宿主字面量会转换为指针的元素类型；`Numeric` 必须已是该类型。必选。
+
+返回值：
+
+- `Numeric`：更新前该元素的值。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 在 MIX 核中，必须在 `tla.vector()` 或 `tla.cube()` 内调用。编译器会拒绝顶层调用，以免拆分后 AIC 和 AIV 重复执行同一原子操作。非 MIX 核也允许在顶层调用。
+- 不得在 `tla.vec.func` 内调用，包括 `mode="simt"`。
+- `ptr` 须为 `gm` 指针。32 位元素要求 4 字节对齐，64 位元素要求 8 字节对齐。
+- 元素类型须为 `i32`、`u32`、`f32`、`i64` 或 `u64`。
+- 仅 Ascend 950（架构 3510）。
+- `gm` 指针不等同于 PCIe 宿主内存，不得传入 PCIe 地址；前端与 verifier 只检查地址空间。
+- 标量原子之间以及与后续 `PIPE_MTE2`、`PIPE_MTE3`、`PIPE_FIX` 之间没有隐式保序；跨流水依赖须显式插入 `pipe_barrier` 或 `set_flag` / `wait_flag`。
+- 该指令绕过 DCache；若同一地址在 DCache 中有脏数据，须在原子操作前清理缓存行。
+
+调用示例：
+
+```python
+with tla.vector():
+    old = tla.arch.atomic_min(indexes.ptr, local_index)
 ```
 
 ---

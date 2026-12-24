@@ -13,10 +13,10 @@
 #include "kernel_operator.h"
 
 /**
- * Scalar GM atomic compare-and-swap on the Ascend 950 (arch 3510) scalar unit.
+ * Scalar GM atomics on the Ascend 950 (arch 3510) scalar unit.
  *
- * ``tla.arch.atomic_cas`` lowers to an always_inline call of the helpers below.
- * Each helper issues an ``ATOM.CAS`` instruction.
+ * CAS issues ``ATOM.CAS``. Integer max/min use ``ATOM.MAX`` or ``ATOM.MIN``.
+ * Float max/min use a loop with ``LD_DEV``, a comparison and ``ATOM.CAS.u32``.
  * The helpers are ``[aicore]`` because PIPE_S exists on both AIC and AIV, and
  * this file is compiled into both meta-op bitcodes.
  *
@@ -40,6 +40,33 @@ REGISTER_TLA_ATOMIC_CAS(uint32_t, u32)
 REGISTER_TLA_ATOMIC_CAS(uint64_t, u64)
 
 #undef REGISTER_TLA_ATOMIC_CAS
+
+#define REGISTER_TLA_ATOMIC_MAX(CppType, Suffix)                                                                       \
+    [aicore] __attribute__((always_inline)) CppType _mlir_ciface_tla_atomic_max_##Suffix(uint64_t addr, CppType value) \
+    {                                                                                                                  \
+        return AscendC::AtomicMax<CppType>(reinterpret_cast<__gm__ CppType*>(addr), value);                            \
+    }
+
+#define REGISTER_TLA_ATOMIC_MIN(CppType, Suffix)                                                                       \
+    [aicore] __attribute__((always_inline)) CppType _mlir_ciface_tla_atomic_min_##Suffix(uint64_t addr, CppType value) \
+    {                                                                                                                  \
+        return AscendC::AtomicMin<CppType>(reinterpret_cast<__gm__ CppType*>(addr), value);                            \
+    }
+
+REGISTER_TLA_ATOMIC_MAX(int32_t, s32)
+REGISTER_TLA_ATOMIC_MAX(uint32_t, u32)
+REGISTER_TLA_ATOMIC_MAX(int64_t, s64)
+REGISTER_TLA_ATOMIC_MAX(uint64_t, u64)
+REGISTER_TLA_ATOMIC_MAX(float, f32)
+
+REGISTER_TLA_ATOMIC_MIN(int32_t, s32)
+REGISTER_TLA_ATOMIC_MIN(uint32_t, u32)
+REGISTER_TLA_ATOMIC_MIN(int64_t, s64)
+REGISTER_TLA_ATOMIC_MIN(uint64_t, u64)
+REGISTER_TLA_ATOMIC_MIN(float, f32)
+
+#undef REGISTER_TLA_ATOMIC_MAX
+#undef REGISTER_TLA_ATOMIC_MIN
 
 } // extern "C"
 
