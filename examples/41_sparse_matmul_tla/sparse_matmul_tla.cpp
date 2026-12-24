@@ -186,7 +186,7 @@ static int Run(const Options& options)
     std::vector<int32_t> hostC(lenC);
     ACL_CHECK(aclrtMemcpy(hostC.data(), sizeC, deviceC, sizeC, ACL_MEMCPY_DEVICE_TO_HOST));
 
-    std::vector<int32_t> hostGolden(goldenSize);
+    std::vector<int32_t> hostGolden(lenC);
     std::string expected_path = "../../examples/41_sparse_matmul_tla/output/golden.bin";
     ReadFile(expected_path, hostGolden.data(), goldenSize);
 

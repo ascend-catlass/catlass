@@ -120,7 +120,7 @@ static bool Run(Options const& options)
         "../../examples/38_w4a4_matmul_per_token_per_channel_dequant/data/inputPerTokenScale.dat";
     ReadFile(inputPerTokenScalePath, hostPerTokenScale, sizePerTokenScale);
 
-    std::vector<float> hExpected(goldenSize);
+    std::vector<float> hExpected(lenD);
     std::string expected_path = "../../examples/38_w4a4_matmul_per_token_per_channel_dequant/data/expected.dat";
     ReadFile(expected_path, hExpected.data(), goldenSize);
 
@@ -236,7 +236,7 @@ static bool Run(Options const& options)
     ACL_CHECK(aclrtFree(deviceScale));
     ACL_CHECK(aclrtFree(devicePerTokenScale));
 
-    std::vector<bfloat16> hostD(sizeD);
+    std::vector<bfloat16> hostD(lenD);
     ACL_CHECK(aclrtMemcpy(hostD.data(), sizeD, deviceD, sizeD, ACL_MEMCPY_DEVICE_TO_HOST));
     ACL_CHECK(aclrtFree(deviceD));
 

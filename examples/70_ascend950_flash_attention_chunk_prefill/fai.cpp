@@ -228,7 +228,7 @@ static void Run(const Options& options)
         (uint64_t)numBlocks * (uint64_t)blockSize * (uint64_t)kvHeads * (uint64_t)qkHeadSize * sizeof(fp16_t);
     uint64_t vSize =
         (uint64_t)numBlocks * (uint64_t)blockSize * (uint64_t)kvHeads * (uint64_t)vHeadSize * sizeof(fp16_t);
-    uint64_t maskSize = 2048 * 2048 * sizeof(fp16_t);
+    uint64_t maskSize = 2048 * 2048 * sizeof(uint8_t);
     uint64_t blockTableSize =
         static_cast<uint64_t>(batch * ((maxKvSeqlen + blockSize - 1) / blockSize) * sizeof(int32_t));
     uint32_t tilingSize = sizeof(FAInferTilingData);
