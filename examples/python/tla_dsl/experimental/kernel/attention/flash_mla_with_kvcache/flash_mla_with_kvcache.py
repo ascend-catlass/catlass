@@ -214,6 +214,7 @@ def flash_mla_with_kvcache_kernel(
     s_ready = tla.cross_flag("fmla_s_ready")
     s_free = tla.cross_flag("fmla_s_free")
     p_ready = tla.cross_flag("fmla_p_ready")
+    p_free = tla.cross_flag("fmla_p_free")
     o_ready = tla.cross_flag("fmla_o_ready")
     o_free = tla.cross_flag("fmla_o_free")
 
@@ -250,6 +251,9 @@ def flash_mla_with_kvcache_kernel(
         sat_mode=tla.params.SatMode.SAT,
         round_mode=tla.params.RoundMode.CAST_ROUND,
     )
+
+    with tla.cube():
+        tla.cross_core_set_flag(p_free, tla.pipes.MTE1)
 
     with tla.vector():
         tla.arch.set_ctrl(tla.params.CTRLValue(saturation_strategy=tla.params.OverrideStrategy.USE_API))
@@ -1115,6 +1119,7 @@ def flash_mla_with_kvcache_kernel(
                     tla.cross_core_set_flag(s_free, tla.pipes.VECTOR)
 
                     # ---- UB P -> L1 P (zN) ----
+                    tla.cross_core_wait_flag(p_free, tla.pipes.MTE3)
                     mtx_ub_p.lock(pipe=tla.pipes.MTE3)
                     tla.copy(l1_p_sub, ub_p_copy)
                     mtx_ub_p.unlock(pipe=tla.pipes.MTE3)
@@ -1140,6 +1145,7 @@ def flash_mla_with_kvcache_kernel(
                     l0_p = tla.make_tensor_like(l0a_p_ptr, l1_p)
                     mtx_l0p.lock(pipe=tla.pipes.MTE1)
                     tla.copy(l0_p, l1_p)
+                    tla.cross_core_set_flag(p_free, tla.pipes.MTE1)
                     mtx_l0p.unlock(pipe=tla.pipes.MTE1)
                     mtx_v.lock(pipe=tla.pipes.MTE1)
                     for half in tla.range_constexpr(pv_splits):
@@ -1539,6 +1545,8 @@ def flash_mla_with_kvcache_kernel(
     with tla.cube():
         tla.cross_core_wait_flag(s_free, tla.pipes.FIX)
         tla.cross_core_wait_flag(o_free, tla.pipes.FIX)
+    with tla.vector():
+        tla.cross_core_wait_flag(p_free, tla.pipes.MTE3)
 
 
 # =========================================================================
