@@ -9,8 +9,8 @@
  */
 
 // Lower the TLA scalar ops that have no MLIR op of their own: the scalar unit's
-// conversion instructions, data synchronization barriers, cache maintenance, CTRL
-// and AR access.
+// conversion instructions, GM scalar atomics, data synchronization barriers,
+// cache maintenance, CTRL and AR access.
 //
 // Why these need a lowering at all, when tla.sqrt does not: math.sqrt and
 // math.absf are ordinary MLIR ops the backend selects, so the frontend emits
@@ -56,6 +56,7 @@
 #include "llvm/Support/DivisionByConstantInfo.h"
 
 #include <cstdint>
+#include <string>
 
 namespace tla {
 
@@ -259,6 +260,79 @@ static StringRef scalarSimdFastDivCallee(mlir::Type dividendType)
     return StringRef();
 }
 
+// Signless carrier the device ABI uses. A uiN operand is either the frontend's
+// unrealized cast from a signless constant, or a value we cast here.
+static Value asSignlessAtomicOperand(OpBuilder& builder, Location loc, Value value)
+{
+    auto integer = dyn_cast<IntegerType>(value.getType());
+    if (!integer || integer.isSignless())
+        return value;
+    if (auto cast = value.getDefiningOp<UnrealizedConversionCastOp>()) {
+        if (cast.getNumOperands() == 1) {
+            Value source = cast.getOperand(0);
+            auto sourceInt = dyn_cast<IntegerType>(source.getType());
+            if (sourceInt && sourceInt.isSignless() && sourceInt.getWidth() == integer.getWidth())
+                return source;
+        }
+    }
+    return builder.create<UnrealizedConversionCastOp>(loc, builder.getIntegerType(integer.getWidth()), value)
+        .getResult(0);
+}
+
+// The call is not Pure. Repeated updates of the same address must stay
+// distinct through the CSE pass that follows this one.
+static LogicalResult lowerOneScalarAtomic(
+    Operation* op, Value address, ValueRange values, Type resultType, StringRef callee)
+{
+    if (!address.getType().isInteger(64))
+        return op->emitOpError("address must already be an i64 byte address");
+    if (callee.empty())
+        return op->emitOpError() << "unsupported scalar atomic type " << resultType;
+
+    OpBuilder builder(op);
+    Location loc = op->getLoc();
+    SmallVector<Type, 4> operandTypes;
+    SmallVector<Value, 4> operands;
+    operandTypes.push_back(builder.getI64Type());
+    operands.push_back(address);
+    for (Value value : values) {
+        Value storage = asSignlessAtomicOperand(builder, loc, value);
+        operandTypes.push_back(storage.getType());
+        operands.push_back(storage);
+    }
+    Type resultStorage = resultType;
+    if (auto integer = dyn_cast<IntegerType>(resultType))
+        resultStorage = builder.getIntegerType(integer.getWidth());
+
+    ModuleOp module = op->getParentOfType<ModuleOp>();
+    func::FuncOp declaration =
+        getOrCreateHelper(module, callee, operandTypes, TypeRange{resultStorage}, hivm::TFuncCoreType::AIC_OR_AIV);
+    auto call = builder.create<func::CallOp>(loc, declaration, operands);
+    Value lowered = call.getResult(0);
+    if (!op->getResult(0).use_empty() && lowered.getType() != resultType)
+        lowered = builder.create<UnrealizedConversionCastOp>(loc, resultType, lowered).getResult(0);
+    op->getResult(0).replaceAllUsesWith(lowered);
+    op->erase();
+    return success();
+}
+
+static LogicalResult lowerScalarAtomics(ModuleOp module)
+{
+    SmallVector<ArchAtomicCasOp, 8> atomics;
+    module.walk([&](ArchAtomicCasOp op) { atomics.push_back(op); });
+    for (ArchAtomicCasOp cas : atomics) {
+        auto integer = dyn_cast<IntegerType>(cas.getValue().getType());
+        if (!integer || !integer.isUnsigned() || (integer.getWidth() != 32 && integer.getWidth() != 64))
+            return cas.emitOpError() << "unsupported scalar atomic type " << cas.getValue().getType();
+        StringRef callee =
+            integer.getWidth() == 32 ? "_mlir_ciface_tla_atomic_cas_u32" : "_mlir_ciface_tla_atomic_cas_u64";
+        if (failed(lowerOneScalarAtomic(
+                cas, cas.getPtr(), ValueRange{cas.getCompare(), cas.getValue()}, cas.getResult().getType(), callee)))
+            return failure();
+    }
+    return success();
+}
+
 static StringRef scalarSimdFastModCallee(mlir::Type dividendType)
 {
     if (dividendType.isInteger(32))
@@ -447,7 +521,7 @@ public:
     }
     StringRef getDescription() const override
     {
-        return "Lower TLA scalar conversion, cache maintenance, CTRL, AR, trap and NOP operations";
+        return "Lower TLA scalar conversion, GM atomics, cache maintenance, CTRL, AR, trap and NOP operations";
     }
 
     void getDependentDialects(DialectRegistry& registry) const override
@@ -459,6 +533,8 @@ public:
     {
         ModuleOp module = getOperation();
         if (failed(lowerScalarICacheOps(module)))
+            return signalPassFailure();
+        if (failed(lowerScalarAtomics(module)))
             return signalPassFailure();
         if (failed(lowerProgramCounterOps(module)))
             return signalPassFailure();

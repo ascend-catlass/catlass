@@ -3785,6 +3785,60 @@ mlir::LogicalResult ArchAtomicExchOp::verify()
     return verifyScalarAtomicOp(getOperation(), getPtr(), getValue(), getResult(), /*isExch=*/true);
 }
 
+// Scalar PIPE_S atomics. The address is a GM !tla.ptr until tla-lower-ptr
+// rewrites it to an i64 byte address; both forms are accepted here. Placement
+// allows tla.cube, tla.vector and kernel-top scalar code, and rejects every
+// tla.vec.func (SIMD and SIMT).
+static mlir::LogicalResult verifyScalarAtomicPlacement(mlir::Operation* op)
+{
+    if (hasEnclosing<VecFuncOp>(op))
+        return op->emitOpError(
+            "must not be nested inside tla.vec.func: scalar atomics run on PIPE_S, "
+            "and mode=\"simt\" only allows __simt_callee__ calls");
+    bool inCube = hasEnclosing<CubeOp>(op);
+    bool inVector = hasEnclosing<VectorOp>(op);
+    if (inCube && inVector)
+        return op->emitOpError("mixed cube/vector placement is unsupported");
+    if (!inCube && !inVector && !hasEnclosing<FuncOp>(op) && !isInLoweredFunc(op))
+        return op->emitOpError("must be called from kernel scalar code");
+    return mlir::success();
+}
+
+static mlir::LogicalResult verifyScalarAtomicAddress(mlir::Operation* op, mlir::Value address, mlir::Type elementType)
+{
+    if (auto ptrType = mlir::dyn_cast<PtrType>(address.getType())) {
+        if (ptrType.getAddrspace() != AddressSpace::gm)
+            return op->emitOpError() << "requires a gm pointer, got " << stringifyAddressSpace(ptrType.getAddrspace());
+        if (ptrType.getPointee() != elementType)
+            return op->emitOpError() << "pointer pointee " << ptrType.getPointee() << " must match the value type "
+                                     << elementType;
+        auto intType = mlir::dyn_cast<mlir::IntegerType>(elementType);
+        unsigned need = intType ? intType.getWidth() / 8 : 0u;
+        if (need == 0 || ptrType.getAlignment() < need)
+            return op->emitOpError() << "requires " << need << "-byte alignment, got " << ptrType.getAlignment();
+        return mlir::success();
+    }
+    if (address.getType().isInteger(64))
+        return mlir::success();
+    return op->emitOpError() << "address must be !tla.ptr or i64, got " << address.getType();
+}
+
+mlir::LogicalResult ArchAtomicCasOp::verify()
+{
+    if (getCompare().getType() != getValue().getType())
+        return emitOpError() << "compare type " << getCompare().getType() << " must match the value type "
+                             << getValue().getType();
+    mlir::Type elementType = getValue().getType();
+    if (mlir::failed(verifyScalarAtomicPlacement(getOperation())))
+        return mlir::failure();
+    auto intType = mlir::dyn_cast<mlir::IntegerType>(elementType);
+    if (!intType || !intType.isUnsigned() || (intType.getWidth() != 32 && intType.getWidth() != 64))
+        return emitOpError() << "atomic_cas supports only ui32 and ui64, got " << elementType;
+    if (getResult().getType() != elementType)
+        return emitOpError() << "result type " << getResult().getType() << " must match the value type " << elementType;
+    return verifyScalarAtomicAddress(getOperation(), getPtr(), elementType);
+}
+
 mlir::LogicalResult BitwiseNotOp::verify()
 {
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))

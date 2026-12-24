@@ -112,7 +112,21 @@ static LogicalResult validateMixedFunction(func::FuncOp funcOp)
     if (!hasCube || !hasVector) {
         return funcOp.emitOpError() << "MIX function requires at least one tla.cube and one tla.vector scope";
     }
-    return success();
+
+    // Top-level scalar code is cloned into both split halves. A PIPE_S atomic
+    // there would update the same GM address once on AIC and once on AIV.
+    LogicalResult placement = success();
+    funcOp.walk([&](Operation* op) {
+        if (!isa<ArchAtomicCasOp>(op))
+            return WalkResult::advance();
+        if (op->getParentOfType<CubeOp>() || op->getParentOfType<VectorOp>())
+            return WalkResult::advance();
+        placement = op->emitOpError(
+            "scalar atomic at mixed-kernel top level runs on both AIC and AIV; "
+            "place it inside tla.cube() or tla.vector()");
+        return WalkResult::interrupt();
+    });
+    return placement;
 }
 
 static LogicalResult validateSplitSymbolNames(ModuleOp module, func::FuncOp funcOp)

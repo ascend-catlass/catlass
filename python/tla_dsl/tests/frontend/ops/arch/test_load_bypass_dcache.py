@@ -88,3 +88,21 @@ def test_bypass_read_preserves_alignment_through_byte_offset():
     for offsets in ((4, 0), (1, 3)):
         ir = bypass_read_after_byte_offset.dump_mlir(type_args=offsets)
         assert "tla.arch.load_bypass_dcache" in ir
+
+
+def test_bypass_read_scaled_and_packed_offsets():
+    @tla.kernel
+    def read(src: tla.Tensor, i: tla.Int32, packed: tla.Constexpr):
+        with tla.vector():
+            if tla.const_expr(packed):
+                start = tla.recast_ptr(src.ptr + 1, dtype=tla.Float4E2M1) + 8
+            else:
+                start = src.ptr + i * tla.Int32(2)
+            ptr = tla.recast_ptr(start, dtype=tla.UInt64)
+            view = tla.make_tensor(ptr, tla.make_layout(tla.make_shape(1), tla.make_stride(1)))
+            tla.arch.load_bypass_dcache(view.ptr)
+
+    src = tla.make_fake_tensor(tla.UInt32, (16,), (1,), assumed_align=8, layout_tag=tla.arch.RowMajor)
+    for packed in (False, True):
+        ir = read.dump_mlir(type_args=(src, tla.Int32(0), packed))
+        assert "tla.arch.load_bypass_dcache" in ir

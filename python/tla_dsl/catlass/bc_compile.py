@@ -237,6 +237,7 @@ _CACHE_SOURCE_FILES = (
     "Cube/dma.cpp",
     "Cube/print_tensor.cpp",
     "Cube/system_counter.cpp",
+    "Scalar/atomic.cpp",
     "Scalar/nop.cpp",
     "Scalar/program_counter.cpp",
     "Scalar/scalar_bit_op.cpp",

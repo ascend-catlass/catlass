@@ -411,6 +411,11 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "simd-atomic-add-exch",
         [["end_to_end/simd_atomic_add_exch.py", *dev]],
     )
+    # PIPE_S scalar atomic CAS over u32/u64 (lock, spin counter, recast, coord) on AIV and AIC.
+    yield (
+        "scalar-atomic-cas",
+        [["end_to_end/scalar_atomic_cas.py", *dev]],
+    )
 
     # --- basic_matmul_bias: a required 1 x N bias operand, loaded GM -> L1 ->
     # biasbuf through the flat VectorLayout routes and consumed by the first MMAD of

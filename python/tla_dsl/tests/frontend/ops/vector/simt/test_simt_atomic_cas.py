@@ -133,13 +133,13 @@ def test_atomic_cas_accepts_non_tensor_pointer() -> None:
     assert "tla.simt_atomic_cas" in ir
 
 
-def test_atomic_cas_outside_simt_is_rejected() -> None:
+def test_scalar_atomic_cas_rejects_f32() -> None:
     @tla.kernel
     def kernel(dst: tla.Tensor) -> None:
         with tla.vector():
             tla.arch.atomic_cas(dst.ptr, tla.Float32(0.0), tla.Float32(1.0))
 
-    with pytest.raises(Exception, match="SIMD/scalar form of atomic_cas is not implemented yet"):
+    with pytest.raises(Exception, match="unsupported pointee type f32"):
         kernel.dump_mlir(type_args=(_tensor(tla.Float32),))
 
 
@@ -150,7 +150,7 @@ def test_atomic_cas_in_simd_region_is_rejected() -> None:
             with tla.vec.func(mode="simd"):
                 tla.arch.atomic_cas(dst.ptr, tla.Float32(0.0), tla.Float32(1.0))
 
-    with pytest.raises(Exception, match="SIMD/scalar form of atomic_cas is not implemented yet"):
+    with pytest.raises(Exception, match="cannot run inside tla.vec.func"):
         kernel.dump_mlir(type_args=(_tensor(tla.Float32),))
 
 

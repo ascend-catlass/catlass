@@ -88,6 +88,7 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
         "arch_lane_idx",
         "arch_lanemask",
         "arch_warp_reduce",
+        "arch_atomic_cas",
         "scalar_bit_op",
         "scalar_bfind",
         "simt_add",

@@ -573,7 +573,7 @@ def check_error_cases(torch, npu_arch):
             (from_dlpack(arg, layout_tag=tla.arch.RowMajor),),
         )
 
-    # Non-SIMT regions reject the call rather than falling back.
+    # Scalar CAS requires unsigned integers. SIMD regions reject CAS.
     def make_scalar_region():
         @tla.kernel
         def kernel(out: tla.Tensor) -> None:
@@ -595,13 +595,13 @@ def check_error_cases(torch, npu_arch):
     f32_arg = from_dlpack(arg_f32, layout_tag=tla.arch.RowMajor)
     expect_error(
         "scalar-region",
-        "SIMD/scalar form of atomic_cas is not implemented yet",
+        "unsupported pointee type f32",
         make_scalar_region,
         (f32_arg,),
     )
     expect_error(
         "simd-region",
-        "SIMD/scalar form of atomic_cas is not implemented yet",
+        "cannot run inside tla.vec.func",
         make_simd_region,
         (f32_arg,),
     )

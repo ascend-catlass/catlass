@@ -10830,6 +10830,7 @@ def _scalar_constant_for_element_type(
     *,
     normalize_unsigned: bool = False,
     argument_name: str = "rhs",
+    position: int = 1,
     loc: mlir_ir.Location | None = None,
 ) -> mlir_ir.Value:
     """Emit ``arith.constant`` from a host scalar literal only."""
@@ -10838,19 +10839,19 @@ def _scalar_constant_for_element_type(
         if isinstance(resolved.value, mlir_ir.Value):
             _op_error(
                 op_name,
-                f"invalid argument '{argument_name}' (position 1): expected scalar literal, got Numeric SSA",
+                f"invalid argument '{argument_name}' (position {position}): expected scalar literal, got Numeric SSA",
             )
         resolved = resolved.value
     if isinstance(resolved, bool) or not isinstance(resolved, (int, float)):
         _op_error(
             op_name,
-            f"invalid argument '{argument_name}' (position 1): expected scalar, got {_type_name(scalar)}",
+            f"invalid argument '{argument_name}' (position {position}): expected scalar, got {_type_name(scalar)}",
         )
     if isinstance(element_type, mlir_ir.IndexType) or mlir_ir.IntegerType.isinstance(element_type):
         if isinstance(resolved, float) and not resolved.is_integer():
             _op_error(
                 op_name,
-                f"invalid argument '{argument_name}' (position 1): expected integer scalar for {element_type}, got {resolved!r}",
+                f"invalid argument '{argument_name}' (position {position}): expected integer scalar for {element_type}, got {resolved!r}",
             )
         int_value = int(resolved)
         # Check the logical dtype range before emitting the literal.
@@ -16435,29 +16436,100 @@ def arch_dci(*, loc: mlir_ir.Location | None = None) -> None:
     _tla_ops_gen.arch_dci(loc=loc)
 
 
-def _bypass_dcache_alignment(pointer: _Pointer) -> int:
-    """Conservatively check the alignment of a pointer used by a DCache bypass access."""
+def _static_view_byte_offset(tensor: mlir_ir.Value) -> int | None:
+    """Use the accumulated view coordinate and the original storage stride."""
+    desc = _tla_tensor_type_for_mlir_value(tensor)
+    coords = _flatten_tla_tuple(desc.coord)
+    strides = _flatten_tla_tuple(desc.stride)
+    if desc.layout_tag not in _LINEAR_LAYOUT_TOKENS or len(coords) != len(strides):
+        return None
+    elements = 0
+    for coord, stride in zip(coords, strides, strict=True):
+        if coord == 0 or stride == 0:
+            continue
+        if coord is None or stride is None:
+            return None
+        elements += coord * stride
+    return elements * dtype_size_bits(desc.element_type) // 8
+
+
+def _offset_multiple(offset: mlir_ir.Value) -> int:
+    """Preserve constant factors in a dynamic element offset, in either operand order."""
+    multiple = 1
+    while not isinstance(offset.owner, mlir_ir.Block):
+        op = offset.owner
+        if op.name in ("arith.index_cast", "arith.extsi", "arith.extui", "arith.trunci"):
+            offset = _as_value(op.operands[0])
+            continue
+        if op.name != "arith.muli":
+            break
+        lhs, rhs = op.operands
+        factor = _const_int_value(lhs)
+        if factor is None:
+            lhs, rhs = rhs, lhs
+            factor = _const_int_value(lhs)
+        if factor is None:
+            break
+        multiple *= factor
+        offset = _as_value(rhs)
+    return multiple
+
+
+def _scalar_pointer_alignment(pointer: _Pointer) -> int:
+    """Track byte offsets back to the storage base for scalar GM accesses."""
     alignment = pointer.alignment
     constant_byte_offset = 0
     value = pointer.value
     while not isinstance(value.owner, mlir_ir.Block):
         producer = value.owner
-        if producer.name == "tla.recast_ptr":
+        if producer.name == "tla.tensor_ptr_with_coord":
+            value = _as_value(producer.operands[0])
+            # Dynamic view offsets are the caller's responsibility.
+            constant_byte_offset += _static_view_byte_offset(value) or 0
+            continue
+        # A plain tensor pointer addresses storage. Walk through views without
+        # adding their coordinates again, then follow the backing pointer.
+        if producer.name in (
+            "tla.tensor_ptr",
+            "tla.tile_view",
+            "tla.tensor_desc",
+            "tla.make_tensor",
+            "tla.make_tensor_like",
+            "tla.recast_ptr",
+        ):
             value = _as_value(producer.operands[0])
             continue
+        if producer.name == "tla.inttoptr":
+            # assumed_align lives on the pointer type. A constant base still has
+            # to satisfy it: gcd drops the alignment to the address remainder.
+            base = _as_value(producer.operands[0])
+            while not isinstance(base.owner, mlir_ir.Block) and base.owner.name in (
+                "arith.index_cast",
+                "arith.extsi",
+                "arith.extui",
+                "arith.trunci",
+            ):
+                base = _as_value(base.owner.operands[0])
+            if not isinstance(base.owner, mlir_ir.Block) and base.owner.name == "arith.constant":
+                constant_byte_offset += mlir_ir.IntegerAttr(base.owner.attributes["value"]).value
+            break
         if producer.name != "tla.ptr_add":
             break
         value = _as_value(producer.operands[0])
-        offset = producer.operands[1]
+        offset = _as_value(producer.operands[1])
         pointee = PtrType(value.type).pointee
-        element_bytes = _builtins.max(1, Numeric.from_mlir_type(pointee).width // 8)
+        element_bits = dtype_size_bits(Numeric.from_mlir_type(pointee).dtype)
+        if not element_bits:
+            return 1
         if not isinstance(offset.owner, mlir_ir.Block) and offset.owner.name == "arith.index_cast":
-            offset = offset.owner.operands[0]
-        offset_producer = offset.owner
-        if not isinstance(offset_producer, mlir_ir.Block) and offset_producer.name == "arith.constant":
-            constant_byte_offset += element_bytes * mlir_ir.IntegerAttr(offset_producer.attributes["value"]).value
+            offset = _as_value(offset.owner.operands[0])
+        constant = _const_int_value(offset)
+        if constant is not None:
+            constant_byte_offset += constant * element_bits // 8
         else:
-            alignment = math.gcd(alignment, element_bytes)
+            # Scale before converting to bytes so two packed FP4 elements count as one byte.
+            step_bits = _offset_multiple(offset) * element_bits
+            alignment = math.gcd(alignment, step_bits // 8) if step_bits % 8 == 0 else 1
     return math.gcd(alignment, constant_byte_offset)
 
 
@@ -16508,7 +16580,7 @@ def arch_load_bypass_dcache(ptr: Pointer, *, loc: mlir_ir.Location | None = None
         64,
     ):
         _op_error(name, "ptr must point to an 8-, 16-, 32-, or 64-bit integer")
-    if _bypass_dcache_alignment(pointer) < pointee.width // 8:
+    if _scalar_pointer_alignment(pointer) < pointee.width // 8:
         _op_error(name, "ptr must be naturally aligned for its pointee type")
     byte_address = _tla_ops_gen.ptrtoint(mlir_ir.IntegerType.get_signless(64), pointer.value, loc=loc)
     result = _tla_ops_gen.arch_load_bypass_dcache(pointee, byte_address, loc=loc)
@@ -16565,7 +16637,7 @@ def arch_store_bypass_dcache(ptr: Pointer, value: IndexLike, *, loc: mlir_ir.Loc
         64,
     ):
         _op_error(name, "ptr must point to an 8-, 16-, 32-, or 64-bit integer")
-    if _bypass_dcache_alignment(pointer) < pointee.width // 8:
+    if _scalar_pointer_alignment(pointer) < pointee.width // 8:
         _op_error(name, "ptr must be naturally aligned for its pointee type")
 
     try:
@@ -16587,18 +16659,11 @@ def arch_store_bypass_dcache(ptr: Pointer, value: IndexLike, *, loc: mlir_ir.Loc
 
 # --- Scalar PIPE_S atomics -------------------------------------------------
 #
-# `tla.arch.atomic_add(ptr, value)` / `tla.arch.atomic_exch(ptr, value)` are the
-# two read-modify-write primitives available to a scalar region of `tla.vector()`
-# or `tla.cube()`. They are pure pointer APIs: the caller names the element
-# address, the pointer's pointee type carries the element type, and the DSL
-# guarantees the RMW is atomic with respect to every other core touching that
-# address. Only global memory has the atom unit, so both are gm-only.
-#
-# The old value comes back in the pointer's own type. For the unsigned forms
-# (u32/u64) that means the caller can write it straight back into a u32/u64
-# tensor element.
+# Scalar atomics update one GM element and return its previous value in
+# the pointee type. The caller provides the element address.
 _ATOMIC_ADD_ELEMENT_TOKENS = ("i32", "u32", "f32", "i64", "u64")
 _ATOMIC_EXCH_ELEMENT_TOKENS = ("u32", "u64")
+_ATOMIC_CAS_ELEMENT_TOKENS = ("u32", "u64")
 
 
 def _scalar_element_token(element_type: mlir_ir.Type) -> str:
@@ -16614,19 +16679,23 @@ def _atomic_scalar_operand(
     value: Any,
     *,
     loc: mlir_ir.Location | None,
+    argument_name: str = "value",
+    position: int = 1,
 ) -> mlir_ir.Value:
-    """Coerce the addend/exchange value to exactly the pointer's pointee type."""
+    """Coerce one atomic operand to exactly the pointer's pointee type."""
     resolved = _resolve_bound_value(value)
     if isinstance(resolved, bool):
         _op_error(
             op_name,
-            f"invalid argument 'value' (position 1): expected scalar, got {_type_name(value)}",
+            f"invalid argument '{argument_name}' (position {position}): expected scalar, got {_type_name(value)}",
         )
     if isinstance(resolved, (int, float)):
         # A host literal is range-checked and emitted as the pointee type; for an
         # unsigned pointee the literal is a signless constant bridged by the cast
         # the op's operand type requires.
-        return _scalar_constant_for_element_type(op_name, resolved, element_type, argument_name="value", loc=loc)
+        return _scalar_constant_for_element_type(
+            op_name, resolved, element_type, loc=loc, argument_name=argument_name, position=position
+        )
     if isinstance(resolved, Numeric):
         num = resolved
     elif isinstance(resolved, mlir_ir.Value):
@@ -16634,7 +16703,7 @@ def _atomic_scalar_operand(
     else:
         _op_error(
             op_name,
-            f"invalid argument 'value' (position 1): expected Numeric or scalar literal, got {_type_name(value)}",
+            f"invalid argument '{argument_name}' (position {position}): expected Numeric or scalar literal, got {_type_name(value)}",
         )
     try:
         dest_cls = Numeric.from_mlir_type(element_type)
@@ -16643,13 +16712,61 @@ def _atomic_scalar_operand(
     if not isinstance(num, dest_cls):
         _op_error(
             op_name,
-            f"type mismatch, the pointer's pointee is {dest_cls.dtype} but the value "
+            f"type mismatch, the pointer's pointee is {dest_cls.dtype} but '{argument_name}' "
             f"is {type(num).dtype}; cast explicitly with .to({dest_cls.__name__})",
         )
     ir_value = num.ir_value(loc=loc)
     if str(ir_value.type) != str(element_type):
         raise TlaLoweringError(f"tla.{op_name} value type mismatch: expected {element_type}, got {ir_value.type}")
     return ir_value
+
+
+def _require_scalar_atomic_region(op_name: str) -> None:
+    if _runtime._current_frontend_state() is None:
+        _op_error(op_name, "must be called inside a @tla.kernel-decorated kernel")
+    _require_frontend_state(op_name)
+    if _runtime._has_enclosing_region("vec.func"):
+        _op_error(
+            op_name,
+            'is a scalar PIPE_S operation and cannot run inside tla.vec.func(mode="simd")',
+        )
+    if _runtime._has_enclosing_region("cube") and _runtime._has_enclosing_region("vector"):
+        _op_error(op_name, "mixed cube/vector placement is unsupported")
+
+
+def _prepare_scalar_atomic_pointer(
+    op_name: str, ptr: Pointer, element_tokens: tuple[str, ...], *, check_alignment: bool = True
+) -> tuple[_Pointer, mlir_ir.Type, str]:
+    _require_category(op_name, "ptr", ptr, "pointer", 0)
+    pointer = _coerce_pointer_arg(ptr)
+    if pointer.addrspace is not AddressSpace.gm:
+        _op_error(
+            op_name,
+            f"invalid argument 'ptr' (position 0): expected a gm pointer, got {pointer.addrspace}",
+        )
+    element_type = pointer.pointee
+    token = _scalar_element_token(element_type)
+    if token not in element_tokens:
+        _op_error(
+            op_name,
+            f"unsupported pointee type {token}; supported types are {', '.join(element_tokens)}",
+        )
+    need = 8 if token in ("i64", "u64") else 4
+    if check_alignment and _scalar_pointer_alignment(pointer) < need:
+        _op_error(op_name, f"ptr must be {need}-byte aligned for {token}")
+    return pointer, element_type, token
+
+
+def _emit_arch_atomic_cas(ptr: Pointer, compare: Any, value: Any, *, loc: mlir_ir.Location | None) -> Numeric:
+    op_name = "atomic_cas"
+    _require_scalar_atomic_region(op_name)
+    pointer, element_type, _token = _prepare_scalar_atomic_pointer(op_name, ptr, _ATOMIC_CAS_ELEMENT_TOKENS)
+    compare_value = _atomic_scalar_operand(op_name, element_type, compare, loc=loc, argument_name="compare", position=1)
+    stored_value = _atomic_scalar_operand(op_name, element_type, value, loc=loc, argument_name="value", position=2)
+    old_value = _tla_ops_gen.arch_atomic_cas(element_type, pointer.value, compare_value, stored_value, loc=loc)
+    if str(old_value.type) != str(element_type):
+        raise TlaLoweringError(f"tla.{op_name} result type mismatch: expected {element_type}, got {old_value.type}")
+    return Numeric.from_mlir_type(element_type)(old_value)
 
 
 def _emit_scalar_atomic(
@@ -16663,20 +16780,7 @@ def _emit_scalar_atomic(
 ) -> Numeric:
     _require_frontend_state(op_name)
     _require_core_region(op_name)
-    _require_category(op_name, "ptr", ptr, "pointer", 0)
-    p = _coerce_pointer_arg(ptr)
-    if p.addrspace is not AddressSpace.gm:
-        _op_error(
-            op_name,
-            f"invalid argument 'ptr' (position 0): expected a gm pointer, got {p.addrspace}",
-        )
-    element_type = p.pointee
-    token = _scalar_element_token(element_type)
-    if token not in element_tokens:
-        _op_error(
-            op_name,
-            f"unsupported pointee type {token}; supported types are {', '.join(element_tokens)}",
-        )
+    p, element_type, _ = _prepare_scalar_atomic_pointer(op_name, ptr, element_tokens, check_alignment=False)
     operand = _atomic_scalar_operand(op_name, element_type, value, loc=loc)
     old_value = emitter(element_type, p.value, operand, loc=loc)
     if str(old_value.type) != str(element_type):
@@ -16784,14 +16888,9 @@ def arch_atomic_cas(
         the swap happened; for `f32`, compare the raw 32-bit patterns instead,
         because special values do not follow IEEE equality here (see below).
 
-        Only the SIMT form is implemented today; a call outside
-        `tla.vec.func(mode="simt")` is rejected with an error instead of
-        silently falling back to a scalar or SIMD op. SIMT coverage is
-        `i32`/`u32`/`i64`/`u64`/`f32` on `gm` plus `i32`/`u32`/`f32` on
-        `ub`, with the 64-bit types only on `gm`. A scalar PIPE_S form
-        (`u32`/`u64` on `gm` only) will reuse this entry point in a follow-up
-        pull request; `tla.vec.func(mode="simd")` and kernel top-level calls
-        are not supported.
+        Inside `tla.vec.func(mode="simt")`, each thread performs its own
+        compare-and-swap. In scalar code, PIPE_S updates one GM element
+        per call on AIC or AIV.
 
         On the current SIMT lowering, `f32` operands are compared by their raw
         32-bit pattern rather than IEEE numeric equality: identical `NaN` bit
@@ -16824,10 +16923,16 @@ def arch_atomic_cas(
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
-        - Currently only implemented inside `tla.vec.func(mode="simt")`; calls
-          in scalar `tla.vector()` / `tla.cube()` code, at kernel top level,
-          or in a SIMD `tla.vec.func` raise an error until the scalar PIPE_S
-          form is added.
+        - Scalar form: call inside `tla.vector()` or `tla.cube()`. Only
+          non-MIX kernels allow top-level calls. A MIX kernel would execute
+          a top-level update on both AIC and AIV after splitting.
+        - Scalar `ptr` must address a `gm` element of type `u32` (4-byte
+          alignment) or `u64` (8-byte alignment). Keep dynamic offsets
+          aligned. For bitwise scalar CAS on `f32`, recast to `UInt32`.
+        - Do not pass PCIe host memory to scalar CAS. It bypasses DCache,
+          so clean dirty lines before the update. Use `pipe_barrier` or
+          `set_flag` / `wait_flag` for dependencies across pipelines.
+        - Calls inside `tla.vec.func(mode="simd")` are unsupported.
         - SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
           region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
           `inttoptr`. A pointer built outside the region is rejected, except an
@@ -16846,14 +16951,14 @@ def arch_atomic_cas(
                 compare = tla.Int32(0)
                 old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
                 won = old == compare
+
+        with tla.vector():
+            old = tla.arch.atomic_cas(owner.ptr, tla.UInt32(0), tla.UInt32(1))
         ```
     """
     if _runtime._in_simt_vec_func():
         return _arch_atomic_cas_simt(ptr, compare, value, loc=loc)
-    _op_error(
-        "atomic_cas",
-        "SIMD/scalar form of atomic_cas is not implemented yet; current support is inside tla.vec.func(mode='simt')",
-    )
+    return _emit_arch_atomic_cas(ptr, compare, value, loc=loc)
 
 
 @dsl_user_op
@@ -19720,6 +19825,7 @@ _require_generated("arch_dcci_cachelines")
 _require_generated("arch_dci")
 _require_generated("arch_atomic_add")
 _require_generated("arch_atomic_exch")
+_require_generated("arch_atomic_cas")
 _require_generated("arch_get_ar")
 _require_generated("arch_clear_ar")
 _require_generated("arch_dynamic_ub_size")

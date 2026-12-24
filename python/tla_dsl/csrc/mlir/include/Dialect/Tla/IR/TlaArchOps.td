@@ -482,6 +482,33 @@ def Tla_ArchAtomicExchOp : Tla_Op<"arch.atomic_exch", [MemoryEffects<[MemRead, M
   }];
 }
 
+// Scalar GM atomic compare-and-swap on PIPE_S. Not Pure: each call is a
+// read-modify-write of one global address, and CSE or LICM must not merge or
+// hoist repeated updates. ``tla-lower-ptr`` rewrites the ``!tla.ptr`` operand
+// to an i64 byte address; ``tla-lower-scalar-ops`` then emits an ALWAYS_INLINE
+// call into ``bc/Scalar/atomic.cpp``.
+def Tla_ArchAtomicCasOp : Tla_Op<"arch.atomic_cas", [MemoryEffects<[MemRead, MemWrite]>]> {
+  let summary = "Scalar compare-and-swap of one global-memory element";
+  let description = [{
+    Atomically read ``old = *ptr``. Write ``value`` only when ``old`` equals
+    ``compare``; otherwise leave the element unchanged. Always return ``old``.
+
+    The address is a ``gm`` ``!tla.ptr`` before ``tla-lower-ptr``, and an i64
+    byte address afterwards. Only ``ui32`` (4-byte aligned) and ``ui64``
+    (8-byte aligned) are supported. The op runs on the scalar unit of AIC or
+    AIV and must not appear inside ``tla.vec.func``.
+  }];
+  let arguments = (ins AnyTypeOf<[Tla_PtrType, I64]>:$ptr,
+                       Tla_ScalarValueType:$compare,
+                       Tla_ScalarValueType:$value);
+  let results = (outs Tla_ScalarValueType:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = [{
+    $ptr `,` $compare `,` $value attr-dict `:`
+    qualified(type($ptr)) `,` type($compare) `,` type($value) `->` type($result)
+  }];
+}
+
 //===----------------------------------------------------------------------===//
 // Runtime system resource and variable queries.
 //===----------------------------------------------------------------------===//

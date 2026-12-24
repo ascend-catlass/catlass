@@ -1,0 +1,104 @@
+// RUN: sed -n '/^\/\/ BEGIN_UB$/,/^\/\/ END_UB$/p' %s | sed '1d;$d;s|^// ||' > %t.UB.mlir && not %tla_compile %t.UB.mlir -o %t 2>&1 | %filecheck %s --check-prefix=UB
+// UB: error: 'tla.arch.atomic_cas' op requires a gm pointer, got ub
+// RUN: sed -n '/^\/\/ BEGIN_I32$/,/^\/\/ END_I32$/p' %s | sed '1d;$d;s|^// ||' > %t.I32.mlir && not %tla_compile %t.I32.mlir -o %t 2>&1 | %filecheck %s --check-prefix=I32
+// I32: error: 'tla.arch.atomic_cas' op atomic_cas supports only ui32 and ui64
+// RUN: sed -n '/^\/\/ BEGIN_ALIGN$/,/^\/\/ END_ALIGN$/p' %s | sed '1d;$d;s|^// ||' > %t.ALIGN.mlir && not %tla_compile %t.ALIGN.mlir -o %t 2>&1 | %filecheck %s --check-prefix=ALIGN
+// ALIGN: error: 'tla.arch.atomic_cas' op requires 8-byte alignment, got 4
+// RUN: sed -n '/^\/\/ BEGIN_COMPARE$/,/^\/\/ END_COMPARE$/p' %s | sed '1d;$d;s|^// ||' > %t.COMPARE.mlir && not %tla_compile %t.COMPARE.mlir -o %t 2>&1 | %filecheck %s --check-prefix=COMPARE
+// COMPARE: error: 'tla.arch.atomic_cas' op compare type 'i32' must match the value type 'ui32'
+// RUN: sed -n '/^\/\/ BEGIN_VEC_FUNC$/,/^\/\/ END_VEC_FUNC$/p' %s | sed '1d;$d;s|^// ||' > %t.VEC_FUNC.mlir && not %tla_compile %t.VEC_FUNC.mlir -o %t 2>&1 | %filecheck %s --check-prefix=VEC_FUNC
+// VEC_FUNC: error: 'tla.arch.atomic_cas' op must not be nested inside tla.vec.func
+// RUN: sed -n '/^\/\/ BEGIN_MIX_TOP$/,/^\/\/ END_MIX_TOP$/p' %s | sed '1d;$d;s|^// ||' > %t.MIX_TOP.mlir && not %tla_compile %t.MIX_TOP.mlir -o %t 2>&1 | %filecheck %s --check-prefix=MIX_TOP
+// MIX_TOP: error: {{.*}}scalar atomic at mixed-kernel top level runs on both AIC and AIV
+
+// BEGIN_UB
+// module {
+//   func.func @ub_cas() {
+//     "tla.vector"() ({
+//       %a = arith.constant 0 : i64
+//       %p = tla.inttoptr %a : i64 -> !tla.ptr<ui32, ub, 4>
+//       %zs = arith.constant 0 : i32
+//       %z = builtin.unrealized_conversion_cast %zs : i32 to ui32
+//       %o = tla.arch.atomic_cas %p, %z, %z : !tla.ptr<ui32, ub, 4>, ui32, ui32 -> ui32
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_UB
+
+// BEGIN_I32
+// module {
+//   func.func @i32_cas() {
+//     "tla.vector"() ({
+//       %a = arith.constant 0 : i64
+//       %p = tla.inttoptr %a : i64 -> !tla.ptr<i32, gm, 4>
+//       %v = arith.constant 1 : i32
+//       %o = tla.arch.atomic_cas %p, %v, %v : !tla.ptr<i32, gm, 4>, i32, i32 -> i32
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_I32
+
+// BEGIN_ALIGN
+// module {
+//   func.func @align_cas() {
+//     "tla.vector"() ({
+//       %a = arith.constant 0 : i64
+//       %p = tla.inttoptr %a : i64 -> !tla.ptr<ui64, gm, 4>
+//       %zs = arith.constant 0 : i64
+//       %z = builtin.unrealized_conversion_cast %zs : i64 to ui64
+//       %o = tla.arch.atomic_cas %p, %z, %z : !tla.ptr<ui64, gm, 4>, ui64, ui64 -> ui64
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_ALIGN
+
+// BEGIN_COMPARE
+// module {
+//   func.func @cmp_mismatch() {
+//     "tla.vector"() ({
+//       %a = arith.constant 0 : i64
+//       %p = tla.inttoptr %a : i64 -> !tla.ptr<ui32, gm, 4>
+//       %c = arith.constant 0 : i32
+//       %v = builtin.unrealized_conversion_cast %c : i32 to ui32
+//       %o = tla.arch.atomic_cas %p, %c, %v : !tla.ptr<ui32, gm, 4>, i32, ui32 -> ui32
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_COMPARE
+
+// BEGIN_VEC_FUNC
+// module {
+//   func.func @vec_func_cas() {
+//     "tla.vector"() ({
+//       "tla.vec.func"() ({
+//         %a = arith.constant 0 : i64
+//         %p = tla.inttoptr %a : i64 -> !tla.ptr<ui32, gm, 4>
+//         %zs = arith.constant 0 : i32
+//         %z = builtin.unrealized_conversion_cast %zs : i32 to ui32
+//         %o = tla.arch.atomic_cas %p, %z, %z : !tla.ptr<ui32, gm, 4>, ui32, ui32 -> ui32
+//       }) {mode = "simd"} : () -> ()
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_VEC_FUNC
+
+// BEGIN_MIX_TOP
+// !gm_u32 = !tla.tensor<!tla.layout<!tla.shape<8>, !tla.stride<1>, !tla.shape<8>, RowMajor>, !tla.coord<0>, !tla.ptr<ui32, gm, 4>>
+// module {
+//   "tla.func"() ({
+//   ^bb0(%d: !gm_u32):
+//     %p = tla.tensor_ptr %d : !gm_u32 -> !tla.ptr<ui32, gm, 4>
+//     %zs = arith.constant 0 : i32
+//     %z = builtin.unrealized_conversion_cast %zs : i32 to ui32
+//     %o = tla.arch.atomic_cas %p, %z, %z : !tla.ptr<ui32, gm, 4>, ui32, ui32 -> ui32
+//     "tla.cube"() ({ }) : () -> ()
+//     "tla.vector"() ({ }) : () -> ()
+//     "tla.return"() : () -> ()
+//   }) {function_type = (!gm_u32) -> (), sym_name = "mix_top_cas"} : () -> ()
+// }
+// END_MIX_TOP

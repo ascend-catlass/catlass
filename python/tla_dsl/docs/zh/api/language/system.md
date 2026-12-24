@@ -770,11 +770,8 @@ with tla.vector():
 （`compare` 须为元素类型）判断是否发生了替换；对 `f32`，请按原始 32 位位模式比较，
 因为特殊值在这里不遵循 IEEE 相等语义（见下文）。
 
-目前只实现了 SIMT 形态；在 `tla.vec.func(mode="simt")` 之外调用会明确报错，
-不会静默回退为标量或 SIMD op。SIMT 覆盖 `gm` 上的
-`i32`/`u32`/`i64`/`u64`/`f32` 以及 `ub` 上的 `i32`/`u32`/`f32`，其中 64 位
-类型仅支持 `gm`。标量 PIPE_S 形态（仅 `gm` 上的 `u32`/`u64`）由后续 PR 接入同一
-公共入口；`tla.vec.func(mode="simd")` 与 kernel 顶层不支持。
+在 `tla.vec.func(mode="simt")` 内，每个线程独立执行比较交换。
+在标量代码中，AIC 或 AIV 通过 PIPE_S 每次更新一个 GM 元素。
 
 在当前 SIMT lowering 中，`f32` 操作数按原始 32 位位模式比较，而不是 IEEE 数值相等：
 位模式完全相同的 `NaN` 比较相等并会替换，`+0.0` 与 `-0.0` 则不相等。
@@ -806,9 +803,10 @@ tla.arch.atomic_cas(ptr: Pointer, compare: Any, value: Any) -> Numeric
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
-- 目前仅支持在 `tla.vec.func(mode="simt")` 内调用；标量 `tla.vector()` / `tla.cube()`
-  区域、kernel 顶层或 SIMD `tla.vec.func` 中调用会报错（标量 PIPE_S 形态由后续
-  PR 补充）。
+- 标量形态在 `tla.vector()` 或 `tla.cube()` 内调用。仅非 MIX 核允许顶层调用，以免拆分后 AIC 和 AIV 重复执行同一原子操作。
+- 标量 `ptr` 须指向 `gm` 中的 `u32`（4 字节对齐）或 `u64`（8 字节对齐）元素。动态偏移由调用方保证对齐。对 `f32` 做标量按位比较交换时，先用 `recast_ptr` 转成 `UInt32`。
+- 标量形态不得传入 PCIe 宿主内存。该指令绕过 DCache，更新前应清理对应的脏缓存行。跨流水依赖使用 `pipe_barrier` 或 `set_flag` / `wait_flag` 同步。
+- 不支持在 `tla.vec.func(mode="simd")` 内调用。
 - SIMT 形态：`ptr` 须指向 `gm` 或 `ub`。应在区域内通过 `tensor.ptr` /
   `tensor.ptr_with_coord` 或 `tla.make_ptr` / `inttoptr` 构造；区域外构造的
   指针会被拒绝，但由 `inttoptr` 产生的指针（例如在区域外通过 `tla.make_ptr`
@@ -826,6 +824,9 @@ with tla.vector():
         compare = tla.Int32(0)
         old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
         won = old == compare
+
+with tla.vector():
+    old = tla.arch.atomic_cas(owner.ptr, tla.UInt32(0), tla.UInt32(1))
 ```
 
 ---

@@ -684,14 +684,9 @@ returned old value with `compare` (of the pointee type) to tell whether
 the swap happened; for `f32`, compare the raw 32-bit patterns instead,
 because special values do not follow IEEE equality here (see below).
 
-Only the SIMT form is implemented today; a call outside
-`tla.vec.func(mode="simt")` is rejected with an error instead of
-silently falling back to a scalar or SIMD op. SIMT coverage is
-`i32`/`u32`/`i64`/`u64`/`f32` on `gm` plus `i32`/`u32`/`f32` on
-`ub`, with the 64-bit types only on `gm`. A scalar PIPE_S form
-(`u32`/`u64` on `gm` only) will reuse this entry point in a follow-up
-pull request; `tla.vec.func(mode="simd")` and kernel top-level calls
-are not supported.
+Inside `tla.vec.func(mode="simt")`, each thread performs its own
+compare-and-swap. In scalar code, PIPE_S updates one GM element
+per call on AIC or AIV.
 
 On the current SIMT lowering, `f32` operands are compared by their raw
 32-bit pattern rather than IEEE numeric equality: identical `NaN` bit
@@ -732,10 +727,16 @@ Returns:
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
-- Currently only implemented inside `tla.vec.func(mode="simt")`; calls
-  in scalar `tla.vector()` / `tla.cube()` code, at kernel top level,
-  or in a SIMD `tla.vec.func` raise an error until the scalar PIPE_S
-  form is added.
+- Scalar form: call inside `tla.vector()` or `tla.cube()`. Only
+  non-MIX kernels allow top-level calls. A MIX kernel would execute
+  a top-level update on both AIC and AIV after splitting.
+- Scalar `ptr` must address a `gm` element of type `u32` (4-byte
+  alignment) or `u64` (8-byte alignment). Keep dynamic offsets
+  aligned. For bitwise scalar CAS on `f32`, recast to `UInt32`.
+- Do not pass PCIe host memory to scalar CAS. It bypasses DCache,
+  so clean dirty lines before the update. Use `pipe_barrier` or
+  `set_flag` / `wait_flag` for dependencies across pipelines.
+- Calls inside `tla.vec.func(mode="simd")` are unsupported.
 - SIMT form: `ptr` must point into `gm` or `ub`. Build it inside the
   region from `tensor.ptr` / `tensor.ptr_with_coord` or `tla.make_ptr` /
   `inttoptr`. A pointer built outside the region is rejected, except an
@@ -755,6 +756,9 @@ with tla.vector():
         compare = tla.Int32(0)
         old = tla.arch.atomic_cas(lock.ptr, compare, tla.Int32(1))
         won = old == compare
+
+with tla.vector():
+    old = tla.arch.atomic_cas(owner.ptr, tla.UInt32(0), tla.UInt32(1))
 ```
 
 ---
