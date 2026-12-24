@@ -95,7 +95,7 @@ stages:
           repository: read
           id-token: write
         name: UT_DSL
-        uses: .gitcode/workflows/x86_compile_action.yml
+        uses: .gitcode/workflows/x86_ut_action.yml
         with:
           ut_type: 'dsl'
           task_name: 'UT_DSL'

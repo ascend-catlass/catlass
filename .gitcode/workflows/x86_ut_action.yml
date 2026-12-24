@@ -15,7 +15,7 @@ on:
 
 jobs:
   JOB_compile:
-    name: compile
+    name: UT
     steps:
       -
         name: Checkout
@@ -47,7 +47,7 @@ jobs:
             ${{ env.obs_path }}/pre_smoke.sh
           path: ${{ steps.process_checkout.outputs.path }}
       -
-        name: arm_compile_acc
+        name: ut_acc
         identifier: compile
         uses: build-accelerate
         with:
