@@ -44,7 +44,7 @@ Table: `tla.params.BlockLoadParams`
 
 ## Example
 
-The UInt8 window has length 256, one vector, and coordinate 0. `block_stride=0` replicates the first block. `block_stride=1` gathers contiguous blocks. `mask` is an all-true mask of the same element type. `repeat_stride=8` is the UPDATE advance, in 32-byte blocks. Store the load result back to the same window with the same `block_stride`.
+The UInt8 window has length 256, one vector, and coordinate 0. `block_stride=0` replicates the first block. `block_stride=1` gathers contiguous blocks. `mask` is created with [`tla.create_mask`](../simd/mask.md#tlacreate_mask) using the same element type and `tla.mask.ALL`, so all elements are valid. `repeat_stride=8` is the UPDATE advance, in 32-byte blocks. Store the load result back to the same window with the same `block_stride`.
 
 ```python
 with tla.vector():

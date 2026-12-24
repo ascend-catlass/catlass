@@ -116,7 +116,8 @@ with tla.vector():
 
 With `OverrideStrategy.USE_GLOBAL`, the `conversion_mode` and saturation
 settings in `CTRLValue` must select behavior allowed for the conversion
-in the table below. `CastParams` must still satisfy the table's constraints.
+in [Allowed modes by conversion](#allowed-modes-by-conversion). `CastParams`
+must still satisfy that table's constraints.
 An incompatible global setting can produce incorrect results even when
 the cast compiles.
 
@@ -159,12 +160,12 @@ Parameters:
 
 - `dst_type` (`type[Numeric]`): Target type from the supported conversion table.
 - `params` (`CastParams`): Required. Defaults match `CastParams()`:
-    - `reg_slot` (`RegSlot`, default `ZERO`): see Register slot above.
-    - `sat_mode` (`SatMode`, default `UNKNOWN`): see Saturation modes
-      above. Configurable routes need an explicit `SAT`/`NOSAT` and
+    - `reg_slot` (`RegSlot`, default `ZERO`): see [Register slot](#register-slot).
+    - `sat_mode` (`SatMode`, default `UNKNOWN`): see [Saturation modes](#saturation-modes).
+      Configurable routes need an explicit `SAT`/`NOSAT` and
       usually `CTRLValue.saturation_strategy=USE_API`.
-    - `round_mode` (`RoundMode`, default `CAST_NONE`): see Rounding
-      modes / Default rounding with `CAST_NONE` above.
+    - `round_mode` (`RoundMode`, default `CAST_NONE`): see [Rounding modes](#rounding-modes)
+      and [Default rounding with `CAST_NONE`](#default-rounding-with-cast_none).
 - `mask` (`MaskSSA | None`): Selects the source positions to convert. The default
   `None` enables all mask positions. The conversion fills unselected destination
   positions with zero. When packing 4-bit values, the even positions of a mask
@@ -186,8 +187,9 @@ Constraints:
 - Avoid widening `Int32` to double-VL `Int64` inside a runtime loop
   with CANN 9.2.0. BiSheng can report `Unsupported Inst must be hoisted`
   when compiling this pattern.
-- Use a type pair from the supported conversions and choose the modes in the
-  table for that direction. Invalid combinations raise a compile-time error.
+- Use a type pair from the supported conversions and choose the modes in
+  [Allowed modes by conversion](#allowed-modes-by-conversion). Invalid
+  combinations raise a compile-time error.
 - Call in `tla.vec.func(mode="simd")` inside a `@tla.kernel` function.
   For scalar conversions in SIMT mode, use `Numeric.to`.
 

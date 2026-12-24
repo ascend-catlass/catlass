@@ -26,7 +26,7 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
 
 - `value`（`VectorSSA`，必填）：要按块写回的向量。
 - `params`（位置参数，必填）：`tla.params.BlockStoreParams`。字段见下表「tla.params.BlockStoreParams」。
-- `mask`（仅关键字）：见「约束」。本页示例不传。
+- `mask`（仅关键字，默认省略）：可选。语义见「约束」。
 
 ### 字段
 
@@ -40,12 +40,12 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
 
 ## 约束
 
-- 对齐写回列出的、拒绝 `mask=` 的 params 类里没有 `tla.params.BlockStoreParams`。本页示例不传 `mask`，也不要靠它做按元素屏蔽。
-- `POST_MODE_NORMAL` 忽略不了非零 `repeat_stride`，会报错。`POST_MODE_UPDATE` 返回下一窗口 tile，静态 `repeat_stride` 须在 `[1, 65535]`。`block_stride` 仍是 `[0, 65535]`。窗口须已是原点窗（`coord=0`）。在 `tla.vec.func` 内用 `tla.range` 把返回的 tile 赋回去。
+- 两种 `post_mode` 都能带 `mask`。选中的元素写回，未选中的目的元素保持原值。省略 `mask` 时，按目标 tile 的有效元素写回。
+- `POST_MODE_NORMAL` 下非零 `repeat_stride` 会被拒绝。`POST_MODE_UPDATE` 返回下一窗口 tile，静态 `repeat_stride` 须在 `[1, 65535]`，静态 `block_stride` 须在 `[0, 65535]`。窗口须已是原点窗（`coord=0`）。在 `tla.vec.func` 内用 `tla.range` 把返回的 tile 赋回去。
 
 ## 调用示例
 
-UInt8 窗口长度 256，坐标 0。向量来自同窗口、`block_stride=1` 的载入。`POST_MODE_NORMAL` 的 `block_stride` 可以是 0 或 1，不传非零 `repeat_stride`。UPDATE 的 `repeat_stride=8`。
+UInt8窗口长度256，坐标0。向量来自同窗口、`block_stride=1`的载入。`mask`由[`tla.create_mask`](../simd/mask.md#tlacreate_mask)按同元素类型与`tla.mask.ALL`创建，全部元素有效。`POST_MODE_NORMAL`的`block_stride`可以是0或1，不传非零`repeat_stride`。UPDATE的`repeat_stride=8`。
 
 ```python
 with tla.vector():
@@ -59,13 +59,14 @@ with tla.vector():
     )
     with tla.vec.func(mode="simd"):
         ub_u8_w = tla.tile_view(ub_u8, tla.make_shape(256), tla.make_coord(0))
+        keep = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.UInt8)
 
         # 连续取块
         value = ub_u8_w.load(tla.params.BlockLoadParams(block_stride=1))
-        # 把首块复制写出
+        # 按 block_stride=0 写出
         ub_u8_w.store(value, tla.params.BlockStoreParams(block_stride=0))
-        # 按连续块写出
-        ub_u8_w.store(value, tla.params.BlockStoreParams(block_stride=1))
+        # 按掩码连续块写出
+        ub_u8_w.store(value, tla.params.BlockStoreParams(block_stride=1), mask=keep)
 
         # 写出后按 repeat_stride 推进
         nxt = ub_u8_w.store(

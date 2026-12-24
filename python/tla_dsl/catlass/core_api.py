@@ -1290,7 +1290,8 @@ class VectorSSA(_RegisterSSA):
 
             With `OverrideStrategy.USE_GLOBAL`, the `conversion_mode` and saturation
             settings in `CTRLValue` must select behavior allowed for the conversion
-            in the table below. `CastParams` must still satisfy the table's constraints.
+            in [Allowed modes by conversion](#allowed-modes-by-conversion). `CastParams`
+            must still satisfy that table's constraints.
             An incompatible global setting can produce incorrect results even when
             the cast compiles.
 
@@ -1326,12 +1327,12 @@ class VectorSSA(_RegisterSSA):
         Parameters:
             - `dst_type` (`type[Numeric]`): Target type from the supported conversion table.
             - `params` (`CastParams`): Required. Defaults match `CastParams()`:
-                - `reg_slot` (`RegSlot`, default `ZERO`): see Register slot above.
-                - `sat_mode` (`SatMode`, default `UNKNOWN`): see Saturation modes
-                  above. Configurable routes need an explicit `SAT`/`NOSAT` and
+                - `reg_slot` (`RegSlot`, default `ZERO`): see [Register slot](#register-slot).
+                - `sat_mode` (`SatMode`, default `UNKNOWN`): see [Saturation modes](#saturation-modes).
+                  Configurable routes need an explicit `SAT`/`NOSAT` and
                   usually `CTRLValue.saturation_strategy=USE_API`.
-                - `round_mode` (`RoundMode`, default `CAST_NONE`): see Rounding
-                  modes / Default rounding with `CAST_NONE` above.
+                - `round_mode` (`RoundMode`, default `CAST_NONE`): see [Rounding modes](#rounding-modes)
+                  and [Default rounding with `CAST_NONE`](#default-rounding-with-cast_none).
             - `mask` (`MaskSSA | None`): Selects the source positions to convert. The default
               `None` enables all mask positions. The conversion fills unselected destination
               positions with zero. When packing 4-bit values, the even positions of a mask
@@ -1352,8 +1353,9 @@ class VectorSSA(_RegisterSSA):
             - Avoid widening `Int32` to double-VL `Int64` inside a runtime loop
               with CANN 9.2.0. BiSheng can report `Unsupported Inst must be hoisted`
               when compiling this pattern.
-            - Use a type pair from the supported conversions and choose the modes in the
-              table for that direction. Invalid combinations raise a compile-time error.
+            - Use a type pair from the supported conversions and choose the modes in
+              [Allowed modes by conversion](#allowed-modes-by-conversion). Invalid
+              combinations raise a compile-time error.
             - Call in `tla.vec.func(mode="simd")` inside a `@tla.kernel` function.
               For scalar conversions in SIMT mode, use `Numeric.to`.
 
@@ -5116,15 +5118,14 @@ def print(*args: object, **kwargs: object) -> None:
 
         Constraints:
         - Call inside `tla.cube()` / `tla.vector()` or their SIMD/SIMT `tla.vec.func` regions; output order across threads, cores and channels is unspecified.
-        - Supported dtypes are `f16`, `f32`, `i8`, `i16`, `i32`, `u8`, `u16` and `u32`. Cube prints GM/L1/L0C Tensors, outer Vector prints GM/UB Tensors, SIMD prints scalars, registers and UB Tensors, and SIMT prints per-thread scalars and statically shaped GM/UB Tensors.
-        - Scalar-region tensor printing also supports Bool, BF16, Int64, UInt64 and the FP8 E4M3FN, E5M2, E8M0 and HiFloat8 formats.
+        - Supported dtypes are `f16`, `f32`, `i8`, `i16`, `i32`, `u8`, `u16` and `u32`. Cube prints GM/L1/L0C Tensors, outer Vector prints GM/UB Tensors, SIMD prints scalars, registers and UB Tensors, and SIMT prints per-thread scalars and statically shaped GM/UB Tensors. Outer Cube and outer Vector Tensor printing also supports Bool, BF16, Int64, UInt64 and the FP8 E4M3FN, E5M2, E8M0 and HiFloat8 formats.
         - Strings must be host-side `str` values with ASCII characters only and no NUL bytes. A format string accepts at most eight empty `{}` fields, whose count must equal the number of arguments; format specifiers, indexes and names such as `{:d}`, `{0}` and `{name}` are rejected. `{{`/`}}` print literal braces and `%` prints literally.
         - GM/UB Tensors are rank 1 or 2; printing reads a contiguous prefix from the view start and ignores strides. The caller ensures the data is ready and readable.
         - `length` is an integer element count, omitted only for a static Tensor whose elements all fit one call. A register defaults to its valid element count, or its physical capacity when that count is dynamic.
         - L1 requires Cube placement, a 32-byte-aligned contiguous VectorLayout prefix or a zN/nZ dense prefix with a 32-byte C0 dimension, and at most 64 elements; L0C requires Cube placement, L0Clayout and a 32-byte-aligned 16x16 backing view. L1 and L0C cannot be combined, and L0A/L0B are unsupported.
         - SIMD orders print reads against preceding/subsequent Vector stores. SIMT printing does not synchronize threads; shared UB requires a block-wide barrier. Other dependencies remain the caller's responsibility.
         - Printing adds buffer, transfer and stream-synchronization costs; remove calls before performance measurements.
-        - Per-call limits, alignment, runtime length handling, synchronization examples, log capacity, truncation and error recovery are described in the Printing Guide.
+        - Per-call limits: a Cube print of a GM Tensor and an outer Vector print of a GM or UB Tensor accept at most 131056 Int64 or UInt64 elements and at most 262112 elements of other dtypes; a SIMD register print covers at most one 256-byte register; a SIMD UB Tensor print covers at most 1952 data bytes; a SIMT print of a statically shaped GM or UB Tensor accepts at most 262112 elements. Alignment, runtime length handling, synchronization examples, log capacity, truncation and error recovery rules are in the [Printing Guide](../kernel_development/evaluation/print.md).
 
         Example:
         ```python
@@ -5406,9 +5407,9 @@ def make_shape(
     Description:
         Build a shape; components may be nested tuples.
 
-        Inside ``@tla.kernel``: builds packed `!tla.shape`. Outside a kernel:
-        same ``_Shape`` type with Host int-tree components for
-        ``tla.make_layout`` / Host ``tla.make_tensor``.
+        Inside `@tla.kernel`: builds packed `!tla.shape`. Outside a kernel:
+        same `_Shape` type with Host int-tree components for
+        `tla.make_layout` / Host `tla.make_tensor`.
 
         Parameters:
         - *`components`* (`IndexTree`): Shape components per dimension. Nested
@@ -5419,7 +5420,7 @@ def make_shape(
         - Kernel path: must be inside `@tla.kernel`.
         - Host path: no frontend; int trees only.
         - Provide at least one shape component.
-        - RowMajor / ColumnMajor: use a 2D shape `(M, N)`.
+        - A linear shape may be 1-D `(N,)`, 2-D `(M, N)`, or 3-D `(B, M, N)`.
         - `zN` / `nZ` / `L0Clayout` / `zNUnAlign`: for `make_layout` /
           `make_tensor`, use a nested physical shape `((m0, m1), (n0, n1))`.
           A plain 2D `(M, N)` is **not** valid for those tags; either nest it, or
@@ -5428,6 +5429,9 @@ def make_shape(
 
         Example:
         ```python
+        # Linear 1-D:
+        shape_1d = tla.make_shape(32)
+
         # RowMajor / ColumnMajor (logical 2D):
         shape = tla.make_shape(256, 128)
 
@@ -5456,8 +5460,8 @@ def make_coord(
     Description:
         Build a coordinate tree.
 
-        Inside ``@tla.kernel``: builds packed `!tla.coord`. Outside a kernel:
-        same ``_Coord`` type with Host int-tree components.
+        Inside `@tla.kernel`: builds packed `!tla.coord`. Outside a kernel:
+        same `_Coord` type with Host int-tree components.
 
         Parameters:
         - *`components`* (`IndexTree`): Coordinate components per dimension. Required.
@@ -5493,8 +5497,8 @@ def make_stride(
     Description:
         Build a stride (same nesting rules as `make_shape`).
 
-        Inside ``@tla.kernel``: builds packed `!tla.stride`. Outside a kernel:
-        same ``_Stride`` type with Host int-tree components.
+        Inside `@tla.kernel`: builds packed `!tla.stride`. Outside a kernel:
+        same `_Stride` type with Host int-tree components.
 
         Parameters:
         - *`components`* (`IndexTree`): Stride components per dimension. Required.
@@ -5504,6 +5508,7 @@ def make_stride(
 
           | Layout | Typical `make_stride(...)` | Meaning |
           | --- | --- | --- |
+          | RowMajor / ColumnMajor / VectorLayout 1-D `(N,)` | `(1,)` | Unit stride along the single axis |
           | RowMajor 2D `(M, N)` | `(N, 1)` | Row step is `N` elements; column step is 1 |
           | ColumnMajor 2D `(M, N)` | `(1, M)` | Row step is 1; column step is `M` |
           | `zN` / `nZ` / … | nested `((s00, s01), (s10, s11))` | Same nesting as physical `shape`; values must match the layout tag |
@@ -5524,6 +5529,9 @@ def make_stride(
 
         Example:
         ```python
+        # Linear 1-D:
+        stride_1d = tla.make_stride(1)
+
         # RowMajor 2D (logical 256x128, tightly packed):
         stride = tla.make_stride(128, 1)
 
@@ -5566,18 +5574,20 @@ def make_layout(
     Description:
         Compose a layout from shape / stride.
 
-        Inside ``@tla.kernel``: builds `!tla.layout` (maps to `tla.make_layout`);
-        ``shape`` / ``stride`` must come from ``make_shape`` / ``make_stride``.
+        Inside `@tla.kernel`: builds `!tla.layout` (maps to `tla.make_layout`);
+        `shape` / `stride` must come from `make_shape` / `make_stride`.
 
-        Outside a kernel: same ``_Layout`` type; ``shape`` / ``stride`` from Host
-        ``make_shape`` / ``make_stride`` (or equivalent int trees) for
-        Host ``tla.make_tensor``.
+        Outside a kernel: same `_Layout` type; `shape` / `stride` from Host
+        `make_shape` / `make_stride` (or equivalent int trees) for
+        Host `tla.make_tensor`.
 
         Parameters:
         - `shape` (`_Shape` | int tree): From `tla.make_shape`. Host also accepts a
-          Python int tree. RowMajor / ColumnMajor: `(M, N)` or `(B, M, N)`.
-          NZ-family layouts use `((m0, m1), (n0, n1))`, optionally preceded by
-          a scalar batch mode `(B, (m0, m1), (n0, n1))`.
+          Python int tree. RowMajor / ColumnMajor: `(N,)`, `(M, N)`, or
+          `(B, M, N)`. `make_tensor` checks whether a linear layout can
+          become a tensor. NZ-family layouts use
+          `((m0, m1), (n0, n1))`, optionally preceded by a scalar batch mode
+          `(B, (m0, m1), (n0, n1))`.
         - `stride` (`_Stride` | int tree): From `tla.make_stride`. Host also accepts
           a Python int tree with the same nesting as `shape`.
         - `origin_shape` (`_Shape` | int tree | None): Logical working shape.
@@ -5601,6 +5611,12 @@ def make_layout(
 
         Example:
         ```python
+        layout_1d = tla.make_layout(
+            tla.make_shape(32),
+            tla.make_stride(1),
+            layoutTag=tla.arch.RowMajor,
+        )
+
         layout = tla.make_layout(
             tla.make_shape(256, 128),
             tla.make_stride(128, 1),
@@ -5913,6 +5929,8 @@ def get_tile(
 
         Constraints:
         - Must be called inside a `@tla.kernel`-decorated kernel function.
+        - `coord` and `shape` must be flat 2-D or 3-D. A 1-D `coord` and
+          `shape` are rejected.
         - Result `coord` is `coord + source.coord`; `origin_shape` is `shape`
           cropped to the source extent; physical `shape` is regenerated from
           that crop; `stride` is unchanged.
@@ -6043,27 +6061,35 @@ def make_tensor(
     Description:
         Build a tensor from an explicit pointer, layout, and optional coord.
 
-        Inside ``@tla.kernel``: builds packed `!tla.tensor` IR.
+        Inside `@tla.kernel`: builds packed `!tla.tensor` IR.
         Outside a kernel: same entry binds a Host tensor from Host
-        ``tla.make_ptr`` / ``tla.make_layout`` (no DLPack).
+        `tla.make_ptr` / `tla.make_layout` (no DLPack).
 
         Parameters:
         - `ptr` (`Pointer`): Underlying data pointer (`!tla.ptr` in Kernel, or
-          Host ``make_ptr``). Required.
+          Host `make_ptr`). Required.
         - `layout` (`TlaLayout`): Tensor layout from `tla.make_layout`. Required.
         - `coord` (`CoordLike | None`): Optional start coordinate; treated as zeros when omitted. Optional, default `None`.
 
         Constraints:
         - Kernel path: must be inside `@tla.kernel`; pointer, layout, and coord
           must match the target address space and dtype.
-        - Host path: no frontend; Host ``make_ptr`` / ``make_layout`` only.
+        - Host path: no frontend; Host `make_ptr` / `make_layout` only.
           Nested NZFamily 2x2 trees must satisfy layout traits and have a flat
           logical origin `(M, N)`. Trait-valid partial views are allowed. For a
-          full-tile remap and buffer validation, use ``from_dlpack``. ``loc`` is ignored.
+          full-tile remap and buffer validation, use `from_dlpack`. `loc` is ignored.
         - `coord` defaults to a zero coord matching the layout's rank (rank-2 ->
           `make_coord(0, 0)`, rank-1 -> `make_coord(0)`). Element type and address
           space come from `ptr`; layout tag, shape, stride, and origin
           come from the layout (origin defaults to `shape`).
+        - Kernel `make_tensor` accepts a 1-D, 2-D, or 3-D linear layout.
+          When the stride of a 1-D linear tensor constructed in the kernel is static, it must be `1`.
+          A 1-D `RowMajor` or 1-D `ColumnMajor` tensor may use a dynamic stride; a dynamic stride on a 1-D `VectorLayout` tensor is rejected.
+        - Host `make_tensor` can bind a 1-D `RowMajor`, `ColumnMajor`, or
+          `VectorLayout` tensor. The conditions for passing that Host tensor
+          as a GM kernel argument are listed in the
+          [`tla.kernel`](runtime/kernel_entry.md#tlakernel) table
+          "GM tensor arguments".
         - Kernel lowering supports `RowMajor`, `ColumnMajor`, `VectorLayout`, `zN`, `nZ`,
           `L0Clayout`, `zNUnAlign`, on-chip MX scale tags `zZMxScale` and `nNMxScale`,
           and GM MX scale tags `RowMajorMxScaleA`, `ColMajorMxScaleA`, `RowMajorMxScaleB`,
@@ -9100,7 +9126,7 @@ def nop(count: int = 1, *, loc: mlir_ir.Location | None = None) -> None:
     """Directory: Sync Control
 
     Description:
-    Issue ``count`` scalar NOP instructions between two all-pipe barriers.
+    Issue `count` scalar NOP instructions between two all-pipe barriers.
 
     Parameters:
     - `count` (`int`): Compile-time number of NOP instructions. Optional,
@@ -14116,9 +14142,9 @@ def _vector_max(
           A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
         - SIMT (`mode="simt"`): two scalar operands emit `tla.simt_max`
           (same typed signed integers or floats; unsigned / `Bool` rejected).
-        - For runtime scalar bounds in the kernel body, use Python ``max`` /
-          ``min`` (operands must share one `Numeric` type after conversion);
-          do not use ``tla.max``.
+        - For runtime scalar bounds in the kernel body, use Python `max` /
+          `min` (operands must share one `Numeric` type after conversion);
+          do not use `tla.max`.
 
         Example:
         ```python
@@ -14167,9 +14193,9 @@ def _vector_min(
           A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
         - SIMT (`mode="simt"`): two scalar operands emit `tla.simt_min`
           (same typed signed integers or floats; unsigned / `Bool` rejected).
-        - For runtime scalar bounds in the kernel body, use Python ``min`` /
-          ``max`` (operands must share one `Numeric` type after conversion);
-          do not use ``tla.min``.
+        - For runtime scalar bounds in the kernel body, use Python `min` /
+          `max` (operands must share one `Numeric` type after conversion);
+          do not use `tla.min`.
 
         Example:
         ```python
@@ -14693,10 +14719,10 @@ def histograms(
         Register-resident FREQUENCY or ACCUMULATE histogram.
 
         Parameters:
-        - `src` (`VectorSSA`): ``i8``/``ui8`` source register (256 lanes). Required.
-        - `dst` (`VectorSSA`): ``i16``/``ui16`` accumulator (128 lanes). Required.
-          Accumulates onto the prior ``dst`` value. For a fresh histogram, pass
-          ``tla.full(0, dtype=...)`` first.
+        - `src` (`VectorSSA`): `i8`/`ui8` source register (256 lanes). Required.
+        - `dst` (`VectorSSA`): `i16`/`ui16` accumulator (128 lanes). Required.
+          Accumulates onto the prior `dst` value. For a fresh histogram, pass
+          `tla.full(0, dtype=...)` first.
         - `params` (`HistogramsParams`): Required. Fields:
             - `mode` (`HistogramsBinType`): value-range slice / half-range (`BIN0` / `BIN1`; see tables below).
             - `type` (`HistogramsType`): `FREQUENCY` or `ACCUMULATE` (see tables below).
@@ -14706,7 +14732,7 @@ def histograms(
 
         | Value | Meaning |
         |---|---|
-        | `BIN0` | Low half / CDF slice for ``n ∈ [0, 127]`` |
+        | `BIN0` | Low half / CDF slice for `n ∈ [0, 127]` |
         | `BIN1` | High half / CDF slice (see mode × type table) |
 
         `HistogramsParams.type` values:
@@ -14716,19 +14742,19 @@ def histograms(
         | `FREQUENCY` | Per-value counts in one half-range |
         | `ACCUMULATE` | CDF over full u8, then split into halves |
 
-        Mode × type (masked ``src`` lanes only; result added onto prior
-        ``dst``). Comparisons treat each source element as an **unsigned
-        byte** (`u8`); an ``i8`` source is allowed but uses its underlying
-        byte (for example ``i8(-1)`` → 255):
+        Mode × type (masked `src` lanes only; result added onto prior
+        `dst`). Comparisons treat each source element as an **unsigned
+        byte** (`u8`); an `i8` source is allowed but uses its underlying
+        byte (for example `i8(-1)` → 255):
 
         | `type` \\ `mode` | `BIN0` | `BIN1` |
         |---|---|---|
-        | `FREQUENCY` | ``dst[v] += #{src == v}`` for ``v ∈ [0, 127]`` | ``dst[v - 128] += #{src == v}`` for ``v ∈ [128, 255]`` |
-        | `ACCUMULATE` | ``dst[n] += #{src <= n}`` for ``n ∈ [0, 127]`` | ``dst[n] += #{src <= 128 + n}`` for ``n ∈ [0, 127]`` (includes low-half inputs; **not** ``[128, 255]``-only) |
+        | `FREQUENCY` | `dst[v] += #{src == v}` for `v ∈ [0, 127]` | `dst[v - 128] += #{src == v}` for `v ∈ [128, 255]` |
+        | `ACCUMULATE` | `dst[n] += #{src <= n}` for `n ∈ [0, 127]` | `dst[n] += #{src <= 128 + n}` for `n ∈ [0, 127]` (includes low-half inputs; **not** `[128, 255]`-only) |
 
         Constraints:
         - Must be called inside `@tla.kernel` and `tla.vec.func()`.
-        - Under ``ACCUMULATE``, ``BIN1`` is a CDF prefix through ``128 + n``,
+        - Under `ACCUMULATE`, `BIN1` is a CDF prefix through `128 + n`,
           not a high-half-only bucket (see the mode × type table).
 
         Example:
@@ -15244,30 +15270,30 @@ def gather(
     Description:
         Gather elements or 32-byte blocks into a register.
 
-        ``GatherMode.BLOCK`` reads eight blocks from a UB tensor. The first
-        eight ``UInt32`` entries of ``y`` are byte offsets from the start of
+        `GatherMode.BLOCK` reads eight blocks from a UB tensor. The first
+        eight `UInt32` entries of `y` are byte offsets from the start of
         the source view. Offsets may repeat or appear in any order. The
         result is a full 256-byte register of the source dtype. Disabled
         blocks are zero and retain their positions.
 
-        ``GatherMode.ELEMENT`` supports two single-VL forms by default:
+        `GatherMode.ELEMENT` supports two single-VL forms by default:
 
-        - **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` contains Int32 or UInt16 indices.
-          Optional ``mask``. With Int32 indices, the result's **logical valid lane count** is the
-          product of ``x``'s ``origin_shape`` (source tile view), **not** the
+        - **UB→Reg**: `x` is a UB `Tensor`; `y` contains Int32 or UInt16 indices.
+          Optional `mask`. With Int32 indices, the result's **logical valid lane count** is the
+          product of `x`'s `origin_shape` (source tile view), **not** the
           index vector length. That count is not a Python-accessible
-          ``VectorSSA`` attribute. A dynamic ``origin_shape`` keeps a dynamic
-          valid width. Pass a logical ``tla.tile_view`` when only a prefix of
+          `VectorSSA` attribute. A dynamic `origin_shape` keeps a dynamic
+          valid width. Pass a logical `tla.tile_view` when only a prefix of
           a larger allocation should define that logical window.
           A UInt8 or UInt16 source with UInt16 indices returns 128 UInt16 lanes.
           UInt8 elements are zero-extended.
-        - **Reg→Reg**: ``x`` is ``VectorSSA``; ``y`` is an integer index
-          vector with the same element bit-width as ``x`` (``i8``/``u8``,
-          ``i16``/``u16``, or ``i32``/``u32``); ``result[i] = x[y[i] % VL]``.
-          ``y`` may have more valid lanes than ``x``; extra index lanes are
-          ignored and the result keeps ``x``'s logical valid lane count. No
-          ``mask``. Source element types include integer and
-          ``f16``/``bf16``/``f32`` (see Constraints).
+        - **Reg→Reg**: `x` is `VectorSSA`; `y` is an integer index
+          vector with the same element bit-width as `x` (`i8`/`u8`,
+          `i16`/`u16`, or `i32`/`u32`); `result[i] = x[y[i] % VL]`.
+          `y` may have more valid lanes than `x`; extra index lanes are
+          ignored and the result keeps `x`'s logical valid lane count. No
+          `mask`. Source element types include integer and
+          `f16`/`bf16`/`f32` (see Constraints).
 
         Parameters:
         - `x` (`Tensor | VectorSSA`): Source tile (UB) or source register. Required.
@@ -15275,13 +15301,13 @@ def gather(
         - `mode` (`GatherMode`): Gather granularity. Optional, default `GatherMode.ELEMENT`.
         - `mask` (`MaskSSA | None`): UB reads only. Optional, default `None`
           enables all elements or blocks. In block mode the first eight
-          predicates of ``mask<64>`` control one block each. For single-VL
+          predicates of `mask<64>` control one block each. For single-VL
           element gathers, the mask is checked against the **physical** mask lane count
-          for the result element type (for example ``f32`` → 64 lanes), not
-          against ``origin_shape`` product. Use
-          ``tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)`` to
+          for the result element type (for example `f32` → 64 lanes), not
+          against `origin_shape` product. Use
+          `tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)` to
           enable the first 16 of those 64 lanes when
-          ``origin_shape=(16,)``.
+          `origin_shape=(16,)`.
         - `length` (`None | tla.arch.VLx2`): Optional, default `None`.
           Use `tla.arch.VLx2` in `GatherMode.ELEMENT` for double-VL gather.
 
@@ -15304,17 +15330,17 @@ def gather(
           offset must be 32-byte aligned. Each active block must fit in the
           source buffer.
         - Block mode requires a 1D or 2D source view. A 3D view is invalid
-          even when the batch size is 1. Supported layouts are ``RowMajor``,
-          ``ColumnMajor``, ``VectorLayout``, ``zN`` and ``zNUnAlign``.
-          ``nZ`` and ``L0Clayout`` are unsupported.
+          even when the batch size is 1. Supported layouts are `RowMajor`,
+          `ColumnMajor`, `VectorLayout`, `zN` and `zNUnAlign`.
+          `nZ` and `L0Clayout` are unsupported.
         - For single-VL UB→Reg element gather with `Int32` or `UInt16` indices,
-          the static product of ``x.origin_shape`` must be in
-          ``1 .. 256 / sizeof(source element)``. Use ``tla.tile_view`` to limit
+          the static product of `x.origin_shape` must be in
+          `1 .. 256 / sizeof(source element)`. Use `tla.tile_view` to limit
           the source view of a larger UB buffer. With `Int32` indices, this
           product gives the logical result width. Omitting the mask enables
           all physical lanes. Use an explicit prefix mask to activate fewer lanes.
         - For Reg→Reg, the index vector must have at least as many valid lanes
-          as ``x``; a wider index is allowed and its extra lanes are ignored.
+          as `x`; a wider index is allowed and its extra lanes are ignored.
 
         Example:
         ```python
@@ -19615,15 +19641,15 @@ def make_ptr(
     Description:
         Build a pointer from an address value.
 
-        Inside ``@tla.kernel``: builds `!tla.ptr`. Outside a kernel: same
-        ``Pointer`` type holding a Host address for Host ``tla.make_tensor``
-        (no MLIR); ``value`` must be a Python ``int`` address.
+        Inside `@tla.kernel`: builds `!tla.ptr`. Outside a kernel: same
+        `Pointer` type holding a Host address for Host `tla.make_tensor`
+        (no MLIR); `value` must be a Python `int` address.
 
         Parameters:
         - `dtype` (`type[Numeric] | None`): Pointee element type; `None` means
           `Int8`. Required.
         - `value` (`int | Numeric | address SSA`): Address value. Required.
-          Host path requires ``int``.
+          Host path requires `int`.
         - `mem_space` (`AddressSpace`): Address space of the pointer. Optional, default `AddressSpace.gm`.
         - `assumed_align` (`int | None`): Assumed alignment in bytes. Optional, default `None`.
 

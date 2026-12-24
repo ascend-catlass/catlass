@@ -18,7 +18,7 @@ Follow the root [`AGENTS.md`](../../../AGENTS.md) for repository terminology and
 
 2. Map each changed file to its English pair. Repository convention is `docs/zh/**` ↔ `docs/en/**`; elsewhere use an established same-directory pair (`name.md` ↔ `name_en.md`, `README.md` ↔ `README_en.md`). A nested `AGENTS.md` may override the direction; for example, `python/tla_dsl/docs/en/api/**` is the source for its paired `python/tla_dsl/docs/zh/api/**`. Inspect neighbouring files for nonstandard layouts; do not invent a target path.
 
-3. Translate by block. Expand each changed hunk to its complete Markdown block (heading section, paragraph, continuous list, table, or fenced code block) and update the corresponding block in the English document. Change nothing outside those blocks.
+3. Translate by block. Expand each changed hunk to its complete Markdown block (heading section, paragraph, continuous list, table, or fenced code block) and update the corresponding block in the English document. Change nothing outside those blocks. Unless the target page is auto-generated, keep each translated paragraph and each list item on one line. Do not copy generator wraps from a generated English API page into a hand-maintained page, and do not unwrap a generated page by hand.
 
    - New block in Chinese: add it in English at the aligned position, including any heading the Chinese block introduces.
    - Deleted block in Chinese: delete the corresponding English block.

@@ -14,9 +14,7 @@ nav_order: 1
 
 [程序生命周期](index.md) | [API 速查](../quick_reference.md)
 
-Host 侧 `@tla.kernel` 入口、`@tla.jit` device helper、`@tla.extern` Ascend C 复用，以及 Host 侧 `@dataclass` 打包。
-kernel 与 extern 声明体不在 Host 端作为普通 Python 执行。`@tla.jit` helper 在
-kernel lowering 期间内联；在 Host 顶层调用时按普通 Python 执行。
+Host 侧 `@tla.kernel` 入口、`@tla.jit` device helper、`@tla.extern` Ascend C 复用，以及 Host 侧 `@dataclass` 打包。kernel 与 extern 声明体不在 Host 端作为普通 Python 执行。`@tla.jit` helper 在 kernel lowering 期间内联；在 Host 顶层调用时按普通 Python 执行。
 
 ## 本页符号
 
@@ -33,8 +31,7 @@ kernel lowering 期间内联；在 Host 顶层调用时按普通 Python 执行�
 
 功能说明：
 
-用 Python 标准库 `@dataclass` 在 Host 侧打包 kernel 入参。可在 Host 上创建实例后传给
-`tla.compile` / 启动；也可在 kernel 内构造字段实例。
+用 Python 标准库 `@dataclass` 在 Host 侧打包 kernel 入参。可在 Host 上创建实例后传给 `tla.compile` / 启动；也可在 kernel 内构造字段实例。
 
 函数原型：
 
@@ -49,8 +46,9 @@ dataclasses.dataclass(cls: type, *, frozen: bool = False, kw_only: bool = False)
 
 约束说明：
 
-- 作为 kernel 入参时，只支持设置 `frozen` / `kw_only`；其它 stdlib 选项
-  （如 `slots=True`、`init=False`）会在编译期报错。
+- 作为 kernel 入参时，只支持设置 `frozen` / `kw_only`；其它 stdlib 选项（如 `slots=True`、`init=False`）会在编译期报错。
+- 编译期会执行构造，包括 `__post_init__`。
+- `Constexpr` 字段在启动时不参与比较。修改静态配置后须重新 compile；已有 kernel 仍使用原来的特化。
 - 支持的字段类型：
 
   | 类别 | 类型 | 约束 |
@@ -94,13 +92,9 @@ artifact(tiling, block_num=1)
 
 功能说明：
 
-将 Python 函数标注为 TLA Kernel 入口。函数体在 Host 端不执行。
-返回 `TlaJitFunction`。不允许直接调用 kernel；应先用 `tla.compile`
-显式编译，再调用返回的 `JitCompiledFunction` 启动。
+将 Python 函数标注为 TLA Kernel 入口。函数体在 Host 端不执行。返回 `TlaJitFunction`。不允许直接调用 kernel；应先用 `tla.compile` 显式编译，再调用返回的 `JitCompiledFunction` 启动。
 
-每个 device kernel 入口会自动完成 SoC / 控制状态初始化（无单独用户 API）。
-入口改写了哪些状态、对相关能力有何影响，见
-[Kernel 入口 SoC 状态初始化](../../kernel_development/core_concepts/soc_state_init.md)。
+每个 device kernel 入口会自动完成 SoC / 控制状态初始化（无单独用户 API）。入口改写了哪些状态、对相关能力有何影响，见 [Kernel 入口 SoC 状态初始化](../../kernel_development/core_concepts/soc_state_init.md)。
 
 函数原型：
 
@@ -110,14 +104,9 @@ tla.kernel(fn: Callable[..., Any] | None = None, *, auto_sync: str | None = None
 
 参数说明：
 
-- *`fn`*（`Callable[..., Any] | None`）：被装饰的函数。用 `@tla.kernel` 或
-  `@tla.kernel(auto_sync=...)`；只有无法使用装饰器语法时才手写 `tla.kernel(fn)`。
-- *`auto_sync`*（`str | None`）：可选。`"v0"` 为受支持的 `tla.copy`、
-  `tla.mmad` 和 `tla.vec.func` 访存启用实验性自动核内同步；默认 `None`
-  （同步仍由用户显式控制）。
-- *`core_ratio`*：可选。MIX kernel 的 AIC:AIV 比例，仅接受
-  `tla.arch.C1V1`（1:1）或 `tla.arch.C1V2`（1:2）。省略时 MIX 默认 1:2；
-  非 MIX kernel 不得设置。
+- *`fn`*（`Callable[..., Any] | None`）：被装饰的函数。用 `@tla.kernel` 或 `@tla.kernel(auto_sync=...)`；只有无法使用装饰器语法时才手写 `tla.kernel(fn)`。
+- *`auto_sync`*（`str | None`）：可选。`"v0"` 为受支持的 `tla.copy`、`tla.mmad` 和 `tla.vec.func` 访存启用实验性自动核内同步；默认 `None`（同步仍由用户显式控制）。
+- *`core_ratio`*：可选。MIX kernel 的 AIC:AIV 比例，仅接受 `tla.arch.C1V1`（1:1）或 `tla.arch.C1V2`（1:2）。省略时 MIX 默认 1:2；非 MIX kernel 不得设置。
 
 约束说明：
 
@@ -125,30 +114,17 @@ tla.kernel(fn: Callable[..., Any] | None = None, *, auto_sync: str | None = None
 - 关键字选项有白名单：当前支持 `auto_sync` 与 `core_ratio`。
 - `auto_sync` 只能是 `"v0"` 或 `None`。
 - 设置 `core_ratio` 时须为 `tla.arch.C1V1` 或 `tla.arch.C1V2`。
-- 使用 `core_ratio=tla.arch.C1V1` 时，程序员须自行遵守 Ascend 950 CV 1:1
-  约定（编译器不改写 pipe / 数据通路）：cube 结果经 L0C→GM→UB 中转
-  （紧耦合 L0C→UB 非法）；`cross_core_wait_flag` 须用 `tla.pipes.SCALAR`
-  （`PIPE_S`）；mode-4 flag 仅可用 `aiv_id=0`。在 wait 上写 `VECTOR`/`FIX`
-  不会被静默纠正，可能导致握手失败。
+- 使用 `core_ratio=tla.arch.C1V1` 时，程序员须自行遵守 Ascend 950 CV 1:1 约定（编译器不改写 pipe / 数据通路）：cube 结果经 L0C→GM→UB 中转（紧耦合 L0C→UB 非法）；`cross_core_wait_flag` 须用 `tla.pipes.SCALAR`（`PIPE_S`）；mode-4 flag 仅可用 `aiv_id=0`。在 wait 上写 `VECTOR`/`FIX` 不会被静默纠正，可能导致握手失败。
 - 使用 `auto_sync="v0"` 时：
-    - 只生成单个 AIC 或 AIV 内部不同硬件流水之间的核内同步。AIC/AIV
-      核间同步和 `tla.vec.func` 内部需要的线程级同步仍由开发者显式处理。
-    - 不能与核内 `tla.flag` / `tla.set_flag` / `tla.wait_flag`、`tla.mutex` /
-      `tla.mutex_guard` 或 `tla.call_extern` 混用。
-    - 被自动同步保护的片上 tensor 必须来自 `tla.allocate`。不支持保护通过
-      `tla.make_ptr` 从片上裸地址构造的 tensor。
-    - 当前 AutoSync 不支持将 UB `tla.scalar_load` / `tla.scalar_store` 直接写在
-      `tla.vector` 下；启用 AutoSync 时须将其放在 `tla.vec.func` 内。不启用
-      AutoSync 时，这类写法仍然合法。
-    - 支持通过运行时条件选择由 `tla.allocate` 创建的 buffer，但不支持在循环
-      迭代间把携带的 pointer 切换到另一块 allocation，也不支持多个条件 buffer
-      在不同分支中使用不一致的 allocation 顺序。
-    - `tla.mmad` 的 `unit_flag` 必须能静态证明为始终等于 0 或始终位于
-      `{2, 3}`；L0C copy 的 `unit_flag` 只支持 0 或 3。
+    - 只生成单个 AIC 或 AIV 内部不同硬件流水之间的核内同步。AIC/AIV 核间同步和 `tla.vec.func` 内部需要的线程级同步仍由开发者显式处理。
+    - 不能与核内 `tla.flag` / `tla.set_flag` / `tla.wait_flag`、`tla.mutex` / `tla.mutex_guard` 或 `tla.call_extern` 混用。
+    - 被自动同步保护的片上 tensor 必须来自 `tla.allocate`。不支持保护通过 `tla.make_ptr` 从片上裸地址构造的 tensor。
+    - 当前 AutoSync 不支持将 UB `tla.scalar_load` / `tla.scalar_store` 直接写在 `tla.vector` 下；启用 AutoSync 时须将其放在 `tla.vec.func` 内。不启用 AutoSync 时，这类写法仍然合法。
+    - 支持通过运行时条件选择由 `tla.allocate` 创建的 buffer，但不支持在循环迭代间把携带的 pointer 切换到另一块 allocation，也不支持多个条件 buffer 在不同分支中使用不一致的 allocation 顺序。
+    - `tla.mmad` 的 `unit_flag` 必须能静态证明为始终等于 0 或始终位于 `{2, 3}`；L0C copy 的 `unit_flag` 只支持 0 或 3。
     - `tla.print_tensor` 和 `tla.debug_print` 不会获得自动同步。
 - 详细设计和限制说明见 [AutoSync 设计](../../dsl_development/feature_development/auto_sync_design.md)。
-- 启动前必须调用 `tla.compile(kernel, *sample_args)`；直接调用装饰后的
-  kernel 会抛出 `TypeError`。
+- 启动前必须调用 `tla.compile(kernel, *sample_args)`；直接调用装饰后的 kernel 会抛出 `TypeError`。
 
 **Kernel 入参类型**
 
@@ -159,7 +135,22 @@ tla.kernel(fn: Callable[..., Any] | None = None, *, auto_sync: str | None = None
 | `tla` 标量 | `Bool`、`Int8/16/32/64`、`UInt8/16/32/64`、`Float16/32`、`BFloat16` | 是 |
 | 编译期常量 | `tla.Constexpr[...]` | 否 |
 | 编译期函数 | `tla.Constexpr[Callable[...]]` 或 `tla.Constexpr` | 否；见 [Constexpr Callable arguments](#constexpr-callable-arguments) |
-| 结构体 | 字段类型属于上表的 `@dataclass` 实例 | 按字段展开；Constexpr 字段 launch 时不需要传入 |
+| 结构体 | `@dataclass` 实例；字段类型见 `dataclasses.dataclass` 一节的「支持的字段类型」 | 按字段展开；Constexpr 字段 launch 时不需要传入 |
+
+**GM tensor 实参**
+
+表：GM tensor 实参
+
+| 布局 | 可否作为 GM 参数 | 条件 |
+| --- | --- | --- |
+| 一维 `RowMajor` | 可以 | 可用 `from_dlpack` 或 Host `make_tensor` 绑定。 |
+| 一维 `ColumnMajor` | 可以 | 须用 Host `make_tensor` 绑定。`from_dlpack` 不能派生一维 `ColumnMajor`。 |
+| 一维 `VectorLayout` | 可以 | 可用 `from_dlpack` 或 Host `make_tensor` 绑定。 |
+| 二维 `RowMajor` | 可以 | 可用 `from_dlpack` 或 Host `make_tensor` 绑定。 |
+| 二维 `ColumnMajor` | 可以 | 可用 `from_dlpack` 或 Host `make_tensor` 绑定。 |
+| 三维线性布局 | 不可以 | Host 可构造三维线性 tensor。编译失败：kernel tensor 实参的 shape、stride、coord 和 origin 须为匹配的一维或二维。 |
+| `zN` / `nZ` | 可以 | 物理 `shape` 为 `((m0, m1), (n0, n1))`，逻辑 `origin_shape` 为 `(M, N)`。静态 `zN` / `nZ` 不能作为 GM 参数。编译前须将布局标为动态，可用 `mark_layout_dynamic()` 或 `mark_compact_shape_dynamic()`。标为动态后，由一维预打包缓冲、四维 DLPack 视图或 Host `make_tensor` 绑定的 `zN` / `nZ` tensor 均可作为 GM 参数传入。 |
+| `RowMajorMxScaleA` / `ColMajorMxScaleA` / `RowMajorMxScaleB` / `ColMajorMxScaleB` | 可以 | 编译前须调用 `mark_layout_dynamic()`。静态 GM MxScale tensor 不能作为 GM 参数。调用 `mark_layout_dynamic()` 后，由 `from_dlpack` 或 Host `make_tensor` 绑定的 GM MxScale tensor 可作为 GM 参数传入。 |
 
 调用示例：
 
@@ -230,8 +221,7 @@ tla.jit(fn: Callable[..., Any] | None = None) -> Callable[..., Any]
 
 参数说明：
 
-- *`fn`*（`Callable[..., Any] | None`）：被装饰的函数。用 `@tla.jit`；只有无法使用
-  装饰器语法时才手写 `tla.jit(fn)`。
+- *`fn`*（`Callable[..., Any] | None`）：被装饰的函数。用 `@tla.jit`；只有无法使用装饰器语法时才手写 `tla.jit(fn)`。
 
 约束说明：
 
@@ -239,8 +229,7 @@ tla.jit(fn: Callable[..., Any] | None = None) -> Callable[..., Any]
 - 不接受关键字选项。
 - 无独立的 `dump_mlir` / `compile`。
 - helper 之间不可递归调用。
-- helper 可包含需框架改写的控制流：动态 `if` / `while`、`tla.range` 等；
-  在 `@tla.kernel` 降级内联时一并处理。
+- helper 可包含需框架改写的控制流：动态 `if` / `while`、`tla.range` 等；在 `@tla.kernel` 降级内联时一并处理。
 
 调用示例：
 
@@ -265,8 +254,7 @@ compiled(tx, ty, block_num=1)
 
 对应 [`kernel`](#tlakernel) 入参表中「编译期函数」一行（`tla.Constexpr[Callable[...]]`，或实参为可调用对象的 `tla.Constexpr`）；不含「编译期常量」。
 
-传递形态：外层 `def`、`lambda`、`functools.partial`，或 `@tla.jit` 装饰的函数。
-在 `tla.compile` 时传入，`compiled(...)` 启动时不再传入；不同函数对象对应不同特化。
+传递形态：外层 `def`、`lambda`、`functools.partial`，或 `@tla.jit` 装饰的函数。在 `tla.compile` 时传入，`compiled(...)` 启动时不再传入；不同函数对象对应不同特化。
 
 函数体语义（普通 `def` / `lambda` / `partial`）：
 
@@ -331,8 +319,7 @@ compiled_ep(tx, ty, block_num=1)  # 不再传 abs_epilogue
 
 功能说明：
 
-声明由内联 Ascend C 源实现的 Ascend C ABI 入口。被装饰的 Python 函数体
-不会执行；其名字与注解描述的是在 TLA kernel 内调用时发出的符号与参数 ABI。
+声明由内联 Ascend C 源实现的 Ascend C ABI 入口。被装饰的 Python 函数体不会执行；其名字与注解描述的是在 TLA kernel 内调用时发出的符号与参数 ABI。
 
 函数原型：
 
@@ -344,29 +331,16 @@ tla.extern(*, source: str, name: str | None = None, include_dirs: str | os.PathL
 
 - *`source`*（`str`）：非空的 Ascend C 翻译单元源，用于定义所声明的 C ABI 符号。
 - *`name`*（`str | None`）：可选 C 符号名。默认使用被装饰的 Python 函数名。
-- *`include_dirs`*（`str | os.PathLike[str] | Sequence[str | os.PathLike[str]]`）：
-  可选的头文件搜索目录，或按序目录列表。相对路径相对声明所在文件解析。
+- *`include_dirs`*（`str | os.PathLike[str] | Sequence[str | os.PathLike[str]]`）：可选的头文件搜索目录，或按序目录列表。相对路径相对声明所在文件解析。
 
 约束说明：
 
 - `name` 必须是合法 C 标识符，且 `source` 非空。
-- 参数必须是位置参数、无默认值，并用
-  `tla.Pointer[dtype, address_space]`、具体 TLA 数值类型或
-  `tla.VectorSSA[dtype]` 注解。
-- 返回注解必须是 `None` 或一个 `tla.VectorSSA[dtype]`。
-  寄存器 dtype 支持 `Float16`、`BFloat16`、`Float32`，以及
-  `Int8/16/32/64`、`UInt8/16/32/64`。每个寄存器的全部 lane 必须有效：
-  8/16/32/64 位元素分别对应 256/128/64/32 个 lane，共 256 字节。
-  参数与返回值可以使用不同 dtype；外部实现须填满返回寄存器的全部 lane。
-- 寄存器参数和结果必须在同一个 SIMD VF 内使用，返回值可继续参与 TLA 运算。
-  `Int64`/`UInt64` 寄存器可由另一个 extern 返回；也可对 UB 上的 b64 元素做
-  `Tensor.load`（对齐 `DIST_NORM`，或完整 32 lane 的未对齐加载）。
-- 调用必须位于恰好一个 `tla.cube()` 或 `tla.vector()` 区域内。
-  含 extern 调用的 SIMD VF 必须有显式 tensor 访存，或至少有一次 extern 调用传入
-  `tla.Pointer`。普通 `Int64` 参数按标量处理。编译器为该区域生成 VF 函数，生成失败时报错。
-  extern 实现必须能内联到当前 VF，不能再启动另一个 VF。SIMT VF 不支持 extern 调用。
-- 同一 kernel 内，一个符号只能对应一个 extern 声明对象；共享同一份
-  `source` 的声明必须使用完全相同的有序 `include_dirs`。
+- 参数必须是位置参数、无默认值，并用 `tla.Pointer[dtype, address_space]`、具体 TLA 数值类型或 `tla.VectorSSA[dtype]` 注解。
+- 返回注解必须是 `None` 或一个 `tla.VectorSSA[dtype]`。寄存器 dtype 支持 `Float16`、`BFloat16`、`Float32`，以及 `Int8/16/32/64`、`UInt8/16/32/64`。每个寄存器的全部 lane 必须有效：8/16/32/64 位元素分别对应 256/128/64/32 个 lane，共 256 字节。参数与返回值可以使用不同 dtype；外部实现须填满返回寄存器的全部 lane。
+- 寄存器参数和结果必须在同一个 SIMD VF 内使用，返回值可继续参与 TLA 运算。`Int64`/`UInt64` 寄存器可由另一个 extern 返回；也可对 UB 上的 b64 元素做 `Tensor.load`（对齐 `DIST_NORM`，或完整 32 lane 的未对齐加载）。
+- 调用必须位于恰好一个 `tla.cube()` 或 `tla.vector()` 区域内。含 extern 调用的 SIMD VF 必须有显式 tensor 访存，或至少有一次 extern 调用传入 `tla.Pointer`。普通 `Int64` 参数按标量处理。编译器为该区域生成 VF 函数，生成失败时报错。extern 实现必须能内联到当前 VF，不能再启动另一个 VF。SIMT VF 不支持 extern 调用。
+- 同一 kernel 内，一个符号只能对应一个 extern 声明对象；共享同一份 `source` 的声明必须使用完全相同的有序 `include_dirs`。
 
 调用示例：
 

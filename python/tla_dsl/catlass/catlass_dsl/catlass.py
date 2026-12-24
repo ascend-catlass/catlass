@@ -109,7 +109,22 @@ class CatlassBaseDSL(BaseDSL):
             | `tla` scalars | `Bool`, `Int8/16/32/64`, `UInt8/16/32/64`, `Float16/32`, `BFloat16` | Yes |
             | Compile-time constant | `tla.Constexpr[...]` | No |
             | Compile-time function | `tla.Constexpr[Callable[...]]` or `tla.Constexpr` | No; see [Constexpr Callable arguments](#constexpr-callable-arguments) |
-            | Struct | `@dataclass` whose fields are among the above | Unpacked by field; Constexpr fields are not passed at launch |
+            | Struct | `@dataclass` instance; field types are listed under Supported field types in the `dataclasses.dataclass` section | Unpacked by field; Constexpr fields are not passed at launch |
+
+            **GM tensor arguments**
+
+            Table: GM tensor arguments
+
+            | Layout | GM kernel argument | Condition |
+            | --- | --- | --- |
+            | Rank-1 `RowMajor` | Yes | Bind with `from_dlpack` or Host `make_tensor`. |
+            | Rank-1 `ColumnMajor` | Yes | Bind with Host `make_tensor`. `from_dlpack` cannot derive a rank-1 `ColumnMajor` layout. |
+            | Rank-1 `VectorLayout` | Yes | Bind with `from_dlpack` or Host `make_tensor`. |
+            | Rank-2 `RowMajor` | Yes | Bind with `from_dlpack` or Host `make_tensor`. |
+            | Rank-2 `ColumnMajor` | Yes | Bind with `from_dlpack` or Host `make_tensor`. |
+            | Rank-3 linear layout | No | Host can construct a rank-3 linear tensor. Compile fails because a kernel tensor argument must have matching rank-1 or rank-2 shape, stride, coord, and origin metadata. |
+            | `zN` / `nZ` | Yes | Physical `shape` is `((m0, m1), (n0, n1))` and logical `origin_shape` is `(M, N)`. A static `zN` / `nZ` tensor cannot be a GM kernel argument. Mark the layout dynamic before compile with `mark_layout_dynamic()` or `mark_compact_shape_dynamic()`. After the layout is marked dynamic, a `zN` / `nZ` tensor bound from a flat prepacked buffer, a four-dimensional DLPack view, or Host `make_tensor` can be passed as a GM argument. |
+            | `RowMajorMxScaleA` / `ColMajorMxScaleA` / `RowMajorMxScaleB` / `ColMajorMxScaleB` | Yes | Call `mark_layout_dynamic()` before compile. A static GM MxScale tensor cannot be a GM kernel argument. After `mark_layout_dynamic()`, a GM MxScale tensor bound with `from_dlpack` or Host `make_tensor` can be passed as a GM argument. |
 
             Example:
             ```python

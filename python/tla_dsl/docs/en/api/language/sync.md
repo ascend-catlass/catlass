@@ -25,7 +25,7 @@ In-core / cross-core flags, pipe barriers, mutexes, and local-memory barriers.
 | [`tla.set_flag`](#tlaset_flag) | Set an in-pipe flag. |
 | [`tla.wait_flag`](#tlawait_flag) | Wait on an in-pipe flag. |
 | [`tla.pipe_barrier`](#tlapipe_barrier) | Insert a pipe barrier. |
-| [`tla.nop`](#tlanop) | Issue ``count`` scalar NOP instructions between two all-pipe barriers. |
+| [`tla.nop`](#tlanop) | Issue `count` scalar NOP instructions between two all-pipe barriers. |
 | [`tla.sync_all_aiv`](#tlasync_all_aiv) | Synchronize all AIV cores that participate in the kernel. |
 | [`tla.sync_all`](#tlasync_all) | Synchronize the cube and vector cores of a MIX kernel. |
 | [`tla.mutex`](#tlamutex) | Create a mutex for a named resource. |
@@ -305,7 +305,7 @@ with tla.vector():
 
 Description:
 
-Issue ``count`` scalar NOP instructions between two all-pipe barriers.
+Issue `count` scalar NOP instructions between two all-pipe barriers.
 
 Prototype:
 

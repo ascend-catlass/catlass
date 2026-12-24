@@ -16,7 +16,7 @@ CATLASS Python 提供 `tla.print` 接口，用于在 kernel 内部进行调试�
 
 `tla.print` 只接受位置参数，`length` 须为整数，单位为元素。打印 Tensor 时，只有静态形状且全部元素不超过单次上限，才可以省略 `length`；其他情况须显式指定长度。
 
-下文“外层”指 `tla.cube()` 或 `tla.vector()` 内、`tla.vec.func` 之外的代码。
+下文“外层”指 `tla.cube()` 或 `tla.vector()` 内、`tla.vec.func` 之外的代码。外层 Cube 和外层 Vector 打印 Tensor 时，还支持 Bool、BF16、Int64、UInt64，以及 FP8 E4M3FN、E5M2、E8M0 和 HiFloat8。
 
 ## 使用示例
 
@@ -84,15 +84,15 @@ Tensor 打印适合查看 GM 或 UB 中的数据。
 
 | 调用位置 | 可打印的数据 | 单次打印范围 |
 | --- | --- | --- |
-| 外层 `tla.cube()` | GM Tensor | 一维／二维 Tensor，最多 262112 个元素 |
-| 外层 `tla.vector()` | GM、UB Tensor | 一维／二维 Tensor，最多 262112 个元素 |
+| 外层 `tla.cube()` | GM Tensor | 一维／二维 Tensor。Int64、UInt64 最多 131056 个元素，其他 dtype 最多 262112 个元素 |
+| 外层 `tla.vector()` | GM、UB Tensor | 一维／二维 Tensor。Int64、UInt64 最多 131056 个元素，其他 dtype 最多 262112 个元素 |
 | SIMD `tla.vec.func` | 寄存器 | 最多一个 256 字节寄存器；FP32 最多 64 个元素，FP16 最多 128 个元素 |
 | SIMD `tla.vec.func` | UB Tensor | 一维／二维 Tensor，数据最多 1952 字节；FP32 最多 488 个元素，FP16 最多 976 个元素 |
 | SIMT `tla.vec.func` | GM、UB Tensor | 静态形状的一维／二维 Tensor，最多 262112 个元素 |
 
 上表中的限制来源不同。当前 Ascend 950 目标的向量寄存器容量为 256 字节。CANN 9.2 的 `asc_debug_types.h` 为 VF 调试预留 2048 字节 UB，扣除 24 字节控制头后，一条完整记录最多占 2024 字节；Tensor 记录再扣除 72 字节记录头，剩余 1952 字节用于数据。
 
-GM／UB 的 262112 个元素沿用外层打印的统一安全上限：从 1 MiB FIFO 中扣除 48 字节形状记录头和 72 字节 Tensor 记录头，再将数据区向下按 32 字节对齐，按 FP32 元素计算。此元素上限也适用于其他支持的 dtype 和 SIMT。
+GM／UB 外层打印的元素上限按 dtype 区分：从 1 MiB FIFO 中扣除 48 字节形状记录头和 72 字节 Tensor 记录头，再将数据区向下按 32 字节对齐。按 FP32 元素计算时最多 262112 个元素，其他非 64 位 dtype 沿用该上限；Int64 和 UInt64 按同一数据区容量计算，最多 131056 个元素。SIMT 仍最多 262112 个元素。
 
 一维／二维支持范围以及 SIMT shape 的 32 位无符号整数编码，属于当前前端和日志协议的软件约定。
 

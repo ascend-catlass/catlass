@@ -16,7 +16,7 @@ Scalars, Tensors and registers support `f16`, `f32`, `i8`, `i16`, `i32`, `u8`, `
 
 `tla.print` accepts positional arguments only, and `length` must be an integer element count. For a Tensor, omit `length` only when its shape is static and all its elements fit one call; otherwise specify the length explicitly.
 
-Here, "outer" means code inside `tla.cube()` or `tla.vector()` but outside `tla.vec.func`.
+Here, "outer" means code inside `tla.cube()` or `tla.vector()` but outside `tla.vec.func`. Outer Cube and outer Vector Tensor printing also supports Bool, BF16, Int64, UInt64 and the FP8 E4M3FN, E5M2, E8M0 and HiFloat8 formats.
 
 ## Usage Examples
 
@@ -84,15 +84,15 @@ Tensor printing is suitable for inspecting data in GM or UB.
 
 | Call location | Printable data | Per-call range |
 | --- | --- | --- |
-| Outer `tla.cube()` | GM Tensor | Rank-1/rank-2 Tensor, at most 262112 elements |
-| Outer `tla.vector()` | GM or UB Tensor | Rank-1/rank-2 Tensor, at most 262112 elements |
+| Outer `tla.cube()` | GM Tensor | Rank-1/rank-2 Tensor. Int64 and UInt64 accept at most 131056 elements; other dtypes accept at most 262112 elements |
+| Outer `tla.vector()` | GM or UB Tensor | Rank-1/rank-2 Tensor. Int64 and UInt64 accept at most 131056 elements; other dtypes accept at most 262112 elements |
 | SIMD `tla.vec.func` | Register | One 256-byte register: at most 64 FP32 or 128 FP16 elements |
 | SIMD `tla.vec.func` | UB Tensor | Rank-1/rank-2 Tensor, at most 1952 data bytes: 488 FP32 or 976 FP16 elements |
 | SIMT `tla.vec.func` | GM or UB Tensor | Statically shaped rank-1/rank-2 Tensor, at most 262112 elements |
 
 The limits above have different sources. A vector register on the current Ascend 950 target holds 256 bytes. In CANN 9.2, `asc_debug_types.h` reserves 2048 UB bytes for VF debugging. The 24-byte control header leaves 2024 bytes for a complete record; subtracting the 72-byte Tensor record header leaves 1952 bytes for data.
 
-The 262112-element GM/UB limit follows the uniform safety limit used by outer printing: subtract the 48-byte shape record header and 72-byte Tensor record header from a 1 MiB FIFO, round the data area down to a 32-byte boundary, and count FP32 elements. The same element limit applies to other supported dtypes and SIMT.
+The outer GM/UB element limit depends on dtype: subtract the 48-byte shape record header and 72-byte Tensor record header from a 1 MiB FIFO, and round the data area down to a 32-byte boundary. Counting FP32 elements gives at most 262112 elements, and other non-64-bit dtypes use the same cap; Int64 and UInt64 use the same data-area capacity and accept at most 131056 elements. SIMT still accepts at most 262112 elements.
 
 Rank-1/rank-2 support and the unsigned 32-bit encoding of SIMT shape dimensions are software conventions of the current frontend and log protocol.
 

@@ -31,7 +31,15 @@ test -n "$(find csrc/mlir/build/python/catlass -name '_tla_type_bridge_native*.s
 python -c "from catlass import tla"
 ```
 
-以上命令均无任何输出、退出码为 `0`，即表示检查通过、产物就绪。
+以上命令退出码为 `0`，表示编译器和 Python 扩展可用。冷缓存时，`python -c "from catlass import tla"` 可能向 stderr 输出 BC 模板编译日志。BC 预编译失败时，该导入仍可能以退出码 `0` 结束，并在 stderr 打印 `BC prebuild skipped`。
+
+确认 BC 缓存是否就绪，执行：
+
+```bash
+python -m catlass.bc_compile
+```
+
+该命令退出码为 `0`，表示 BC 缓存可用。
 
 ## Release 模式
 

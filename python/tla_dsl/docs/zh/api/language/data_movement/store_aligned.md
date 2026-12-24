@@ -73,7 +73,7 @@ tla.Tensor.store(value: VectorSSA | MaskSSA | tuple[VectorSSA, VectorSSA], param
 
 ## 调用示例
 
-Float32 窗口长度 64，坐标 0。先 `load` 得到要写回的向量。`mask` 是同类型的全真掩码，用在 `DIST_NORM` 与 `DIST_PACK_B32` 上。`DIST_PACK_B64` 另用长度 32 的 Float64 窗口。
+Float32窗口长度64，坐标0。先`load`得到要写回的向量。`mask`由[`tla.create_mask`](../simd/mask.md#tlacreate_mask)按同元素类型与`tla.mask.ALL`创建，全部元素有效，并用于`DIST_NORM`与`DIST_PACK_B32`。`DIST_PACK_B64`另用长度32的Float64窗口。
 
 ```python
 with tla.vector():

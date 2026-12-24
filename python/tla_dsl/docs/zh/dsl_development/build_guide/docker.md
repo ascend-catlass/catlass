@@ -67,4 +67,4 @@ docker run                          \
     -it ascend-catlass-dsl:9.2.0-950-ubuntu22.04-py3.12 bash
 ```
 
-驱动路径以宿主机的实际安装路径为准；容器内可通过 `npu-smi info` 检查设备。
+驱动路径以宿主机的实际安装路径为准。按实际需要自行设置要挂载的卡，可同时设置多张卡。容器内也可通过 `npu-smi info` 检查设备。

@@ -79,9 +79,9 @@ When `origin_shape` is not passed, 2D `RowMajor` / `ColumnMajor` must satisfy th
 
 A `RuntimeTensorError` is raised when the physical layout is inconsistent with `layout_tag`.
 
-If `origin_shape` is passed explicitly, that logical origin is used and the physical layout is no longer validated against the table above. Under nested layouts such as `zN`, the logical origin is 2D `(M, N)`, and the corresponding shape / stride are nested quadruples.
+If `origin_shape` is passed explicitly, that logical origin is used and the 2D physical layout is no longer validated against the table above. A rank-1 `origin_shape` under `RowMajor` / `VectorLayout` still requires consecutive elements; a strided view is refused. Under nested layouts such as `zN`, the logical origin is 2D `(M, N)`, and the corresponding shape / stride are nested quadruples.
 
-A 4D packed NZ view exposes the physical dimensions in `(m0, m1, n0, n1)` order. Its shape and effective strides must match the packed layout. Pass `origin_shape=(M, N)` to keep the logical size before padding. Call `mark_layout_dynamic()` on a packed NZ tensor before compiling a kernel that takes it as a GM argument.
+A 4D packed NZ view exposes the physical dimensions in `(m0, m1, n0, n1)` order. Its shape and effective strides must match the packed layout. Pass `origin_shape=(M, N)` to keep the logical size before padding. Mark the layout dynamic on a packed NZ tensor before compiling a kernel that takes it as a GM argument.
 
 PyTorch's `as_strided` takes the view's shape as its `size` argument.
 
@@ -131,7 +131,7 @@ After the conversion, the tensor information can be inspected through the follow
 
 Use `make_fake_tensor` when you only need to provide a type / layout sample to `tla.compile` without binding a real NPU buffer. It always returns an unbound Host tensor (`data_ptr == 0`); for a real buffer use `from_dlpack`.
 
-Usage: `(dtype, shape, stride)` are required; `layout_tag` is optional and defaults to `RowMajor`. An explicitly passed shape/stride is used as is.
+Usage: `dtype`, `shape`, and `stride` must be passed. The rules for omitting `stride` and `coord` are in [`tla.make_fake_tensor`](../../api/runtime/host_tensor.md#tlamake_fake_tensor). An explicitly passed shape and stride are used as is. `layout_tag` is optional and defaults to `RowMajor`.
 
 ```python
 import catlass.tla as tla

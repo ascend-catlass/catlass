@@ -41,9 +41,9 @@ Shape / Coord / Stride / Layout / Tensor 等前端结构化值的构造与视图
 
 构造 shape；分量可为嵌套 tuple。
 
-在 ``@tla.kernel`` 内：构造打包的 `!tla.shape`。在 kernel 外：同一
-``_Shape`` 类型，承载 Host int 树，供 ``tla.make_layout`` /
-Host ``tla.make_tensor`` 使用。
+在 `@tla.kernel` 内：构造打包的 `!tla.shape`。在 kernel 外：同一
+`_Shape` 类型，承载 Host int 树，供 `tla.make_layout` /
+Host `tla.make_tensor` 使用。
 
 函数原型：
 
@@ -61,15 +61,15 @@ tla.make_shape(*components: IndexTree) -> TlaShape
 - Kernel 路径：须在 `@tla.kernel` 内。
 - Host 路径：无 frontend；仅 int 树。
 - 至少提供 1 个 shape 分量。
-- RowMajor / ColumnMajor：用二维 shape `(M, N)`。
-- `zN` / `nZ` / `L0Clayout` / `zNUnAlign`：在 `make_layout` /
-  `make_tensor` 中要用嵌套物理 shape `((m0, m1), (n0, n1))`。
-  只写二维 `(M, N)` **不合法**；请改成嵌套，或优先用
-  `make_tensor_like(..., layoutTag=zN)`（由逻辑二维 `origin_shape` 自动换算）。
+- 线性 shape 可为一维 `(N,)`、二维 `(M, N)` 或三维 `(B, M, N)`。
+- `zN` / `nZ` / `L0Clayout` / `zNUnAlign`：在 `make_layout` / `make_tensor` 中要用嵌套物理 shape `((m0, m1), (n0, n1))`。只写二维 `(M, N)` **不合法**；须改成嵌套，或使用 `make_tensor_like(..., layoutTag=zN)`（由逻辑二维 `origin_shape` 自动换算）。
 
 调用示例：
 
 ```python
+# 线性一维：
+shape_1d = tla.make_shape(32)
+
 # RowMajor / ColumnMajor（逻辑二维）：
 shape = tla.make_shape(256, 128)
 
@@ -88,8 +88,8 @@ zn_shape = tla.make_shape((16, 8), (16, 4))
 
 构造坐标树。
 
-在 ``@tla.kernel`` 内：构造打包的 `!tla.coord`。在 kernel 外：同一
-``_Coord`` 类型，承载 Host int 树。
+在 `@tla.kernel` 内：构造打包的 `!tla.coord`。在 kernel 外：同一
+`_Coord` 类型，承载 Host int 树。
 
 函数原型：
 
@@ -123,8 +123,8 @@ coord = tla.make_coord(block_row, 0)
 
 构造 stride（嵌套规则与 `make_shape` 相同）。
 
-在 ``@tla.kernel`` 内：构造打包的 `!tla.stride`。在 kernel 外：同一
-``_Stride`` 类型，承载 Host int 树。
+在 `@tla.kernel` 内：构造打包的 `!tla.stride`。在 kernel 外：同一
+`_Stride` 类型，承载 Host int 树。
 
 函数原型：
 
@@ -140,6 +140,7 @@ tla.make_stride(*components: IndexTree) -> TlaStride
 
   | 布局 | 典型 `make_stride(...)` | 含义 |
   | --- | --- | --- |
+  | RowMajor / ColumnMajor / VectorLayout 一维 `(N,)` | `(1,)` | 沿该维的单位步长 |
   | RowMajor 二维 `(M, N)` | `(N, 1)` | 行方向每次跨 `N` 个元素；列方向跨 1 |
   | ColumnMajor 二维 `(M, N)` | `(1, M)` | 行方向跨 1；列方向每次跨 `M` 个元素 |
   | `zN` / `nZ` / … | 嵌套 `((s00, s01), (s10, s11))` | 与物理 `shape` 同结构；数值须匹配对应 layout |
@@ -159,6 +160,9 @@ tla.make_stride(*components: IndexTree) -> TlaStride
 调用示例：
 
 ```python
+# 线性一维：
+stride_1d = tla.make_stride(1)
+
 # RowMajor 二维（逻辑 256x128，紧凑存放）：
 stride = tla.make_stride(128, 1)
 
@@ -187,12 +191,12 @@ nz_stride = tla.make_stride((1, 1024), (16, 256))
 
 由 shape / stride 合成 layout。
 
-在 ``@tla.kernel`` 内：构造 `!tla.layout`（对应 `tla.make_layout`）；
-``shape`` / ``stride`` 须来自 ``make_shape`` / ``make_stride``。
+在 `@tla.kernel` 内：构造 `!tla.layout`（对应 `tla.make_layout`）；
+`shape` / `stride` 须来自 `make_shape` / `make_stride`。
 
-在 kernel 外：同一 ``_Layout`` 类型；``shape`` / ``stride`` 来自 Host
-``make_shape`` / ``make_stride``（或等价 int 树），供
-Host ``tla.make_tensor`` 使用。
+在 kernel 外：同一 `_Layout` 类型；`shape` / `stride` 来自 Host
+`make_shape` / `make_stride`（或等价 int 树），供
+Host `tla.make_tensor` 使用。
 
 函数原型：
 
@@ -202,10 +206,7 @@ tla.make_layout(shape: Any, stride: Any, *, origin_shape: Any | None = None, lay
 
 参数说明：
 
-- `shape`（`_Shape` | int 树）：由 `tla.make_shape` 构造；Host 也可传 Python int 树。
-  RowMajor / ColumnMajor：`(M, N)` 或 `(B, M, N)`。
-  NZ 类布局使用 `((m0, m1), (n0, n1))`，也可在前面增加一个标量批次维，
-  写作 `(B, (m0, m1), (n0, n1))`。
+- `shape`（`_Shape` | int 树）：由 `tla.make_shape` 构造；Host 也可传 Python int 树。RowMajor / ColumnMajor 可写 `(N,)`、`(M, N)` 或 `(B, M, N)`。线性 layout 做成 tensor 的条件由 `tla.make_tensor` 检查。NZ 类布局使用 `((m0, m1), (n0, n1))`，也可在前面增加一个标量批次维，写作 `(B, (m0, m1), (n0, n1))`。
 - `stride`（`_Stride` | int 树）：由 `tla.make_stride` 构造；Host 也可传与 `shape` 同嵌套的 int 树。
 - `origin_shape`（`_Shape` | int 树 | None）：逻辑工作尺寸。可选，默认 `None`
   （推断；Host 上省略时等于 `shape`）。
@@ -227,6 +228,13 @@ tla.make_layout(shape: Any, stride: Any, *, origin_shape: Any | None = None, lay
 调用示例：
 
 ```python
+# RowMajor 一维：
+layout_1d = tla.make_layout(
+    tla.make_shape(32),
+    tla.make_stride(1),
+    layoutTag=tla.arch.RowMajor,
+)
+
 # RowMajor 二维：
 layout = tla.make_layout(
     tla.make_shape(256, 128),
@@ -354,9 +362,9 @@ tla.get_tile(tensor: Tensor, coord: TlaCoord, shape: TlaShape) -> TlaTensor
 约束说明：
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- `coord` 和 `shape` 须为扁平二维或三维。一维 `coord` 和 `shape` 会被拒绝。
 - 结果的 `coord` 为 `coord + source.coord`。结果的 `origin_shape` 为按源有效范围裁剪后的请求 `shape`，物理 `shape` 由裁剪结果重新生成，`stride` 保持不变。
-- `coord` 偏移必须落在源的 `origin_shape` 内——裁剪只缩短 extent，
-  不会钳制偏移。
+- `coord` 偏移必须落在源的 `origin_shape` 内——裁剪只缩短 extent，不会钳制偏移。
 - 结果保留源张量的 layout tag。
 
 调用示例：
@@ -378,8 +386,8 @@ pad.fill(0)
 
 由显式指针、layout 与可选 coord 构造 tensor。
 
-在 ``@tla.kernel`` 内：构造打包的 `!tla.tensor` IR。
-在 kernel 外：同一入口用 Host ``tla.make_ptr`` / ``tla.make_layout``
+在 `@tla.kernel` 内：构造打包的 `!tla.tensor` IR。
+在 kernel 外：同一入口用 Host `tla.make_ptr` / `tla.make_layout`
 直绑 Host tensor（无 DLPack）。
 
 函数原型：
@@ -390,7 +398,7 @@ tla.make_tensor(ptr: Pointer, layout: TlaLayout, coord: CoordLike | None = None)
 
 参数说明：
 
-- `ptr`（`Pointer`）：底层数据指针（Kernel 为 `!tla.ptr`，或 Host ``make_ptr``）。必填。
+- `ptr`（`Pointer`）：底层数据指针（Kernel 为 `!tla.ptr`，或 Host `make_ptr`）。必填。
 - `layout`（`TlaLayout`）：tensor 布局，由 `tla.make_layout` 构造。必填。
 - `coord`（`CoordLike | None`）：可选起始坐标；缺省视为零坐标。可选，默认 `None`。
 
@@ -400,7 +408,9 @@ tla.make_tensor(ptr: Pointer, layout: TlaLayout, coord: CoordLike | None = None)
 - Host 路径使用 Host `make_ptr` 和 `make_layout`。嵌套 NZFamily 2*2 树必须满足
   布局约束，并使用平坦的逻辑 `origin_shape=(M, N)`。支持满足布局约束的局部视图。
   需验证完整 remap 和 DLPack 缓冲区时，使用 `from_dlpack`。Host 路径忽略 `loc`。
-- `coord` 缺省为零坐标，秩与 layout 一致（秩 2 → `make_coord(0, 0)`，秩 1 → `make_coord(0)`）。元素类型与地址空间来自 `ptr`；layout tag、shape、stride、origin 来自 layout（未给 `origin_shape` 时 origin 默认为 `shape`）。
+- `coord` 缺省为零坐标，秩与 layout 一致（秩 2 用 `make_coord(0, 0)`，秩 1 用 `make_coord(0)`）。元素类型与地址空间来自 `ptr`；layout tag、shape、stride、origin 来自 layout（未给 `origin_shape` 时 origin 默认为 `shape`）。
+- Kernel 内 `make_tensor` 接受一维、二维或三维线性 layout。Kernel 内构造的一维线性 tensor，静态 stride 须为 `1`。一维 `RowMajor` 和一维 `ColumnMajor` 可以使用动态 stride；一维 `VectorLayout` 的动态 stride 会被拒绝。
+- Host `make_tensor` 可绑定一维 `RowMajor`、`ColumnMajor` 或 `VectorLayout`。该 Host tensor 作为 GM kernel 参数的条件，见 [`tla.kernel`](../runtime/kernel_entry.md#tlakernel) 中的表「GM tensor 实参」。
 - Kernel 路径支持 `RowMajor`、`ColumnMajor`、`VectorLayout`、`zN`、`nZ`、`L0Clayout`、
   `zNUnAlign`、片上 MX scale 标签 `zZMxScale` 和 `nNMxScale`，以及 GM MX scale 标签
   `RowMajorMxScaleA`、`ColMajorMxScaleA`、`RowMajorMxScaleB` 和 `ColMajorMxScaleB`。
@@ -534,9 +544,9 @@ dst = tla.make_tensor_like(ptr, like=src_tile, layoutTag=tla.arch.RowMajor)
 
 由地址值构造指针。
 
-在 ``@tla.kernel`` 内：构造 `!tla.ptr`。在 kernel 外：同一 ``Pointer`` 类型，
-持有 Host 地址，供 Host ``tla.make_tensor`` 使用（无 MLIR）；
-``value`` 须为 Python ``int`` 地址。
+在 `@tla.kernel` 内：构造 `!tla.ptr`。在 kernel 外：同一 `Pointer` 类型，
+持有 Host 地址，供 Host `tla.make_tensor` 使用（无 MLIR）；
+`value` 须为 Python `int` 地址。
 
 函数原型：
 
@@ -547,7 +557,7 @@ tla.make_ptr(dtype: type[Numeric] | None, value: int | mlir_ir.Value | Numeric, 
 参数说明：
 
 - `dtype`（`type[Numeric] | None`）：指针指向的元素类型；`None` 表示 `Int8`。必填。
-- `value`（`int | mlir_ir.Value | Numeric`）：地址值。必填。Host 路径要求 ``int``。
+- `value`（`int | mlir_ir.Value | Numeric`）：地址值。必填。Host 路径要求 `int`。
 - `mem_space`（`AddressSpace`）：指针所在地址空间。可选，默认 `AddressSpace.gm`。
 - `assumed_align`（`int | None`）：假定对齐字节数。可选，默认 `None`。
 

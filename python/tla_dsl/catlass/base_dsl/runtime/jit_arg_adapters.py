@@ -135,23 +135,33 @@ def _validate_dataclass_kernel_arg(value: Any) -> None:
     Description:
         Pack a Host-side kernel argument dataclass through the recursive
         struct-like argument tree.  Runtime fields become ordered ABI leaves;
-        ``tla.Constexpr`` fields remain compile-time values.
+        `tla.Constexpr` fields remain compile-time values.
 
     Parameters:
-        - *``cls``*: The class decorated with ``@dataclass``.
-        - *``frozen``*: Whether Python field assignment is disabled (default false).
-        - *``kw_only``*: Whether construction requires keyword arguments (default false).
+        - *`cls`*: The class decorated with `@dataclass`.
+        - *`frozen`*: Whether Python field assignment is disabled (default false).
+        - *`kw_only`*: Whether construction requires keyword arguments (default false).
 
     Constraints:
         - Fields must be supported leaves or supported ordered aggregates.
-        - Reconstruction calls ``cls(**fields)``: the constructor must accept
+        - Reconstruction calls `cls(**fields)`: the constructor must accept
           every declared field as a keyword argument. A generated constructor
-          does not accept ``field(init=False)`` fields.
-        - Construction, including ``__post_init__``, runs during compilation.
-        - ``slots=True`` and non-default dataclass options are rejected by the
+          does not accept `field(init=False)` fields.
+        - Construction, including `__post_init__`, runs during compilation.
+        - `slots=True` and non-default dataclass options are rejected by the
           argument-tree validator.
-        - ``Constexpr`` fields are not compared at launch. Recompile after
+        - `Constexpr` fields are not compared at launch. Recompile after
           changing static configuration; an existing kernel keeps its specialization.
+        - Supported field types:
+
+          | Kind | Types | Constraints |
+          | --- | --- | --- |
+          | Tensor | `tla.Tensor` | Ordinary tensors and supported Dynamic-GM descriptors may be fields |
+          | Python scalars | `bool` / `int` / `float` | — |
+          | `tla` scalars | `Bool`, `Int8/16/32/64`, `UInt8/16/32/64`, `Float16/32`, `BFloat16` | — |
+          | Compile-time constant | `tla.Constexpr[...]` | Not part of the kernel ABI / IR, and read-only inside the kernel |
+          | Nested structure | tuple/list/NamedTuple/dataclass | Bound recursively by ordered leaves |
+          | Empty value | `None` | Keeps the structural position and produces no runtime payload |
 
     Example:
         ```python

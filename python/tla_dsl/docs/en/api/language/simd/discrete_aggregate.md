@@ -120,30 +120,30 @@ Description:
 
 Gather elements or 32-byte blocks into a register.
 
-``GatherMode.BLOCK`` reads eight blocks from a UB tensor. The first
-eight ``UInt32`` entries of ``y`` are byte offsets from the start of
+`GatherMode.BLOCK` reads eight blocks from a UB tensor. The first
+eight `UInt32` entries of `y` are byte offsets from the start of
 the source view. Offsets may repeat or appear in any order. The
 result is a full 256-byte register of the source dtype. Disabled
 blocks are zero and retain their positions.
 
-``GatherMode.ELEMENT`` supports two single-VL forms by default:
+`GatherMode.ELEMENT` supports two single-VL forms by default:
 
-- **UB→Reg**: ``x`` is a UB ``Tensor``; ``y`` contains Int32 or UInt16 indices.
-  Optional ``mask``. With Int32 indices, the result's **logical valid lane count** is the
-  product of ``x``'s ``origin_shape`` (source tile view), **not** the
+- **UB→Reg**: `x` is a UB `Tensor`; `y` contains Int32 or UInt16 indices.
+  Optional `mask`. With Int32 indices, the result's **logical valid lane count** is the
+  product of `x`'s `origin_shape` (source tile view), **not** the
   index vector length. That count is not a Python-accessible
-  ``VectorSSA`` attribute. A dynamic ``origin_shape`` keeps a dynamic
-  valid width. Pass a logical ``tla.tile_view`` when only a prefix of
+  `VectorSSA` attribute. A dynamic `origin_shape` keeps a dynamic
+  valid width. Pass a logical `tla.tile_view` when only a prefix of
   a larger allocation should define that logical window.
   A UInt8 or UInt16 source with UInt16 indices returns 128 UInt16 lanes.
   UInt8 elements are zero-extended.
-- **Reg→Reg**: ``x`` is ``VectorSSA``; ``y`` is an integer index
-  vector with the same element bit-width as ``x`` (``i8``/``u8``,
-  ``i16``/``u16``, or ``i32``/``u32``); ``result[i] = x[y[i] % VL]``.
-  ``y`` may have more valid lanes than ``x``; extra index lanes are
-  ignored and the result keeps ``x``'s logical valid lane count. No
-  ``mask``. Source element types include integer and
-  ``f16``/``bf16``/``f32`` (see Constraints).
+- **Reg→Reg**: `x` is `VectorSSA`; `y` is an integer index
+  vector with the same element bit-width as `x` (`i8`/`u8`,
+  `i16`/`u16`, or `i32`/`u32`); `result[i] = x[y[i] % VL]`.
+  `y` may have more valid lanes than `x`; extra index lanes are
+  ignored and the result keeps `x`'s logical valid lane count. No
+  `mask`. Source element types include integer and
+  `f16`/`bf16`/`f32` (see Constraints).
 
 Prototype:
 
@@ -158,13 +158,13 @@ Parameters:
 - `mode` (`GatherMode`): Gather granularity. Optional, default `GatherMode.ELEMENT`.
 - `mask` (`MaskSSA | None`): UB reads only. Optional, default `None`
   enables all elements or blocks. In block mode the first eight
-  predicates of ``mask<64>`` control one block each. For single-VL
+  predicates of `mask<64>` control one block each. For single-VL
   element gathers, the mask is checked against the **physical** mask lane count
-  for the result element type (for example ``f32`` → 64 lanes), not
-  against ``origin_shape`` product. Use
-  ``tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)`` to
+  for the result element type (for example `f32` → 64 lanes), not
+  against `origin_shape` product. Use
+  `tla.create_mask(pattern=tla.mask.VL16, dtype=tla.Float32)` to
   enable the first 16 of those 64 lanes when
-  ``origin_shape=(16,)``.
+  `origin_shape=(16,)`.
 - `length` (`None | tla.arch.VLx2`): Optional, default `None`.
   Use `tla.arch.VLx2` in `GatherMode.ELEMENT` for double-VL gather.
 
@@ -188,17 +188,17 @@ Constraints:
   offset must be 32-byte aligned. Each active block must fit in the
   source buffer.
 - Block mode requires a 1D or 2D source view. A 3D view is invalid
-  even when the batch size is 1. Supported layouts are ``RowMajor``,
-  ``ColumnMajor``, ``VectorLayout``, ``zN`` and ``zNUnAlign``.
-  ``nZ`` and ``L0Clayout`` are unsupported.
+  even when the batch size is 1. Supported layouts are `RowMajor`,
+  `ColumnMajor`, `VectorLayout`, `zN` and `zNUnAlign`.
+  `nZ` and `L0Clayout` are unsupported.
 - For single-VL UB→Reg element gather with `Int32` or `UInt16` indices,
-  the static product of ``x.origin_shape`` must be in
-  ``1 .. 256 / sizeof(source element)``. Use ``tla.tile_view`` to limit
+  the static product of `x.origin_shape` must be in
+  `1 .. 256 / sizeof(source element)`. Use `tla.tile_view` to limit
   the source view of a larger UB buffer. With `Int32` indices, this
   product gives the logical result width. Omitting the mask enables
   all physical lanes. Use an explicit prefix mask to activate fewer lanes.
 - For Reg→Reg, the index vector must have at least as many valid lanes
-  as ``x``; a wider index is allowed and its extra lanes are ignored.
+  as `x`; a wider index is allowed and its extra lanes are ignored.
 
 Example:
 

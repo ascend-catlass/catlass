@@ -21,7 +21,7 @@ python -m pytest -q tests/test_frontend_lowering.py
 
 ### Parallel Runs
 
-Distribute test files across workers to run them in parallel:
+Parallel runs require `pytest-xdist`. Distribute test files across workers to run them in parallel:
 
 ```bash
 python -m pytest -q tests -n 8 --dist loadfile
@@ -35,7 +35,10 @@ python -m pytest -q tests -n 8 --dist loadfile --clean
 
 ## lit test: TLA IR Lowering to NPUIR
 
+Run this from `python/tla_dsl`. Build first so that `csrc/mlir/build/tests/lit` exists.
+
 ```bash
+cd /path/to/catlass/python/tla_dsl
 lit -sv csrc/mlir/build/tests/lit
 ```
 

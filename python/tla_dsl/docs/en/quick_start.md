@@ -37,7 +37,7 @@ python -m catlass.bc_compile --force  # ignore the cache and recompile
 
 Set `CATLASS_DSL_CACHE_DIR` to change the cache root. The default is `$HOME/.cache/catlass`, and generated bitcode is stored in its `bc/` subdirectory.
 
-In most cases, CATLASS Python operators are used together with PyTorch and TorchNPU, so installing them as well is recommended. See [PyTorch Ascend Installation and Deployment](https://www.hiascend.com/developer/software/ai-frameworks/pytorch/download), and select and install the TorchNPU version that matches your CANN version.
+In most cases, CATLASS Python operators are used together with PyTorch and TorchNPU. Install both before running the matmul example below. See [PyTorch Ascend Installation and Deployment](https://www.hiascend.com/developer/software/ai-frameworks/pytorch/download), and select and install the TorchNPU version that matches your CANN version.
 
 ## Writing the Simplest matmul Operator
 
@@ -127,17 +127,19 @@ Run:
 
 ```bash
 python catlass_python_matmul.py
+```
+
+On success the output is:
+
+```text
 Passed.
 ```
 
-The `tla.flag` / `set_flag` / `wait_flag` calls in the example are not optional decoration:
-`tla.copy` and `tla.mmad` run on different hardware pipes, and missing synchronization
-reads stale data or hangs. For why they are paired this way and when synchronization is
-required, see the [Synchronization Guide](kernel_development/core_concepts/sync.md).
+The `tla.flag` / `set_flag` / `wait_flag` calls in the example are not optional decoration: `tla.copy` and `tla.mmad` run on different hardware pipes, and missing synchronization reads stale data or hangs. For why they are paired this way and when synchronization is required, see the [Synchronization Guide](kernel_development/core_concepts/sync.md).
 
 ## Running Repository Examples
 
-After installation, you can also directly run the end-to-end examples in the repository:
+After installation, you can also directly run the end-to-end examples in the repository. Run the command from the CATLASS repository root:
 
 ```bash
 python examples/python/tla_dsl/tla/kernel/matmul/basic_mmad/basic_matmul.py --device 0

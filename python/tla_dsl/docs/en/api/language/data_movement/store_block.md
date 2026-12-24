@@ -26,7 +26,7 @@ Write a vector back to UB at intervals of 32-byte DataBlocks, rather than as a c
 
 - `value` (`VectorSSA`, required): Vector to write back by block.
 - `params` (positional, required): `tla.params.BlockStoreParams`. Fields are in the table "tla.params.BlockStoreParams".
-- `mask` (keyword only): See Constraints. The example on this page does not pass it.
+- `mask` (keyword only, omitted by default): Optional. The meaning is in Constraints.
 
 ### Fields
 
@@ -40,12 +40,12 @@ Table: `tla.params.BlockStoreParams`
 
 ## Constraints
 
-- `tla.params.BlockStoreParams` is not among the params classes that the aligned store lists as rejecting `mask=`. The example on this page does not pass `mask`, and it should not be relied on for per-element masking.
-- `POST_MODE_NORMAL` cannot ignore a nonzero `repeat_stride`, and it reports an error. `POST_MODE_UPDATE` returns the next-window tile. A static `repeat_stride` must be in `[1, 65535]`. `block_stride` is still `[0, 65535]`. The window must already be an origin window (`coord=0`). Inside `tla.vec.func`, use `tla.range` to assign the returned tile back.
+- Both `post_mode` values can carry `mask`. Selected elements are written back, and unselected destination elements keep their previous values. When `mask` is omitted, the store writes the destination tile's valid elements.
+- A nonzero `repeat_stride` under `POST_MODE_NORMAL` is rejected. `POST_MODE_UPDATE` returns the next-window tile. A static `repeat_stride` must be in `[1, 65535]`. Under `POST_MODE_UPDATE`, a static `block_stride` must be in `[0, 65535]`. The window must already be an origin window (`coord=0`). Inside `tla.vec.func`, use `tla.range` to assign the returned tile back.
 
 ## Example
 
-The UInt8 window has length 256 and coordinate 0. The vector comes from a load of that window with `block_stride=1`. Under `POST_MODE_NORMAL`, `block_stride` may be 0 or 1, and a nonzero `repeat_stride` is not passed. UPDATE uses `repeat_stride=8`.
+The UInt8 window has length 256 and coordinate 0. The vector comes from a load of that window with `block_stride=1`. `mask` is created with [`tla.create_mask`](../simd/mask.md#tlacreate_mask) using the same element type and `tla.mask.ALL`, so all elements are valid. Under `POST_MODE_NORMAL`, `block_stride` may be 0 or 1, and a nonzero `repeat_stride` is not passed. UPDATE uses `repeat_stride=8`.
 
 ```python
 with tla.vector():
@@ -59,13 +59,14 @@ with tla.vector():
     )
     with tla.vec.func(mode="simd"):
         ub_u8_w = tla.tile_view(ub_u8, tla.make_shape(256), tla.make_coord(0))
+        keep = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.UInt8)
 
         # Gather contiguous blocks
         value = ub_u8_w.load(tla.params.BlockLoadParams(block_stride=1))
-        # Store by replicating the first block
+        # Store with block_stride=0
         ub_u8_w.store(value, tla.params.BlockStoreParams(block_stride=0))
-        # Store contiguous blocks
-        ub_u8_w.store(value, tla.params.BlockStoreParams(block_stride=1))
+        # Store contiguous blocks with the mask
+        ub_u8_w.store(value, tla.params.BlockStoreParams(block_stride=1), mask=keep)
 
         # Store, then advance by repeat_stride
         nxt = ub_u8_w.store(

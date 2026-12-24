@@ -73,7 +73,7 @@ Table: store_dist
 
 ## Example
 
-The Float32 window has length 64 and coordinate 0. `load` produces the vector to store. `mask` is an all-true mask of the same type, used with `DIST_NORM` and `DIST_PACK_B32`. `DIST_PACK_B64` uses a separate Float64 window of length 32.
+The Float32 window has length 64 and coordinate 0. `load` produces the vector to store. `mask` is created with [`tla.create_mask`](../simd/mask.md#tlacreate_mask) using the same element type and `tla.mask.ALL`, so all elements are valid, and is used with `DIST_NORM` and `DIST_PACK_B32`. `DIST_PACK_B64` uses a separate Float64 window of length 32.
 
 ```python
 with tla.vector():

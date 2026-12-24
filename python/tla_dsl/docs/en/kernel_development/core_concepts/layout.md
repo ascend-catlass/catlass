@@ -64,7 +64,7 @@ Calling `mark_layout_dynamic` / `mark_compact_shape_dynamic` after `from_dlpack`
 
 | API | Effect |
 |-----|------|
-| `mark_layout_dynamic` | Whole layout: all shape/origin dynamic; stride dynamic except the leading dimension |
+| `mark_layout_dynamic` | Whole layout: all shape/origin dynamic; stride dynamic except the leading dimension; broadcast stride `0` is kept; GM MxScale by default marks only the pitch leaf dynamic |
 | `mark_compact_shape_dynamic` | Marks only one compact shape mode, and propagates the affected major strides |
 
 ```python
@@ -101,7 +101,7 @@ Tensor.mark_layout_dynamic(leading_dim: int | None = None) -> Tensor
 After the call:
 
 - All **shape** elements and the corresponding **origin_shape** elements become dynamic;
-- **stride**: the `leading_dim` dimension stays `1`, and the other dimensions become dynamic.
+- **stride**: the `leading_dim` dimension stays `1`, and the other dimensions become dynamic; broadcast stride `0` is kept. For GM MxScale with the default `leading_dim=None`, only the pitch leaf becomes dynamic; broadcast `0`, unit stride `1`, and the scale C0 of `2` stay static.
 
 | Parameter | Meaning |
 |------|------|

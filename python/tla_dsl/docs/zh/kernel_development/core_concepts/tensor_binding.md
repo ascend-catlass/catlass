@@ -79,9 +79,9 @@ def from_dlpack(
 
 物理布局与 `layout_tag` 不一致时抛出 `RuntimeTensorError`。
 
-若显式传入 `origin_shape`，则使用该逻辑 origin，且不再按上表校验物理布局。`zN` 等嵌套布局下，逻辑 origin 为二维 `(M, N)`，对应的 shape / stride 为嵌套四元组。
+若显式传入 `origin_shape`，则使用该逻辑 origin，且不再按上表校验二维物理布局。`RowMajor` / `VectorLayout` 下的一维 `origin_shape` 仍要求元素连续，带步进的视图会被拒绝。`zN` 等嵌套布局下，逻辑 origin 为二维 `(M, N)`，对应的 shape / stride 为嵌套四元组。
 
-四维预打包 NZ 视图按 `(m0, m1, n0, n1)` 的顺序导出物理维度。形状和有效步长须匹配预打包布局。传入 `origin_shape=(M, N)` 可保留填充前的逻辑尺寸。将预打包 NZ 张量作为 GM 参数传给 kernel 时，编译前须调用 `mark_layout_dynamic()`。
+四维预打包 NZ 视图按 `(m0, m1, n0, n1)` 的顺序导出物理维度。形状和有效步长须匹配预打包布局。传入 `origin_shape=(M, N)` 可保留填充前的逻辑尺寸。将预打包 NZ 张量作为 GM 参数传给 kernel 时，编译前须将布局标为动态。
 
 PyTorch 的 `as_strided` 通过 `size` 参数接收视图的形状。
 
@@ -131,7 +131,7 @@ print(y)               # 编译类型字符串
 
 仅需给 `tla.compile` 提供类型 / layout 样本、不绑定真实 NPU 缓冲时，用 `make_fake_tensor`。它始终返回未绑定 Host tensor（`data_ptr == 0`）；真实 buffer 请走 `from_dlpack`。
 
-用法：必传 ``(dtype, shape, stride)``；``layout_tag`` 可选，默认 ``RowMajor``。显式传入的 shape/stride 按原样使用。
+用法：`dtype`、`shape`、`stride`须传入。`stride`和`coord`的省略条件见[`tla.make_fake_tensor`](../../api/runtime/host_tensor.md#tlamake_fake_tensor)。显式传入的`shape`和`stride`按原样使用。`layout_tag`可选，默认`RowMajor`。
 
 ```python
 import catlass.tla as tla

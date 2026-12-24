@@ -64,7 +64,7 @@ artifact_5(tb, block_num=1)
 
 | API | 作用 |
 |-----|------|
-| `mark_layout_dynamic` | 整 layout：全部 shape/origin 动态；stride 除 leading 维外动态 |
+| `mark_layout_dynamic` | 整 layout：全部 shape/origin 动态；stride 除 leading 维外动态，广播 stride `0` 保留；GM MxScale 默认只把 pitch 叶标为动态 |
 | `mark_compact_shape_dynamic` | 只标一个 compact shape mode，并传播受影响的 major stride |
 
 ```python
@@ -101,7 +101,7 @@ Tensor.mark_layout_dynamic(leading_dim: int | None = None) -> Tensor
 调用后：
 
 - 所有 **shape** 元素与对应 **origin_shape** 元素变为动态；
-- **stride**：`leading_dim` 维保持 `1`，其余维变为动态。
+- **stride**：`leading_dim` 维保持 `1`，其余维变为动态；广播 stride `0` 保留。GM MxScale 在默认 `leading_dim=None` 时只把 pitch 叶标成动态，广播 `0`、单位步长 `1` 和 scale 的 C0=`2` 保持静态。
 
 | 参数 | 含义 |
 |------|------|

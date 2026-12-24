@@ -44,7 +44,7 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 
 ## 调用示例
 
-UInt8 窗口长度 256，一个向量，坐标 0。`block_stride=0` 复制首块。`block_stride=1` 按连续块取数。`mask` 用同元素类型的全真掩码。`repeat_stride=8` 是 UPDATE 的推进步长，单位是 32 字节块。载入结果按同样的 `block_stride` 写回同一窗口。
+UInt8窗口长度256，一个向量，坐标0。`block_stride=0`复制首块。`block_stride=1`按连续块取数。`mask`由[`tla.create_mask`](../simd/mask.md#tlacreate_mask)按同元素类型与`tla.mask.ALL`创建，全部元素有效。`repeat_stride=8`是UPDATE的推进步长，单位是32字节块。载入结果按同样的`block_stride`写回同一窗口。
 
 ```python
 with tla.vector():

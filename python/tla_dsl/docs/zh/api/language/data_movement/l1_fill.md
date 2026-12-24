@@ -26,25 +26,14 @@ tla.Tensor.fill(value: int | float) -> None
 
 ## 参数
 
-- `value`（`int | float`，必填）：没有 `params` 和 `scale`。trace 期标量，按目标类型编码。整数目标要求取值范围内的
-  `int`；f16/bf16/f32 目标接受 `int` 或 `float`，有限值转换时溢出会报错。
-  FP4/FP8 要求目标格式能精确表示的有限值；超出有限值范围或无法精确表示时编译报错，不进行舍入。
-  E8M0 要求能精确表示的正二次幂，范围为 ``[2**-127, 2**127]``；
-  零、负数和非二次幂会报错。
+- `value`（`int | float`，必填）：没有 `params` 和 `scale`。trace 期标量，按目标类型编码。整数目标要求取值范围内的 `int`；f16/bf16/f32 目标接受 `int` 或 `float`，有限值转换时溢出会报错。FP4/FP8 要求目标格式能精确表示的有限值；超出有限值范围或无法精确表示时编译报错，不进行舍入。E8M0 要求能精确表示的正二次幂，范围为 `[2**-127, 2**127]`；零、负数和非二次幂会报错。
 
 ## 约束
 
 - 须在 `@tla.kernel` 装饰的 kernel 函数体内调用，并嵌套在 `tla.cube()` 内。
-- 目的地须为 L1 tensor。操作数类型使用 ``zN`` 或 ``nZ``；
-  E8M0 scale 使用 ``zZMxScale`` 或 ``nNMxScale``。
-- 填充范围为 ``[coord, coord + origin_shape)``。操作数 C0 轴两端按 32 字节单元
-  向上对齐。MX scale 的 M/N 轴按 16 对齐，scale-group 轴按 2 对齐；
-  每个 ``16*2`` 分形占用 32 字节。起点处不完整的单元保持不动；
-  最后一个单元可能包含逻辑范围外的物理 Padding，分配容量必须覆盖该 Padding。
-  空区域不执行写入。
-- 支持的元素类型：``i16/u16/f16/bf16/i32/u32/f32``、打包的 fp4/fp8 操作数
-  （``f4e2m1``/``f4e1m2``/``f8e4m3fn``/``f8e5m2``）以及 ``f8e8m0``。
-  不支持 8 位整数目的地。
+- 目的tensor须为L1 tensor。操作数类型使用`zN`或`nZ`；E8M0 scale使用`zZMxScale`或`nNMxScale`。
+- 填充范围为 `[coord, coord + origin_shape)`。操作数 C0 轴两端按 32 字节单元向上对齐。MX scale 的 M/N 轴按 16 对齐，scale-group 轴按 2 对齐；每个 `16*2` 分形占用 32 字节。起点处不完整的单元保持不动；最后一个单元可能包含逻辑范围外的物理 Padding，分配容量必须覆盖该 Padding。空区域不执行写入。
+- 支持的元素类型：`i16/u16/f16/bf16/i32/u32/f32`、打包的fp4/fp8操作数（`f4e2m1`/`f4e1m2`/`f8e4m3fn`/`f8e5m2`）以及`f8e8m0`。不支持8位整数目的tensor。
 
 ## 调用示例
 

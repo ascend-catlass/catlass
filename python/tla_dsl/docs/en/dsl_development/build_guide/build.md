@@ -31,7 +31,15 @@ test -n "$(find csrc/mlir/build/python/catlass -name '_tla_type_bridge_native*.s
 python -c "from catlass import tla"
 ```
 
-If all of the commands above produce no output and exit with code `0`, the checks pass and the artifacts are ready.
+If the commands above exit with code `0`, the compiler and the Python extension are available. On a cold cache, `python -c "from catlass import tla"` may print BC template compilation logs to stderr. If BC prebuild fails, that import can still exit with code `0` and print `BC prebuild skipped` to stderr.
+
+To confirm that the BC cache is ready, run:
+
+```bash
+python -m catlass.bc_compile
+```
+
+If that command exits with code `0`, the BC cache is available.
 
 ## Release Mode
 

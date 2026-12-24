@@ -39,9 +39,9 @@ Description:
 
 Build a shape; components may be nested tuples.
 
-Inside ``@tla.kernel``: builds packed `!tla.shape`. Outside a kernel:
-same ``_Shape`` type with Host int-tree components for
-``tla.make_layout`` / Host ``tla.make_tensor``.
+Inside `@tla.kernel`: builds packed `!tla.shape`. Outside a kernel:
+same `_Shape` type with Host int-tree components for
+`tla.make_layout` / Host `tla.make_tensor`.
 
 Prototype:
 
@@ -60,7 +60,7 @@ Constraints:
 - Kernel path: must be inside `@tla.kernel`.
 - Host path: no frontend; int trees only.
 - Provide at least one shape component.
-- RowMajor / ColumnMajor: use a 2D shape `(M, N)`.
+- A linear shape may be 1-D `(N,)`, 2-D `(M, N)`, or 3-D `(B, M, N)`.
 - `zN` / `nZ` / `L0Clayout` / `zNUnAlign`: for `make_layout` /
   `make_tensor`, use a nested physical shape `((m0, m1), (n0, n1))`.
   A plain 2D `(M, N)` is **not** valid for those tags; either nest it, or
@@ -70,6 +70,9 @@ Constraints:
 Example:
 
 ```python
+# Linear 1-D:
+shape_1d = tla.make_shape(32)
+
 # RowMajor / ColumnMajor (logical 2D):
 shape = tla.make_shape(256, 128)
 
@@ -88,8 +91,8 @@ Description:
 
 Build a coordinate tree.
 
-Inside ``@tla.kernel``: builds packed `!tla.coord`. Outside a kernel:
-same ``_Coord`` type with Host int-tree components.
+Inside `@tla.kernel`: builds packed `!tla.coord`. Outside a kernel:
+same `_Coord` type with Host int-tree components.
 
 Prototype:
 
@@ -124,8 +127,8 @@ Description:
 
 Build a stride (same nesting rules as `make_shape`).
 
-Inside ``@tla.kernel``: builds packed `!tla.stride`. Outside a kernel:
-same ``_Stride`` type with Host int-tree components.
+Inside `@tla.kernel`: builds packed `!tla.stride`. Outside a kernel:
+same `_Stride` type with Host int-tree components.
 
 Prototype:
 
@@ -142,6 +145,7 @@ Parameters:
 
   | Layout | Typical `make_stride(...)` | Meaning |
   | --- | --- | --- |
+  | RowMajor / ColumnMajor / VectorLayout 1-D `(N,)` | `(1,)` | Unit stride along the single axis |
   | RowMajor 2D `(M, N)` | `(N, 1)` | Row step is `N` elements; column step is 1 |
   | ColumnMajor 2D `(M, N)` | `(1, M)` | Row step is 1; column step is `M` |
   | `zN` / `nZ` / … | nested `((s00, s01), (s10, s11))` | Same nesting as physical `shape`; values must match the layout tag |
@@ -164,6 +168,9 @@ Constraints:
 Example:
 
 ```python
+# Linear 1-D:
+stride_1d = tla.make_stride(1)
+
 # RowMajor 2D (logical 256x128, tightly packed):
 stride = tla.make_stride(128, 1)
 
@@ -192,12 +199,12 @@ Description:
 
 Compose a layout from shape / stride.
 
-Inside ``@tla.kernel``: builds `!tla.layout` (maps to `tla.make_layout`);
-``shape`` / ``stride`` must come from ``make_shape`` / ``make_stride``.
+Inside `@tla.kernel`: builds `!tla.layout` (maps to `tla.make_layout`);
+`shape` / `stride` must come from `make_shape` / `make_stride`.
 
-Outside a kernel: same ``_Layout`` type; ``shape`` / ``stride`` from Host
-``make_shape`` / ``make_stride`` (or equivalent int trees) for
-Host ``tla.make_tensor``.
+Outside a kernel: same `_Layout` type; `shape` / `stride` from Host
+`make_shape` / `make_stride` (or equivalent int trees) for
+Host `tla.make_tensor`.
 
 Prototype:
 
@@ -208,9 +215,11 @@ tla.make_layout(shape: Any, stride: Any, *, origin_shape: Any | None = None, lay
 Parameters:
 
 - `shape` (`_Shape` | int tree): From `tla.make_shape`. Host also accepts a
-  Python int tree. RowMajor / ColumnMajor: `(M, N)` or `(B, M, N)`.
-  NZ-family layouts use `((m0, m1), (n0, n1))`, optionally preceded by
-  a scalar batch mode `(B, (m0, m1), (n0, n1))`.
+  Python int tree. RowMajor / ColumnMajor: `(N,)`, `(M, N)`, or
+  `(B, M, N)`. `make_tensor` checks whether a linear layout can
+  become a tensor. NZ-family layouts use
+  `((m0, m1), (n0, n1))`, optionally preceded by a scalar batch mode
+  `(B, (m0, m1), (n0, n1))`.
 - `stride` (`_Stride` | int tree): From `tla.make_stride`. Host also accepts
   a Python int tree with the same nesting as `shape`.
 - `origin_shape` (`_Shape` | int tree | None): Logical working shape.
@@ -236,6 +245,12 @@ Constraints:
 Example:
 
 ```python
+layout_1d = tla.make_layout(
+    tla.make_shape(32),
+    tla.make_stride(1),
+    layoutTag=tla.arch.RowMajor,
+)
+
 layout = tla.make_layout(
     tla.make_shape(256, 128),
     tla.make_stride(128, 1),
@@ -359,6 +374,8 @@ Parameters:
 Constraints:
 
 - Must be called inside a `@tla.kernel`-decorated kernel function.
+- `coord` and `shape` must be flat 2-D or 3-D. A 1-D `coord` and
+  `shape` are rejected.
 - Result `coord` is `coord + source.coord`; `origin_shape` is `shape`
   cropped to the source extent; physical `shape` is regenerated from
   that crop; `stride` is unchanged.
@@ -385,9 +402,9 @@ Description:
 
 Build a tensor from an explicit pointer, layout, and optional coord.
 
-Inside ``@tla.kernel``: builds packed `!tla.tensor` IR.
+Inside `@tla.kernel`: builds packed `!tla.tensor` IR.
 Outside a kernel: same entry binds a Host tensor from Host
-``tla.make_ptr`` / ``tla.make_layout`` (no DLPack).
+`tla.make_ptr` / `tla.make_layout` (no DLPack).
 
 Prototype:
 
@@ -398,7 +415,7 @@ tla.make_tensor(ptr: Pointer, layout: TlaLayout, coord: CoordLike | None = None)
 Parameters:
 
 - `ptr` (`Pointer`): Underlying data pointer (`!tla.ptr` in Kernel, or
-  Host ``make_ptr``). Required.
+  Host `make_ptr`). Required.
 - `layout` (`TlaLayout`): Tensor layout from `tla.make_layout`. Required.
 - `coord` (`CoordLike | None`): Optional start coordinate; treated as zeros when omitted. Optional, default `None`.
 
@@ -406,14 +423,22 @@ Constraints:
 
 - Kernel path: must be inside `@tla.kernel`; pointer, layout, and coord
   must match the target address space and dtype.
-- Host path: no frontend; Host ``make_ptr`` / ``make_layout`` only.
+- Host path: no frontend; Host `make_ptr` / `make_layout` only.
   Nested NZFamily 2x2 trees must satisfy layout traits and have a flat
   logical origin `(M, N)`. Trait-valid partial views are allowed. For a
-  full-tile remap and buffer validation, use ``from_dlpack``. ``loc`` is ignored.
+  full-tile remap and buffer validation, use `from_dlpack`. `loc` is ignored.
 - `coord` defaults to a zero coord matching the layout's rank (rank-2 ->
   `make_coord(0, 0)`, rank-1 -> `make_coord(0)`). Element type and address
   space come from `ptr`; layout tag, shape, stride, and origin
   come from the layout (origin defaults to `shape`).
+- Kernel `make_tensor` accepts a 1-D, 2-D, or 3-D linear layout.
+  When the stride of a 1-D linear tensor constructed in the kernel is static, it must be `1`.
+  A 1-D `RowMajor` or 1-D `ColumnMajor` tensor may use a dynamic stride; a dynamic stride on a 1-D `VectorLayout` tensor is rejected.
+- Host `make_tensor` can bind a 1-D `RowMajor`, `ColumnMajor`, or
+  `VectorLayout` tensor. The conditions for passing that Host tensor
+  as a GM kernel argument are listed in the
+  [`tla.kernel`](../runtime/kernel_entry.md#tlakernel) table
+  "GM tensor arguments".
 - Kernel lowering supports `RowMajor`, `ColumnMajor`, `VectorLayout`, `zN`, `nZ`,
   `L0Clayout`, `zNUnAlign`, on-chip MX scale tags `zZMxScale` and `nNMxScale`,
   and GM MX scale tags `RowMajorMxScaleA`, `ColMajorMxScaleA`, `RowMajorMxScaleB`,
@@ -556,9 +581,9 @@ Description:
 
 Build a pointer from an address value.
 
-Inside ``@tla.kernel``: builds `!tla.ptr`. Outside a kernel: same
-``Pointer`` type holding a Host address for Host ``tla.make_tensor``
-(no MLIR); ``value`` must be a Python ``int`` address.
+Inside `@tla.kernel`: builds `!tla.ptr`. Outside a kernel: same
+`Pointer` type holding a Host address for Host `tla.make_tensor`
+(no MLIR); `value` must be a Python `int` address.
 
 Prototype:
 
@@ -571,7 +596,7 @@ Parameters:
 - `dtype` (`type[Numeric] | None`): Pointee element type; `None` means
   `Int8`. Required.
 - `value` (`int | Numeric | address SSA`): Address value. Required.
-  Host path requires ``int``.
+  Host path requires `int`.
 - `mem_space` (`AddressSpace`): Address space of the pointer. Optional, default `AddressSpace.gm`.
 - `assumed_align` (`int | None`): Assumed alignment in bytes. Optional, default `None`.
 

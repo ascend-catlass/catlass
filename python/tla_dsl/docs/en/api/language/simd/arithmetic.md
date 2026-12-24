@@ -1653,9 +1653,9 @@ Constraints:
   A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
 - SIMT (`mode="simt"`): two scalar operands emit `tla.simt_max`
   (same typed signed integers or floats; unsigned / `Bool` rejected).
-- For runtime scalar bounds in the kernel body, use Python ``max`` /
-  ``min`` (operands must share one `Numeric` type after conversion);
-  do not use ``tla.max``.
+- For runtime scalar bounds in the kernel body, use Python `max` /
+  `min` (operands must share one `Numeric` type after conversion);
+  do not use `tla.max`.
 
 Example:
 
@@ -1698,9 +1698,9 @@ Constraints:
   A 64-bit vector occupies one 256-byte register and has at most 32 valid lanes.
 - SIMT (`mode="simt"`): two scalar operands emit `tla.simt_min`
   (same typed signed integers or floats; unsigned / `Bool` rejected).
-- For runtime scalar bounds in the kernel body, use Python ``min`` /
-  ``max`` (operands must share one `Numeric` type after conversion);
-  do not use ``tla.min``.
+- For runtime scalar bounds in the kernel body, use Python `min` /
+  `max` (operands must share one `Numeric` type after conversion);
+  do not use `tla.min`.
 
 Example:
 

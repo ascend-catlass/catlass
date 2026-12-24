@@ -67,4 +67,4 @@ docker run                          \
     -it ascend-catlass-dsl:9.2.0-950-ubuntu22.04-py3.12 bash
 ```
 
-Driver paths are based on the actual installation paths on the host; inside the container you can check the devices with `npu-smi info`.
+Driver paths are based on the actual installation paths on the host. Set the cards you need; more than one card can be set at the same time. Inside the container you can also check the devices with `npu-smi info`.

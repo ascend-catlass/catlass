@@ -206,33 +206,38 @@ HOST_MAKE_TENSOR_DOC = """\
 Directory: Host Tensor / Binding
 Description:
     When the buffer address and layout are known, call
-    ``tla.make_tensor(ptr, layout)`` on the Host to bind the buffer directly.
+    `tla.make_tensor(ptr, layout)` on the Host to bind the buffer directly.
 
-    Build ``ptr`` / ``layout`` with the same ``tla.make_ptr`` /
-    ``tla.make_layout`` APIs used in Kernel code. Inside a kernel the same
-    ``tla.make_tensor`` entry emits ``!tla.tensor`` IR (see Language API).
+    Build `ptr` / `layout` with the same `tla.make_ptr` /
+    `tla.make_layout` APIs used in Kernel code. Inside a kernel the same
+    `tla.make_tensor` entry emits `!tla.tensor` IR (see Language API).
 
 Parameters:
-    - *`ptr`*: From ``tla.make_ptr`` outside a kernel (dtype, address,
+    - *`ptr`*: From `tla.make_ptr` outside a kernel (dtype, address,
       addrspace).
-    - *`layout`*: From ``tla.make_layout`` outside a kernel (``make_shape`` /
-      ``make_stride``, ``layoutTag``, optional origin).
-    - *`coord`*: Optional Host ``tla.make_coord`` / int tree. When omitted,
+    - *`layout`*: From `tla.make_layout` outside a kernel (`make_shape` /
+      `make_stride`, `layoutTag`, optional origin).
+    - *`coord`*: Optional Host `tla.make_coord` / int tree. When omitted,
       derived from the layout (typically zeros).
     - *`loc`*: Used on the Kernel path; ignored on the Host path.
 
 Constraints:
-    - Host path rejects Kernel SSA ``Pointer`` / ``Layout``; call
-      ``tla.make_ptr`` / ``tla.make_layout`` on the Host (no ``@tla.kernel``
+    - Host path rejects Kernel SSA `Pointer` / `Layout`; call
+      `tla.make_ptr` / `tla.make_layout` on the Host (no `@tla.kernel`
       context).
     - Nested NZFamily 2x2 trees must satisfy layout traits and have a flat
       logical origin `(M, N)`. Trait-valid partial views are allowed.
-      The caller supplies the allocation and its metadata. Use ``from_dlpack``
+      The caller supplies the allocation and its metadata. Use `from_dlpack`
       to validate a full-tile remap against an exported buffer.
     - Does **not** own DLPack lifetime. Keep the live buffer alive across
       launch.
-    - ``ptr.data_ptr == 0`` builds an unbound sample (`_external_binding` is
+    - `ptr.data_ptr == 0` builds an unbound sample (`_external_binding` is
       false); non-zero marks an external binding.
+    - Host `make_tensor` can bind a 1-D `RowMajor`, `ColumnMajor`, or
+      `VectorLayout` tensor. The conditions for passing that Host tensor
+      as a GM kernel argument are listed in the
+      [`tla.kernel`](runtime/kernel_entry.md#tlakernel) table
+      "GM tensor arguments".
 
 Example:
     ```python

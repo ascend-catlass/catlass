@@ -37,7 +37,7 @@ python -m catlass.bc_compile --force  # 忽略缓存，重新编译
 
 通过 `CATLASS_DSL_CACHE_DIR` 环境变量设置缓存根目录。默认根目录为 `$HOME/.cache/catlass`，生成的 bitcode 存放在其 `bc/` 子目录下。
 
-多数情况下，CATLASS Python 算子会结合 PyTorch 和 TorchNPU 使用，因此建议同时安装。可参考[PyTorch Ascend 安装部署](https://www.hiascend.com/developer/software/ai-frameworks/pytorch/download)，选择并安装所需的、与当前 CANN 版本兼容的 TorchNPU 版本。
+多数情况下，CATLASS Python 算子会结合 PyTorch 和 TorchNPU 使用。运行下面的 matmul 示例前须安装这两者。可参考[PyTorch Ascend 安装部署](https://www.hiascend.com/developer/software/ai-frameworks/pytorch/download)，选择并安装所需的、与当前 CANN 版本兼容的 TorchNPU 版本。
 
 ## 编写一个最简单的 matmul 算子
 
@@ -127,16 +127,19 @@ main()
 
 ```bash
 python catlass_python_matmul.py
+```
+
+成功时输出：
+
+```text
 Passed.
 ```
 
-示例中的 `tla.flag` / `set_flag` / `wait_flag` 不是可选装饰：`tla.copy` 与 `tla.mmad`
-落在不同硬件流水上，缺少同步会读到旧数据或卡死。为什么这样配、什么时候需要同步，
-见[同步使用指南](kernel_development/core_concepts/sync.md)。
+示例中的 `tla.flag` / `set_flag` / `wait_flag` 不是可选装饰：`tla.copy` 与 `tla.mmad` 落在不同硬件流水上，缺少同步会读到旧数据或卡死。为什么这样配、什么时候需要同步，见[同步使用指南](kernel_development/core_concepts/sync.md)。
 
 ## 运行仓库示例
 
-安装完成后，也可以直接运行仓库内的端到端示例：
+安装完成后，也可以直接运行仓库内的端到端示例。在 CATLASS 仓库根目录执行：
 
 ```bash
 python examples/python/tla_dsl/tla/kernel/matmul/basic_mmad/basic_matmul.py --device 0
