@@ -35,6 +35,7 @@ from __future__ import annotations
 import argparse
 import bisect
 import concurrent.futures
+import math
 import os
 import re
 import subprocess
@@ -293,6 +294,12 @@ def main() -> int:
     parser.add_argument("--jobs", type=int, default=8, help="parallel requests")
     parser.add_argument("--skip-host", action="append", default=[], help="host to ignore (repeatable)")
     args = parser.parse_args()
+    if args.retries < 0:
+        parser.error("--retries must be non-negative")
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    if not math.isfinite(args.timeout) or args.timeout <= 0:
+        parser.error("--timeout must be finite and positive")
 
     if os.environ.get("MDLINK_NO_EXTERNAL") == "1":
         args.no_external = True
