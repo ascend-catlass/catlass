@@ -68,7 +68,7 @@
 
     ```bash
     cd output/bin
-    ./22_padding_splitk_matmul 256 512 1024 0
+    ./22_padding_splitk_matmul 256 512 5128 0
     ```
 
 3. 执行结果如下，说明样例执行成功，精度通过：
