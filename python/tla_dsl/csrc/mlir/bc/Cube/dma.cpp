@@ -932,8 +932,12 @@ REGISTER_L0C_TO_UB_NORELU(RowMajor, splitm, SPLIT_M, int32_t, int32_t)
 REGISTER_L0C_TO_UB_NORELU(RowMajor, splitn, SPLIT_N, float, float)
 REGISTER_L0C_TO_UB_NORELU(RowMajor, splitn, SPLIT_N, int32_t, int32_t)
 
+REGISTER_L0C_TO_UB_NORELU(L0Clayout, nosplit, NO_SPLIT, float, float)
+REGISTER_L0C_TO_UB_NORELU(L0Clayout, nosplit, NO_SPLIT, int32_t, int32_t)
 REGISTER_L0C_TO_UB_NORELU(L0Clayout, splitm, SPLIT_M, float, float)
 REGISTER_L0C_TO_UB_NORELU(L0Clayout, splitm, SPLIT_M, int32_t, int32_t)
+REGISTER_L0C_TO_UB_NORELU(L0Clayout, splitn, SPLIT_N, float, float)
+REGISTER_L0C_TO_UB_NORELU(L0Clayout, splitn, SPLIT_N, int32_t, int32_t)
 
 // ColumnMajor must be nosplit
 REGISTER_L0C_TO_UB(ColumnMajor, nosplit, NO_SPLIT, float, float)

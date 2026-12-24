@@ -18,6 +18,7 @@ from catlass.runtime import TlaCoreAPIError
 from catlass.tla.runtime import make_fake_tensor
 
 MODE = tla.params.L0C2UBMode
+NZ_MODES = (MODE.NO_SPLIT_VEC_0, MODE.NO_SPLIT_VEC_1, MODE.SPLIT_M, MODE.SPLIT_N)
 
 
 def _trace(src, dst, mode, **params):
@@ -69,6 +70,28 @@ def test_split_m_nz_accepts_compact_full_layout(m, n, dtype):
     assert f"!tla.stride<(16,256),(1,{m * 16})>" in ir
 
 
+@pytest.mark.parametrize("mode", [MODE.NO_SPLIT_VEC_0, MODE.NO_SPLIT_VEC_1])
+@pytest.mark.parametrize("dtype", [tla.Float32, tla.Int32])
+@pytest.mark.parametrize("m,n", [(64, 64), (32, 48), (48, 64)])
+def test_nosplit_nz_accepts_compact_full_layout(m, n, dtype, mode):
+    src = _tile(m, n, dtype, tla.AddressSpace.l0c, tla.arch.L0Clayout)
+    dst = _tile(m, n, dtype, tla.AddressSpace.ub, tla.arch.L0Clayout)
+    ir = _trace(src, dst, mode)
+    assert "tla.copy" in ir
+    assert f"#tla.l0c2ub_mode<{mode.name}>" in ir
+    assert f"!tla.stride<(16,256),(1,{m * 16})>" in ir
+
+
+@pytest.mark.parametrize("dtype", [tla.Float32, tla.Int32])
+def test_split_n_nz_accepts_compact_full_layout(dtype):
+    src = _tile(64, 64, dtype, tla.AddressSpace.l0c, tla.arch.L0Clayout)
+    dst = _tile(64, 64, dtype, tla.AddressSpace.ub, tla.arch.L0Clayout)
+    ir = _trace(src, dst, MODE.SPLIT_N)
+    assert "tla.copy" in ir
+    assert "#tla.l0c2ub_mode<SPLIT_N>" in ir
+    assert "!tla.stride<(16,256),(1,1024)>" in ir
+
+
 @pytest.mark.parametrize(
     "layout,mode,dtype",
     [
@@ -91,15 +114,16 @@ def test_existing_fixpipe_layouts(layout, mode, dtype):
     [
         (tla.arch.zN, MODE.SPLIT_M, tla.Float32, tla.Float32, False),
         (tla.arch.ColumnMajor, MODE.SPLIT_M, tla.Float32, tla.Float32, False),
-        (tla.arch.L0Clayout, MODE.SPLIT_N, tla.Float32, tla.Float32, False),
-        (tla.arch.L0Clayout, MODE.NO_SPLIT_VEC_0, tla.Float32, tla.Float32, False),
+        (tla.arch.L0Clayout, MODE.NO_SPLIT_VEC_0, tla.Float32, tla.Float16, False),
+        (tla.arch.L0Clayout, MODE.NO_SPLIT_VEC_1, tla.Float32, tla.Float32, True),
         (tla.arch.L0Clayout, MODE.SPLIT_M, tla.Float32, tla.Float16, False),
         (tla.arch.L0Clayout, MODE.SPLIT_M, tla.Float32, tla.Int32, False),
         (tla.arch.L0Clayout, MODE.SPLIT_M, tla.Int32, tla.Float32, False),
         (tla.arch.L0Clayout, MODE.SPLIT_M, tla.Int32, tla.UInt32, False),
         (tla.arch.L0Clayout, MODE.SPLIT_M, tla.Int32, tla.Int32, True),
-        (tla.arch.L0Clayout, MODE.SPLIT_N, tla.Int32, tla.Int32, False),
-        (tla.arch.L0Clayout, MODE.SPLIT_M, tla.Float32, tla.Float32, True),
+        (tla.arch.L0Clayout, MODE.SPLIT_N, tla.Float32, tla.Float16, False),
+        (tla.arch.L0Clayout, MODE.SPLIT_N, tla.Float32, tla.Float32, True),
+        (tla.arch.zN, MODE.NO_SPLIT_VEC_0, tla.Float32, tla.Float32, False),
     ],
 )
 def test_unsupported_fixpipe_routes(layout, mode, src_dtype, dst_dtype, relu):
@@ -109,32 +133,36 @@ def test_unsupported_fixpipe_routes(layout, mode, src_dtype, dst_dtype, relu):
         _ = _trace(src, dst, mode, relu_enable=relu)
 
 
+@pytest.mark.parametrize("mode", NZ_MODES)
 @pytest.mark.parametrize("dtype", [tla.Float32, tla.Int32])
-def test_split_m_nz_rejects_quantization(dtype):
+def test_nz_rejects_quantization(dtype, mode):
     src = _tile(64, 64, dtype, tla.AddressSpace.l0c, tla.arch.L0Clayout)
     dst = _tile(64, 64, dtype, tla.AddressSpace.ub, tla.arch.L0Clayout)
     with pytest.raises(TlaCoreAPIError, match="unsupported fixpipe route"):
         _ = _trace(
             src,
             dst,
-            MODE.SPLIT_M,
+            mode,
             quant_mode=tla.params.QuantMode.PER_TENSOR,
             quant_scale=1.0,
         )
 
 
 @pytest.mark.parametrize(
-    "m,n,ub_rows,pitch,coord,diagnostic",
+    "mode,m,n,ub_rows,pitch,coord,diagnostic",
     [
-        (64, 64, 32, None, (0, 0), "matching full source and destination"),
-        (48, 64, 48, None, (0, 0), "static positive source extents"),
-        (64, 40, 64, None, (0, 0), "static positive source extents"),
-        (64, 64, 64, 512, (0, 0), "compact, zero-coordinate"),
-        (64, 64, 64, None, (16, 0), "compact, zero-coordinate"),
+        (MODE.SPLIT_M, 64, 64, 32, None, (0, 0), "matching full source and destination"),
+        (MODE.SPLIT_M, 48, 64, 48, None, (0, 0), "static positive source extents"),
+        (MODE.SPLIT_M, 64, 40, 64, None, (0, 0), "static positive source extents"),
+        (MODE.SPLIT_M, 64, 64, 64, 512, (0, 0), "compact, zero-coordinate"),
+        (MODE.SPLIT_M, 64, 64, 64, None, (16, 0), "compact, zero-coordinate"),
+        (MODE.SPLIT_N, 64, 48, 64, None, (0, 0), "static positive source extents"),
+        (MODE.NO_SPLIT_VEC_0, 64, 64, 64, 512, (0, 0), "compact, zero-coordinate"),
+        (MODE.NO_SPLIT_VEC_1, 64, 40, 64, None, (0, 0), "static positive source extents"),
     ],
 )
-def test_split_m_nz_rejects_unsupported_geometry(
-    m, n, ub_rows, pitch, coord, diagnostic
+def test_nz_rejects_unsupported_geometry(
+    mode, m, n, ub_rows, pitch, coord, diagnostic
 ):
     src = _tile(m, n, tla.Float32, tla.AddressSpace.l0c, tla.arch.L0Clayout)
     dst = _tile(
@@ -147,4 +175,4 @@ def test_split_m_nz_rejects_unsupported_geometry(
         coord=coord,
     )
     with pytest.raises(TlaCoreAPIError, match=diagnostic):
-        _ = _trace(src, dst, MODE.SPLIT_M)
+        _ = _trace(src, dst, mode)

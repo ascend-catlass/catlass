@@ -82,11 +82,13 @@ Table: l0c2ub_mode
 | `SPLIT_M` | `split` | Split along M |
 | `SPLIT_N` | `split` | Split along N |
 
+A `L0Clayout` (NZ) destination lists `SPLIT_M` and `SPLIT_N` as separate rows of the support table, named after the mode.
+
 ## Constraints
 
 - When the destination is `(ub, ColumnMajor)`, only `nosplit` is supported.
 - Under `split`, every quant_mode and relu is disabled, and there is no pure cast. Only `f32` to `f32` and `i32` to `i32` are allowed.
-- Native NZ export uses `SPLIT_M` with `L0Clayout` on both L0C and UB. Both copy operands describe compact static `(M, N)` tiles with zero coordinates and matching `f32` or `i32` element types. Positive extents satisfy `M % 32 == 0`, `N % 16 == 0`, `M <= 65535` and `N <= 4095`. Each AIV reserves space for `(M/2, N)` and receives its half of the rows in 16×16 fractals, with 16 contiguous columns per row and a column-block stride of `(M/2) * 16` elements. After FIX completion, create a compact `(M/2, N)` `L0Clayout` view over the local UB tile. Use a cross-core flag to order reads after FIX.
+- Native NZ export uses `L0Clayout` on both L0C and UB, with `nosplit`, `SPLIT_M` or `SPLIT_N`. Both copy operands describe compact static `(M, N)` tiles with zero coordinates and matching `f32` or `i32` element types, with no quant_mode or ReLU. Positive extents satisfy `M <= 65535` and `N <= 4095`. `SPLIT_M` needs `M % 32 == 0`: each AIV reserves space for `(M/2, N)` and receives its half of the rows in 16×16 fractals, with 16 contiguous columns per row and a column-block stride of `(M/2) * 16` elements. After FIX completion, create a compact `(M/2, N)` `L0Clayout` view over the local UB tile. `SPLIT_N` needs `N % 32 == 0`: each AIV reserves space for `(M, N/2)` and receives its contiguous half of the fractal columns, with a column-block stride of `M * 16` elements. After FIX completion, create a compact `(M, N/2)` `L0Clayout` view over the local UB tile. `nosplit` needs `M % 16 == 0` and `N % 16 == 0`: the AIV picked by `NO_SPLIT_VEC_0` or `NO_SPLIT_VEC_1` reserves space for the whole `(M, N)`. Use a cross-core flag to order reads after FIX.
 - `relu_enable=True` only when that row of the support table on this page has `relu=True`. `NO_QUANT` includes a pure data-type conversion, such as `f32` to `f16` or `f32` to `bf16`. A `split` row has none of those conversions.
 - For a 1-byte destination (`i8` / `u8` / `f8e4m3fn` / `hif8`), Fixpipe rounds the written axis up to 32 elements by the block length regardless of `unit_flag`. The written axis is `N` for RowMajor and `M` for ColumnMajor. A static UB row pitch must be `>= RoundUp(written axis, 32)` (`stride0` for RowMajor, `stride1` for ColumnMajor). Otherwise the extra written part overlaps the next row or goes out of range. Prefer aligning the written axis itself to 32. If `unit_flag != 0`, mmad still counts fractals by 16, and a static written axis that is not aligned can also hang. The frontend therefore requires `N % 32 == 0` (RowMajor) or `M % 32 == 0` (ColumnMajor). `unit_flag=0` only removes the hang. The row pitch must still cover the RoundUp write, and mmad must switch to flag synchronization. Dynamic shape and stride skip this static check (caller convention).
 - The PER_CHANNEL dequantization parameter (`tla.params.CopyL0C2DstParams.quant_tensor`) is a rank-1 `VectorLayout` tile in the `L1` address space, with element type `u64` and unit stride. Each element carries the dequantization parameter shared by every element of one output channel, so the length must match the destination tile's channel count exactly (`originShape[1]` after `tile_view` crops it). When both lengths are static, a mismatch is a compile error.
@@ -99,7 +101,9 @@ Table: l0c2ub_mode
 |-----|------------|------------|------------|------|-----------------------|
 |`ub`|`RowMajor`|`nosplit`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`ub`|`RowMajor`|`split`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
+|`ub`|`L0Clayout`|`nosplit`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
 |`ub`|`L0Clayout`|`SPLIT_M`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
+|`ub`|`L0Clayout`|`SPLIT_N`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
 |`ub`|`ColumnMajor`|`nosplit`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`ub`|`RowMajor`|`nosplit`|`NO_QUANT`|`True`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`ub`|`ColumnMajor`|`nosplit`|`NO_QUANT`|`True`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|

@@ -1994,6 +1994,34 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
                 f"fixpipe-split-nz-{m}x{n}-{dtype}",
                 [["end_to_end/fixpipe_split_fp32_nz.py", "--m", str(m), "--n", str(n), "--dtype", dtype, *dev]],
             )
+            yield (
+                f"fixpipe-nosplit-nz-{m}x{n}-{dtype}",
+                [
+                    [
+                        "end_to_end/fixpipe_split_fp32_nz.py",
+                        "--m", str(m), "--n", str(n), "--dtype", dtype, "--mode", "nosplit", *dev,
+                    ]
+                ],
+            )
+    for dtype in ("f32", "i32"):
+        yield (
+            f"fixpipe-splitn-nz-64x64-{dtype}",
+            [
+                [
+                    "end_to_end/fixpipe_split_fp32_nz.py",
+                    "--m", "64", "--n", "64", "--dtype", dtype, "--mode", "splitn", *dev,
+                ]
+            ],
+        )
+    yield (
+        "fixpipe-nosplit-nz-48x64-f32",
+        [
+            [
+                "end_to_end/fixpipe_split_fp32_nz.py",
+                "--m", "48", "--n", "64", "--dtype", "f32", "--mode", "nosplit", *dev,
+            ]
+        ],
+    )
 
     for case in ("noquant-f32", "noquant-relu-f32-f16", "pertensor-f32-i8", "pertensor-i32-u8", "perchannel-f32-i8"):
         yield (

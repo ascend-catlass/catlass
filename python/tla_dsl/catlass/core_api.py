@@ -7042,7 +7042,9 @@ _SUPPORTED_CUBE_FIXPIPE_ROUTES = {
 
     ("ub", "RowMajor", "nosplit", "NO_QUANT", False): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
     ("ub", "RowMajor", "split", "NO_QUANT", False): {"f32": ("f32",), "i32": ("i32",)},
+    ("ub", "L0Clayout", "nosplit", "NO_QUANT", False): {"f32": ("f32",), "i32": ("i32",)},
     ("ub", "L0Clayout", "SPLIT_M", "NO_QUANT", False): {"f32": ("f32",), "i32": ("i32",)},
+    ("ub", "L0Clayout", "SPLIT_N", "NO_QUANT", False): {"f32": ("f32",), "i32": ("i32",)},
     ("ub", "ColumnMajor", "nosplit", "NO_QUANT", False): {"f32": ("f32", "f16", "bf16"), "i32": ("i32",)},
 
     # ReLU rides on the fixpipe transfer itself, so it exists only where a
@@ -7256,7 +7258,8 @@ def _validate_supported_fixpipe(
         _op_error("copy", "fixpipe to gm/l1 split_mode should be `NO_SPLIT_VEC_0`")
 
     if dst_addr == "ub" and dst_layout == "L0Clayout":
-        split_mode = str(params.l0c2ub_mode)
+        is_nosplit = params.l0c2ub_mode in (L0C2UBMode.NO_SPLIT_VEC_0, L0C2UBMode.NO_SPLIT_VEC_1)
+        split_mode = "nosplit" if is_nosplit else str(params.l0c2ub_mode)
     elif dst_addr == "ub":
         is_split = params.l0c2ub_mode in (L0C2UBMode.SPLIT_M, L0C2UBMode.SPLIT_N)
         split_mode = "split" if is_split else "nosplit"
@@ -7276,26 +7279,25 @@ def _validate_supported_fixpipe(
     return False
 
 
-def _check_fixpipe_split_m_nz(src: TlaTensorTypeDescriptor, dst: TlaTensorTypeDescriptor) -> None:
+def _check_fixpipe_ub_nz(src: TlaTensorTypeDescriptor, dst: TlaTensorTypeDescriptor, mode: L0C2UBMode) -> None:
     m, n = src.origin_shape
-    if m is None or n is None or not 0 < m <= 65535 or not 0 < n <= 4095 or m % 32 or n % 16:
+    m_step = 32 if mode == L0C2UBMode.SPLIT_M else 16
+    n_step = 32 if mode == L0C2UBMode.SPLIT_N else 16
+    if m is None or n is None or not 0 < m <= 65535 or not 0 < n <= 4095 or m % m_step or n % n_step:
         _op_error(
             "copy",
-            "NZ SPLIT_M requires static positive source extents M % 32 == 0 "
-            "and N % 16 == 0 within the FixPipe size fields (M <= 65535, N <= 4095)",
+            f"NZ {mode} requires static positive source extents M % {m_step} == 0 "
+            f"and N % {n_step} == 0 within the FixPipe size fields (M <= 65535, N <= 4095)",
         )
     if dst.origin_shape != src.origin_shape:
-        _op_error("copy", "NZ SPLIT_M requires matching full source and destination shapes")
+        _op_error("copy", f"NZ {mode} requires matching full source and destination shapes")
     for tile in (src, dst):
         if (
             tile.coord != (0, 0)
             or tile.shape != ((16, m // 16), (16, n // 16))
             or tile.stride != ((16, 256), (1, m * 16))
         ):
-            _op_error(
-                "copy",
-                "NZ SPLIT_M requires compact, zero-coordinate L0Clayout tiles",
-            )
+            _op_error("copy", f"NZ {mode} requires compact, zero-coordinate L0Clayout tiles")
 
 
 def _check_fixpipe_gm_zn(
@@ -7437,13 +7439,17 @@ def _modify_doc_copy(fn: Callable[..., Any]) -> None:
         "- If the dst is ub, there's an extra `split_mode`, support nosplit(`NO_SPLIT_VEC_0`, `NO_SPLIT_VEC_1`), and split(`SPLIT_M`, `SPLIT_N`)",
         "- If dst is (ub, ColumnMajor), only support `nosplit` mode",
         "- In to ub is `split` mode, any quant_mode/relu is disabled, neither pure cast, so only `f32`->`f32` and `i32`->`i32` is enabled",
-        "- Native NZ export uses `SPLIT_M` with `L0Clayout` on both L0C and UB. "
+        "- Native NZ export uses `L0Clayout` on both L0C and UB, with `nosplit`, `SPLIT_M` or `SPLIT_N`. "
         "Both copy operands describe compact static `(M, N)` tiles with zero coordinates and matching "
-        "`f32` or `i32` element types. Positive extents satisfy "
-        "`M % 32 == 0`, `N % 16 == 0`, `M <= 65535` and `N <= 4095`. "
-        "Each AIV reserves space for `(M/2, N)` and receives its half of the rows in 16×16 fractals, "
-        "with 16 contiguous columns per row and a column-block stride of `(M/2) * 16` elements. "
+        "`f32` or `i32` element types, with no quant_mode or ReLU. Positive extents satisfy `M <= 65535` and `N <= 4095`. "
+        "`SPLIT_M` needs `M % 32 == 0`: each AIV reserves space for `(M/2, N)` and receives its half of the rows "
+        "in 16×16 fractals, with 16 contiguous columns per row and a column-block stride of `(M/2) * 16` elements. "
         "After FIX completion, create a compact `(M/2, N)` `L0Clayout` view over the local UB tile. "
+        "`SPLIT_N` needs `N % 32 == 0`: each AIV reserves space for `(M, N/2)` and receives its contiguous half "
+        "of the fractal columns, with a column-block stride of `M * 16` elements. "
+        "After FIX completion, create a compact `(M, N/2)` `L0Clayout` view over the local UB tile. "
+        "`nosplit` needs `M % 16 == 0` and `N % 16 == 0`: the AIV picked by `NO_SPLIT_VEC_0` or `NO_SPLIT_VEC_1` "
+        "reserves space for the whole `(M, N)`. "
         "Use a cross-core flag to order reads after FIX.",
         "- A GM destination with the `zN` layout keeps whole fractal columns: `f32` output rides the channel "
         "split and needs `unit_flag = 0`, and the quant modes stop at `i8` / `u8`. Both copy operands "
@@ -8334,7 +8340,7 @@ def copy(
             )
         _check_fixpipe_ub_1byte_align(_route[1], dst_layout, dst_dtype, params, dst_desc)
         if _route[1] == "ub" and dst_layout == "L0Clayout":
-            _check_fixpipe_split_m_nz(src_desc, dst_desc)
+            _check_fixpipe_ub_nz(src_desc, dst_desc, params.l0c2ub_mode)
         if _route[1] == "gm" and dst_layout == "zN":
             _check_fixpipe_gm_zn(src_desc, dst_desc, dst_dtype, params)
 

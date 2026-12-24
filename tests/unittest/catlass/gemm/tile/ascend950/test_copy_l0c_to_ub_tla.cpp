@@ -197,6 +197,76 @@ TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToRowMajorTestSplitN)
     ASSERT_EQ(fixpipeArg->dualDstCtl, 2);
 }
 
+// Data-path: L0C → NZ (UB)
+// Element-type: no-except (float → float)
+// Speciality: NoSplit (single-dst Fixpipe, dualDstCtl = 0)
+TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToNzTestNoSplit)
+{
+    using ElementAccumulator = float;
+    using ElementDst = float;
+
+    AscendC::LocalTensor<ElementAccumulator> l0cSrc;
+    AscendC::LocalTensor<ElementDst> ubDst;
+
+    setShape<ElementDst>();
+    auto layoutSrc = tla::MakeLayoutL0C(_row, _col);
+    auto layoutDst = tla::MakeLayoutL0C(_dst_row, _dst_col);
+    L0CToUb950TensorSrc<ElementAccumulator, decltype(layoutSrc)> tensorL0C(l0cSrc, layoutSrc);
+    L0CToUb950TensorDst<ElementDst, decltype(layoutDst)> tensorUb(ubDst, layoutDst);
+
+    CopyL0CToUBTla<Arch::Ascend950, decltype(tensorL0C), decltype(tensorUb)> copyL0CToUb;
+    const uint8_t unitFlag = 3;
+    copyL0CToUb(tensorUb, tensorL0C, true, unitFlag);
+
+    auto logs = AscendCCallLogger::Instance().GetLogs();
+    ASSERT_EQ(logs.size(), 1);
+
+    const auto& logFixpipe = logs[0];
+    BaseCheck<ElementDst, ElementAccumulator>(logFixpipe);
+    const auto* fixpipeArg = logFixpipe.GetArgsAt(2).Value<AscendC::FixpipeParamsArch3510<AscendC::CO2Layout::NZ>>();
+    ASSERT_EQ(fixpipeArg->nSize, _dst_col);
+    ASSERT_EQ(fixpipeArg->mSize, _dst_row);
+    ASSERT_EQ(fixpipeArg->srcStride, _row_round);
+    ASSERT_EQ(fixpipeArg->dstStride, _dst_row_round * 16);
+    ASSERT_EQ(fixpipeArg->unitFlag, unitFlag);
+    ASSERT_EQ(fixpipeArg->dualDstCtl, _0);
+    ASSERT_EQ(fixpipeArg->subBlockId, true);
+}
+
+// Data-path: L0C → NZ (UB)
+// Element-type: no-except (float → float)
+// Speciality: SplitN (N-split dual-dst Fixpipe, dualDstCtl = 2)
+TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToNzTestSplitN)
+{
+    using ElementAccumulator = float;
+    using ElementDst = float;
+
+    AscendC::LocalTensor<ElementAccumulator> l0cSrc;
+    AscendC::LocalTensor<ElementDst> ubDst;
+
+    setShape<ElementDst>();
+    auto layoutSrc = tla::MakeLayoutL0C(_row, _col);
+    auto layoutDst = tla::MakeLayoutL0C(_dst_row, _dst_col);
+    L0CToUb950TensorSrc<ElementAccumulator, decltype(layoutSrc)> tensorL0C(l0cSrc, layoutSrc);
+    L0CToUb950TensorDst<ElementDst, decltype(layoutDst)> tensorUb(ubDst, layoutDst);
+
+    CopyL0CToUBTla<Arch::Ascend950, decltype(tensorL0C), decltype(tensorUb),
+        CopyL0CToUBMode::SPLIT_N> copyL0CToUb;
+    copyL0CToUb(tensorUb, tensorL0C);
+
+    auto logs = AscendCCallLogger::Instance().GetLogs();
+    ASSERT_EQ(logs.size(), 1);
+
+    const auto& logFixpipe = logs[0];
+    BaseCheck<ElementDst, ElementAccumulator>(logFixpipe);
+    const auto* fixpipeArg = logFixpipe.GetArgsAt(2).Value<AscendC::FixpipeParamsArch3510<AscendC::CO2Layout::NZ>>();
+    ASSERT_EQ(fixpipeArg->nSize, RoundUp(_dst_col, 32));
+    ASSERT_EQ(fixpipeArg->mSize, _dst_row);
+    ASSERT_EQ(fixpipeArg->srcStride, _row_round);
+    ASSERT_EQ(fixpipeArg->dstStride, _dst_row_round * 16);
+    ASSERT_EQ(fixpipeArg->dualDstCtl, 2);
+}
+
 INSTANTIATE_TEST_SUITE_P(
     CopyL0CToUbTlaAscend950,
     TileCopyL0CToUbTlaAscend950Test,

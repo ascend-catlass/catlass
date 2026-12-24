@@ -82,11 +82,13 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 | `SPLIT_M` | `split` | 沿 M 拆 |
 | `SPLIT_N` | `split` | 沿 N 拆 |
 
+`L0Clayout`（NZ）目的的 `SPLIT_M` 与 `SPLIT_N` 在支持表中各占一行，以模式名直接列出。
+
 ## 约束
 
 - 目的为 `(ub, ColumnMajor)` 时仅支持 `nosplit`。
 - `split` 模式下禁用任何 quant_mode/relu，也不做纯 cast，仅允许 `f32`->`f32` 与 `i32`->`i32`。
-- 原生 NZ 写出使用 `SPLIT_M`，L0C 源和 UB 目的均采用 `L0Clayout`。两个拷贝操作数均描述紧凑的静态 `(M, N)` tile，坐标均为零，元素类型同为 `f32` 或同为 `i32`。两个维度均为正数，且满足 `M % 32 == 0`、`N % 16 == 0`、`M <= 65535` 和 `N <= 4095`。每个 AIV 为 `(M/2, N)` 预留空间，并以 16×16 分形块接收对应的一半行。块内每行连续存放 16 列，列块步长为 `(M/2) * 16` 个元素。FIX 完成后，在本地 UB tile 上构造紧凑的 `(M/2, N)` `L0Clayout` 视图。使用跨核标志保证 AIV 在 FIX 完成后读取。
+- 原生 NZ 写出的 L0C 源和 UB 目的均采用 `L0Clayout`，支持 `nosplit`、`SPLIT_M` 或 `SPLIT_N`。两个拷贝操作数均描述紧凑的静态 `(M, N)` tile，坐标均为零，元素类型同为 `f32` 或同为 `i32`，不做量化也不开 ReLU。两个维度均为正数，且满足 `M <= 65535` 和 `N <= 4095`。`SPLIT_M` 要求 `M % 32 == 0`：每个 AIV 为 `(M/2, N)` 预留空间，并以 16×16 分形块接收对应的一半行。块内每行连续存放 16 列，列块步长为 `(M/2) * 16` 个元素。FIX 完成后，在本地 UB tile 上构造紧凑的 `(M/2, N)` `L0Clayout` 视图。`SPLIT_N` 要求 `N % 32 == 0`：每个 AIV 为 `(M, N/2)` 预留空间，并接收连续的一半分形列，列块步长为 `M * 16` 个元素。FIX 完成后，在本地 UB tile 上构造紧凑的 `(M, N/2)` `L0Clayout` 视图。`nosplit` 要求 `M % 16 == 0` 和 `N % 16 == 0`：由 `NO_SPLIT_VEC_0` 或 `NO_SPLIT_VEC_1` 选中的 AIV 为整个 `(M, N)` 预留空间。使用跨核标志保证 AIV 在 FIX 完成后读取。
 - `relu_enable=True` 仅当本页「支持表」该行 `relu=True`。`NO_QUANT` 含纯数据类型转换，如 `f32`->`f16`、`f32`->`bf16`；`split` 行没有这些转换。
 - 1-byte 目的（`i8`/`u8`/`f8e4m3fn`/`hif8`）：Fixpipe 不论 `unit_flag` 都会把写出维（RowMajor 的 `N` / ColumnMajor 的 `M`）按块长上取整到 32 元素。静态 UB 行距须 `>= RoundUp(写出维, 32)`（RowMajor 的 `stride0`，ColumnMajor 的 `stride1`），否则多写部分会踩到下一行或越界。首选把写出维本身对齐到 32。若 `unit_flag != 0`，mmad 仍按 16 计分形，静态写出维未对齐还会挂死，前端因此要求 `N % 32 == 0`（RowMajor）或 `M % 32 == 0`（ColumnMajor）。`unit_flag=0` 只消除挂死，行距仍须覆盖 RoundUp 写出（且 mmad 须改走 flag 同步）。动态 shape/stride 不做该静态校验（调用方约定）。
 - PER_CHANNEL 反量化参数（`tla.params.CopyL0C2DstParams.quant_tensor`）为位于 `L1` 地址空间的 rank-1 `VectorLayout` tile，元素类型 `u64`、单位 stride。每个元素携带一个输出通道内全部元素共享的反量化参数，因此长度须与目的 tile 通道数精确一致（`tile_view` 裁剪后的 `originShape[1]`）。两侧长度均为静态时不相等即编译报错。
@@ -99,7 +101,9 @@ tla.copy(dst: Tensor, src: Tensor, params: CopyParams | None = None, *, scale: T
 |-----|------------|------------|------------|------|-----------------------|
 |`ub`|`RowMajor`|`nosplit`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`ub`|`RowMajor`|`split`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
+|`ub`|`L0Clayout`|`nosplit`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
 |`ub`|`L0Clayout`|`SPLIT_M`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
+|`ub`|`L0Clayout`|`SPLIT_N`|`NO_QUANT`|`False`|`f32`: `f32`<br>`i32`: `i32`|
 |`ub`|`ColumnMajor`|`nosplit`|`NO_QUANT`|`False`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`ub`|`RowMajor`|`nosplit`|`NO_QUANT`|`True`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|
 |`ub`|`ColumnMajor`|`nosplit`|`NO_QUANT`|`True`|`f32`: `f32`,`f16`,`bf16`<br>`i32`: `i32`|

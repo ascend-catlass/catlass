@@ -1228,8 +1228,9 @@ std::string getCopyRouteCallee(
         return l0cToDstCallee("copy_l0c_to_ub_ColumnMajor_");
     }
     if (*srcSpace == hivm::AddressSpace::L0C && *dstSpace == hivm::AddressSpace::UB &&
-        srcLayout == LayoutTag::L0Clayout && dstLayout == LayoutTag::L0Clayout && extraDesc == "splitm_" &&
-        srcElementType == dstElem && (srcElementType.isF32() || srcElementType.isSignlessInteger(32))) {
+        srcLayout == LayoutTag::L0Clayout && dstLayout == LayoutTag::L0Clayout &&
+        (extraDesc == "splitm_" || extraDesc == "splitn_" || extraDesc == "nosplit_") && srcElementType == dstElem &&
+        (srcElementType.isF32() || srcElementType.isSignlessInteger(32))) {
         return l0cToDstCallee("copy_l0c_to_ub_L0Clayout_");
     }
     // L0C -> L1 zN: an fp32 acc may narrow to f32 / f16 / bf16 on fixpipe; an i32

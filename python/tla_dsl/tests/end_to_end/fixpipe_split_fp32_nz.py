@@ -36,8 +36,17 @@ def check_fractal_storage(name, shape, stride, allocated_elements):
         raise ValueError(f"{name} needs {required_elements} elements, allocation has {allocated_elements}")
 
 
-def make_kernel(m, n, k, input_dtype, acc_dtype, direct_nz):
-    half_m = m // 2
+def local_tile(m, n, mode):
+    # Rows, columns and column-block stride of the NZ tile that lands in each AIV.
+    if mode == tla.params.L0C2UBMode.SPLIT_M:
+        return m // 2, n, m // 2 * 16
+    if mode == tla.params.L0C2UBMode.SPLIT_N:
+        return m, n // 2, m * 16
+    return m, n, m * 16
+
+
+def make_kernel(m, n, k, input_dtype, acc_dtype, direct_nz, mode):
+    local_rows, local_cols, local_pitch = local_tile(m, n, mode)
     c0 = 32 // (input_dtype.width // 8)
     b_l1_rows = ((k + 15) // 16) * 16
     b_l1_cols = ((n + c0 - 1) // c0) * c0
@@ -102,7 +111,7 @@ def make_kernel(m, n, k, input_dtype, acc_dtype, direct_nz):
                     dst,
                     acc,
                     tla.params.CopyL0C2DstParams(
-                        l0c2ub_mode=tla.params.L0C2UBMode.SPLIT_M,
+                        l0c2ub_mode=mode,
                         unit_flag=3,
                     ),
                 )
@@ -137,8 +146,8 @@ def make_kernel(m, n, k, input_dtype, acc_dtype, direct_nz):
                 scores = tla.make_tensor(
                     ub + GUARD,
                     tla.make_layout(
-                        tla.make_shape((16, half_m // 16), (16, n // 16)),
-                        tla.make_stride((16, 256), (1, half_m * 16)),
+                        tla.make_shape((16, local_rows // 16), (16, local_cols // 16)),
+                        tla.make_stride((16, 256), (1, local_pitch)),
                         layoutTag=tla.arch.L0Clayout,
                     ),
                 )
@@ -159,12 +168,37 @@ def make_kernel(m, n, k, input_dtype, acc_dtype, direct_nz):
     return export
 
 
-def compile_case(m, n, direct_nz, dtype):
+def nz_block(scores, aiv, mode):
+    # Rows and columns of the score tile that land in the UB of this AIV, or None.
+    m, n = scores.shape
+    if mode == tla.params.L0C2UBMode.SPLIT_M:
+        return scores[aiv * (m // 2) : (aiv + 1) * (m // 2)]
+    if mode == tla.params.L0C2UBMode.SPLIT_N:
+        return scores[:, aiv * (n // 2) : (aiv + 1) * (n // 2)]
+    target = 1 if mode == tla.params.L0C2UBMode.NO_SPLIT_VEC_1 else 0
+    return scores if aiv == target else None
+
+
+# Each sample is (direct_nz, mode); the RowMajor reference leg exists only for SPLIT_M.
+SPLIT_M, SPLIT_N, VEC_0, VEC_1 = (
+    tla.params.L0C2UBMode.SPLIT_M,
+    tla.params.L0C2UBMode.SPLIT_N,
+    tla.params.L0C2UBMode.NO_SPLIT_VEC_0,
+    tla.params.L0C2UBMode.NO_SPLIT_VEC_1,
+)
+SAMPLES = {
+    "splitm": ((True, SPLIT_M), (False, SPLIT_M), (False, SPLIT_M), (True, SPLIT_M), (True, SPLIT_M), (False, SPLIT_M)),
+    "nosplit": ((True, VEC_0), (True, VEC_1), (True, VEC_0), (True, VEC_1)),
+    "splitn": ((True, SPLIT_N), (True, SPLIT_N), (True, SPLIT_N), (True, SPLIT_N)),
+}
+
+
+def compile_case(m, n, direct_nz, dtype, mode):
     if dtype == "i32":
         k, input_dtype, acc_dtype = 2 * n, tla.Int8, tla.Int32
     else:
         k, input_dtype, acc_dtype = n, tla.Float16, tla.Float32
-    kernel = make_kernel(m, n, k, input_dtype, acc_dtype, direct_nz)
+    kernel = make_kernel(m, n, k, input_dtype, acc_dtype, direct_nz, mode)
     tensors = (
         make_fake_tensor(input_dtype, (m, k), (k, 1)),
         make_fake_tensor(input_dtype, (k, n), (n, 1)),
@@ -174,7 +208,7 @@ def compile_case(m, n, direct_nz, dtype):
     return tla.compile(kernel, *tensors, options="--npu-arch 3510")
 
 
-def run_device(m, n, order, dtype, *, device=0):
+def run_device(m, n, samples, dtype, *, device=0):
     import torch
     import torch_npu
 
@@ -189,7 +223,7 @@ def run_device(m, n, order, dtype, *, device=0):
         f"torch={torch.__version__} torch_npu={torch_npu.__version__}",
         flush=True,
     )
-    kernels = {nz: compile_case(m, n, nz, dtype) for nz in set(order)}
+    kernels = {case: compile_case(m, n, case[0], dtype, case[1]) for case in set(samples)}
     acc_dtype = torch.int32 if dtype == "i32" else torch.float32
     fill = torch.full((1, STORAGE), SENTINEL, dtype=acc_dtype).npu()
     initial = torch.full((2, STORAGE), SENTINEL, dtype=acc_dtype)
@@ -199,7 +233,7 @@ def run_device(m, n, order, dtype, *, device=0):
     else:
         right = torch.eye(n, dtype=torch.float16).npu()
 
-    for sample, direct_nz in enumerate(order):
+    for sample, (direct_nz, mode) in enumerate(samples):
         if dtype == "i32":
             # The two K ranges contribute the row and column codes independently.
             row_code = (torch.arange(m, dtype=torch.int32) - m // 2).roll(sample * 3)
@@ -214,7 +248,7 @@ def run_device(m, n, order, dtype, *, device=0):
             scores = scores.roll(sample * 13).reshape(m, n)
             left = scores.to(torch.float16)
         out = torch.full_like(initial, 65536).npu()
-        artifact = kernels[direct_nz]
+        artifact = kernels[direct_nz, mode]
         args = (left.npu(), right, fill, out)
         _ = artifact(
             *(from_dlpack(t, layout_tag=tla.arch.RowMajor) for t in args), block_num=1
@@ -223,24 +257,30 @@ def run_device(m, n, order, dtype, *, device=0):
         got = out.cpu().view(torch.int32)
         expected = initial.clone()
         for aiv in range(2):
-            rows = scores[aiv * (m // 2) : (aiv + 1) * (m // 2)]
+            if direct_nz:
+                block = nz_block(scores, aiv, mode)
+            else:
+                block = scores[aiv * (m // 2) : (aiv + 1) * (m // 2)]
+            if block is None:
+                continue
             if direct_nz:
                 physical = torch.cat(
-                    [rows[:, col : col + 16].flatten() for col in range(0, n, 16)]
+                    [block[:, col : col + 16].flatten() for col in range(0, block.shape[1], 16)]
                 )
             else:
-                physical = rows.flatten()
+                physical = block.flatten()
             expected[aiv, GUARD : GUARD + physical.numel()] = physical
+        local_rows, local_cols, _ = local_tile(m, n, mode)
         expected_bits = expected.view(torch.int32)
         wrong = got != expected_bits
-        end = GUARD + (m // 2) * n
+        end = GUARD + local_rows * local_cols
         payload_errors = wrong[:, GUARD:end].sum(dim=1).tolist()
         guard_errors = (
             wrong[:, :GUARD].sum(dim=1) + wrong[:, end:].sum(dim=1)
         ).tolist()
         digest = hashlib.sha256(got.numpy().tobytes()).hexdigest()
         print(
-            f"sample={sample} m={m} n={n} nz={direct_nz} dtype={dtype} "
+            f"sample={sample} m={m} n={n} nz={direct_nz} mode={mode.name} dtype={dtype} "
             f"payload_errors={payload_errors} "
             f"guard_errors={guard_errors} sha256={digest} kernel={artifact.kernel_binary_path}",
             flush=True,
@@ -250,22 +290,23 @@ def run_device(m, n, order, dtype, *, device=0):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--m", type=int, default=64, choices=(32, 64))
-    parser.add_argument("--n", type=int, default=64, choices=(48, 64))
+    parser.add_argument("--m", type=int, default=64, choices=(32, 48, 64))
+    parser.add_argument("--n", type=int, default=64, choices=(48, 64, 96))
     parser.add_argument("--dtype", default="f32", choices=("f32", "i32"))
+    parser.add_argument("--mode", default="splitm", choices=tuple(SAMPLES))
     parser.add_argument("--device", type=int, default=0)
     parser.add_argument("--compile-only", action="store_true")
     args = parser.parse_args()
+    samples = SAMPLES[args.mode]
     if args.compile_only:
-        for direct_nz in (True, False):
-            artifact = compile_case(args.m, args.n, direct_nz, args.dtype)
+        for direct_nz, mode in dict.fromkeys(samples):
+            artifact = compile_case(args.m, args.n, direct_nz, args.dtype, mode)
             print(
-                f"m={args.m} n={args.n} nz={direct_nz} dtype={args.dtype} kernel={artifact.kernel_binary_path}"
+                f"m={args.m} n={args.n} nz={direct_nz} mode={mode.name} dtype={args.dtype} "
+                f"kernel={artifact.kernel_binary_path}"
             )
     else:
-        run_device(
-            args.m, args.n, (True, False, False, True, True, False), args.dtype, device=args.device
-        )
+        run_device(args.m, args.n, samples, args.dtype, device=args.device)
 
 
 if __name__ == "__main__":

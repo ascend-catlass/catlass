@@ -4421,12 +4421,20 @@ mlir::LogicalResult CopyOp::verify()
 
     if (src == AddressSpace::l0c && dst == AddressSpace::ub &&
         dstTy.getLayout().getLayoutTag() == LayoutTag::L0Clayout) {
-        if (srcOrigin.size() != 2 || srcOrigin[0] <= 0 || srcOrigin[0] > 65535 || srcOrigin[0] % 32 ||
-            srcOrigin[1] <= 0 || srcOrigin[1] > 4095 || srcOrigin[1] % 16)
-            return emitOpError("NZ SPLIT_M requires static aligned source extents within the FixPipe size fields");
+        L0C2UBMode l0c2ubMode = L0C2UBMode::NO_SPLIT_VEC_0;
+        if (mlir::Value params = getParams()) {
+            if (auto paramsOp = mlir::dyn_cast_or_null<::tla::CopyL0C2DstParamsOp>(params.getDefiningOp()))
+                l0c2ubMode = paramsOp.getL0c2ubMode().getL0c2ubMode();
+        }
+        const int64_t mStep = l0c2ubMode == L0C2UBMode::SPLIT_M ? 32 : 16;
+        const int64_t nStep = l0c2ubMode == L0C2UBMode::SPLIT_N ? 32 : 16;
+        const std::string nzPrefix = "NZ " + stringifyL0C2UBMode(l0c2ubMode).str() + " requires ";
+        if (srcOrigin.size() != 2 || srcOrigin[0] <= 0 || srcOrigin[0] > 65535 || srcOrigin[0] % mStep ||
+            srcOrigin[1] <= 0 || srcOrigin[1] > 4095 || srcOrigin[1] % nStep)
+            return emitOpError(nzPrefix + "static aligned source extents within the FixPipe size fields");
         int64_t m = srcOrigin[0], n = srcOrigin[1];
         if (dstOrigin != srcOrigin)
-            return emitOpError("NZ SPLIT_M requires matching full source and destination shapes");
+            return emitOpError(nzPrefix + "matching full source and destination shapes");
 
         auto isCompact = [m, n](TlaTensorType tensor) {
             llvm::SmallVector<int64_t, 4> shape, stride, coord;
@@ -4438,7 +4446,7 @@ mlir::LogicalResult CopyOp::verify()
                    stride == llvm::ArrayRef<int64_t>({16, 256, 1, m * 16}) && coord == llvm::ArrayRef<int64_t>({0, 0});
         };
         if (!isCompact(srcTy) || !isCompact(dstTy))
-            return emitOpError("NZ SPLIT_M requires compact, zero-coordinate L0Clayout tiles");
+            return emitOpError(nzPrefix + "compact, zero-coordinate L0Clayout tiles");
     }
 
     if (src == AddressSpace::l0c && dst == AddressSpace::gm && dstTy.getLayout().getLayoutTag() == LayoutTag::zN) {
