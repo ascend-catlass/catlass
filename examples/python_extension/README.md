@@ -21,8 +21,6 @@ python_extension
 │       └── catlass_kernel_wrapper.cpp      # catlass算子wrapper文件
 └── torch_catlass
     └── __init__.py                     # 初始化入口，用于打包
-tests
-└── test_python_extension.py        # 测试脚本
 ```
 
 ## 编译产物结构

@@ -21,8 +21,6 @@ python_extension
 │       └── catlass_kernel_wrapper.cpp      # Wrapper file of the CATLASS operator
 └── torch_catlass
     └── __init__.py                     # Initialization entry, used for packaging
-tests
-└── test_python_extension.py        # Test script
 ```
 
 ## Build Artifact Structure
