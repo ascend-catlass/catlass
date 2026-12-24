@@ -182,6 +182,7 @@ Read the current UB tile into a vector register or a mask register (`tile.load()
 
 - Call it inside `@tla.kernel` and inside `tla.vec.func(mode="simd")`. The source tile is in UB.
 - The address actually read must fall inside usable UB.
+- A `DIST_NORM` load of `Int64` / `UInt64` in `POST_MODE_NORMAL`, aligned or not, requires a full result. Without `length` the tile has 32 elements for one register; with `length=tla.arch.VLx2` it has 64 elements for two. UPDATE loads without `length` follow the tile's `origin_shape`.
 
 The result width of the default aligned `DIST_NORM`, and of the corresponding unaligned single-register load, follows the tile's `origin_shape`. Other vector distributions still return a full VL when the tile is smaller. This does not apply to `tla.params.MaskLoadParams`. Alignment and dtypes for each distribution are in [Aligned-address load](load_aligned.md).
 

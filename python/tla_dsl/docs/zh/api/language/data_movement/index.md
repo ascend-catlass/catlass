@@ -182,6 +182,7 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 
 - 在 `@tla.kernel` 内，且在 `tla.vec.func(mode="simd")` 内。源 tile 在 UB。
 - 实际读到的地址必须落在可用 UB 里。
+- `Int64` / `UInt64` 在 `POST_MODE_NORMAL` 下的 `DIST_NORM` 载入，无论对齐与否，都要求结果为完整的寄存器：未指定 `length` 时，单寄存器要求 tile 为 32 个元素；指定 `length=tla.arch.VLx2` 时，双寄存器要求 tile 为 64 个元素。不带 `length` 的 UPDATE 载入跟随 tile 的 `origin_shape`。
 
 默认对齐 `DIST_NORM`（以及对应的非对齐单寄存器载入）的结果宽度跟着 tile 的 `origin_shape`。其它向量分布在 tile 更小时仍返回满 VL；这不适用于 `tla.params.MaskLoadParams`。具体分布的对齐和 dtype 写在 [对齐地址载入](load_aligned.md)。
 

@@ -20,7 +20,7 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 
 ## 功能说明
 
-从已经按该 `load_dist` 要求对齐的 UB 地址，把数据读进一个或两个向量寄存器。省略 `params` 就是 `DIST_NORM`：按元素连续读，结果长度跟着 tile 的 `origin_shape`。
+从已经按该 `load_dist` 要求对齐的 UB 地址，把数据读进一个或两个向量寄存器。省略 `params` 就是 `DIST_NORM`：按元素连续读，结果长度跟着 tile 的 `origin_shape`。`Int64` / `UInt64` 在 `POST_MODE_NORMAL` 下的 `DIST_NORM` 载入，未指定 `length` 时要求 tile 为 32 个元素，指定 `length=tla.arch.VLx2` 时要求 64 个元素。
 
 复数对齐载入使用一维连续 `RowMajor` tile，配置 `DIST_NORM` 和 `POST_MODE_NORMAL`。2 VL 使用 `NormalLoadParams(length=tla.arch.VLx2)`，512 字节的 tile 包含 128 个 `ComplexFloat16` 或 64 个 `ComplexFloat32` 元素。[复数寄存器布局](../../../kernel_development/core_concepts/reg_tensor.md#复数寄存器布局) · [复数写回](store_aligned.md)
 
@@ -62,7 +62,7 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 
 ## 约束
 
-- 带位宽后缀的分布通常按该后缀的存储位宽搬。对齐载入还允许：`u32` 配 `DIST_BRC_B8` / `DIST_BRC_B16` 或 `DIST_DINTLV_B16`；`u8` 配 `DIST_UNPACK_B16`；`u16` 配 `DIST_DINTLV_B8`；b64 配 `DIST_DINTLV_B32`。坐标和结果向量仍用源元素类型。`DIST_BLK` 支持 b8/b16/b32。单向量 b64 用 `DIST_NORM`，或用完整 32 lane 的 [非对齐载入](load_unaligned.md)。
+- 带位宽后缀的分布通常按该后缀的存储位宽搬。对齐载入还允许：`u32` 配 `DIST_BRC_B8` / `DIST_BRC_B16` 或 `DIST_DINTLV_B16`；`u8` 配 `DIST_UNPACK_B16`；`u16` 配 `DIST_DINTLV_B8`；b64 配 `DIST_DINTLV_B32`。坐标和结果向量仍用源元素类型。`DIST_BLK` 支持 b8/b16/b32。单向量 b64 用 `DIST_NORM` 读 32 元素的 tile，或用完整 32 lane 的 [非对齐载入](load_unaligned.md)。
 - `DIST_BLK`、`DIST_BRC_*`、`DIST_US_B*` / `DIST_DS_B*`、`DIST_UNPACK_*`、`DIST_E2B_*`、`DIST_DINTLV_*` 在 tile 的 `origin_shape` 更小时仍返回满 VL；双向量 `DIST_DINTLV_*` 返回两个满宽向量。
 - 单字节源上，`DIST_DINTLV_B8` 支持 `i1`（Bool，按一字节存）、`i8`、`u8`、`f8E4M3FN`、`f8E5M2`、`hif8`、`f8e8m0`、`f4e2m1x2`、`f4e1m2x2`、`i4x2`。每个寄存器 256 个单字节元素。一次读 `512` 字节，返回两个保持源类型的向量，依次是偶数位、奇数位：输入 `[a0, a1, a2, a3, ...]` 得到 `[a0, a2, ...]` 和 `[a1, a3, ...]`。地址按 32 字节对齐，512 字节都要有效，与 tile shape 无关。FP4 每个打包元素一字节、内含两个值；解交织保持字节内顺序。每个结果 256 个打包元素，即 512 个 FP4 值。`f8e8m0` 的每个原始字节都保留，包括 `0xFF` NaN。
 - `u16` 配 `DIST_DINTLV_B8`：从 32 字节对齐地址读 256 个 `u16`（512 字节），低字节进第一个 128-lane 向量，高字节进第二个。坐标以 `u16` 元素计。

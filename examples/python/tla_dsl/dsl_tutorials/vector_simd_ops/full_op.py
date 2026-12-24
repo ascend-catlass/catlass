@@ -8,10 +8,10 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
-"""tla.full: broadcast a scalar or a one-lane fragment across every supported
-AscendC Duplicate element type.
+"""tla.full: broadcast a scalar, a one-lane fragment or lane 0 of a register
+across every supported AscendC Duplicate element type.
 
-One kernel per dtype fills four UB tiles:
+One kernel per dtype fills six UB tiles:
 
 * ``out_scalar`` — ``tla.full(SCALAR)``  no mask, every lane = SCALAR
 * ``out_scalar_masked`` — ``tla.full(SCALAR, mask=half)``  first
@@ -19,6 +19,14 @@ One kernel per dtype fills four UB tiles:
 * ``out_fragment`` — ``tla.full(reduced)``  fragment source (only for dtypes
   whose ``tla.reduce`` is supported)
 * ``out_fragment_masked`` — ``tla.full(reduced, mask=half)``
+* ``out_register`` — ``tla.full(register)``  lane 0 of ``register`` is broadcast
+  and its other lanes are ignored
+* ``out_register_masked`` — ``tla.full(register, mask=half)``
+
+The register source ``r`` holds the expected value minus 1 everywhere except
+lane 0 of each register chunk, which is the expected value plus the chunk index
+(bool: alternating True/False, False elsewhere), so a broadcast that picks
+another lane or a neighbouring chunk fails the compare.
 
 Bool, hif8, e8m0 and the packed fp4 pairs ride an i8 carrier byte; unsigned
 uses the same-width signless carrier; fp8 broadcasts natively; i64/u64 go
@@ -143,8 +151,11 @@ def _store_chunk(tensor: Any, chunk_idx: Any, value: Any, tail: Any) -> None:
 @tla.kernel
 def full_op(
     mem_x: tla.Tensor,
+    mem_r: tla.Tensor,
     mem_scalar: tla.Tensor,
     mem_scalar_masked: tla.Tensor,
+    mem_register: tla.Tensor,
+    mem_register_masked: tla.Tensor,
     mem_fragment: tla.Tensor,
     mem_fragment_masked: tla.Tensor,
 ) -> None:
@@ -152,13 +163,17 @@ def full_op(
     vec_done = tla.flag("full_vec_done", tla.pipes.VECTOR, tla.pipes.MTE3)
 
     x_ub = _make_ub(mem_x)
+    r_ub = _make_ub(mem_r)
     scalar_ub = _make_ub(mem_scalar)
     scalar_masked_ub = _make_ub(mem_scalar_masked)
     fragment_ub = _make_ub(mem_fragment)
     fragment_masked_ub = _make_ub(mem_fragment_masked)
+    register_ub = _make_ub(mem_register)
+    register_masked_ub = _make_ub(mem_register_masked)
 
     with tla.vector():
         tla.copy(x_ub, _view(mem_x))
+        tla.copy(r_ub, _view(mem_r))
         tla.set_flag(ub_loaded)
         tla.wait_flag(ub_loaded)
         with tla.vec.func(mode="simd"):
@@ -175,6 +190,14 @@ def full_op(
                     tla.full(_SCALAR, _KERNEL_DTYPE, mask=half),
                     tail,
                 )
+                register = _chunk(r_ub, i).load()
+                _store_chunk(register_ub, i, tla.full(register, _KERNEL_DTYPE), tail)
+                _store_chunk(
+                    register_masked_ub,
+                    i,
+                    tla.full(register, _KERNEL_DTYPE, mask=half),
+                    tail,
+                )
                 if _VEC_SOURCE:
                     reduced = _chunk(x_ub, i).load().reduce(tla.ReductionOp.ADD, mask=all_lanes)
                     _store_chunk(fragment_ub, i, tla.full(reduced, _KERNEL_DTYPE), tail)
@@ -189,6 +212,8 @@ def full_op(
         tla.wait_flag(vec_done)
         tla.copy(_view(mem_scalar), scalar_ub)
         tla.copy(_view(mem_scalar_masked), scalar_masked_ub)
+        tla.copy(_view(mem_register), register_ub)
+        tla.copy(_view(mem_register_masked), register_masked_ub)
         if _VEC_SOURCE:
             tla.copy(_view(mem_fragment), fragment_ub)
             tla.copy(_view(mem_fragment_masked), fragment_masked_ub)
@@ -233,6 +258,29 @@ def _check_expected(case: DTypeCase, actual: Any, expected: Any, torch: Any, ato
     return bool(act.eq(expected).all())
 
 
+_OUTPUTS = (
+    "out_scalar",
+    "out_scalar_masked",
+    "out_register",
+    "out_register_masked",
+    "out_fragment",
+    "out_fragment_masked",
+)
+
+
+def _register_heads(case: DTypeCase, torch: Any) -> Any:
+    """Lane 0 of every register chunk of the register source."""
+    if case.torch_dtype is None:
+        # Bool has no arithmetic: alternate the lane 0 value by chunk instead.
+        return torch.tensor([chunk % 2 == 0 for chunk in range(LOOPS)], dtype=torch.bool)
+    return torch.tensor([case.expected + chunk for chunk in range(LOOPS)], dtype=_host_dtype(case, torch))
+
+
+def _check_register(cpu_payload: Any, heads: Any, lanes: int) -> bool:
+    got = cpu_payload.reshape(LOOPS, LANES)[:, :lanes]
+    return bool((got == heads.unsqueeze(1)).all())
+
+
 def _run_case(dtype_name: str, shape: int, device: int, block_num: int, torch: Any) -> bool:
     case = _configure(dtype_name, shape)
     guard = _guard_value(case, torch)
@@ -248,29 +296,21 @@ def _run_case(dtype_name: str, shape: int, device: int, block_num: int, torch: A
 
     # x holds ones so the reduction is exactly one register's element count.
     x = build(1)
-    outs = {
-        name: build(0)
-        for name in (
-            "out_scalar",
-            "out_scalar_masked",
-            "out_fragment",
-            "out_fragment_masked",
-        )
-    }
+    # Lane 0 of each register chunk holds a value of its own; every other lane
+    # holds a value no chunk expects, so a wrong lane or chunk fails the compare.
+    heads = _register_heads(case, torch)
+    filler = False if case.torch_dtype is None else case.expected - 1
+    r_payload = torch.full((elems,), filler, dtype=_host_dtype(case, torch))
+    for chunk in range(LOOPS):
+        r_payload[chunk * LANES] = heads[chunk]
+    r = build(r_payload)
+    outs = {name: build(0) for name in _OUTPUTS}
 
     def bind(buf):
         payload = buf.view(-1)[guard_elems : guard_elems + elems]
         return _bind(payload, case, elems)
 
-    tla_args = [bind(x)] + [
-        bind(outs[name])
-        for name in (
-            "out_scalar",
-            "out_scalar_masked",
-            "out_fragment",
-            "out_fragment_masked",
-        )
-    ]
+    tla_args = [bind(x), bind(r)] + [bind(outs[name]) for name in _OUTPUTS]
     torch.npu.synchronize()
 
     artifact = tla.compile(full_op, *tla_args, options="--npu-arch 3510")
@@ -281,6 +321,8 @@ def _run_case(dtype_name: str, shape: int, device: int, block_num: int, torch: A
     ok &= _check_expected(case, outs["out_scalar"][guard_elems:-guard_elems], case.expected, torch, 1e-3)
     masked = outs["out_scalar_masked"][guard_elems:-guard_elems].reshape(LOOPS, LANES)[:, :MASK_LANES]
     ok &= _check_expected(case, masked, case.expected, torch, 1e-3)
+    ok &= _check_register(outs["out_register"][guard_elems:-guard_elems].cpu(), heads, LANES)
+    ok &= _check_register(outs["out_register_masked"][guard_elems:-guard_elems].cpu(), heads, MASK_LANES)
     if _VEC_SOURCE:
         ok &= _check_expected(case, outs["out_fragment"][guard_elems:-guard_elems], LANES, torch, 1e-3)
         masked_vec = outs["out_fragment_masked"][guard_elems:-guard_elems].reshape(LOOPS, LANES)[:, :MASK_LANES]
@@ -294,7 +336,8 @@ def _run_case(dtype_name: str, shape: int, device: int, block_num: int, torch: A
 
     print(
         f"{'PASS' if ok else 'FAIL'} dtype={dtype_name} shape={shape} "
-        f"scalar={case.scalar} head={outs['out_scalar'][guard_elems : guard_elems + 4].cpu().tolist()}"
+        f"scalar={case.scalar} head={outs['out_scalar'][guard_elems : guard_elems + 4].cpu().tolist()} "
+        f"register_heads={heads[:4].tolist()}"
     )
     return ok
 

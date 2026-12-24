@@ -94,15 +94,16 @@ def Tla_GenerateMaskOp : Tla_Op<"generate_mask", [Pure]> {
 // helper register that every op below operates on.
 
 def Tla_FullOp : Tla_Op<"full", [Pure, AttrSizedOperandSegments]> {
-  let summary = "Fill vector lanes with a scalar or one-lane fragment";
+  let summary = "Fill vector lanes with a scalar or lane 0 of a register";
   let description = [{
     Broadcast a value into the vector helper register type selected by the
     enclosing vector lowering context. ``value`` is either a plain scalar
-    (lowered via AVE ``broadcast``, a mask-capable scalar splat) or a one-lane
-    vector fragment (a ``tla.reduce`` result, lowered via AVE
-    ``vector_broadcast``, which broadcasts lane 0 across the register). The
-    latter avoids materializing a scalar register, which the SIMD backend cannot
-    read from a vector lane.
+    (lowered via AVE ``broadcast``, a mask-capable scalar splat) or a vector
+    source, lowered via AVE ``vector_broadcast``, which broadcasts lane 0
+    across the register and ignores the other lanes. The vector source may be
+    a one-lane fragment (a ``tla.reduce`` result) or a full-width register
+    (a 64-bit source must hold all 32 lanes); either form avoids materializing
+    a scalar register, which the SIMD backend cannot read from a vector lane.
 
     Element types follow AscendC ``Duplicate``: Bool, the 8/16/32/64-bit
     integers, f16/bf16/f32, fp8 e4m3fn/e5m2, and the TLA byte-carried formats

@@ -36,8 +36,9 @@ __simd_callee__ inline B64Register<T> duplicateScalarB64(T scalar, ave_preg preg
     return dst.reg[0];
 }
 
-// Broadcast lane 0 of a one-lane fragment; the source stays in the register
-// file (the SIMD backend cannot read a vector lane into a scalar register).
+// Broadcast lane 0 of a register (a one-lane fragment or a full-width vector);
+// the source stays in the register file (the SIMD backend cannot read a vector
+// lane into a scalar register).
 template <typename T>
 __simd_callee__ inline B64Register<T> duplicateVectorB64(B64Register<T> src, ave_preg preg)
 {

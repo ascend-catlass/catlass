@@ -1651,10 +1651,11 @@ static mlir::LogicalResult verifyVectorX2Mask(mlir::Operation* op, mlir::Value m
     return mlir::success();
 }
 
-// tla.full broadcasts a scalar, or a *one-lane* vector fragment such as a
-// tla.reduce result. A full-width VectorSSA source is rejected: the lowering
-// would silently splat lane 0 and drop the rest. The optional predicate must
-// match the result, checked with the same helper the binary ops use.
+// tla.full broadcasts a scalar, or lane 0 of a vector source: a one-lane
+// fragment such as a tla.reduce result, or a full-width register whose other
+// lanes are ignored. A 64-bit vector source must be a whole register, as for
+// the store and shift ops. The optional predicate must match the result,
+// checked with the same helper the binary ops use.
 mlir::LogicalResult FullOp::verify()
 {
     if (!hasEnclosingRegion<VecFuncOp>(getOperation()))
@@ -1691,11 +1692,10 @@ mlir::LogicalResult FullOp::verify()
         if (srcType.getElementType() != resultType.getElementType())
             return emitOpError() << "vector source element type " << srcType.getElementType()
                                  << " does not match result element type " << resultType.getElementType();
-        auto lanes = srcType.getValidLanes();
-        if (lanes != 1)
-            return emitOpError() << "vector source must be a one-lane fragment, got " << lanes
-                                 << " valid lanes; broadcasting a full-width vector would keep "
-                                    "lane 0 only";
+        // The 64-bit ops handle whole registers only, as for the load, store
+        // and shift ops.
+        if (srcType.getElementType().isInteger(64) && srcType.getValidLanes() != 32)
+            return emitOpError("64-bit vector source requires a full 256-byte vector register (32 lanes)");
     } else if (!isFullScalarCarrier(getValue().getType(), resultType.getElementType())) {
         return emitOpError() << "scalar source type " << getValue().getType() << " is not a valid carrier for "
                              << resultType.getElementType();
@@ -3092,8 +3092,11 @@ mlir::LogicalResult LoadOp::verify()
              getLoadDist()->getLoadDist() != LoadDist::dintlv_b32) ||
             getBlockStride())
             return emitOpError("64-bit register load requires NORM or DINTLV_B32 distribution");
-        if (getUnalignedUbAccess().value_or(false) && vectorResult.getValidLanes() != 32)
-            return emitOpError("64-bit unaligned load requires a full 256-byte vector register (32 lanes)");
+        // The 64-bit lowering only handles a whole register: the generic path
+        // links a register-pair helper and emits no load for a one-register
+        // result.
+        if (vectorResult.getValidLanes() != 32)
+            return emitOpError("64-bit register load requires a full 256-byte vector register (32 lanes)");
     }
 
     if (auto blockStrideAttr = getBlockStrideAttr()) {

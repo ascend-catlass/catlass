@@ -20,7 +20,7 @@ Shared description and constraints are in [tla.Tensor.load](index.md#tla-tensor-
 
 ## Description
 
-Use this section when the source UB address does not meet the alignment required by an aligned load. A single register defaults to `DIST_NORM`. `DIST_DINTLV_B8` / `B16` / `B32` is a two-path move-in, and `post_mode` must be set to `POST_MODE_UPDATE` at the same time.
+Use this section when the source UB address does not meet the alignment required by an aligned load. A single register defaults to `DIST_NORM`. `DIST_DINTLV_B8` / `B16` / `B32` is a two-path move-in, and `post_mode` must be set to `POST_MODE_UPDATE` at the same time. A `DIST_NORM` load of `Int64` / `UInt64` in `POST_MODE_NORMAL` requires a 32-element tile without `length`, and a 64-element tile with `length=tla.arch.VLx2`.
 
 ## Parameters
 

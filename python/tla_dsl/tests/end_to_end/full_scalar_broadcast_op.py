@@ -20,6 +20,10 @@ cases differ only in where the scalar comes from and its dtype:
   (the supported form for f16/bf16, whose kernel ABI scalar parameters
   cannot combine with SIMD vector-helper scalar calls on device).
 
+A last group loads a 64-bit register, casts it (``to`` or ``bitcast``) and
+broadcasts lane 0: the 32-lane tile runs on the device, and views of 31 and
+1 lanes are rejected when the tile is loaded.
+
 Battery case: ``full-scalar-broadcast``.
 """
 
@@ -75,6 +79,39 @@ def make_fill_from_tensor_kernel(out_dtype, vl):
             tla.pipe_barrier(tla.pipes.ALL)
 
     return fill_from_tensor
+
+
+def make_cast_fill_kernel(src_dtype, out_dtype, vl, cast, lanes):
+    """Broadcast lane 0 of a 64-bit register after a cast: ``to`` converts to
+    ``out_dtype``, ``bitcast`` reinterprets the bits. ``lanes`` is the width
+    of the loaded view."""
+
+    @tla.kernel
+    def cast_fill(gm_src: tla.Tensor, gm_out: tla.Tensor) -> None:
+        p_src = tla.allocate(32, src_dtype, tla.AddressSpace.ub, 512)
+        ub_src = _flat(p_src, 32)
+        p_out = tla.allocate(vl, out_dtype, tla.AddressSpace.ub, 512)
+        ub_out = _flat(p_out, vl)
+        loaded = tla.flag("cf_loaded", tla.pipes.MTE2, tla.pipes.VECTOR)
+        stored = tla.flag("cf_stored", tla.pipes.VECTOR, tla.pipes.MTE3)
+        with tla.vector():
+            tla.copy(ub_src, gm_src)
+            tla.set_flag(loaded)
+            tla.wait_flag(loaded)
+            with tla.vec.func(mode="simd"):
+                value = tla.tile_view(ub_src, tla.make_shape(lanes), tla.make_coord(0)).load()
+                if tla.const_expr(cast == "to"):
+                    value = value.to(out_dtype, tla.params.CastParams())
+                else:
+                    value = value.bitcast(out_dtype)
+                out_tile = tla.tile_view(ub_out, tla.make_shape(vl), tla.make_coord(0))
+                out_tile.store(tla.full(value, out_dtype))
+            tla.set_flag(stored)
+            tla.wait_flag(stored)
+            tla.copy(_flat(gm_out.ptr, vl), ub_out)
+            tla.pipe_barrier(tla.pipes.ALL)
+
+    return cast_fill
 
 
 def run(args: argparse.Namespace) -> int:
@@ -150,6 +187,44 @@ def run(args: argparse.Namespace) -> int:
         passed += 1
 
     print(f"tla.full runtime scalar: {passed} passed, 0 failed, 0 skipped")
+
+    # Register cases: lane 0 of a 64-bit register, cast before the broadcast.
+    # A view shorter than one 64-bit register (32 lanes) is rejected when the
+    # tile is loaded, whatever happens to the vector afterwards.
+    register_cases = (
+        ("cast-to-f32", tla.Int64, tla.Float32, 64, "to", torch.float32),
+        ("cast-bitcast-u64", tla.Int64, tla.UInt64, 32, "bitcast", torch.int64),
+        ("cast-bitcast-i64", tla.UInt64, tla.Int64, 32, "bitcast", torch.int64),
+    )
+    register_passed = 0
+    for name, src_dtype, out_dtype, vl, cast, torch_out in register_cases:
+        for lanes in (32, 31, 1):
+            kernel = make_cast_fill_kernel(src_dtype, out_dtype, vl, cast, lanes)
+            source = (torch.arange(32, dtype=torch.int64) + 40).npu()
+            out = torch.full((vl,), -1, dtype=torch_out).npu()
+            ts, to = (
+                from_dlpack(buffer, layout_tag=tla.arch.RowMajor, element_type=dtype)
+                for buffer, dtype in ((source, src_dtype), (out, out_dtype))
+            )
+            torch.npu.synchronize()
+            if lanes != 32:
+                try:
+                    tla.compile(kernel, ts, to, options="--npu-arch 3510")
+                except tla.TlaCoreAPIError as exc:
+                    if "64-bit register load requires a full 256-byte vector register" not in str(exc):
+                        raise
+                else:
+                    raise AssertionError(f"{name}: a {lanes}-lane 64-bit tile compiled")
+                print(f"PASS case={name} lanes={lanes} rejected at compile time")
+                register_passed += 1
+                continue
+            artifact = tla.compile(kernel, ts, to, options="--npu-arch 3510")
+            artifact(ts, to, block_num=args.block_num)
+            torch.npu.synchronize()
+            check(f"{name} lanes={lanes}", out, 40, 0.0)
+            register_passed += 1
+
+    print(f"tla.full register cast: {register_passed} passed, 0 failed, 0 skipped")
     return 0
 
 

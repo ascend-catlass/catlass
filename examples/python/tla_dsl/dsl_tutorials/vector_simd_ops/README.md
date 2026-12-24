@@ -130,7 +130,7 @@ def vector_op(mem_in: tla.Tensor, mem_out: tla.Tensor) -> None:
 | [**`load_store_unalign.py`**](load_store_unalign.py) | 非对齐 `PostMode.UPDATE`。省略 `post_update_stride` 时使用 `tile_extent`。示例中加载和写回的有效步长均为 `[0, VL]` 个元素。`tla-unalign-ureg` 将满足条件的 `tla.range` 循环中的 Pre/Post 移至环外。示例执行 `add`，支持 `--tile-extent 1`。 |
 | [**`store_pack.py`**](store_pack.py) | 压缩存储示例：先 cast 再同类型 PACK 紧凑落盘。 |
 | [**`reduction_ops.py`**](reduction_ops.py) | `tla.reduce` 归约示例，支持 `add`/`max`/`min` 三种模式，覆盖对齐与非对齐场景。 |
-| [**`full_op.py`**](full_op.py) | 广播示例，覆盖 `tla.full` 的标量与单 lane fragment 两种源；`--all-dtypes` 遍历 Bool、8/16/32/64 位整数、f16/bf16/f32、fp8、hif8、e8m0 与打包 fp4 pair。 |
+| [**`full_op.py`**](full_op.py) | 广播示例，覆盖 `tla.full` 的三种源：标量、多 lane 向量（取其 lane 0 广播）与单 lane fragment；`--all-dtypes` 遍历 Bool、8/16/32/64 位整数、f16/bf16/f32、fp8、hif8、e8m0 与打包 fp4 pair。 |
 | [**`histograms_op.py`**](histograms_op.py) | `tla.histograms` 独立上板样例：FREQUENCY/ACCUMULATE*BIN0/BIN1（`full(0)` 清零 / 跨调用累加 / 全零 CDF）。 |
 | [**`squeeze_op.py`**](squeeze_op.py) | `tla.squeeze` 示例，按掩码（M4）压缩有效 lane 并紧凑写回。 |
 | [**`register_control_flow.py`**](register_control_flow.py) | 控制流示例，演示 for-loop 控制流及 `VectorSSA` 与 `MaskSSA` 跨循环边界存活。 |
@@ -788,18 +788,22 @@ python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/ub_to_ub_copy.py --
 ### 广播（独立脚本）
 
 - 文件位置：
-  - `full_op.py`：`tla.full` 的标量填充或单通道广播。
+  - `full_op.py`：`tla.full` 的标量填充、寄存器 lane 0 广播或单 lane fragment 广播。
 
-- 功能说明：**`full_op.py`** ——演示 `tla.full` 的两种取值形式以及可选 lane 掩码，一次 kernel 产出 4 路广播结果：
+- 功能说明：**`full_op.py`** ——演示 `tla.full` 的三种取值形式以及可选 lane 掩码，一次 kernel 产出 6 路广播结果：
 
   | 输出 | 计算 | 语义 |
   |------|------|------|
   | `out_scalar` | `full(SCALAR, dtype)` | 标量广播到所有 lane |
   | `out_scalar_masked` | `full(SCALAR, dtype, mask=half)` | 每个块的 lane < `MASK_LANES` 写标量 |
+  | `out_register` | `full(register, dtype)` | 多 lane 向量 `register` 的 lane 0 广播到所有 lane，其余 lane 被忽略 |
+  | `out_register_masked` | `full(register, dtype, mask=half)` | 每个块的 lane < `MASK_LANES` 写 `register` 的 lane 0 |
   | `out_fragment` | `full(reduced, dtype)` | 单 lane `fragment`（`tla.reduce` 后的结果）广播到所有 lane |
   | `out_fragment_masked` | `full(reduced, dtype, mask=half)` | 每个块的 lane < `MASK_LANES` 写归约值 |
 
-  其中 `fragment` 形式是：`tla.reduce` 的结果位于向量寄存器的一个 lane，SIMD 后端没有把 lane 读回标量寄存器的指令；直接广播 fragment 无需经过标量寄存器即可完成数据相关的填充。`tla.reduce` 当前只支持 f16/f32/i16/i32/u16/u32，其余 dtype 只运行 `out_scalar` / `out_scalar_masked` 两路。
+  其中 `fragment` 形式是：`tla.reduce` 的结果位于向量寄存器的一个 lane，SIMD 后端没有把 lane 读回标量寄存器的指令；直接广播 fragment 无需经过标量寄存器即可完成数据相关的填充。`tla.reduce` 当前只支持 f16/f32/i16/i32/u16/u32，其余 dtype 只运行 `out_scalar` / `out_scalar_masked` / `out_register` / `out_register_masked` 四路。
+
+  `tla.full` 对任何 VectorSSA 都取 lane 0；不带 `length` 时，`i64`/`u64` 的向量 `value` 必须是完整的寄存器（32 个 lane）。`r` 的每个寄存器 chunk 只有 lane 0 取“期望值 + chunk 序号”（Bool 为奇偶交替），其余 lane 取“期望值 - 1”（Bool 为 `False`），因此广播到其它 lane 或其它 chunk 都会被比较发现。
 
 - 约束说明：
   - 支持的数据类型：
@@ -810,7 +814,7 @@ python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/ub_to_ub_copy.py --
 
   - `--shape` 默认 512，须为当前 dtype 单寄存器 lane 数（`256 / 元素字节数`）的整数倍；`--all-dtypes` 遍历全部 dtype，`--dtype` 选择单个 dtype。
   - 标量取值：浮点为 1.5，整数取各自位宽的边界值，Bool 为 `True`；`hif8` 直接给编码字节 `0x38`，fp4 pair 给 `0x21`，`f8e8m0` 给 2.0（编码为 `0x80`）。fp8/hif8/e8m0/fp4x2 的 Host 存储是 uint8，经 `from_dlpack(element_type=...)` 绑定。
-  - 64 位广播由 bitcode helper 实现；`tla.reduce` 暂不支持 64 位，故 `out_fragment` / `out_fragment_masked` 两路对 i64/u64 不运行。
+  - 64 位广播由 bitcode helper 实现，`out_register` / `out_register_masked` 两路对 i64/u64 同样运行，此时向量源 `register` 须为完整的寄存器（32 个 lane）；`tla.reduce` 暂不支持 64 位，故 `out_fragment` / `out_fragment_masked` 两路对 i64/u64 不运行。
   - 掩码未命中的 lane 不校验；每块只比较前 `MASK_LANES` 个 lane。
   - 每个输出 GM 缓冲区的前后各有 256 字节保护区（填充 `0xA5`），kernel 结束后校验保护区未被改写。
 
@@ -819,7 +823,7 @@ python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/ub_to_ub_copy.py --
   ```bash
   # 在仓库根目录下执行
   cd /path/to/catlass
-  # 默认 f32：标量填充 / 单 lane fragment 广播，含带掩码变体
+  # 默认 f32：标量填充 / 寄存器 lane 0 广播 / 单 lane fragment 广播，均含带掩码变体
   python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/full_op.py --device 0
   # 全部 dtype 上板
   python examples/python/tla_dsl/dsl_tutorials/vector_simd_ops/full_op.py --all-dtypes --shape 512 --device 0

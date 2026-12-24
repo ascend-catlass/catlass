@@ -20,7 +20,7 @@ Shared description and constraints are in [tla.Tensor.load](index.md#tla-tensor-
 
 ## Description
 
-Read data into one or two vector registers from a UB address that is already aligned as this `load_dist` requires. Omitting `params` is `DIST_NORM`: read contiguous elements, and the result length follows the tile's `origin_shape`.
+Read data into one or two vector registers from a UB address that is already aligned as this `load_dist` requires. Omitting `params` is `DIST_NORM`: read contiguous elements, and the result length follows the tile's `origin_shape`. A `DIST_NORM` load of `Int64` / `UInt64` in `POST_MODE_NORMAL` requires a 32-element tile without `length`, and a 64-element tile with `length=tla.arch.VLx2`.
 
 Aligned complex loads use a contiguous rank-1 `RowMajor` tile with `DIST_NORM` and `POST_MODE_NORMAL`. For 2 VL, use `NormalLoadParams(length=tla.arch.VLx2)` and a 512-byte tile of 128 `ComplexFloat16` or 64 `ComplexFloat32` elements. [Complex register layout](../../../kernel_development/core_concepts/reg_tensor.md#complex-register-layout) · [Complex stores](store_aligned.md)
 
@@ -62,7 +62,7 @@ Table: load_dist
 
 ## Constraints
 
-- A distribution with a bit-width suffix usually moves at that suffix's storage width. An aligned load also allows: `u32` with `DIST_BRC_B8` / `DIST_BRC_B16` or `DIST_DINTLV_B16`; `u8` with `DIST_UNPACK_B16`; `u16` with `DIST_DINTLV_B8`; and b64 with `DIST_DINTLV_B32`. Coordinates and result vectors still use the source element type. `DIST_BLK` supports b8, b16, and b32. A single-vector b64 uses `DIST_NORM`, or a full 32-lane [unaligned load](load_unaligned.md).
+- A distribution with a bit-width suffix usually moves at that suffix's storage width. An aligned load also allows: `u32` with `DIST_BRC_B8` / `DIST_BRC_B16` or `DIST_DINTLV_B16`; `u8` with `DIST_UNPACK_B16`; `u16` with `DIST_DINTLV_B8`; and b64 with `DIST_DINTLV_B32`. Coordinates and result vectors still use the source element type. `DIST_BLK` supports b8, b16, and b32. A single-vector b64 uses `DIST_NORM` on a 32-element tile, or a full 32-lane [unaligned load](load_unaligned.md).
 - `DIST_BLK`, `DIST_BRC_*`, `DIST_US_B*` / `DIST_DS_B*`, `DIST_UNPACK_*`, `DIST_E2B_*`, and `DIST_DINTLV_*` still return a full VL when the tile's `origin_shape` is smaller. A two-vector `DIST_DINTLV_*` returns two full-width vectors.
 - On a single-byte source, `DIST_DINTLV_B8` supports `i1` (Bool, stored as one byte), `i8`, `u8`, `f8E4M3FN`, `f8E5M2`, `hif8`, `f8e8m0`, `f4e2m1x2`, `f4e1m2x2`, and `i4x2`. Each register holds 256 single-byte elements. One read takes `512` bytes and returns two vectors that keep the source type, even positions first and odd positions second: input `[a0, a1, a2, a3, ...]` yields `[a0, a2, ...]` and `[a1, a3, ...]`. The address is 32-byte aligned, and all 512 bytes must be valid, independent of the tile shape. Each packed FP4 element is one byte and holds two values. Deinterleave keeps the order inside the byte. Each result has 256 packed elements, which is 512 FP4 values. Every raw byte of `f8e8m0` is kept, including the `0xFF` NaN.
 - `u16` with `DIST_DINTLV_B8`: read 256 `u16` values (512 bytes) from a 32-byte-aligned address. The low byte goes into the first 128-lane vector, and the high byte goes into the second. Coordinates are counted in `u16` elements.

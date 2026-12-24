@@ -10320,13 +10320,13 @@ def full(
 ) -> VectorSSA:
     """Directory: SIMD Vector Compute / Data Fill
     Description:
-        Fill a vector SSA with a scalar, or broadcast a one-lane fragment.
+        Fill a vector SSA with a scalar, or broadcast lane 0 of a vector register.
         With `length=tla.arch.VLx2`, broadcast into a register pair.
 
         Parameters:
         - `length` (`_Sentinel | None`): `tla.arch.VLx2` broadcasts into a register pair. Optional, default `None`.
         - `value` (`bool | int | float | Numeric | VectorSSA`): Fill constant, a
-          runtime scalar SSA, or a one-lane vector fragment to broadcast. Required.
+          runtime scalar SSA, or a vector register whose lane 0 is broadcast. Required.
         - `dtype` (`type[Numeric]`): Vector element type. Required. Supported:
           Bool, i8/u8, i16/u16, i32/u32, i64/u64, f16, bf16, f32, f8e4m3fn,
           f8e5m2, f8e8m0, hif8, f4e2m1x2, f4e1m2x2, `ComplexFloat16`, and `ComplexFloat32`.
@@ -10339,8 +10339,7 @@ def full(
         - Must be called inside a `@tla.kernel`-decorated kernel function.
         - Must be called inside `tla.vec.func(mode="simd")`; `value` must be a
           Python scalar literal, a host `Numeric`, a runtime scalar SSA (e.g. a
-          kernel scalar argument or a tensor element read), or a one-lane vector
-          fragment.
+          kernel scalar argument or a tensor element read), or a VectorSSA.
         - A runtime scalar must be the element type or its broadcast carrier:
           Bool/hif8/e8m0/fp4x2 broadcast an i8 byte, and unsigned broadcasts the
           same-width signless integer. Complex scalars supply real and imaginary components.
@@ -10357,11 +10356,11 @@ def full(
           values rather than rounding them. Pass an already-rounded value
           (for example 0.125), or a runtime scalar that was converted
           explicitly.
-        - 64-bit integer broadcasts lower through linked bitcode helpers. A 64-bit integer
-          fragment source needs a 64-bit reduction, which `tla.reduce` does not
-          support yet.
-        - A vector `value` must have exactly one valid lane and its element type
-          must match `dtype`.
+        - 64-bit broadcasts lower through linked bitcode helpers.
+        - A vector `value` keeps lane 0 only: every result lane takes that lane
+          and the other source lanes are ignored; its element type must match
+          `dtype`.
+        - Without `length`, an `i64` / `u64` vector `value` must be a full register (32 lanes).
         - `mask`, when given, must match the result element type.
 
         Example:
@@ -10371,6 +10370,7 @@ def full(
             all_lanes, _ = tla.update_mask(64, tla.Float32)
             total = src.reduce(tla.ReductionOp.ADD, mask=all_lanes)
             spread = tla.full(total, dtype=tla.Float32)
+            head = tla.full(src, dtype=tla.Float32)  # lane 0 of src
         ```
     """
     state = _runtime._current_frontend_state()
@@ -10440,35 +10440,24 @@ def full(
         # 128-lane f16 result, and the lowering would forward it unchanged.
         _require_mask_matches_element_type("full", mask_value, desc.element_type)
 
-    # A one-lane vector fragment (e.g. a VectorSSA.reduce result) can be broadcast
-    # directly across the register -- no scalar materialization needed, which
-    # matters because the SIMD backend cannot read a vector lane into a scalar
-    # register.
+    # A register-resident source (a one-lane fragment such as a VectorSSA.reduce
+    # result, or a full-width register) is broadcast lane 0 across the register
+    # -- no scalar materialization is needed, which matters because the SIMD
+    # backend cannot read a vector lane into a scalar register. The other lanes
+    # of the source are ignored.
     if _category(value) == "vector_ssa":
         src_value = _as_value(value)
         src_desc = _vector_ssa_type_for_mlir_value(src_value)
         if src_desc.element_type != dtype_token:
             _op_error(
                 "full",
-                f"invalid argument 'value' (position 0): fragment element type "
+                f"invalid argument 'value' (position 0): vector source element type "
                 f"{src_desc.element_type} does not match dtype {dtype_token}",
             )
-        # Only a one-lane fragment. A full-width vector would lower to the same
-        # AVE vector_broadcast, which keeps lane 0 and silently drops the rest.
-        if src_desc.valid_lanes != 1:
-            _op_error(
-                "full",
-                f"invalid argument 'value' (position 0): expected a one-lane "
-                f"vector fragment (e.g. a VectorSSA.reduce result), got "
-                f"{src_desc.valid_lanes} valid lanes; broadcasting a full-width "
-                f"vector would keep lane 0 only",
-            )
-        if dtype_token in ("i64", "u64"):
-            _op_error(
-                "full",
-                "64-bit fragment source is not supported: it needs a 64-bit "
-                "tla.reduce, which is not supported yet; pass a scalar instead",
-            )
+        # The 64-bit ops handle whole registers only: load, store and the
+        # shifts enforce the same rule.
+        if dtype_token in ("i64", "u64") and src_desc.valid_lanes != 32:
+            _op_error("full", "64-bit vector source requires a full 256-byte vector register (32 lanes)")
         return VectorSSA(_tla_ops_gen.full(_coerce_type(desc), src_value, mask=mask_value, loc=loc))
 
     resolved = _resolve_bound_value(value)
@@ -10497,7 +10486,7 @@ def full(
     if not isinstance(resolved, (bool, int, float)):
         _op_error(
             "full",
-            "value must be a Python scalar literal, host Numeric, a runtime scalar SSA, or one-lane vector fragment",
+            "value must be a Python scalar literal, host Numeric, a runtime scalar SSA, or a VectorSSA",
         )
     scalar_value = int(resolved) if isinstance(resolved, bool) else resolved
     scalar = _full_scalar_literal("full", dtype_token, scalar_value, context, loc=loc)

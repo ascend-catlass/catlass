@@ -167,19 +167,29 @@ def test_full_rejects_invalid_dtype(compiler_tlair: Any) -> None:
 
 
 # --- tla.full source and mask constraints ------------------------------------
-# A vector source must be a *one-lane* fragment (a VectorSSA.reduce result). A
-# full-width vector lowers to the same AVE vector_broadcast, which keeps lane 0
-# and drops the rest, so it is rejected rather than silently truncated. The
-# optional predicate is checked against the result the op is about to build.
+# A vector source keeps lane 0 only: a one-lane fragment (a VectorSSA.reduce
+# result) and a full-width register are both accepted, and both lower to the
+# same AVE vector_broadcast. The optional predicate is checked against the
+# result the op is about to build.
 
 
 @tla.kernel
-def full_rejects_full_width_vector(src: tla.Tensor, dst: tla.Tensor) -> None:
+def full_accepts_full_width_vector(src: tla.Tensor, dst: tla.Tensor) -> None:
     src_tile = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
     dst_tile = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
     with tla.vector():
         with tla.vec.func(mode="simd"):
             dst_tile.store(tla.full(src_tile.load(), tla.Float32))
+
+
+@tla.kernel
+def full_accepts_full_width_vector_masked(src: tla.Tensor, dst: tla.Tensor) -> None:
+    src_tile = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+    dst_tile = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            mask, _ = tla.update_mask(32, tla.Float32)
+            dst_tile.store(tla.full(src_tile.load(), tla.Float32, mask=mask))
 
 
 @tla.kernel
@@ -194,6 +204,15 @@ def full_accepts_one_lane_fragment(src: tla.Tensor, dst: tla.Tensor) -> None:
 
 
 @tla.kernel
+def full_rejects_vector_element_type_mismatch(src: tla.Tensor, dst: tla.Tensor) -> None:
+    src_tile = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
+    dst_tile = tla.tile_view(dst, tla.make_shape(128), tla.make_coord(0))
+    with tla.vector():
+        with tla.vec.func(mode="simd"):
+            dst_tile.store(tla.full(src_tile.load(), tla.Float16))
+
+
+@tla.kernel
 def full_rejects_mismatched_mask(src: tla.Tensor, dst: tla.Tensor) -> None:
     src_tile = tla.tile_view(src, tla.make_shape(64), tla.make_coord(0))
     dst_tile = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
@@ -204,11 +223,19 @@ def full_rejects_mismatched_mask(src: tla.Tensor, dst: tla.Tensor) -> None:
             dst_tile.store(tla.full(1.0, tla.Float16, mask=m))
 
 
-def test_full_rejects_full_width_vector_source() -> None:
-    with pytest.raises(Exception, match="one-lane"):
-        full_rejects_full_width_vector.dump_mlir(
-            type_args=(_ub_tensor(), _ub_tensor())
-        )
+def test_full_accepts_full_width_vector_source() -> None:
+    mlir = full_accepts_full_width_vector.dump_mlir(type_args=(_ub_tensor(), _ub_tensor()))
+
+    (full_line,) = [line for line in mlir.splitlines() if "tla.full" in line]
+    assert full_line.count("!tla.vector<64xf32>") == 2
+
+
+def test_full_accepts_full_width_vector_source_with_mask() -> None:
+    mlir = full_accepts_full_width_vector_masked.dump_mlir(type_args=(_ub_tensor(), _ub_tensor()))
+
+    (full_line,) = [line for line in mlir.splitlines() if "tla.full" in line]
+    assert "mask !tla.mask<64>" in full_line
+    assert full_line.count("!tla.vector<64xf32>") == 2
 
 
 def test_full_accepts_one_lane_fragment() -> None:
@@ -216,6 +243,13 @@ def test_full_accepts_one_lane_fragment() -> None:
         type_args=(_ub_tensor(), _ub_tensor())
     )
     assert "tla.full" in mlir
+
+
+def test_full_rejects_vector_source_element_type_mismatch() -> None:
+    with pytest.raises(tla.TlaCoreAPIError, match="vector source element type f32 does not match dtype f16"):
+        full_rejects_vector_element_type_mismatch.dump_mlir(
+            type_args=(_ub_tensor(), _ub_tensor(tla.Float16, 128))
+        )
 
 
 def test_full_rejects_mask_that_does_not_match_the_result() -> None:
@@ -366,6 +400,51 @@ def test_full_runtime_scalar_element_type_matrix(
     assert f"({operand_type}) -> {result_type}" in mlir
 
 
+def _make_full_register_kernel(dtype: type[tla.Numeric], extent: int, mask_lanes: int | None = None):
+    @tla.kernel
+    def kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
+        src_tile = tla.tile_view(src, tla.make_shape(extent), tla.make_coord(0))
+        dst_tile = tla.tile_view(dst, tla.make_shape(extent), tla.make_coord(0))
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                register = src_tile.load()
+                if mask_lanes is None:
+                    dst_tile.store(tla.full(register, dtype))
+                else:
+                    mask, _ = tla.update_mask(mask_lanes, dtype)
+                    dst_tile.store(tla.full(register, dtype, mask=mask))
+
+    return kernel
+
+
+# A full-width register source takes every Duplicate element type, 64-bit
+# included, and reaches the op with the result type as loaded: no carrier
+# conversion happens at the TLA level for the unsigned and byte-carried formats.
+@pytest.mark.parametrize("masked", [False, True], ids=["unmasked", "masked"])
+@pytest.mark.parametrize(
+    "dtype, value, extent, carrier, result_type",
+    [case[1:] for case in _FULL_LITERAL_CASES],
+    ids=[case[0] for case in _FULL_LITERAL_CASES],
+)
+def test_full_register_source_element_type_matrix(
+    compiler_tlair: Any,
+    dtype: type[tla.Numeric],
+    value: Any,
+    extent: int,
+    carrier: str,
+    result_type: str,
+    masked: bool,
+) -> None:
+    mlir = compiler_tlair(
+        _make_full_register_kernel(dtype, extent, extent // 2 if masked else None),
+        type_args=(_ub_tensor(dtype, extent), _ub_tensor(dtype, extent)),
+    )
+
+    (full_line,) = [line for line in mlir.splitlines() if "tla.full" in line]
+    mask_type = f", !tla.mask<{extent}>" if masked else ""
+    assert f"({result_type}{mask_type}) -> {result_type}" in full_line
+
+
 @tla.kernel
 def full_rejects_float64(src: tla.Tensor, dst: tla.Tensor) -> None:
     dst_tile = tla.tile_view(dst, tla.make_shape(64), tla.make_coord(0))
@@ -462,23 +541,110 @@ def test_full_rejects_u8_out_of_range(compiler_tlair: Any) -> None:
         )
 
 
-@tla.kernel
-def full_rejects_i64_fragment(src: tla.Tensor, dst: tla.Tensor) -> None:
-    src_tile = tla.tile_view(src, tla.make_shape(1), tla.make_coord(0))
-    dst_tile = tla.tile_view(dst, tla.make_shape(32), tla.make_coord(0))
-    with tla.vector():
-        with tla.vec.func(mode="simd"):
-            dst_tile.store(tla.full(src_tile.load(), tla.Int64))
+def _make_full_short_64bit_kernel(dtype: type[tla.Numeric], valid: int):
+    @tla.kernel
+    def kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
+        # A short register-resident 64-bit source that no load produced: a
+        # short i32 vector widened to 64 bits.
+        src_tile = tla.tile_view(src, tla.make_shape(valid), tla.make_coord(0))
+        dst_tile = tla.tile_view(dst, tla.make_shape(32), tla.make_coord(0))
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                short = src_tile.load().to(tla.Int64, tla.params.CastParams())
+                if dtype is tla.UInt64:
+                    short = short.bitcast(tla.UInt64)
+                dst_tile.store(tla.full(short, dtype))
+
+    return kernel
 
 
-def test_full_rejects_i64_fragment(compiler_tlair: Any) -> None:
-    # A 64-bit fragment needs a 64-bit tla.reduce, which is not supported yet;
-    # reject it here instead of reaching the device compiler.
-    with pytest.raises(tla.TlaCoreAPIError, match="64-bit fragment source"):
+@pytest.mark.parametrize("valid", [1, 31])
+@pytest.mark.parametrize("dtype", [tla.Int64, tla.UInt64], ids=["i64", "u64"])
+def test_full_rejects_64bit_vector_shorter_than_a_register(
+    compiler_tlair: Any, dtype: type[tla.Numeric], valid: int
+) -> None:
+    # The 64-bit lowering only handles a whole register, the rule store and the
+    # shifts enforce too. The source comes from a cast: tla.load rejects a
+    # shorter 64-bit tile before tla.full can see it.
+    with pytest.raises(tla.TlaCoreAPIError, match="64-bit vector source requires a full 256-byte vector register"):
         compiler_tlair(
-            full_rejects_i64_fragment,
-            type_args=(_ub_tensor(tla.Int64, 1), _ub_tensor(tla.Int64, 32)),
+            _make_full_short_64bit_kernel(dtype, valid),
+            type_args=(_ub_tensor(tla.Int32, 32), _ub_tensor(dtype, 32)),
         )
+
+
+# One cast per kind in front of tla.full: ``to`` converts, ``bitcast``
+# reinterprets. UInt64 has no ``to`` route to Float32.
+_LOAD_CAST_CASES = (
+    (tla.Int64, "to", tla.Float32, 64, "!tla.vector<32xi64>"),
+    (tla.UInt64, "bitcast", tla.Int64, 32, "!tla.vector<32xui64>"),
+)
+
+
+def _make_load_cast_full_kernel(cast: str, out_dtype: type[tla.Numeric], out_extent: int, valid: int):
+    @tla.kernel
+    def kernel(src: tla.Tensor, dst: tla.Tensor) -> None:
+        # A register-sized buffer read through a view of ``valid`` lanes, then
+        # cast so that tla.full sees another element type.
+        src_tile = tla.tile_view(src, tla.make_shape(valid), tla.make_coord(0))
+        dst_tile = tla.tile_view(dst, tla.make_shape(out_extent), tla.make_coord(0))
+        with tla.vector():
+            with tla.vec.func(mode="simd"):
+                value = src_tile.load()
+                if cast == "to":
+                    value = value.to(out_dtype, tla.params.CastParams())
+                else:
+                    value = value.bitcast(out_dtype)
+                dst_tile.store(tla.full(value, out_dtype))
+
+    return kernel
+
+
+@pytest.mark.parametrize("valid", [1, 31])
+@pytest.mark.parametrize(
+    "dtype, cast, out_dtype, out_extent",
+    [case[:4] for case in _LOAD_CAST_CASES],
+    ids=["i64", "u64"],
+)
+def test_load_rejects_64bit_tile_shorter_than_a_register(
+    compiler_tlair: Any,
+    dtype: type[tla.Numeric],
+    cast: str,
+    out_dtype: type[tla.Numeric],
+    out_extent: int,
+    valid: int,
+) -> None:
+    # The load is where the rule belongs: a shorter 64-bit tile used to compile
+    # once a cast hid its type from tla.full, and then fail on the device with
+    # 507035.
+    with pytest.raises(tla.TlaCoreAPIError, match="64-bit register load requires a full 256-byte vector register"):
+        compiler_tlair(
+            _make_load_cast_full_kernel(cast, out_dtype, out_extent, valid),
+            type_args=(_ub_tensor(dtype, 32), _ub_tensor(out_dtype, out_extent)),
+        )
+
+
+@pytest.mark.parametrize(
+    "dtype, cast, out_dtype, out_extent, result_type",
+    _LOAD_CAST_CASES,
+    ids=["i64", "u64"],
+)
+def test_load_accepts_64bit_register_before_a_cast(
+    compiler_tlair: Any,
+    dtype: type[tla.Numeric],
+    cast: str,
+    out_dtype: type[tla.Numeric],
+    out_extent: int,
+    result_type: str,
+) -> None:
+    mlir = compiler_tlair(
+        _make_load_cast_full_kernel(cast, out_dtype, out_extent, 32),
+        type_args=(_ub_tensor(dtype, 32), _ub_tensor(out_dtype, out_extent)),
+    )
+
+    (load_line,) = [line for line in mlir.splitlines() if "tla.load" in line]
+    assert load_line.count(result_type) == 1
+    assert "tla.full" in mlir
 
 
 @pytest.mark.parametrize(

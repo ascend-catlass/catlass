@@ -17,7 +17,10 @@ module {
     %idx = tla.tensor_desc %imem shape [%one, %size, %one, %one] stride [%size, %one, %one, %one] origin_shape [%one, %size] coord [%zero, %zero] : memref<64xi32, #hivm.address_space<ub>> -> !index
     "tla.vector"() ({
       "tla.vec.func"() ({
-        %short = tla.load %dst : !data -> !tla.vector<17xi64>
+        // A 64-bit load takes a whole register; the short source comes from an
+        // UPDATE load, whose valid lanes follow the stride.
+        %seventeen = arith.constant 17 : index
+        %short, %short_next = tla.load_update %dst post_update_stride %seventeen : !data post_update_stride index -> !tla.vector<17xi64>, !tla.ptr<i64, ub, 32>
         %src = tla.load %dst : !data -> !tla.vector<32xi64>
         %signed = tla.load %idx : !index -> !tla.vector<64xi32>
         %i32 = tla.bitcast %signed : !tla.vector<64xi32> -> !tla.vector<64xui32>

@@ -20,7 +20,7 @@ tla.Tensor.load(params: LoadParams | None = None, *, mask: MaskSSA | None = None
 
 ## 功能说明
 
-源 UB 地址达不到对齐载入的对齐要求时用这一节。单寄存器默认 `DIST_NORM`。`DIST_DINTLV_B8` / `B16` / `B32` 是双路搬入，必须同时把 `post_mode` 设为 `POST_MODE_UPDATE`。
+源 UB 地址达不到对齐载入的对齐要求时用这一节。单寄存器默认 `DIST_NORM`。`DIST_DINTLV_B8` / `B16` / `B32` 是双路搬入，必须同时把 `post_mode` 设为 `POST_MODE_UPDATE`。`Int64` / `UInt64` 在 `POST_MODE_NORMAL` 下的 `DIST_NORM` 载入，未指定 `length` 时要求 tile 为 32 个元素，指定 `length=tla.arch.VLx2` 时要求 64 个元素。
 
 ## 参数
 

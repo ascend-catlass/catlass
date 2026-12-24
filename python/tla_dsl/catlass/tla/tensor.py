@@ -1160,6 +1160,10 @@ class _Tensor(TensorABC):
             result_desc = _full_vector_ssa_descriptor(source_desc.element_type)
         else:
             result_desc = _vector_ssa_type_from_tensor_descriptor(source_desc)
+            # The 64-bit lowering only handles a whole register: a shorter tile
+            # compiles to device code without the load.
+            if source_desc.element_type in ("i64", "u64") and result_desc.valid_lanes != 32:
+                _op_error("load", "64-bit register load requires a full 256-byte vector register (32 lanes)")
 
         result_type = _coerce_type(result_desc)
         if is_dintlv:

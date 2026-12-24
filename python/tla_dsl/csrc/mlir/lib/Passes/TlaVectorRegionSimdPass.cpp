@@ -3932,11 +3932,11 @@ static LogicalResult lowerFull(
         mask = allTrueMaskFor(fullMasks, loc, opCtx->vecType, fullOp.getResult().getType());
     }
 
-    // A one-lane vector fragment source (e.g. a tla.reduce result) is already
-    // register-resident; broadcast lane 0 across the register with AVE
-    // vector_broadcast. This stays entirely in the vector register file and
-    // avoids reading a vector lane into a scalar register, which the SIMD
-    // backend cannot legalize.
+    // A vector source (a one-lane fragment such as a tla.reduce result, or a
+    // full-width register) is already register-resident; broadcast lane 0
+    // across the register with AVE vector_broadcast. This stays entirely in the
+    // vector register file and avoids reading a vector lane into a scalar
+    // register, which the SIMD backend cannot legalize.
     if (Value mapped = valueMap.lookup(fullOp.getValue())) {
         if (auto srcVecType = dyn_cast<VectorType>(mapped.getType())) {
             if (srcVecType.getElementType() != carrierElem)

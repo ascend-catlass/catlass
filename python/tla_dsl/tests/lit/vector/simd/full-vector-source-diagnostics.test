@@ -1,0 +1,53 @@
+// tla.full takes a scalar or a vector source -- a one-lane fragment or a
+// full-width register -- and broadcasts lane 0. A vector source must keep the
+// result element type; checked here at the IR level because the frontend
+// refuses a mismatch first. A 64-bit vector source must hold all 32 lanes of
+// a register, as the store and shift ops require: the 64-bit lowering only
+// handles a whole register. The source of the second case is an argument:
+// tla.load rejects such a vector before tla.full sees it.
+// RUN: sed -n '/^\/\/ BEGIN_MISMATCH$/,/^\/\/ END_MISMATCH$/p' %s | sed '1d;$d;s|^// ||' > %t.MISMATCH.mlir && not %tla_compile %t.MISMATCH.mlir -o - 2>&1 | %filecheck %s --check-prefix=MISMATCH
+// RUN: sed -n '/^\/\/ BEGIN_PARTIAL_64BIT$/,/^\/\/ END_PARTIAL_64BIT$/p' %s | sed '1d;$d;s|^// ||' > %t.PARTIAL.mlir && not %tla_compile %t.PARTIAL.mlir -o - 2>&1 | %filecheck %s --check-prefix=PARTIAL-64BIT
+
+// MISMATCH: 'tla.full' op vector source element type 'f32' does not match result element type 'f16'
+// PARTIAL-64BIT: 'tla.full' op 64-bit vector source requires a full 256-byte vector register (32 lanes)
+
+// BEGIN_MISMATCH
+// !t = !tla.tensor<!tla.layout<!tla.shape<64>, !tla.stride<1>, !tla.shape<64>, RowMajor>, !tla.coord<0>, !tla.ptr<f32, ub, 4>>
+// !t16 = !tla.tensor<!tla.layout<!tla.shape<128>, !tla.stride<1>, !tla.shape<128>, RowMajor>, !tla.coord<0>, !tla.ptr<f16, ub, 2>>
+// module {
+//   func.func @full_vector_source_element_type_mismatch(
+//       %src_memref: memref<64xf32, #hivm.address_space<ub>>,
+//       %dst_memref: memref<128xf16, #hivm.address_space<ub>>) {
+//     %src = builtin.unrealized_conversion_cast %src_memref : memref<64xf32, #hivm.address_space<ub>> to !t
+//     %dst = builtin.unrealized_conversion_cast %dst_memref : memref<128xf16, #hivm.address_space<ub>> to !t16
+//     "tla.vector"() ({
+//       "tla.vec.func"() ({
+//         %shape = "tla.make_shape"() : () -> !tla.shape<64>
+//         %shape_wide = "tla.make_shape"() : () -> !tla.shape<128>
+//         %coord = "tla.make_coord"() : () -> !tla.coord<0>
+//         %src_tile = "tla.tile_view"(%src, %shape, %coord) : (!t, !tla.shape<64>, !tla.coord<0>) -> !t
+//         %dst_tile = "tla.tile_view"(%dst, %shape_wide, %coord) : (!t16, !tla.shape<128>, !tla.coord<0>) -> !t16
+//         %v = "tla.load"(%src_tile) : (!t) -> !tla.vector<64xf32>
+//         %full = tla.full %v : !tla.vector<64xf32> -> !tla.vector<128xf16>
+//         "tla.store"(%dst_tile, %full) : (!t16, !tla.vector<128xf16>) -> ()
+//       }) {mode = "simd"} : () -> ()
+//     }) : () -> ()
+//     return
+//   }
+// }
+// END_MISMATCH
+
+// BEGIN_PARTIAL_64BIT
+// !i64 = !tla.tensor<!tla.layout<!tla.shape<32>, !tla.stride<1>, !tla.shape<32>, RowMajor>, !tla.coord<0>, !tla.ptr<i64, ub, 8>>
+// module {
+//   tla.func @full_partial_64bit_vector_source(%dst: !i64, %src: !tla.vector<1xi64>) {
+//     "tla.vector"() ({
+//       "tla.vec.func"() ({
+//         %full = tla.full %src : !tla.vector<1xi64> -> !tla.vector<32xi64>
+//         "tla.store"(%dst, %full) : (!i64, !tla.vector<32xi64>) -> ()
+//       }) {mode = "simd"} : () -> ()
+//     }) : () -> ()
+//     tla.return
+//   }
+// }
+// END_PARTIAL_64BIT

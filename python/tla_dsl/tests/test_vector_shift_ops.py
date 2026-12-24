@@ -76,10 +76,14 @@ def _invalid_shift_lanes_kernel(source: tla.Tensor, amounts: tla.Tensor) -> None
 
 @tla.kernel
 def _short_i64_shift_kernel(source: tla.Tensor) -> None:
+    # A 64-bit load takes a whole register, so the short one comes from an
+    # UPDATE load, whose valid lanes follow the tile.
     source_tile = tla.tile_view(source, tla.make_shape(16), tla.make_coord(0))
     with tla.vector():
         with tla.vec.func(mode="simd"):
-            source_reg = source_tile.load()
+            source_reg, _ = source_tile.load(
+                tla.params.NormalLoadParams(post_mode=tla.params.PostMode.POST_MODE_UPDATE)
+            )
             mask = tla.create_mask(pattern=tla.mask.ALL, dtype=tla.Int64)
             _ = tla.shift_left(source_reg, 1, mask=mask)
 
