@@ -21,10 +21,10 @@ using namespace tla;
 
 using L1Tile = Shape<Int<128>, Int<128>, Int<256>>;
 using L0Tile = Shape<Int<128>, Int<128>, Int<64>>;
-#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
-using ArchTag = Arch::Ascend960DT;
-#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
-using ArchTag = Arch::Ascend960PR;
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 3511
+using ArchTag = Arch::Ascend950NX_RZ;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 3512
+using ArchTag = Arch::Ascend950NX_ZR;
 #else
 using ArchTag = Arch::Ascend950;
 #endif
@@ -32,7 +32,7 @@ using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1Tile, L0Tile, bfloat16_t, floa
 using Scheduler = Gemm::Block::SyrkBlockScheduler;
 using Kernel = Gemm::Kernel::BasicSyrkSymmetricTla<BlockMmad, Scheduler>;
 
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
 CATLASS_GLOBAL __mix__(1, 1) void BatchedBasicSyrk(Kernel::Params params)
 #else
 CATLASS_GLOBAL __mix__(1, 2) void BatchedBasicSyrk(Kernel::Params params)
@@ -66,7 +66,7 @@ int main(int argc, const char** argv)
                 if (!Kernel::CanImplement(arguments)) {
                     throw std::invalid_argument("unsupported basic SYRK arguments");
                 }
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
                 BatchedBasicSyrk<<<cores, 0, stream>>>(Kernel::ToUnderlyingArguments(arguments, nullptr));
 #else
                 BatchedBasicSyrk<<<cores, nullptr, stream>>>(Kernel::ToUnderlyingArguments(arguments, nullptr));

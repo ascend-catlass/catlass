@@ -21,7 +21,7 @@
 
 namespace Catlass::Gemm::Kernel {
 
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 
 // Template for MxMatmul kernel. Compute C = (MxScaleA x A) * (MxScaleB x B) + Bias
 template <class BlockMmad_, class BlockPrologue_, class BlockEpilogue_, class BlockScheduler_>
@@ -145,7 +145,7 @@ public:
         if ASCEND_IS_AIC {
             for (uint32_t i = 0; i < L1B_STAGES; i++) {
                 AscendC::CrossCoreSetFlag<AIC_SYNC_AIV_MODE, PIPE_MTE1>(AIC_SYNC_AIV_FLAG + i);
-#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 9201 && __NPU_ARCH__ != 9202)
+#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 3511 && __NPU_ARCH__ != 3512)
                 AscendC::CrossCoreSetFlag<AIC_SYNC_AIV_MODE, PIPE_MTE1>(AIC_SYNC_AIV_FLAG + FLAG_ID_MAX + i);
 #endif
             }
@@ -280,7 +280,7 @@ public:
         tla::MakeLayout<ElementB, LayoutTagL1B>(tla::Int<L1_TILE_K>{}, tla::Int<L1_TILE_N>{});
 };
 
-#endif // (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#endif // (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 
 } // namespace Catlass::Gemm::Kernel
 

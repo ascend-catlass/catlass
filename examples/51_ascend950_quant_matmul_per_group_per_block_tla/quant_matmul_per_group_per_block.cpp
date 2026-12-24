@@ -149,10 +149,10 @@ static int Run(const Options& options)
     // Get the number of cube cores of the current hardware
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
 
-#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
-    using ArchTag = Arch::Ascend960DT;
-#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
-    using ArchTag = Arch::Ascend960PR;
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 3511
+    using ArchTag = Arch::Ascend950NX_RZ;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 3512
+    using ArchTag = Arch::Ascend950NX_ZR;
 #else
     using ArchTag = Arch::Ascend950;
 #endif
@@ -175,7 +175,7 @@ static int Run(const Options& options)
 
     using TileCopy = Gemm::Tile::PackedTileCopyTlaToUB<
         ArchTag, ElementA, LayoutTagA, ElementB, LayoutTagB, ElementC, LayoutTagC, ElementBias,
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
         Gemm::Tile::CopyL0CToUBMode::NO_SPLIT>;
 #else
         Gemm::Tile::CopyL0CToUBMode::SPLIT_M>;

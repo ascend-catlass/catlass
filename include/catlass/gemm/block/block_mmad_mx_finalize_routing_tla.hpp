@@ -23,7 +23,7 @@
 
 namespace Catlass::Gemm::Block {
 
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 
 template <
     class DispatchPolicy, class L1TileShape, class L0TileShape, class ElementA, class ElementB, class ElementC,
@@ -773,7 +773,7 @@ protected:
     CopyL1ToBT copyL1ToBT;
 };
 
-#endif // (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#endif // (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 
 } // namespace Catlass::Gemm::Block
 

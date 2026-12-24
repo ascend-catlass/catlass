@@ -317,7 +317,7 @@ struct TileCopyTla<
                 }
             }
 
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
             constexpr uint32_t MX_BUFFER_SCALE = 8;
 #else
             constexpr uint32_t MX_BUFFER_SCALE = 16;

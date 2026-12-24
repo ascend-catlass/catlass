@@ -34,7 +34,7 @@ using namespace Catlass;
 using namespace tla;
 
 template <class Kernel>
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
 CATLASS_GLOBAL __mix__(1, 1) void HstuInferKernel(typename Kernel::Params params)
 #else
 CATLASS_GLOBAL __mix__(1, 2) void HstuInferKernel(typename Kernel::Params params)
@@ -69,10 +69,10 @@ void RunHSTUKernel(
     const uint32_t pvL0TileN = pvL1TileN;
     const uint32_t pvL0TileK = 64;
 
-#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
-    using ArchTag = Arch::Ascend960DT;
-#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
-    using ArchTag = Arch::Ascend960PR;
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 3511
+    using ArchTag = Arch::Ascend950NX_RZ;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 3512
+    using ArchTag = Arch::Ascend950NX_ZR;
 #else
     using ArchTag = Arch::Ascend950;
 #endif
@@ -102,7 +102,7 @@ void RunHSTUKernel(
     using L0TileShapeQK = Shape<Int<qkL0TileM>, Int<qkL0TileN>, Int<qkL0TileK>>;
     using TileCopyQK = Gemm::Tile::PackedTileCopyTlaToUB<
         ArchTag, ElementQ, LayoutTagQ, ElementK, LayoutTagK, ElementS, LayoutTagS, void,
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
         Gemm::Tile::CopyL0CToUBMode::NO_SPLIT>;
 #else
         Gemm::Tile::CopyL0CToUBMode::SPLIT_M>;
@@ -150,7 +150,7 @@ void RunHSTUKernel(
 
     auto params = HstuKernel::ToUnderlyingArguments(arguments, deviceWorkspace);
 
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
     HstuInferKernel<HstuKernel><<<aicCoreNum, 0, stream>>>(params);
 #else
     HstuInferKernel<HstuKernel><<<aicCoreNum, nullptr, stream>>>(params);

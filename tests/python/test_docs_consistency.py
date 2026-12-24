@@ -185,7 +185,7 @@ def test_onboard_injects_generation_arch_once():
 def test_reserved_profile_is_rejected():
     profiles = onboard.load_profiles()
     with pytest.raises(ValueError, match="not enabled"):
-        onboard.get_profile(profiles, "ascend960")
+        onboard.get_profile(profiles, "ascend950nx")
 
 
 def test_onboard_dry_run_lists_documented_tasks():

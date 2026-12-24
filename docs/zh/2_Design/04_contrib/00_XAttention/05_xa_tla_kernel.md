@@ -53,11 +53,11 @@ graph LR
 XA TLA 系列的 8 个模板已合入 CATLASS 主仓，使用时**不需要额外的注册代码**：
 
 - **Policy 与结构体定义**：4 个 `MmadXA*` Policy 位于 `include/catlass/gemm/dispatch_policy.hpp`（`MmadXASharedQK` / `MmadXAUnsharedQK` / `MmadXAUnsharedPV` / `MmadXASharedPV`），4 个 `EpilogueAscend950XA*` 结构体位于 `include/catlass/epilogue/dispatch_policy.hpp`（`EpilogueAscend950XASharedSoftmax` / `EpilogueAscend950XAUnsharedSoftmax` / `EpilogueAscend950XASharedRescaleO` / `EpilogueAscend950XACombineScale`）；
-- **实现头挂载**：`include/catlass/gemm/block/block_mmad.hpp` 与 `include/catlass/epilogue/block/block_epilogue.hpp` 按源码条件 include 上述 8 个实现头。聚合头的挂载条件是 `CATLASS_ARCH` 为 3510 / 9201 / 9202；XA TLA 模板本身面向 Ascend 950（`Arch::Ascend950`），使用时按 `CATLASS_ARCH == 3510` 编译：
+- **实现头挂载**：`include/catlass/gemm/block/block_mmad.hpp` 与 `include/catlass/epilogue/block/block_epilogue.hpp` 按源码条件 include 上述 8 个实现头。聚合头的挂载条件是 `CATLASS_ARCH` 为 3510 / 3511 / 3512；XA TLA 模板本身面向 Ascend 950（`Arch::Ascend950`），使用时按 `CATLASS_ARCH == 3510` 编译：
 
 ```cpp
 // include/catlass/gemm/block/block_mmad.hpp
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 #include "catlass/gemm/block/block_mmad_xa_shared_qk_tla.hpp"
 #include "catlass/gemm/block/block_mmad_xa_unshared_qk_tla.hpp"
 #include "catlass/gemm/block/block_mmad_xa_shared_pv_tla.hpp"
@@ -65,7 +65,7 @@ XA TLA 系列的 8 个模板已合入 CATLASS 主仓，使用时**不需要额�
 #endif
 
 // include/catlass/epilogue/block/block_epilogue.hpp
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 #include "catlass/epilogue/block/block_epilogue_xa_shared_softmax_ascend950.hpp"
 #include "catlass/epilogue/block/block_epilogue_xa_shared_rescale_ascend950.hpp"
 #include "catlass/epilogue/block/block_epilogue_xa_unshared_softmax_ascend950.hpp"

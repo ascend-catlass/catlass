@@ -50,7 +50,7 @@ struct MmadMxPreload : public MmadBase<ArchTag_, true> {
 
 namespace Block {
 
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 
 // Standalone (non BlockMmadTla-specialization) MX BlockMmad with cross-block preload. It is a faithful
 // merge of:
@@ -651,7 +651,7 @@ protected:
     CopyL1ToBT copyL1ToBT;
 };
 
-#endif // (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#endif // (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 
 } // namespace Block
 } // namespace Catlass::Gemm

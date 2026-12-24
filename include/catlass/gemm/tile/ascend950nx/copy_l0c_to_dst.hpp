@@ -7,8 +7,8 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
-#ifndef CATLASS_GEMM_TILE_ASCEND960_COPY_L0C_TO_DST_HPP
-#define CATLASS_GEMM_TILE_ASCEND960_COPY_L0C_TO_DST_HPP
+#ifndef CATLASS_GEMM_TILE_ASCEND950NX_COPY_L0C_TO_DST_HPP
+#define CATLASS_GEMM_TILE_ASCEND950NX_COPY_L0C_TO_DST_HPP
 
 #include "catlass/catlass.hpp"
 #include "catlass/arch/arch.hpp"
@@ -18,185 +18,185 @@
 namespace Catlass::Gemm::Tile {
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, float, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, float, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, float, ScaleGranularity::NO_QUANT> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, float, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, float, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, float, ScaleGranularity::NO_QUANT> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, half, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, half, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, half, ScaleGranularity::NO_QUANT> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, half, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, half, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, half, ScaleGranularity::NO_QUANT> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, bfloat16_t, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, bfloat16_t, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, bfloat16_t, ScaleGranularity::NO_QUANT> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, bfloat16_t, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, bfloat16_t, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, bfloat16_t, ScaleGranularity::NO_QUANT> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, uint8_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, uint8_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, uint8_t, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, uint8_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, uint8_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, uint8_t, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, uint8_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, uint8_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, uint8_t, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, uint8_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, uint8_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, uint8_t, ScaleGranularity::PER_CHANNEL> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, int8_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, int8_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, int8_t, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, int8_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, int8_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, int8_t, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, int8_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, int8_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, int8_t, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, int8_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, int8_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, int8_t, ScaleGranularity::PER_CHANNEL> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, int32_t, int32_t, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, int32_t, int32_t, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, int32_t, ScaleGranularity::NO_QUANT> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, int32_t, int32_t, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, int32_t, int32_t, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, int32_t, ScaleGranularity::NO_QUANT> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, int32_t, half, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, int32_t, half, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, half, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, int32_t, half, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, int32_t, half, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, half, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, int32_t, half, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, int32_t, half, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, half, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, int32_t, half, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, int32_t, half, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, half, ScaleGranularity::PER_CHANNEL> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, int32_t, uint8_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, int32_t, uint8_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, uint8_t, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, int32_t, uint8_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, int32_t, uint8_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, uint8_t, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, int32_t, uint8_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, int32_t, uint8_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, uint8_t, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, int32_t, uint8_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, int32_t, uint8_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, uint8_t, ScaleGranularity::PER_CHANNEL> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, int32_t, int8_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, int32_t, int8_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, int8_t, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, int32_t, int8_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, int32_t, int8_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, int8_t, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, int32_t, int8_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, int32_t, int8_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, int8_t, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, int32_t, int8_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, int32_t, int8_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, int8_t, ScaleGranularity::PER_CHANNEL> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, int32_t, bfloat16_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, int32_t, bfloat16_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, bfloat16_t, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, int32_t, bfloat16_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, int32_t, bfloat16_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, bfloat16_t, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, int32_t, bfloat16_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, int32_t, bfloat16_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, bfloat16_t, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, int32_t, bfloat16_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, int32_t, bfloat16_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, int32_t, bfloat16_t, ScaleGranularity::PER_CHANNEL> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, half, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, half, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, half, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, half, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, half, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, half, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, half, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, half, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, half, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, half, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, half, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, half, ScaleGranularity::PER_CHANNEL> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, bfloat16_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, bfloat16_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, bfloat16_t, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, bfloat16_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, bfloat16_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, bfloat16_t, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, bfloat16_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, bfloat16_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, bfloat16_t, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, bfloat16_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, bfloat16_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, bfloat16_t, ScaleGranularity::PER_CHANNEL> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, float, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, float, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, float, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, float, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, float, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, float, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, float, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, float, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, float, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, float, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, float, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, float, ScaleGranularity::PER_CHANNEL> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, fp8_e4m3fn_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, fp8_e4m3fn_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, fp8_e4m3fn_t, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, fp8_e4m3fn_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, fp8_e4m3fn_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, fp8_e4m3fn_t, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, fp8_e4m3fn_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, fp8_e4m3fn_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, fp8_e4m3fn_t, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, fp8_e4m3fn_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, fp8_e4m3fn_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, fp8_e4m3fn_t, ScaleGranularity::PER_CHANNEL> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, hifloat8_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, hifloat8_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, hifloat8_t, ScaleGranularity::PER_TENSOR> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, hifloat8_t, ScaleGranularity::PER_TENSOR>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, hifloat8_t, ScaleGranularity::PER_TENSOR>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, hifloat8_t, ScaleGranularity::PER_TENSOR> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, hifloat8_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, hifloat8_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, hifloat8_t, ScaleGranularity::PER_CHANNEL> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, hifloat8_t, ScaleGranularity::PER_CHANNEL>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, hifloat8_t, ScaleGranularity::PER_CHANNEL>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, hifloat8_t, ScaleGranularity::PER_CHANNEL> {};
 
 } // namespace Catlass::Gemm::Tile

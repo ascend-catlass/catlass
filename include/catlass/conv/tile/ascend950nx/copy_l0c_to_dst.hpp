@@ -8,8 +8,8 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
-#ifndef CATLASS_CONV_TILE_ASCEND960_COPY_L0C_TO_DST_HPP
-#define CATLASS_CONV_TILE_ASCEND960_COPY_L0C_TO_DST_HPP
+#ifndef CATLASS_CONV_TILE_ASCEND950NX_COPY_L0C_TO_DST_HPP
+#define CATLASS_CONV_TILE_ASCEND950NX_COPY_L0C_TO_DST_HPP
 
 #include "catlass/catlass.hpp"
 #include "catlass/arch/arch.hpp"
@@ -19,24 +19,24 @@
 namespace Catlass::Conv::Tile {
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, float, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, float, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, float, ScaleGranularity::NO_QUANT> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, float, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, float, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, float, ScaleGranularity::NO_QUANT> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, half, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, half, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, half, ScaleGranularity::NO_QUANT> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, half, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, half, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, half, ScaleGranularity::NO_QUANT> {};
 
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960DT, float, bfloat16_t, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_RZ, float, bfloat16_t, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, bfloat16_t, ScaleGranularity::NO_QUANT> {};
 template <>
-struct CopyL0CToDstQuantMode<Arch::Ascend960PR, float, bfloat16_t, ScaleGranularity::NO_QUANT>
+struct CopyL0CToDstQuantMode<Arch::Ascend950NX_ZR, float, bfloat16_t, ScaleGranularity::NO_QUANT>
     : CopyL0CToDstQuantMode<Arch::Ascend950, float, bfloat16_t, ScaleGranularity::NO_QUANT> {};
 
 } // namespace Catlass::Conv::Tile

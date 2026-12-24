@@ -7,8 +7,8 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
-#ifndef CATLASS_GEMM_TILE_ASCEND960_COPY_L0C_TO_L1_HPP
-#define CATLASS_GEMM_TILE_ASCEND960_COPY_L0C_TO_L1_HPP
+#ifndef CATLASS_GEMM_TILE_ASCEND950NX_COPY_L0C_TO_L1_HPP
+#define CATLASS_GEMM_TILE_ASCEND950NX_COPY_L0C_TO_L1_HPP
 
 #include "catlass/catlass.hpp"
 #include "catlass/arch/arch.hpp"
@@ -19,7 +19,7 @@ namespace Catlass::Gemm::Tile {
 
 template <class TensorSrc_, class ElementDst_, class LayoutDst_, class CoordDst_, bool ReluEnable_>
 struct CopyL0CToL1Tla<
-    Catlass::Arch::Ascend960DT, TensorSrc_,
+    Catlass::Arch::Ascend950NX_RZ, TensorSrc_,
     tla::Tensor<AscendC::LocalTensor<ElementDst_>, LayoutDst_, CoordDst_, AscendC::TPosition::A1>,
     ScaleGranularity::NO_QUANT, ReluEnable_, std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>>
     : CopyL0CToL1Tla<
@@ -29,7 +29,7 @@ struct CopyL0CToL1Tla<
           std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>> {};
 template <class TensorSrc_, class ElementDst_, class LayoutDst_, class CoordDst_, bool ReluEnable_>
 struct CopyL0CToL1Tla<
-    Catlass::Arch::Ascend960PR, TensorSrc_,
+    Catlass::Arch::Ascend950NX_ZR, TensorSrc_,
     tla::Tensor<AscendC::LocalTensor<ElementDst_>, LayoutDst_, CoordDst_, AscendC::TPosition::A1>,
     ScaleGranularity::NO_QUANT, ReluEnable_, std::enable_if_t<tla::detail::iszN<ElementDst_, LayoutDst_>::value>>
     : CopyL0CToL1Tla<

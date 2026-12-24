@@ -67,10 +67,10 @@ static int Run(const Options& options)
     using LayoutTagB = layout::ColumnMajor;
     using LayoutTagC = layout::RowMajor;
 
-#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
-    using ArchTag = Arch::Ascend960DT;
-#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
-    using ArchTag = Arch::Ascend960PR;
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 3511
+    using ArchTag = Arch::Ascend950NX_RZ;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 3512
+    using ArchTag = Arch::Ascend950NX_ZR;
 #else
     using ArchTag = Arch::Ascend950;
 #endif
@@ -86,7 +86,7 @@ static int Run(const Options& options)
         typename Gemm::helper::ElementAccumulatorSelector<ElementA, ElementB>::ElementAccumulator;
     constexpr uint32_t ubStages = 2;
     constexpr bool splitM = std::is_same_v<ElementC, ElementAccumulator>;
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
     constexpr auto copyMode = Gemm::Tile::CopyL0CToUBMode::NO_SPLIT;
 #else
     constexpr auto copyMode = splitM ? Gemm::Tile::CopyL0CToUBMode::SPLIT_M : Gemm::Tile::CopyL0CToUBMode::NO_SPLIT;

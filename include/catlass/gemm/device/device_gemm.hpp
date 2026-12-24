@@ -86,13 +86,13 @@ public:
         } else {
             Catlass::KernelAdapter<GemmKernel><<<blockDim, dynUBufSize, stream>>>(params_, hardwareSyncAddr);
         }
-#elif (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#elif (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
         Catlass::KernelAdapter<GemmKernel><<<blockDim, dynUBufSize, stream>>>(params_);
 #endif
         return Status::kSuccess;
     }
 
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
     /// Launches an Ascend 950 kernel with the configured dynamic UB window.
     inline Status RunSimt(aclrtStream stream, uint32_t blockDim)
     {

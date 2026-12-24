@@ -80,9 +80,9 @@ public:
     using DispatchPolicy = Gemm::MmadPingpong<ArchTag_, false>;
     using ArchTag = typename DispatchPolicy::ArchTag;
     static_assert(
-        std::is_same_v<ArchTag, Arch::Ascend950> || std::is_same_v<ArchTag, Arch::Ascend960DT> ||
-            std::is_same_v<ArchTag, Arch::Ascend960PR>,
-        "BlockMmadSyrkTla supports Ascend950, Ascend960DT and Ascend960PR");
+        std::is_same_v<ArchTag, Arch::Ascend950> || std::is_same_v<ArchTag, Arch::Ascend950NX_RZ> ||
+            std::is_same_v<ArchTag, Arch::Ascend950NX_ZR>,
+        "BlockMmadSyrkTla supports Ascend950, Ascend950NX_RZ and Ascend950NX_ZR");
     static_assert(!DispatchPolicy::ENABLE_UNIT_FLAG, "BlockMmadSyrkTla cannot use unitFlag (dual-write)");
     static_assert(!DispatchPolicy::USE_HF32_MODE, "BlockMmadSyrkTla does not support HF32");
     static_assert(!DispatchPolicy::ENABLE_L1_RESIDENT, "BlockMmadSyrkTla does not support L1 resident");

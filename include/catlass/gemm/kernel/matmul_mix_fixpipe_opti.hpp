@@ -76,8 +76,8 @@ public:
 
     static constexpr uint32_t UB_STAGES = BlockEpilogue::UB_STAGES;
     constexpr static bool ENABLE_DUAL_DST = AscendC::IsSameType<ElementC, ElementAccumulator>::value;
-#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202)
-    // Ascend960 AIC:AIV = 1:1，无 SPLIT_M 双目的端：flags 关闭，UB 行取全宽
+#if defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3511 || __NPU_ARCH__ == 3512)
+    // Ascend950NX AIC:AIV = 1:1，无 SPLIT_M 双目的端：flags 关闭，UB 行取全宽
     constexpr static bool USE_DUAL_DST_FLAGS = false;
     constexpr static uint32_t UB_TILE_ROWS = L1_TILE_M;
 #else
@@ -174,7 +174,7 @@ public:
                 // Synchronize with aiv
                 AscendC::CrossCoreWaitFlag<AIC_SYNC_AIV_MODE_4, PIPE_FIX>(AIV_SYNC_AIC_FLAG + (ubListId));
                 if constexpr (USE_DUAL_DST_FLAGS) {
-#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 9201 && __NPU_ARCH__ != 9202)
+#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 3511 && __NPU_ARCH__ != 3512)
                     AscendC::CrossCoreWaitFlag<AIC_SYNC_AIV_MODE_4, PIPE_FIX>(
                         AIV_SYNC_AIC_FLAG + (ubListId) + FLAG_ID_MAX);
 #endif
@@ -184,7 +184,7 @@ public:
                 // Notify aiv
                 AscendC::CrossCoreSetFlag<AIC_SYNC_AIV_MODE_4, PIPE_FIX>(AIC_SYNC_AIV_FLAG + (ubListId));
                 if constexpr (USE_DUAL_DST_FLAGS) {
-#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 9201 && __NPU_ARCH__ != 9202)
+#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 3511 && __NPU_ARCH__ != 3512)
                     AscendC::CrossCoreSetFlag<AIC_SYNC_AIV_MODE_4, PIPE_FIX>(
                         AIC_SYNC_AIV_FLAG + (ubListId) + FLAG_ID_MAX);
 #endif

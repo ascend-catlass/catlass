@@ -27,7 +27,7 @@
 #include "catlass/epilogue/tile/copy_l1_to_ub_tla.hpp"
 #include "tla/tensor.hpp"
 
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 #include "catlass/epilogue/tile/copy_ub_to_l1_tla.hpp"
 #endif
 
@@ -216,7 +216,7 @@ struct TileCopy<ArchTag, Gemm::GemmType<ElementC_, LayoutTagC_, AscendC::TPositi
     using CopyUbToGmD = CopyUb2Gm<ArchTag, DType>;
 };
 
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 template <
     class ArchTag,
     /// Element for C matrix operand

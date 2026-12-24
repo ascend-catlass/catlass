@@ -163,8 +163,8 @@ struct CopyGm2UbAligned<Arch::AtlasA2, Gemm::GemmType<Element, layout::RowMajor>
 };
 
 //////////////////////////// CopyGm2Ub(Ascend950, No TLA) ////////////////////////////
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)) || \
-    (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)) || \
+    (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 3511 || __NPU_ARCH__ == 3512))
 // Partial specialization for CopyGm2Ub(Ascend950, No TLA), RowMajor in and RowMajor out.
 template <class Element>
 struct CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::RowMajor>> {
@@ -188,12 +188,12 @@ struct CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::RowMajor>> {
         AscendC::DataCopyPad(dstTensor, srcTensor, dataCopyParams, padParams);
     }
 };
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
 template <class Element>
-struct CopyGm2Ub<Arch::Ascend960DT, Gemm::GemmType<Element, layout::RowMajor>>
+struct CopyGm2Ub<Arch::Ascend950NX_RZ, Gemm::GemmType<Element, layout::RowMajor>>
     : CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::RowMajor>> {};
 template <class Element>
-struct CopyGm2Ub<Arch::Ascend960PR, Gemm::GemmType<Element, layout::RowMajor>>
+struct CopyGm2Ub<Arch::Ascend950NX_ZR, Gemm::GemmType<Element, layout::RowMajor>>
     : CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::RowMajor>> {};
 #endif
 
@@ -224,16 +224,16 @@ struct CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::VectorLayout>>
         }
     };
 };
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
 template <class Element>
-struct CopyGm2Ub<Arch::Ascend960DT, Gemm::GemmType<Element, layout::VectorLayout>>
+struct CopyGm2Ub<Arch::Ascend950NX_RZ, Gemm::GemmType<Element, layout::VectorLayout>>
     : CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::VectorLayout>> {};
 template <class Element>
-struct CopyGm2Ub<Arch::Ascend960PR, Gemm::GemmType<Element, layout::VectorLayout>>
+struct CopyGm2Ub<Arch::Ascend950NX_ZR, Gemm::GemmType<Element, layout::VectorLayout>>
     : CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::VectorLayout>> {};
 #endif
 
-#endif // CATLASS_ARCH == 3510/9201/9202 || __NPU_ARCH__ == 3510/9201/9202
+#endif // CATLASS_ARCH == 3510/3511/3512 || __NPU_ARCH__ == 3510/3511/3512
 
 template <class Element>
 struct CopyGm2UbAligned<Arch::Ascend950, Gemm::GemmType<Element, layout::RowMajor>> {
@@ -279,12 +279,12 @@ struct CopyGm2UbAligned<Arch::Ascend950, Gemm::GemmType<Element, layout::RowMajo
         }
     }
 };
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
 template <class Element>
-struct CopyGm2UbAligned<Arch::Ascend960DT, Gemm::GemmType<Element, layout::RowMajor>>
+struct CopyGm2UbAligned<Arch::Ascend950NX_RZ, Gemm::GemmType<Element, layout::RowMajor>>
     : CopyGm2UbAligned<Arch::Ascend950, Gemm::GemmType<Element, layout::RowMajor>> {};
 template <class Element>
-struct CopyGm2UbAligned<Arch::Ascend960PR, Gemm::GemmType<Element, layout::RowMajor>>
+struct CopyGm2UbAligned<Arch::Ascend950NX_ZR, Gemm::GemmType<Element, layout::RowMajor>>
     : CopyGm2UbAligned<Arch::Ascend950, Gemm::GemmType<Element, layout::RowMajor>> {};
 #endif
 
@@ -359,8 +359,8 @@ struct CopyGm2Ub<Arch::AtlasA2, Gemm::GemmType<Element, layout::NC1HWC0>> {
     };
 };
 
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)) || \
-    (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)) || \
+    (defined(__NPU_ARCH__) && (__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 3511 || __NPU_ARCH__ == 3512))
 template <typename Element>
 struct CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::NC1HWC0>> {
     using LayoutSrc = layout::NC1HWC0;
@@ -431,12 +431,12 @@ struct CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::NC1HWC0>> {
         }
     };
 };
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
 template <typename Element>
-struct CopyGm2Ub<Arch::Ascend960DT, Gemm::GemmType<Element, layout::NC1HWC0>>
+struct CopyGm2Ub<Arch::Ascend950NX_RZ, Gemm::GemmType<Element, layout::NC1HWC0>>
     : CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::NC1HWC0>> {};
 template <typename Element>
-struct CopyGm2Ub<Arch::Ascend960PR, Gemm::GemmType<Element, layout::NC1HWC0>>
+struct CopyGm2Ub<Arch::Ascend950NX_ZR, Gemm::GemmType<Element, layout::NC1HWC0>>
     : CopyGm2Ub<Arch::Ascend950, Gemm::GemmType<Element, layout::NC1HWC0>> {};
 #endif
 

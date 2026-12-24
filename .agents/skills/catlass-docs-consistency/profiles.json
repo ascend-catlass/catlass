@@ -19,10 +19,10 @@
     "run_timeout_sec": 300,
     "env": {}
   },
-  "ascend960": {
+  "ascend950nx": {
     "enabled": false,
     "arch": null,
-    "aliases": ["Ascend 960", "Ascend960", "Atlas 960"],
+    "aliases": ["Ascend 950NX", "Ascend950NX", "Atlas 950NX"],
     "note": "Reserved: set arch and enabled=true once the toolchain supports the generation.",
     "preflight": "npu-smi info",
     "build_timeout_sec": 1800,

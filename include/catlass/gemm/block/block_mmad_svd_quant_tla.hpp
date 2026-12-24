@@ -40,8 +40,8 @@ public:
         L0B_STAGES_>;
     using ArchTag = typename DispatchPolicy::ArchTag;
     static_assert(
-        std::is_same_v<ArchTag, Arch::Ascend950> || std::is_same_v<ArchTag, Arch::Ascend960DT> ||
-            std::is_same_v<ArchTag, Arch::Ascend960PR>,
+        std::is_same_v<ArchTag, Arch::Ascend950> || std::is_same_v<ArchTag, Arch::Ascend950NX_RZ> ||
+            std::is_same_v<ArchTag, Arch::Ascend950NX_ZR>,
         "unsupported ArchTag");
     using TileCopy = TileCopy_;
     using L1TileShape = L1TileShape_;
@@ -359,7 +359,7 @@ public:
                 if (kL0Idx == 0) {
                     AscendC::CrossCoreWaitFlag<0x4, PIPE_MTE1>(flagAivFinishMte3[0][l1AListId]); // vec0
                     if (mL1Actual > 1) {
-#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 9201 && __NPU_ARCH__ != 9202)
+#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 3511 && __NPU_ARCH__ != 3512)
                         AscendC::CrossCoreWaitFlag<0x4, PIPE_MTE1>(flagAivFinishMte3[1][l1AListId]); // vec1
 #endif
                     }
@@ -371,7 +371,7 @@ public:
                 if (kL0Idx == kL0Loop - 1) {
                     AscendC::CrossCoreSetFlag<0x4, PIPE_MTE1>(flagAicFinishMte1[0][l1AListId]); // vec0
                     if (mL1Actual > 1) {
-#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 9201 && __NPU_ARCH__ != 9202)
+#if !defined(__NPU_ARCH__) || (__NPU_ARCH__ != 3511 && __NPU_ARCH__ != 3512)
                         AscendC::CrossCoreSetFlag<0x4, PIPE_MTE1>(flagAicFinishMte1[1][l1AListId]); // vec1
 #endif
                     }
@@ -465,8 +465,8 @@ public:
         L0B_STAGES_>;
     using ArchTag = typename DispatchPolicy::ArchTag;
     static_assert(
-        std::is_same_v<ArchTag, Arch::Ascend950> || std::is_same_v<ArchTag, Arch::Ascend960DT> ||
-            std::is_same_v<ArchTag, Arch::Ascend960PR>,
+        std::is_same_v<ArchTag, Arch::Ascend950> || std::is_same_v<ArchTag, Arch::Ascend950NX_RZ> ||
+            std::is_same_v<ArchTag, Arch::Ascend950NX_ZR>,
         "unsupported ArchTag");
     using TileCopy = TileCopy_;
     using L1TileShape = L1TileShape_;
@@ -824,8 +824,8 @@ public:
         L0A_STAGES_, L0B_STAGES_>;
     using ArchTag = typename DispatchPolicy::ArchTag;
     static_assert(
-        std::is_same_v<ArchTag, Arch::Ascend950> || std::is_same_v<ArchTag, Arch::Ascend960DT> ||
-            std::is_same_v<ArchTag, Arch::Ascend960PR>,
+        std::is_same_v<ArchTag, Arch::Ascend950> || std::is_same_v<ArchTag, Arch::Ascend950NX_RZ> ||
+            std::is_same_v<ArchTag, Arch::Ascend950NX_ZR>,
         "unsupported ArchTag");
     using TileCopy = TileCopy_;
     using L1TileShape = L1TileShape_;

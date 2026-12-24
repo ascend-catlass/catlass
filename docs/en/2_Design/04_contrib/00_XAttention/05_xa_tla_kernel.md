@@ -53,11 +53,11 @@ graph LR
 The 8 XA TLA templates have been merged into the CATLASS main repository, so **no extra registration code is required** to use them:
 
 - **Policy and struct definitions**: the 4 `MmadXA*` Policies live in `include/catlass/gemm/dispatch_policy.hpp` (`MmadXASharedQK` / `MmadXAUnsharedQK` / `MmadXAUnsharedPV` / `MmadXASharedPV`), and the 4 `EpilogueAscend950XA*` structs live in `include/catlass/epilogue/dispatch_policy.hpp` (`EpilogueAscend950XASharedSoftmax` / `EpilogueAscend950XAUnsharedSoftmax` / `EpilogueAscend950XASharedRescaleO` / `EpilogueAscend950XACombineScale`);
-- **Implementation header mounting**: `include/catlass/gemm/block/block_mmad.hpp` and `include/catlass/epilogue/block/block_epilogue.hpp` conditionally include those 8 implementation headers under the source condition `CATLASS_ARCH` equals 3510 / 9201 / 9202. The XA TLA templates themselves target Ascend 950 (`Arch::Ascend950`) and should be compiled with `CATLASS_ARCH == 3510`:
+- **Implementation header mounting**: `include/catlass/gemm/block/block_mmad.hpp` and `include/catlass/epilogue/block/block_epilogue.hpp` conditionally include those 8 implementation headers under the source condition `CATLASS_ARCH` equals 3510 / 3511 / 3512. The XA TLA templates themselves target Ascend 950 (`Arch::Ascend950`) and should be compiled with `CATLASS_ARCH == 3510`:
 
 ```cpp
 // include/catlass/gemm/block/block_mmad.hpp
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 #include "catlass/gemm/block/block_mmad_xa_shared_qk_tla.hpp"
 #include "catlass/gemm/block/block_mmad_xa_unshared_qk_tla.hpp"
 #include "catlass/gemm/block/block_mmad_xa_shared_pv_tla.hpp"
@@ -65,7 +65,7 @@ The 8 XA TLA templates have been merged into the CATLASS main repository, so **n
 #endif
 
 // include/catlass/epilogue/block/block_epilogue.hpp
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 #include "catlass/epilogue/block/block_epilogue_xa_shared_softmax_ascend950.hpp"
 #include "catlass/epilogue/block/block_epilogue_xa_shared_rescale_ascend950.hpp"
 #include "catlass/epilogue/block/block_epilogue_xa_unshared_softmax_ascend950.hpp"

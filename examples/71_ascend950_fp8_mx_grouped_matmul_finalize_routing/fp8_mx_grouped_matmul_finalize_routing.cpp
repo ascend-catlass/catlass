@@ -337,7 +337,7 @@ void MxGroupedMatmulFinalizeRouting(Options const& options)
 
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
     aicCoreNum = aicCoreNum > n ? n : aicCoreNum;
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
     uint32_t minColumns = 64;
 #else
     uint32_t minColumns = 0;
@@ -350,10 +350,10 @@ void MxGroupedMatmulFinalizeRouting(Options const& options)
         aicCoreNum = aicCoreNum > coreCap ? coreCap : aicCoreNum;
     }
 
-#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
-    using ArchTag = Arch::Ascend960DT;
-#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
-    using ArchTag = Arch::Ascend960PR;
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 3511
+    using ArchTag = Arch::Ascend950NX_RZ;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 3512
+    using ArchTag = Arch::Ascend950NX_ZR;
 #else
     using ArchTag = Arch::Ascend950;
 #endif

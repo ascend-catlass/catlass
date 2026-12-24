@@ -8,8 +8,8 @@
  * INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
  * See LICENSE in the root of the software repository for the full text of the License.
  */
-#ifndef CATLASS_CONV_TILE_ASCEND960_COPY_L0C_TO_GM_HPP
-#define CATLASS_CONV_TILE_ASCEND960_COPY_L0C_TO_GM_HPP
+#ifndef CATLASS_CONV_TILE_ASCEND950NX_COPY_L0C_TO_GM_HPP
+#define CATLASS_CONV_TILE_ASCEND950NX_COPY_L0C_TO_GM_HPP
 
 #include "catlass/catlass.hpp"
 #include "catlass/arch/arch.hpp"
@@ -19,10 +19,10 @@
 namespace Catlass::Conv::Tile {
 
 template <class TensorSrc_, class TensorDst_, bool ReluEnable_>
-struct CopyL0CToGmTla<Catlass::Arch::Ascend960DT, TensorSrc_, TensorDst_, ScaleGranularity::NO_QUANT, ReluEnable_>
+struct CopyL0CToGmTla<Catlass::Arch::Ascend950NX_RZ, TensorSrc_, TensorDst_, ScaleGranularity::NO_QUANT, ReluEnable_>
     : CopyL0CToGmTla<Catlass::Arch::Ascend950, TensorSrc_, TensorDst_, ScaleGranularity::NO_QUANT, ReluEnable_> {};
 template <class TensorSrc_, class TensorDst_, bool ReluEnable_>
-struct CopyL0CToGmTla<Catlass::Arch::Ascend960PR, TensorSrc_, TensorDst_, ScaleGranularity::NO_QUANT, ReluEnable_>
+struct CopyL0CToGmTla<Catlass::Arch::Ascend950NX_ZR, TensorSrc_, TensorDst_, ScaleGranularity::NO_QUANT, ReluEnable_>
     : CopyL0CToGmTla<Catlass::Arch::Ascend950, TensorSrc_, TensorDst_, ScaleGranularity::NO_QUANT, ReluEnable_> {};
 
 } // namespace Catlass::Conv::Tile

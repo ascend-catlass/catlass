@@ -111,7 +111,7 @@ struct ElementAccumulatorSelector<bfloat16_t, bfloat16_t> {
     using ElementAccumulator = float;
 };
 
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 template <>
 struct ElementAccumulatorSelector<float8_e4m3_t, float8_e4m3_t> {
     using ElementAccumulator = float;
@@ -163,7 +163,7 @@ template <class Element_, bool isMx = false>
 struct GetL0Element {
     using Element = Element_;
 };
-#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202))
+#if (defined(CATLASS_ARCH) && (CATLASS_ARCH == 3510 || CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512))
 template <>
 struct GetL0Element<float8_e4m3_t, true> {
     using Element = AscendC::mx_fp8_e4m3_t;
@@ -348,11 +348,11 @@ struct L0ALayoutSelector<Arch::Ascend950> {
 };
 
 template <>
-struct L0ALayoutSelector<Arch::Ascend960DT> {
+struct L0ALayoutSelector<Arch::Ascend950NX_RZ> {
     using Layout = L0ALayoutSelector<Arch::Ascend950>::Layout;
 };
 template <>
-struct L0ALayoutSelector<Arch::Ascend960PR> {
+struct L0ALayoutSelector<Arch::Ascend950NX_ZR> {
     using Layout = L0ALayoutSelector<Arch::Ascend950>::Layout;
 };
 

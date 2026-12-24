@@ -21,11 +21,11 @@ using namespace tla;
 
 using L1Tile = Shape<Int<128>, Int<128>, Int<256>>;
 using L0Tile = Shape<Int<128>, Int<128>, Int<64>>;
-#if defined(CATLASS_ARCH) && CATLASS_ARCH == 9201
-using ArchTag = Arch::Ascend960DT;
+#if defined(CATLASS_ARCH) && CATLASS_ARCH == 3511
+using ArchTag = Arch::Ascend950NX_RZ;
 static constexpr auto L0C_TO_UB_MODE = Gemm::Tile::CopyL0CToUBMode::NO_SPLIT;
-#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 9202
-using ArchTag = Arch::Ascend960PR;
+#elif defined(CATLASS_ARCH) && CATLASS_ARCH == 3512
+using ArchTag = Arch::Ascend950NX_ZR;
 static constexpr auto L0C_TO_UB_MODE = Gemm::Tile::CopyL0CToUBMode::NO_SPLIT;
 #else
 using ArchTag = Arch::Ascend950;
@@ -38,7 +38,7 @@ using BlockMmad = Gemm::Block::BlockMmadSyrkTla<L1Tile, L0Tile, bfloat16_t, bflo
 using Scheduler = Gemm::Block::SyrkBlockScheduler;
 using Kernel = Gemm::Kernel::BasicSyrkPolynomialTla<BlockMmad, Scheduler>;
 
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
 CATLASS_GLOBAL __mix__(1, 1) void PolynomialSyrk(Kernel::Params params)
 #else
 CATLASS_GLOBAL __mix__(1, 2) void PolynomialSyrk(Kernel::Params params)
@@ -101,7 +101,7 @@ int main(int argc, const char** argv)
                     GemmCoord{options.m, options.m, options.k}, MakeCoord(Kernel::L1_TILE_M, Kernel::L1_TILE_N));
                 uint32_t taskNum = options.batch * scheduler.GetCoreLoops();
                 uint32_t aicCoreUsed = min(cores, taskNum);
-#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 9201 || CATLASS_ARCH == 9202)
+#if defined(CATLASS_ARCH) && (CATLASS_ARCH == 3511 || CATLASS_ARCH == 3512)
                 PolynomialSyrk<<<aicCoreUsed, 0, stream>>>(Kernel::ToUnderlyingArguments(arguments, nullptr));
 #else
                 PolynomialSyrk<<<aicCoreUsed, nullptr, stream>>>(Kernel::ToUnderlyingArguments(arguments, nullptr));

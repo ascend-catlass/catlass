@@ -99,7 +99,7 @@ docs/zh/1_Practice/01_quick_start.md:131: [onboard-run] documented run command f
 | --- | --- | --- | --- |
 | `a2a3` | `2201` | Atlas A2系列产品、Atlas A3系列产品 | 可用 |
 | `ascend950` | `3510` | Ascend 950PR&950DT系列产品 | 可用 |
-| `ascend960` | 待定 | Ascend 960 | 预留，`enabled: false` |
+| `ascend950nx` | 待定 | Ascend 950NX | 预留，`enabled: false` |
 
 新增代际只需补全 `profiles.json` 的 `arch`、别名与 `build_flags` 并将 `enabled` 置为 `true`，无需改代码。启用前使用该 profile 会明确提示“预留未启用”。
 

@@ -382,7 +382,8 @@ public:
     CATLASS_DEVICE void MmadWaitUBBuffIdleProc(uint16_t ubStageId)
     {
         AscendC::CrossCoreWaitFlag<CROSS_CORE_SYNC_MODE_4, PIPE_FIX>(AIV_TO_AIC_FLAG_ID + ubStageId);
-        if constexpr (!std::is_same_v<ArchTag, Arch::Ascend960DT> && !std::is_same_v<ArchTag, Arch::Ascend960PR>) {
+        if constexpr (
+            !std::is_same_v<ArchTag, Arch::Ascend950NX_RZ> && !std::is_same_v<ArchTag, Arch::Ascend950NX_ZR>) {
             AscendC::CrossCoreWaitFlag<CROSS_CORE_SYNC_MODE_4, PIPE_FIX>(AIV_TO_AIC_FLAG_ID + FLAG_ID_MAX + ubStageId);
         }
     }
@@ -390,7 +391,8 @@ public:
     CATLASS_DEVICE void MmadSetUBBuffReadyProc(uint16_t ubStageId)
     {
         AscendC::CrossCoreSetFlag<CROSS_CORE_SYNC_MODE_4, PIPE_FIX>(AIC_TO_AIV_FLAG_ID + ubStageId);
-        if constexpr (!std::is_same_v<ArchTag, Arch::Ascend960DT> && !std::is_same_v<ArchTag, Arch::Ascend960PR>) {
+        if constexpr (
+            !std::is_same_v<ArchTag, Arch::Ascend950NX_RZ> && !std::is_same_v<ArchTag, Arch::Ascend950NX_ZR>) {
             AscendC::CrossCoreSetFlag<CROSS_CORE_SYNC_MODE_4, PIPE_FIX>(AIC_TO_AIV_FLAG_ID + FLAG_ID_MAX + ubStageId);
         }
     }

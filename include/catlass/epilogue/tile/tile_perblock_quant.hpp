@@ -18,7 +18,7 @@
 
 namespace Catlass::Epilogue::Tile {
 
-#if defined(__NPU_ARCH__) && ((__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202))
+#if defined(__NPU_ARCH__) && ((__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 3511 || __NPU_ARCH__ == 3512))
 using namespace AscendC::Reg;
 #endif
 
@@ -30,8 +30,8 @@ struct TilePerBlockQuant {
     using ElementScale = ElementScale_;
 
     static_assert(
-        (std::is_same_v<ArchTag, Arch::Ascend950> || std::is_same_v<ArchTag, Arch::Ascend960DT> ||
-         std::is_same_v<ArchTag, Arch::Ascend960PR>) &&
+        (std::is_same_v<ArchTag, Arch::Ascend950> || std::is_same_v<ArchTag, Arch::Ascend950NX_RZ> ||
+         std::is_same_v<ArchTag, Arch::Ascend950NX_ZR>) &&
             (std::is_same_v<ElementSrc, bfloat16_t>) && (std::is_same_v<ElementDst, float8_e4m3_t>) &&
             (std::is_same_v<ElementScale, float>),
         "The element type template parameters of TilePerBlockQuant are wrong");
@@ -40,7 +40,7 @@ struct TilePerBlockQuant {
     TilePerBlockQuant()
     {}
 
-#if defined(__NPU_ARCH__) && ((__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 9201 || __NPU_ARCH__ == 9202))
+#if defined(__NPU_ARCH__) && ((__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 3511 || __NPU_ARCH__ == 3512))
     static constexpr int32_t VL_B16 = static_cast<int32_t>(BYTE_PER_VECTOR_FRACTAL / sizeof(uint16_t));
     static constexpr int32_t VL_B32 = static_cast<int32_t>(BYTE_PER_VECTOR_FRACTAL / sizeof(uint32_t));
     static constexpr float FP8_E4M3FN_MAX = 448;

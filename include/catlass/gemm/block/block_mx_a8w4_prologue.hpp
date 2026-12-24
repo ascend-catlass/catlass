@@ -336,7 +336,7 @@ public:
         AscendC::Reg::Duplicate<int8_t, AscendC::Reg::MaskMergeMode::ZEROING>(wShrReg, E2M1_SHIFT_RIGHT_SIZE, preg);
         AscendC::Reg::Duplicate<int8_t, AscendC::Reg::MaskMergeMode::ZEROING>(wShlReg, SHIFT_LEFT_SIZE, preg);
         AscendC::Reg::Duplicate<int8_t, AscendC::Reg::MaskMergeMode::ZEROING>(wAndReg, E2M1_AND_MASK, preg);
-        if constexpr (std::is_same_v<ArchTag, Arch::Ascend960DT> || std::is_same_v<ArchTag, Arch::Ascend960PR>) {
+        if constexpr (std::is_same_v<ArchTag, Arch::Ascend950NX_RZ> || std::is_same_v<ArchTag, Arch::Ascend950NX_ZR>) {
             AscendC::Reg::Duplicate<int8_t, AscendC::Reg::MaskMergeMode::ZEROING>(
                 wSignReg, static_cast<int8_t>(E2M1_SIGN_MASK), preg);
         }
@@ -355,8 +355,8 @@ public:
                 AscendC::Reg::ShiftLeft(wShl, wLoad, wShlReg, preg);
                 AscendC::Reg::ShiftRight(wShr1, wShl, wShrReg, preg);
                 if constexpr (
-                    std::is_same_v<ArchTag, Arch::Ascend960DT> || std::is_same_v<ArchTag, Arch::Ascend960PR>) {
-                    // 9201 camodel 实测右移丢失符号位，从原始 packed byte 显式恢复。
+                    std::is_same_v<ArchTag, Arch::Ascend950NX_RZ> || std::is_same_v<ArchTag, Arch::Ascend950NX_ZR>) {
+                    // 该代际上右移会丢失符号位，从原始 packed byte 显式恢复。
                     AscendC::Reg::And(wSel, wLoad, wSignReg, preg);
                     AscendC::Reg::And(wAnd, wShl, wSignReg, preg);
                     AscendC::Reg::Or(wShr0, wShr0, wSel, preg);
