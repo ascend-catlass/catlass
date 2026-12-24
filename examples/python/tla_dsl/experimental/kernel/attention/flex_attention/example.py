@@ -16,7 +16,7 @@ from pathlib import Path
 
 import catlass.tla as tla
 
-# File-based runners (including the battery) do not supply a package root.
+# File-based runners do not supply a package root.
 _examples_root = str(Path(__file__).resolve().parents[4])
 _add_examples_root = not __package__ and _examples_root not in sys.path
 if _add_examples_root:

@@ -175,7 +175,6 @@ torch.testing.assert_close(sparse_lse, lse, atol=0.05, rtol=0)
 | 理解稀疏块表 | [compute_block_sparsity.py](compute_block_sparsity.py)、[block_sparsity.py](block_sparsity.py) | 前者在 NPU 上按 `mask_mod` 分类，将部分可见和完全可见的 KV 块分别写入表中。后者定义 `BlockSparseTensorsTorch`，并检查计数和索引张量的形状、类型与设备。 |
 | 跟踪前向内核 | [flash_fwd.py](flash_fwd.py)、[cube_stages.py](cube_stages.py) | `flex_attention_kernel` 选择 KV 块并调度流水。Cube 上的两次矩阵乘分别在 `_qk_mmad` 和 `_pv_mmad` 中实现。 |
 | 阅读回调和在线 softmax | [modifiers.py](modifiers.py)、[seqlen_info.py](seqlen_info.py)、[softmax.py](softmax.py) | `modifiers.py` 执行标量或 SIMD 回调，`seqlen_info.py` 定义回调可读取的 Q/KV 长度等信息。`softmax.py` 更新每行的最大值与指数和，合并各块的输出并完成归一化。 |
-| 查看编译和设备测试 | [test_flex_attention_lowering.py](../../../../../../../python/tla_dsl/tests/test_flex_attention_lowering.py)、[test_flex_attention.py](../../../../../../../tests/dsl_battery/test_flex_attention.py)、[test_battery.py](../../../../../../../tests/dsl_battery/test_battery.py) | 前端测试覆盖混合回调、非法返回类型、窗口边界及大跨度寻址。设备测试覆盖输入布局、块表、单列尾块、字节类型辅助张量及跨流的输入存储生命周期。测试入口还注册了四种回调组合的命令行用例。 |
 
 ### 单块执行流程
 
