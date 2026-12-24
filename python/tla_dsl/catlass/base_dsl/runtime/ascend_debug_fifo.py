@@ -59,6 +59,8 @@ _PRINT_TENSOR_TLV_SIZE = 72
 _PRINT_SHAPE_TLV_SIZE = 48
 _MAX_SHAPE_DIM = 8
 _TENSOR_PAYLOAD_ALIGNMENT = 32
+_L0C_FRACTAL_SHAPE = (16, 16)
+_L0C_FRACTAL_BYTES = 16 * 16 * 4
 # FIFO payload capacity leaves at most 262112 f32 values (see print_tensor.cpp).
 _MAX_TENSOR_ELEMENTS = 262112
 _PRINT_SLOT_BYTES = 8
@@ -928,7 +930,16 @@ def _validate_tensor_tlv(tlv: memoryview, total: int, shape_tlv: memoryview) -> 
     if dump_size == 0 or dump_size % width != 0 or dump_size > _MAX_TENSOR_ELEMENTS * width:
         raise AscDebugFifoError("malformed tensor print FIFO: invalid tensor dump size")
     expected_total = _PRINT_TENSOR_TLV_SIZE + _align_up(dump_size, _TENSOR_PAYLOAD_ALIGNMENT)
-    if total != expected_total:
+    # CANN can reserve the entire B32 Fixpipe fractal even when dump_size
+    # describes a narrow typed view. Rendering still consumes dump_size bytes.
+    full_l0c_transfer = (
+        position == _LEVEL0C_MEMORY_POSITION
+        and dim == 2
+        and tensor_shape[:2] == _L0C_FRACTAL_SHAPE
+        and dump_size <= _L0C_FRACTAL_BYTES
+        and total == _PRINT_TENSOR_TLV_SIZE + _L0C_FRACTAL_BYTES
+    )
+    if total != expected_total and not full_l0c_transfer:
         raise AscDebugFifoError("malformed tensor print FIFO: tensor payload size does not match record")
     if any(extent == 0 for extent in tensor_shape[:dim]):
         raise AscDebugFifoError("malformed tensor print FIFO: tensor shape extents must be set")

@@ -247,7 +247,7 @@ def _fifo_capture(
     write_len: int = 16,
     write_offset: int | None = None,
 ) -> tuple[memoryview, fifo_mod._FifoData]:
-    ring_bytes = 256
+    ring_bytes = max(256, len(payload))
     ring_offset = 80
     block_length = ring_offset + ring_bytes + fifo_mod._WRITE_SIZE
     host = bytearray(block_length)
@@ -272,6 +272,31 @@ def _fifo_capture(
         ring_buffer_bytes=ring_bytes,
     )
     return memoryview(host), fifo
+
+
+@pytest.mark.parametrize(("code", "format"), [(2, "b"), (6, "h"), (1, "e"), (3, "i"), (0, "f")])
+def test_l0c_full_fractal_decodes_the_typed_view(code, format, capfd):
+    values = [-2, 3] * 128
+    payload = struct.pack(f"<256{format}", *values)
+    record = bytearray(72 + 1024)
+    struct.pack_into("<II", record, 0, fifo_mod._FIFO_TENSOR, len(record) - 8)
+    struct.pack_into("<II", record, 12, code, 0x54500000)
+    struct.pack_into("<H", record, 24, 5)
+    struct.pack_into("<III", record, 28, 2, 16, 16)
+    struct.pack_into("<I", record, 68, len(payload))
+    record[72:] = payload.ljust(1024, b"\x55")
+
+    host, fifo = _fifo_capture(bytes(record))
+    fifo_mod._decode_tensor_records(host, fifo)
+    rendered = capfd.readouterr().out.split("dump_size=256 [", 1)[1].split("]", 1)[0]
+    assert [float(value) for value in rendered.split(", ")] == values
+
+    if len(payload) < 1024:
+        # The same padded record is malformed for a GM tensor.
+        struct.pack_into("<H", record, 24, 0)
+        host, fifo = _fifo_capture(bytes(record))
+        with pytest.raises(fifo_mod.AscDebugFifoError, match="payload size"):
+            fifo_mod._decode_tensor_records(host, fifo)
 
 
 @pytest.mark.parametrize(
