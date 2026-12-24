@@ -717,7 +717,7 @@ def test_compile_artifact_propagates_and_persists_kernel_abi(
 
     monkeypatch.setattr(execution, "compile_module_to_kernel", fake_compile)
 
-    compiled = execution._compile_kernel(
+    compiled = execution.compile_and_cache(
         lambda: None,
         kind="kernel",
         options={},

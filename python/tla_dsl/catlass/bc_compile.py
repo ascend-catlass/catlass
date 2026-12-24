@@ -22,11 +22,10 @@ every process of a multi-card run, so the build is serialized by an ``flock``.
 from __future__ import annotations
 
 import contextlib
-import errno
-import fcntl
 import hashlib
 import json
 import os
+import random
 import shutil
 import struct
 import subprocess
@@ -36,6 +35,11 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Iterator, Optional
+
+if __package__:
+    from .file_lock import file_lock as _file_lock
+else:
+    from file_lock import file_lock as _file_lock
 
 
 # ---------------------------------------------------------------------------
@@ -616,8 +620,10 @@ def check_bc(bc_dir: Optional[Path] = None, *, cce_arch: Optional[str] = None) -
 #: Seconds a waiter blocks for a peer's build before giving up (first build ~20 s).
 DEFAULT_LOCK_TIMEOUT_S = 900.0
 
-#: How often a waiter re-tries the lock while a peer is compiling.
-_LOCK_POLL_S = 0.2
+#: Random wait range between retries while a peer is compiling.
+_LOCK_MIN_WAIT_S = 0.1
+_LOCK_MAX_WAIT_S = 0.2
+_LOCK_RANDOM = random.SystemRandom()
 
 
 def _lock_path(cache_root: Path) -> Path:
@@ -631,6 +637,10 @@ def _lock_path(cache_root: Path) -> Path:
     return resolved.parent / (resolved.name + ".lock")
 
 
+def _bc_lock_retry_delay(_attempt: int) -> float:
+    return _LOCK_RANDOM.uniform(_LOCK_MIN_WAIT_S, _LOCK_MAX_WAIT_S)
+
+
 @contextlib.contextmanager
 def _cache_lock(cache_root: Path) -> Iterator[None]:
     """Serialize builds of *cache_root* against every other process.
@@ -639,31 +649,16 @@ def _cache_lock(cache_root: Path) -> Iterator[None]:
     never unlinked: removing a file a peer already opened would let two
     processes lock two different inodes.
     """
-    lock_path = _lock_path(cache_root)
-    lock_path.parent.mkdir(parents=True, exist_ok=True)
-    # O_CLOEXEC: an inherited descriptor would hold the lock past its taker.
-    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o644)
-    try:
-        deadline = time.monotonic() + DEFAULT_LOCK_TIMEOUT_S
-        while True:
-            try:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError as exc:
-                # Only a held lock is worth waiting for; retrying a permanent
-                # failure would stall for the budget and blame a peer instead.
-                if exc.errno not in (errno.EACCES, errno.EAGAIN):
-                    raise
-                if time.monotonic() >= deadline:
-                    raise TimeoutError(
-                        f"timed out after {DEFAULT_LOCK_TIMEOUT_S:.0f}s waiting "
-                        f"for another process to build the BC cache in "
-                        f"{cache_root}"
-                    ) from None
-                time.sleep(_LOCK_POLL_S)
+    with _file_lock(
+        _lock_path(cache_root),
+        timeout=DEFAULT_LOCK_TIMEOUT_S,
+        retry_delay=_bc_lock_retry_delay,
+        timeout_message=(
+            f"timed out after {DEFAULT_LOCK_TIMEOUT_S:.0f}s waiting "
+            f"for another process to build the BC cache in {cache_root}"
+        ),
+    ):
         yield
-    finally:
-        os.close(fd)  # releases the lock; the file is kept
 
 
 def _cache_is_current(cfg: BCConfig, cache: Path) -> bool:

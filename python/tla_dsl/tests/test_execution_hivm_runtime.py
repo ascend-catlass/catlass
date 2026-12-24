@@ -15,6 +15,7 @@ import types
 
 import pytest
 
+
 tla = pytest.importorskip("catlass.tla", exc_type=ImportError)
 execution = pytest.importorskip("catlass.execution", exc_type=ImportError)
 base_dsl_mod = pytest.importorskip("catlass.base_dsl", exc_type=ImportError)
@@ -27,6 +28,7 @@ jit_executor_mod = pytest.importorskip(
 )
 
 
+from catlass import file_lock as file_lock_mod
 from catlass.base_dsl.runtime.argument_tree import ArgumentTreeError
 from catlass.base_dsl.runtime.print_config import _PrintLaunchConfig
 from catlass.tla.runtime import make_fake_tensor
@@ -703,8 +705,13 @@ def test_public_compile_dry_run_invokes_typed_bridge_and_inprocess_hivmc(
     assert manifest["bc_aggregate_variant"] == "normal"
     assert manifest["helper_bitcode_files"] == [str(template_bc.resolve())]
     assert len(recorded) == 1
+    staged_output = Path(recorded[0]["output_path"])
+    assert staged_output.parent.parent == cache_dir
+    assert staged_output != compiled.kernel_binary_path
+    assert not staged_output.parent.exists()
+    assert compiled.kernel_binary_path.read_bytes() == b"obj"
     assert recorded[0] == {
-        "output_path": compiled.kernel_binary_path,
+        "output_path": staged_output,
         "target": "Ascend950PR_9589",
         "bitcode_paths": [str(template_bc.resolve())],
         "stamp_attrs": [],
@@ -779,6 +786,106 @@ def test_hivmc_stamp_attrs_empty_for_normal_kernel(tmp_path) -> None:
     normal_bc = str(tmp_path / "meta_op.aic.c310.bc")
 
     assert execution._hivmc_stamp_attrs(KernelRuntimeMetadata("kernel"), normal_bc) == []
+
+
+@pytest.mark.parametrize("release_after", (None, 6, 1500))
+def test_cache_artifact_lock_survives_long_contention(monkeypatch, tmp_path, release_after) -> None:
+    import errno
+
+    elapsed = 0.0
+    retries = 0
+    sleeps = []
+
+    def busy_lock(_fd, _operation):
+        nonlocal retries
+        retries += 1
+        if release_after is None or retries <= release_after:
+            raise OSError(errno.EAGAIN, "lock busy")
+
+    def advance_time(delay):
+        nonlocal elapsed
+        sleeps.append(delay)
+        elapsed += delay
+
+    monkeypatch.setattr(file_lock_mod.fcntl, "flock", busy_lock)
+    monkeypatch.setattr(execution.time, "sleep", advance_time)
+    monkeypatch.setattr(execution.time, "monotonic", lambda: elapsed)
+    if release_after is None:
+        with pytest.raises(TimeoutError, match="waiting for compilation cache lock"):
+            with execution._cache_artifact_lock(tmp_path / "kernel-cache"):
+                pytest.fail("a held lock must not be acquired")
+        assert elapsed >= 60.0
+    else:
+        with execution._cache_artifact_lock(tmp_path / "kernel-cache"):
+            assert retries == release_after + 1
+        assert elapsed < 60.0
+    assert sleeps[:6] == pytest.approx([0.001, 0.002, 0.004, 0.008, 0.008, 0.008])
+    assert all(delay == 0.008 for delay in sleeps[3:])
+    if release_after != 6:
+        assert retries > 1024
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires fork")
+@pytest.mark.parametrize("shared", (False, True), ids=("exclusive", "shared"))
+@pytest.mark.parametrize("fail_body", (False, True), ids=("success", "exception"))
+def test_cache_lock_releases_while_forked_child_lives(tmp_path, shared, fail_body):
+    import select
+
+    ready_r, ready_w = os.pipe()
+    finish_r, finish_w = os.pipe()
+    pid = None
+    try:
+        try:
+            with execution._cache_artifact_lock(tmp_path / "cache", shared=shared):
+                pid = os.fork()
+                if pid == 0:
+                    os.close(ready_r)
+                    os.close(finish_w)
+                    os.write(ready_w, b"ready")
+                    select.select([finish_r], [], [], 10)
+                    os._exit(0)
+                os.close(ready_w)
+                os.close(finish_r)
+                assert select.select([ready_r], [], [], 5)[0]
+                assert os.read(ready_r, 5) == b"ready"
+                if fail_body:
+                    raise ValueError("compile failed")
+        except ValueError:
+            assert fail_body
+        # The child still owns its inherited descriptor. The parent's release
+        # must nevertheless allow an independent writer to publish immediately.
+        with execution._cache_artifact_lock(tmp_path / "cache", timeout=0.2):
+            pass
+    finally:
+        if pid:
+            os.close(finish_w)
+            os.waitpid(pid, 0)
+            os.close(ready_r)
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="requires fork")
+def test_forked_child_leaving_scope_does_not_unlock_parent(tmp_path):
+    import select
+
+    ready_r, ready_w = os.pipe()
+    pid = None
+    try:
+        with execution._cache_artifact_lock(tmp_path / "cache"):
+            pid = os.fork()
+            if pid:
+                os.close(ready_w)
+                assert select.select([ready_r], [], [], 5)[0]
+                assert os.read(ready_r, 5) == b"ready"
+                with pytest.raises(TimeoutError):
+                    with execution._cache_artifact_lock(tmp_path / "cache", timeout=0.05):
+                        pytest.fail("child must not unlock the parent's critical section")
+        if pid == 0:
+            os.write(ready_w, b"ready")
+            os._exit(0)
+    finally:
+        if pid:
+            os.waitpid(pid, 0)
+            os.close(ready_r)
 
 
 def test_generated_kernel_bridge_lowers_live_module(monkeypatch, tmp_path) -> None:
@@ -894,7 +1001,8 @@ def test_compile_and_cache_preserves_diagnostics_when_writing_pass_ir_dump(
     assert exc_info.value.pass_ir_dump == pass_ir_dump
     assert "pass IR dump:" not in str(exc_info.value)
     assert "pass IR dump:" in exc_info.value.format(verbose=True)
-    assert len(list((tmp_path / "cache").rglob("pass-ir-dump.mlir"))) == 1
+    assert len(list((tmp_path / "cache").rglob("failed-pass-ir-dump.mlir"))) == 1
+    assert not list((tmp_path / "cache").rglob(".compile-*"))
     assert (dump_dir / "zero_arg_kernel.tla-passes.mlir").read_text() == pass_ir_dump
 
 
@@ -1016,6 +1124,633 @@ def test_force_recompile_refreshes_launched_artifact_in_memory_cache(
     assert compiled_binaries == [b"obj-1", b"obj-2"]
     assert loaded_binaries == [b"obj-1", b"obj-2"]
     assert launched_functions == [201, 202]
+
+
+@pytest.fixture
+def stub_kernel_compiler(monkeypatch):
+    def install(*binaries):
+        calls = []
+
+        def compile_module(module, *, output_path, **kwargs):
+            data = binaries[len(calls)] if binaries else b"complete-object"
+            calls.append(data)
+            output_path.write_bytes(data)
+            return compiler_bridge.KernelCompileResult(output_path=output_path)
+
+        monkeypatch.setattr(execution, "compile_module_to_kernel", compile_module)
+        return calls
+
+    return install
+
+
+@pytest.fixture
+def stub_cache_compile(monkeypatch, tmp_path):
+    template = tmp_path / "meta_op.aiv.c310.bc"
+    template.write_bytes(b"bc")
+    monkeypatch.setattr(execution, "_MEMORY_COMPILE_CACHE", {})
+    monkeypatch.setattr(execution, "resolve_bridge_extension_path", lambda: None)
+    monkeypatch.setattr(
+        execution, "_get_bc_paths", lambda *_args, **_kwargs: str(template)
+    )
+    monkeypatch.setattr(
+        base_dsl_mod.BaseDSL,
+        "_lower",
+        lambda *_args, **_kwargs: _FakeLowered("module {}", module=object()),
+    )
+    monkeypatch.setattr(
+        execution,
+        "lower_tlair_module_to_mlir",
+        lambda *_args, **_kwargs: compiler_bridge.TlaLoweringResult(
+            "module { func.func @zero_arg_kernel() }\n",
+            kernel_abi=_zero_arg_kernel_abi(),
+            runtime_metadata=KernelRuntimeMetadata("zero_arg_kernel"),
+        ),
+    )
+
+    def compile_kernel(**options):
+        return execution.compile_and_cache(
+            _zero_arg_kernel,
+            kind="kernel",
+            options={},
+            compile_option=execution.TlaCompileOption(
+                cache_dir=tmp_path / "cache", **options
+            ),
+        )
+
+    return compile_kernel
+
+
+@pytest.fixture
+def stub_extern_cache_compile(monkeypatch, stub_cache_compile):
+    lowered = _FakeLowered("module {}", module=object())
+    lowered.extern_compile_specs = (
+        types.SimpleNamespace(source="extern source", core_types=frozenset({"aiv"}), include_dirs=()),
+    )
+    monkeypatch.setattr(base_dsl_mod.BaseDSL, "_lower", lambda *a, **kw: lowered)
+    monkeypatch.setattr(execution, "_ascendc_compile_environment_identity", lambda: {})
+    monkeypatch.setattr(execution, "_ascendc_compiler_inputs", lambda: (Path("ccec"), ()))
+    monkeypatch.setattr(execution, "_compile_ascendc_extern_source", lambda *a, **kw: ((), {}))
+    monkeypatch.setattr(execution, "_scan_ascendc_extern_source_dependencies", lambda *a, **kw: {})
+    return stub_cache_compile
+
+
+def test_extern_scan_allows_publication_and_rechecks_manifest(
+    monkeypatch, stub_extern_cache_compile, stub_kernel_compiler
+):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    builds = stub_kernel_compiler(b"object-a", b"object-b")
+    first = stub_extern_cache_compile()
+    scan_started = threading.Event()
+    release_scan = threading.Event()
+    scans = []
+
+    def scan(*args, **kwargs):
+        scans.append(None)
+        scan_started.set()
+        assert release_scan.wait(timeout=5)
+        return {}
+
+    monkeypatch.setattr(execution, "_scan_ascendc_extern_source_dependencies", scan)
+    monkeypatch.setattr(execution, "_CACHE_ARTIFACT_LOCK_TIMEOUT_S", 0.5)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        reader = pool.submit(stub_extern_cache_compile)
+        try:
+            assert scan_started.wait(timeout=5)
+            published = stub_extern_cache_compile(force_recompile=True)
+            assert not reader.done()
+        finally:
+            release_scan.set()
+        restored = reader.result(timeout=5)
+
+    assert builds == [b"object-a", b"object-b"]
+    assert len(scans) == 2, "publication during the scan requires validating the new manifest"
+    assert first.jit_module.kernel_binary_data == b"object-a"
+    assert published.jit_module.kernel_binary_data == b"object-b"
+    assert restored.jit_module.kernel_binary_data == b"object-b"
+
+
+def test_extern_manifest_retry_uses_original_deadline(
+    monkeypatch, stub_extern_cache_compile, stub_kernel_compiler
+):
+    builds = stub_kernel_compiler()
+    first = stub_extern_cache_compile()
+    path = first.artifacts.cache_dir / "manifest.json"
+    elapsed = 0.0
+    scans = []
+
+    def scan(*args, **kwargs):
+        nonlocal elapsed
+        scans.append(None)
+        manifest = json.loads(path.read_text())
+        manifest["ub_programmable_bytes"] += 1
+        path.write_text(json.dumps(manifest))
+        elapsed += 0.004
+        return {}
+
+    def advance_time(delay):
+        nonlocal elapsed
+        elapsed += delay
+
+    monkeypatch.setattr(execution, "_scan_ascendc_extern_source_dependencies", scan)
+    monkeypatch.setattr(execution, "_CACHE_ARTIFACT_LOCK_TIMEOUT_S", 0.012)
+    monkeypatch.setattr(execution.time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(execution.time, "sleep", advance_time)
+    with pytest.raises(execution.TlaKernelCompileError, match="consistent cache snapshot"):
+        stub_extern_cache_compile()
+    assert len(scans) == 3
+    assert len(builds) == 1
+    assert elapsed < 0.017
+
+
+@pytest.mark.parametrize(
+    "corruption",
+    (
+        "missing-hash",
+        "kernel_binary",
+        "lowered_mlir",
+        "empty_kernel_binary",
+        "empty_lowered_mlir",
+        "kernel_abi",
+    ),
+)
+def test_cache_rebuilds_when_manifest_artifact_integrity_fails(
+    monkeypatch, stub_cache_compile, stub_kernel_compiler, corruption, caplog
+):
+    calls = stub_kernel_compiler()
+
+    first = stub_cache_compile()
+    cache = first.artifacts.cache_dir
+    manifest_path = cache / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    if corruption == "missing-hash":
+        manifest.pop("artifact_sha256")
+        manifest_path.write_text(json.dumps(manifest))
+    elif corruption == "kernel_abi":
+        manifest["kernel_abi"] = []
+        manifest_path.write_text(json.dumps(manifest))
+    elif corruption.startswith("empty_"):
+        field = corruption.removeprefix("empty_")
+        (cache / manifest[field]).write_bytes(b"")
+    else:
+        (cache / manifest[corruption]).write_bytes(b"corrupted")
+    execution._MEMORY_COMPILE_CACHE.clear()
+
+    rebuilt = stub_cache_compile()
+
+    assert len(calls) == 2
+    assert rebuilt.kernel_binary_path.read_bytes() == b"complete-object"
+    assert (cache / "lowered.mlir").read_text() == (
+        "module { func.func @zero_arg_kernel() }\n"
+    )
+    assert "rebuilding:" in caplog.text
+
+
+def test_cache_rebuilds_when_declared_pass_dump_is_missing(
+    monkeypatch, stub_cache_compile, stub_kernel_compiler
+):
+    lowering_calls = []
+    compile_calls = stub_kernel_compiler()
+
+    def lower(*_args, **_kwargs):
+        lowering_calls.append(1)
+        return compiler_bridge.TlaLoweringResult(
+            "module { func.func @zero_arg_kernel() }\n",
+            pass_ir_dump="pass dump",
+            kernel_abi=_zero_arg_kernel_abi(),
+            runtime_metadata=KernelRuntimeMetadata("zero_arg_kernel"),
+        )
+
+    monkeypatch.setattr(execution, "lower_tlair_module_to_mlir", lower)
+    first = stub_cache_compile()
+    cache = first.artifacts.cache_dir
+    manifest = json.loads((cache / "manifest.json").read_text())
+    pass_dump_path = cache / manifest["pass_ir_dump"]
+    assert pass_dump_path.read_text() == "pass dump"
+    assert manifest["artifact_sha256"][manifest["pass_ir_dump"]] == execution._file_sha256(
+        pass_dump_path
+    )
+    pass_dump_path.unlink()
+    execution._MEMORY_COMPILE_CACHE.clear()
+
+    rebuilt = stub_cache_compile()
+
+    assert len(lowering_calls) == 2
+    assert len(compile_calls) == 2
+    assert pass_dump_path.read_text() == "pass dump"
+    assert rebuilt.artifacts.PASS_IR_DUMP == "pass dump"
+
+
+def test_keep_dump_failure_does_not_recompile_valid_cache(
+    monkeypatch, stub_cache_compile, stub_kernel_compiler, tmp_path
+):
+    calls = stub_kernel_compiler()
+
+    stub_cache_compile()
+    execution._MEMORY_COMPILE_CACHE.clear()
+    dump_path = tmp_path / "dump-is-a-file"
+    dump_path.write_text("not a directory")
+    monkeypatch.setenv("CATLASS_DSL_KEEP", "kernel")
+    monkeypatch.setenv("CATLASS_DSL_DUMP_DIR", str(dump_path))
+
+    with pytest.raises(FileExistsError):
+        stub_cache_compile()
+
+    assert len(calls) == 1
+
+
+@pytest.mark.parametrize("peer", (False, True))
+def test_manifest_publish_failure_invalidates_previous_cache(
+    monkeypatch, stub_cache_compile, stub_kernel_compiler, peer
+):
+    calls = stub_kernel_compiler(b"object-1", b"object-2", b"object-3")
+    first = stub_cache_compile()
+    reader_memory = execution._MEMORY_COMPILE_CACHE
+    real_replace = os.replace
+
+    def fail_manifest_replace(source, destination):
+        if Path(destination).name == "manifest.json":
+            raise OSError("injected manifest publish failure")
+        return real_replace(source, destination)
+
+    with monkeypatch.context() as publisher:
+        if peer:
+            publisher.setattr(execution, "_MEMORY_COMPILE_CACHE", {})
+        publisher.setattr(execution.os, "replace", fail_manifest_replace)
+        second = stub_cache_compile(force_recompile=True)
+
+    assert second.jit_module.kernel_binary_data == b"object-2"
+    assert not (first.artifacts.cache_dir / "manifest.json").exists()
+    if peer:
+        assert reader_memory[first.cache_key] is first
+    else:
+        assert first.cache_key not in reader_memory
+    rebuilt = stub_cache_compile()
+    assert calls == [b"object-1", b"object-2", b"object-3"]
+    assert rebuilt.kernel_binary_path.read_bytes() == b"object-3"
+
+
+def test_directory_manifest_keeps_completed_binary_fallback(monkeypatch, stub_cache_compile, stub_kernel_compiler):
+    builds = stub_kernel_compiler(b'object-1', b'object-2')
+
+    first = stub_cache_compile()
+    manifest = first.artifacts.cache_dir / "manifest.json"
+    manifest.unlink()
+    manifest.mkdir()
+    rebuilt = stub_cache_compile()
+
+    assert builds == [b"object-1", b"object-2"]
+    assert rebuilt.jit_module.kernel_binary_data == b"object-2"
+    assert rebuilt.cache_key not in execution._MEMORY_COMPILE_CACHE
+    assert manifest.is_dir()
+
+
+def test_failed_invalidation_preserves_published_generation(monkeypatch, stub_cache_compile, stub_kernel_compiler):
+    builds = stub_kernel_compiler(b'object-1', b'object-2')
+
+    first = stub_cache_compile()
+    manifest = first.artifacts.cache_dir / "manifest.json"
+    old_manifest = manifest.read_bytes()
+    real_unlink = Path.unlink
+
+    def fail_manifest_unlink(path, *args, **kwargs):
+        if path == manifest:
+            raise PermissionError("cannot invalidate manifest")
+        return real_unlink(path, *args, **kwargs)
+
+    with monkeypatch.context() as failure:
+        failure.setattr(Path, "unlink", fail_manifest_unlink)
+        with pytest.raises(PermissionError, match="cannot invalidate manifest"):
+            stub_cache_compile(force_recompile=True)
+
+    assert manifest.read_bytes() == old_manifest
+    assert first.kernel_binary_path.read_bytes() == b"object-1"
+    assert stub_cache_compile().jit_module.kernel_binary_data == b"object-1"
+    assert builds == [b"object-1", b"object-2"]
+
+
+@pytest.mark.parametrize("keep", (False, True))
+def test_restored_function_lazy_load_uses_verified_binary_bytes(
+    monkeypatch, stub_cache_compile, stub_kernel_compiler, tmp_path, keep
+):
+    calls = stub_kernel_compiler()
+    stub_cache_compile()
+    execution._MEMORY_COMPILE_CACHE.clear()
+    restored = stub_cache_compile()
+    cache = restored.artifacts.cache_dir
+    (cache / "kernel.o").write_bytes(b"replaced-after-validation")
+    if keep:
+        dump_dir = tmp_path / "dumps"
+        monkeypatch.setenv("CATLASS_DSL_KEEP", "kernel")
+        monkeypatch.setenv("CATLASS_DSL_DUMP_DIR", str(dump_dir))
+        restored = stub_cache_compile()
+        dumped = list(dump_dir.glob("*.o"))
+        assert len(dumped) == 1
+        assert dumped[0].read_bytes() == b"complete-object"
+
+    _install_fake_launch_context(monkeypatch, device=0, stream=90)
+    loaded_binaries = []
+
+    def load_binary(**kwargs):
+        loaded_binaries.append(kwargs["kernel_binary_data"])
+        return 100, 200
+
+    monkeypatch.setattr(execution, "load_binary", load_binary)
+    monkeypatch.setattr(execution, "launch_kernel", lambda **kwargs: None)
+    _execute_kernel_with_new_context(
+        restored,
+        compile_option=execution.TlaCompileOption(cache_dir=cache),
+        launch_args=[],
+        launch_kwargs={"block_num": 1},
+    )
+    assert loaded_binaries == [b"complete-object"]
+    assert len(calls) == 1
+
+
+def test_memory_cache_invalidates_when_manifest_generation_changes(
+    monkeypatch, stub_cache_compile, stub_kernel_compiler
+):
+    calls = stub_kernel_compiler(b'object-a')
+
+    first = stub_cache_compile()
+    cache = first.artifacts.cache_dir
+    assert execution._MEMORY_COMPILE_CACHE[first.cache_key] is first
+
+    new_kernel = b"object-b"
+    new_mlir = b"module { func.func @replacement() }\n"
+    (cache / "kernel.o").write_bytes(new_kernel)
+    (cache / "lowered.mlir").write_bytes(new_mlir)
+    manifest_path = cache / "manifest.json"
+    manifest = json.loads(manifest_path.read_text())
+    manifest["artifact_sha256"]["kernel.o"] = execution._file_sha256(
+        cache / "kernel.o"
+    )
+    manifest["artifact_sha256"]["lowered.mlir"] = execution._file_sha256(
+        cache / "lowered.mlir"
+    )
+    manifest_path.write_text(json.dumps(manifest, indent=2, sort_keys=True) + "\n")
+
+    restored = stub_cache_compile()
+
+    assert len(calls) == 1
+    assert restored is not first
+    assert restored.jit_module.kernel_binary_data == new_kernel
+    assert restored.artifacts.LLVM == new_mlir.decode()
+    assert execution._MEMORY_COMPILE_CACHE[first.cache_key] is restored
+
+
+@pytest.mark.parametrize("cache_enabled", (False, True))
+def test_concurrent_publishes_keep_kernel_and_manifest_consistent(
+    monkeypatch, stub_cache_compile, cache_enabled
+):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+    import time
+
+    compile_barrier = threading.Barrier(2, timeout=10)
+    data_by_thread = {}
+    outputs = []
+    data_lock = threading.Lock()
+    publish_paused = threading.Event()
+    release_publish = threading.Event()
+    paused_thread = []
+
+    def compile_module(module, *, output_path, **kwargs):
+        with data_lock:
+            data = (b"object-a", b"object-b")[len(data_by_thread)]
+            data_by_thread[threading.get_ident()] = data
+            outputs.append(output_path)
+        assert not (output_path.parent.parent / "kernel.o").exists()
+        output_path.write_bytes(b"partial")
+        compile_barrier.wait()
+        output_path.write_bytes(data)
+        return compiler_bridge.KernelCompileResult(output_path=output_path)
+
+    monkeypatch.setattr(execution, "compile_module_to_kernel", compile_module)
+    real_replace = os.replace
+    pause_lock = threading.Lock()
+
+    def controlled_replace(source, destination):
+        should_pause = False
+        if Path(destination).name == "kernel.o":
+            with pause_lock:
+                if not paused_thread:
+                    paused_thread.append(threading.get_ident())
+                    should_pause = True
+        if should_pause:
+            publish_paused.set()
+            assert release_publish.wait(timeout=10)
+        return real_replace(source, destination)
+
+    monkeypatch.setattr(execution.os, "replace", controlled_replace)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        futures = [pool.submit(stub_cache_compile, cache_enabled=cache_enabled) for _ in range(2)]
+        assert publish_paused.wait(timeout=10)
+        time.sleep(0.1)
+        assert not any(future.done() for future in futures)
+        release_publish.set()
+        first, second = (future.result(timeout=20) for future in futures)
+
+    assert len(paused_thread) == 1
+    assert first.cache_key == second.cache_key
+    assert first.kernel_binary_path == second.kernel_binary_path
+    assert len({path.parent for path in outputs}) == 2
+    cache = second.artifacts.cache_dir
+    assert list(cache.rglob("*.o")) == [cache / "kernel.o"]
+    assert not list(cache.glob(".compile-*"))
+    expected_final = next(
+        data for ident, data in data_by_thread.items() if ident != paused_thread[0]
+    )
+    manifest = json.loads((cache / "manifest.json").read_text())
+    assert manifest["kernel_binary"] == "kernel.o"
+    assert manifest["lowered_mlir"] == "lowered.mlir"
+    assert (cache / "kernel.o").read_bytes() == expected_final
+    assert manifest["artifact_sha256"]["kernel.o"] == execution._file_sha256(
+        cache / "kernel.o"
+    )
+    assert manifest["artifact_sha256"]["lowered.mlir"] == execution._file_sha256(
+        cache / "lowered.mlir"
+    )
+
+    execution._MEMORY_COMPILE_CACHE.clear()
+    monkeypatch.setattr(
+        execution,
+        "compile_module_to_kernel",
+        lambda *_args, **_kwargs: pytest.fail("consistent cache should hit"),
+    )
+    restored = stub_cache_compile()
+    assert restored.jit_module.kernel_binary_data == expected_final
+
+
+def test_cache_artifact_lock_allows_shared_readers_and_blocks_writer(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    import threading
+
+    artifact_dir = tmp_path / "cache" / "key"
+    shared_barrier = threading.Barrier(2, timeout=10)
+    readers_ready = threading.Event()
+    release_readers = threading.Event()
+    writer_started = threading.Event()
+    writer_acquired = threading.Event()
+    release_writer = threading.Event()
+
+    def hold_shared_lock():
+        with execution._cache_artifact_lock(artifact_dir, shared=True):
+            shared_barrier.wait()
+            readers_ready.set()
+            assert release_readers.wait(timeout=10)
+
+    def hold_exclusive_lock():
+        writer_started.set()
+        with execution._cache_artifact_lock(artifact_dir):
+            writer_acquired.set()
+            assert release_writer.wait(timeout=10)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        readers = [pool.submit(hold_shared_lock) for _ in range(2)]
+        assert readers_ready.wait(timeout=10)
+        writer = pool.submit(hold_exclusive_lock)
+        assert writer_started.wait(timeout=10)
+        assert not writer_acquired.wait(timeout=0.2)
+        release_readers.set()
+        assert writer_acquired.wait(timeout=10)
+        release_writer.set()
+        for future in (*readers, writer):
+            future.result(timeout=20)
+
+
+@pytest.mark.parametrize(
+    "lock_state", ("read-only-file", "read-only-dir-no-lock")
+)
+def test_read_only_cache_hit_does_not_require_writable_lock(
+    lock_state, monkeypatch, stub_cache_compile, stub_kernel_compiler
+):
+    calls = stub_kernel_compiler()
+
+    first = stub_cache_compile()
+    cache = first.artifacts.cache_dir
+    lock_path = cache.parent / (cache.name + ".lock")
+    assert lock_path.is_file()
+    if lock_state == "read-only-dir-no-lock":
+        lock_path.unlink()
+    execution._MEMORY_COMPILE_CACHE.clear()
+
+    real_open = os.open
+
+    def restricted_open(path, flags, mode=0o777):
+        if Path(path) == lock_path:
+            if lock_state == "read-only-dir-no-lock":
+                if flags & os.O_CREAT:
+                    raise PermissionError(13, "Read-only cache directory", str(path))
+            elif flags & (os.O_WRONLY | os.O_RDWR):
+                raise PermissionError(13, "Read-only lock file", str(path))
+        return real_open(path, flags, mode)
+
+    monkeypatch.setattr(execution.os, "open", restricted_open)
+    cached = stub_cache_compile()
+
+    assert len(calls) == 1
+    assert cached.jit_module.kernel_binary_data == b"complete-object"
+    assert cached.artifacts.cache_dir == cache
+
+
+def test_unreadable_existing_lock_is_not_silently_bypassed(tmp_path):
+    import fcntl
+
+    if os.geteuid() == 0:
+        pytest.skip("root bypasses file permissions")
+    directory = tmp_path / "cache"
+    lock = tmp_path / "cache.lock"
+    lock.write_bytes(b"")
+    fd = os.open(lock, os.O_RDWR)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        lock.chmod(0)
+        with pytest.raises(PermissionError):
+            with execution._cache_artifact_lock(directory, shared=True):
+                pytest.fail("cannot ignore an existing publisher lock")
+    finally:
+        lock.chmod(0o644)
+        os.close(fd)
+
+
+@pytest.mark.parametrize("interruption", ("artifact", "manifest", "missing-manifest"))
+def test_read_only_snapshot_retries_concurrent_publication(
+    interruption, monkeypatch, stub_cache_compile, stub_kernel_compiler
+):
+    from contextlib import nullcontext
+
+    builds = stub_kernel_compiler(b'object-a')
+
+    first = stub_cache_compile()
+    cache = first.artifacts.cache_dir
+    path = cache / "manifest.json"
+    manifest = json.loads(path.read_text())
+    execution._MEMORY_COMPILE_CACHE.clear()
+    manifest["ub_programmable_bytes"] = 4096
+    replacement = b"object-b" if interruption == "artifact" else b"object-a"
+    manifest["artifact_sha256"]["kernel.o"] = execution.hashlib.sha256(replacement).hexdigest()
+    switched = False
+    real_read = execution._read_verified_manifest_artifact
+    real_load = execution._load_manifest
+
+    def publish():
+        nonlocal switched
+        switched = True
+        (cache / "kernel.o").write_bytes(replacement)
+        path.write_text(json.dumps(manifest))
+
+    def read_artifact(artifact_path, snapshot, field):
+        if field == "kernel_binary" and not switched:
+            if interruption == "artifact":
+                publish()
+                return real_read(artifact_path, snapshot, field)
+            data = real_read(artifact_path, snapshot, field)
+            publish()
+            return data
+        return real_read(artifact_path, snapshot, field)
+
+    def load_manifest(manifest_path):
+        if interruption == "missing-manifest" and not switched:
+            path.unlink()
+            snapshot = real_load(manifest_path)
+            publish()
+            return snapshot
+        return real_load(manifest_path)
+
+    monkeypatch.setattr(execution, "_cache_artifact_lock", lambda *a, **kw: nullcontext(False))
+    monkeypatch.setattr(execution, "_read_verified_manifest_artifact", read_artifact)
+    monkeypatch.setattr(execution, "_load_manifest", load_manifest)
+    restored = stub_cache_compile()
+
+    assert len(builds) == 1
+    assert restored.jit_module.kernel_binary_data == replacement
+    assert restored.jit_module.ub_programmable_bytes == 4096
+    assert execution._MEMORY_COMPILE_CACHE[first.cache_key] is restored
+
+
+def test_read_only_snapshot_retry_is_bounded(monkeypatch, stub_cache_compile, stub_kernel_compiler):
+    from contextlib import nullcontext
+
+    builds = stub_kernel_compiler(b'object-a')
+
+    stub_cache_compile()
+    elapsed = 0.0
+
+    def advance_time(delay):
+        nonlocal elapsed
+        elapsed += delay
+
+    monkeypatch.setattr(execution, "_cache_artifact_lock", lambda *a, **kw: nullcontext(False))
+    monkeypatch.setattr(execution, "_load_manifest", lambda _path: None)
+    monkeypatch.setattr(execution, "_CACHE_ARTIFACT_LOCK_TIMEOUT_S", 0.012)
+    monkeypatch.setattr(execution.time, "monotonic", lambda: elapsed)
+    monkeypatch.setattr(execution.time, "sleep", advance_time)
+    with pytest.raises(execution.TlaKernelCompileError, match="consistent cache snapshot"):
+        stub_cache_compile()
+    assert elapsed == pytest.approx(0.012)
+    assert len(builds) == 1
 
 
 def test_cache_hit_preserves_recursive_tree_and_launches_same_payload(
@@ -4774,7 +5509,7 @@ def _cache_dynamic_ub_kernel(out: tla.Tensor, aux):
     with tla.vector():
         static[0] = aux[0][0]
         dynamic[0] = static[0] + aux[1]
-        out[0] = dynamic[0]
+        out[0] = dynamic[0] + tla.Float32(tla.arch.dynamic_ub_size())
 
 
 @pytest.mark.parametrize("storage", ("memory", "disk"))
@@ -4897,6 +5632,7 @@ def test_structured_cache_preserves_dynamic_ub_launch_metadata(
         # 250 f32 is 1000 bytes; UB reserves whole 32-byte blocks, so 1024.
         assert (module.ub_static_bytes, module.ub_dynamic_base) == (1024, 1024)
         assert module.ub_programmable_bytes == 253952
+        assert module.uses_dynamic_ub_size
         assert compiled.get_kernel_ub_size() == 1024
         assert compiled.max_ub_bytes == 253952 - 1024
         expected = execution._pack_launch_args(
@@ -4907,7 +5643,7 @@ def test_structured_cache_preserves_dynamic_ub_launch_metadata(
             # The static footprint is block-aligned now, so the region starts
             # exactly where it ends and nothing is declared for the gap.
             assert launches[-1]["dyn_ubuf_bytes"] == ub
-            assert launches[-1]["payload"] == expected
+            assert launches[-1]["payload"] == expected + struct.pack("<Q", ub)
 
 
 def test_recompile_static_value_uses_ir_identity(

@@ -242,11 +242,18 @@ class KernelAbiLayout:
 def kernel_abi_from_dict(value: Mapping[str, Any] | None) -> KernelAbiLayout | None:
     if value is None:
         return None
+    if not isinstance(value, Mapping):
+        raise ValueError("Kernel ABI descriptor must be a mapping.")
     schema_version = int(value.get("schema_version", -1))
     if schema_version not in (3, 4):
         raise ValueError("Unsupported kernel ABI schema version.")
+    arguments_raw = value.get("arguments")
+    if not isinstance(arguments_raw, (list, tuple)):
+        raise ValueError("Kernel ABI arguments must be a sequence.")
     arguments: list[KernelAbiArgument] = []
-    for arg in value["arguments"]:
+    for arg in arguments_raw:
+        if not isinstance(arg, Mapping):
+            raise ValueError("Kernel ABI argument must be a mapping.")
         try:
             kind = KernelAbiArgumentKind(str(arg["kind"]))
         except ValueError as exc:

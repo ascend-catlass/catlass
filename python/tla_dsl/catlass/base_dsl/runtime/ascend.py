@@ -105,11 +105,17 @@ def _binary_load_options_for_mode(kernel_mode: str) -> list[dict[str, int]]:
     ]
 
 
-def _register_kernel_binary(*, kernel_binary_path: Path, entrypoint: str, kernel_mode: str) -> _LoadedKernel:
+def _register_kernel_binary(
+    *,
+    kernel_binary_path: Path,
+    entrypoint: str,
+    kernel_mode: str,
+    kernel_binary_data: bytes | None = None,
+) -> _LoadedKernel:
     """Load ``kernel.o`` via ``acl.rt.binary_load_from_data`` + mode magic."""
     import acl
 
-    raw = kernel_binary_path.read_bytes()
+    raw = kernel_binary_data if kernel_binary_data is not None else kernel_binary_path.read_bytes()
     host_buf = (ctypes.c_char * len(raw)).from_buffer_copy(raw)
     opts = _binary_load_options_for_mode(kernel_mode)
     binary_handle, load_ret = acl.rt.binary_load_from_data(ctypes.addressof(host_buf), len(raw), opts)
@@ -128,13 +134,20 @@ def _register_kernel_binary(*, kernel_binary_path: Path, entrypoint: str, kernel
     )
 
 
-def load_binary(*, entrypoint: str, kernel_mode: str, kernel_binary_path: Path) -> tuple[int, int]:
+def load_binary(
+    *,
+    entrypoint: str,
+    kernel_mode: str,
+    kernel_binary_path: Path,
+    kernel_binary_data: bytes | None = None,
+) -> tuple[int, int]:
     """Load ``kernel.o`` in the current context and return its handles."""
     resolved = kernel_binary_path.resolve()
     loaded = _register_kernel_binary(
         kernel_binary_path=resolved,
         entrypoint=entrypoint,
         kernel_mode=kernel_mode,
+        **({"kernel_binary_data": kernel_binary_data} if kernel_binary_data is not None else {}),
     )
     return loaded.binary_handle, loaded.function_handle
 

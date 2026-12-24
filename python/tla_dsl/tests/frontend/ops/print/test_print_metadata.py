@@ -127,9 +127,10 @@ def test_disk_cache_restores_metadata_without_parsing_ir(
     assert manifest["runtime_metadata"]["print_argument_layout"] == ["user", "simt"]
     execution._MEMORY_COMPILE_CACHE.clear()
     # Cached assembly is a diagnostic artifact, not the source of launch facts.
-    (compiled.artifacts.cache_dir / "lowered.mlir").write_text(
-        "opaque diagnostic artifact"
-    )
+    lowered_path = compiled.artifacts.cache_dir / "lowered.mlir"
+    lowered_path.write_text("opaque diagnostic artifact")
+    manifest["artifact_sha256"]["lowered.mlir"] = execution._file_sha256(lowered_path)
+    (compiled.artifacts.cache_dir / "manifest.json").write_text(json.dumps(manifest))
     monkeypatch.setattr(
         execution,
         "_run_tla_lowering_to_mlir",

@@ -13,10 +13,12 @@
 from __future__ import annotations
 
 import ctypes
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass, replace
 import hashlib
 import inspect
 import json
+import logging
 import math
 import os
 import re
@@ -27,9 +29,10 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import warnings
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 from .base_dsl.arch import (
     DEFAULT_NPU_ARCH,
@@ -41,6 +44,7 @@ from .base_dsl.arch import (
 )
 from .base_dsl import BaseDSL, DSLLocation
 from .bc_compile import (
+    _lock_path,
     get_bc_paths as _get_bc_paths,
     system_counter_build_id as _system_counter_build_id,
 )
@@ -62,6 +66,7 @@ from .compiler_bridge import (
     render_bridge_diagnostic,
     resolve_bridge_extension_path,
 )
+from .file_lock import file_lock as _file_lock
 from .frontend_diagnostics import verbose_errors_enabled
 from .types import dtype_size_bytes
 from .tla.runtime import _Tensor as _HostTensor
@@ -78,6 +83,8 @@ _HOST_TENSOR_C_POINTERS = _HostTensor.__c_pointers__
 if TYPE_CHECKING:
     from .base_dsl.jit_executor import JitCompiledFunction
     from .execution_lowering import ExternCompileSpec
+
+_LOG = logging.getLogger(__name__)
 
 #: CATLASS_DSL_KEEP tokens: one per compile artifact, each named after the
 #: pipeline stage that produces it (see _parse_keep_tokens).  Every token stands
@@ -327,6 +334,11 @@ _MEMORY_COMPILE_CACHE_LOCK = threading.RLock()
 _MEMORY_COMPILE_CACHE: dict[str, JitCompiledFunction] = {}
 _NATIVE_PRINT_TENSOR_STDOUT_LOCK = threading.RLock()
 
+#: Seconds a waiter blocks for one cache key's publication/read lock.
+_CACHE_ARTIFACT_LOCK_TIMEOUT_S = 60.0
+_CACHE_ARTIFACT_LOCK_INITIAL_BACKOFF_S = 0.001
+_CACHE_ARTIFACT_LOCK_MAX_BACKOFF_S = 0.008
+
 
 #: Compile options that carry no value: naming one turns it on.
 _VALUELESS_COMPILE_OPTIONS = frozenset(
@@ -335,6 +347,40 @@ _VALUELESS_COMPILE_OPTIONS = frozenset(
         "cce_disable_vf_stack_reserved_ubuf",
     }
 )
+
+
+def _cache_artifact_retry_delay(attempt: int) -> float:
+    return min(
+        _CACHE_ARTIFACT_LOCK_INITIAL_BACKOFF_S * (2 ** min(attempt, 3)),
+        _CACHE_ARTIFACT_LOCK_MAX_BACKOFF_S,
+    )
+
+
+@contextmanager
+def _cache_artifact_lock(artifact_dir: Path, *, shared: bool = False, timeout: float | None = None) -> Iterator[bool]:
+    """Synchronize per-cache-key publication and reads across processes.
+
+    Readers take a shared lock so concurrent cache hits proceed in parallel;
+    publication takes an exclusive lock for the short window replacing the
+    artifact generation and its manifest. Compilation itself happens outside
+    the lock. The lock file is kept beside the artifact directory and never
+    unlinked, so two processes cannot lock different inodes after a cache
+    directory is removed. If a missing lock file cannot be created, shared
+    readers use optimistic snapshot validation instead. Reader permissions
+    alone cannot establish whether another process can publish into the cache.
+    """
+    lock_path = _lock_path(artifact_dir)
+    if timeout is None:
+        timeout = _CACHE_ARTIFACT_LOCK_TIMEOUT_S
+    with _file_lock(
+        lock_path,
+        shared=shared,
+        timeout=timeout,
+        retry_delay=_cache_artifact_retry_delay,
+        allow_read_only=True,
+        timeout_message=(f"timed out after {timeout:.0f}s waiting for compilation cache lock {lock_path}"),
+    ) as acquired:
+        yield acquired
 
 
 def _parse_compile_options_from_str(options: Any) -> dict[str, str]:
@@ -388,6 +434,7 @@ def _compile_kernel(
     kind: str,
     options: Mapping[str, Any],
     compile_option: TlaCompileOption,
+    cleanup: ExitStack,
     type_args: Sequence[Any] | None = None,
     decorator_location: DSLLocation | None = None,
 ) -> "JitCompiledFunction":
@@ -445,82 +492,131 @@ def _compile_kernel(
     artifact_dir = cache_dir / cache_key
     manifest = artifact_dir / "manifest.json"
 
-    can_reuse_cache = compile_option.cache_enabled and not compile_option.force_recompile
-    current_extern_manifest = None
-    # For kernels with tla.extern, check if current cache is valid, load it or recompile if not.
-    if can_reuse_cache and extern_compile_specs:
-        current_extern_manifest = _load_current_extern_cache_manifest(
-            manifest,
-            cache_key=cache_key,
-            target_arch=target.target_arch,
-            extern_compile_specs=extern_compile_specs,
-        )
-        can_reuse_cache = current_extern_manifest is not None
-
-    # For all kernels, check the memory cache, and reuse it if valid.
-    if can_reuse_cache:
-        cached_memory = _get_memory_cached_function(cache_key)
-        if cached_memory is not None:
-            compiled = _new_jit_compiled_function_from_cached(
-                cached_memory,
-                argument_trees=lowered_argument_trees,
-                original_signature=original_signature,
-            )
-            _set_memory_cached_function(compiled)
-            _copy_kept_artifacts(compiled)
-            return compiled
-
-    # For kernels with tla.extern, reuse the above cache (or None);
-    # For other kernels, load the manifest if it exists.
-    if can_reuse_cache and manifest.exists():
-        cached = current_extern_manifest if current_extern_manifest is not None else _load_manifest(manifest)
-        kernel_binary_path = artifact_dir / str(cached["kernel_binary"])
-        mlir_path = artifact_dir / str(cached["lowered_mlir"])
-        cached_pass_dump = cached.get("pass_ir_dump")
-        pass_dump_path = artifact_dir / str(cached_pass_dump) if cached_pass_dump else None
-        static_metadata = _runtime_metadata_from_manifest(cached, entrypoint=entrypoint)
-        if (
-            static_metadata is not None
-            and _cache_manifest_has_current_workspace_abis(cached)
-            and kernel_binary_path.exists()
-            and mlir_path.exists()
-        ):
-            lowered_llvm = mlir_path.read_text()
-            expected_entrypoint = static_metadata.entrypoint
-            cached_kernel_abi, cached_abi_packer = _prepared_kernel_abi_from_manifest(
-                cached, expected_entrypoint=expected_entrypoint
-            )
-            compiled = _new_jit_compiled_function(
-                cache_key=cache_key,
-                cache_dir=artifact_dir,
-                tlair_mlir=tlair_mlir,
-                lowered_llvm=lowered_llvm,
-                entrypoint=entrypoint,
-                compiler_bridge_path=compiler_bridge_path,
-                kernel_binary_path=kernel_binary_path,
-                compile_option=_resolve_compile_option_from_metadata(
-                    compile_option,
-                    static_metadata,
-                ),
-                pass_ir_dump=pass_dump_path.read_text() if pass_dump_path and pass_dump_path.exists() else "",
-                kernel_abi=cached_kernel_abi,
-                abi_packer=cached_abi_packer,
-                runtime_metadata=static_metadata,
-                ub_static_bytes=int(cached.get("ub_static_bytes", 0)),
-                ub_programmable_bytes=int(cached.get("ub_programmable_bytes", 0)),
-                ub_dynamic_base=int(cached.get("ub_dynamic_base", -1)),
-                uses_dynamic_ub_size=bool(cached.get("uses_dynamic_ub_size", False)),
-                argument_trees=lowered_argument_trees,
-                original_signature=original_signature,
-            )
-            _set_memory_cached_function(compiled)
-            _copy_kept_artifacts(compiled)
-            return compiled
+    cached_compiled = None
+    if compile_option.cache_enabled and not compile_option.force_recompile:
+        snapshot_deadline = time.monotonic() + _CACHE_ARTIFACT_LOCK_TIMEOUT_S
+        snapshot_attempt = 0
+        while True:
+            if snapshot_attempt and time.monotonic() >= snapshot_deadline:
+                raise TlaKernelCompileError(f"Cannot restore a consistent cache snapshot at {manifest}")
+            # Dependency scans invoke ccec and must not hold the publication lock.
+            cached = _load_manifest(manifest) if extern_compile_specs else None
+            dependency_groups = {}
+            if cached is not None and isinstance(cached.get("extern_dependency_groups"), list):
+                dependency_groups = _scan_extern_dependency_groups(extern_compile_specs, target.target_arch)
+            remaining = max(0.0, snapshot_deadline - time.monotonic())
+            with _cache_artifact_lock(artifact_dir, shared=True, timeout=remaining) as cache_locked:
+                snapshot_changed = False
+                if extern_compile_specs:
+                    snapshot_changed = _load_manifest(manifest) != cached
+                    if snapshot_changed:
+                        cached = None
+                    else:
+                        cached = _load_current_extern_cache_manifest(
+                            manifest,
+                            cache_key=cache_key,
+                            target_arch=target.target_arch,
+                            extern_compile_specs=extern_compile_specs,
+                            current_dependency_groups=dependency_groups,
+                        )
+                else:
+                    cached = _load_manifest(manifest)
+                if cached is not None:
+                    manifest_generation = _manifest_generation(cached)
+                    # For all kernels, check the memory cache, and reuse it only
+                    # when it matches the validated on-disk publication.
+                    cached_memory = _get_memory_cached_function(
+                        cache_key,
+                        manifest_generation=manifest_generation,
+                    )
+                    if cached_memory is not None:
+                        cached_compiled = _new_jit_compiled_function_from_cached(
+                            cached_memory,
+                            argument_trees=lowered_argument_trees,
+                            original_signature=original_signature,
+                        )
+                    else:
+                        try:
+                            kernel_binary_path = artifact_dir / str(cached["kernel_binary"])
+                            mlir_path = artifact_dir / str(cached["lowered_mlir"])
+                            cached_pass_dump = cached.get("pass_ir_dump")
+                            pass_dump_path = artifact_dir / str(cached_pass_dump) if cached_pass_dump else None
+                            static_metadata = _runtime_metadata_from_manifest(cached, entrypoint=entrypoint)
+                            if (
+                                static_metadata is not None
+                                and _cache_manifest_has_current_workspace_abis(cached)
+                                and kernel_binary_path.is_file()
+                                and mlir_path.is_file()
+                            ):
+                                lowered_llvm = _read_verified_manifest_artifact(
+                                    mlir_path, cached, "lowered_mlir"
+                                ).decode()
+                                kernel_binary_data = _read_verified_manifest_artifact(
+                                    kernel_binary_path, cached, "kernel_binary"
+                                )
+                                pass_ir_dump = (
+                                    _read_verified_manifest_artifact(pass_dump_path, cached, "pass_ir_dump").decode()
+                                    if pass_dump_path is not None
+                                    else ""
+                                )
+                                expected_entrypoint = static_metadata.entrypoint
+                                cached_kernel_abi, cached_abi_packer = _prepared_kernel_abi_from_manifest(
+                                    cached, expected_entrypoint=expected_entrypoint
+                                )
+                                cached_compiled = _new_jit_compiled_function(
+                                    cache_key=cache_key,
+                                    cache_dir=artifact_dir,
+                                    tlair_mlir=tlair_mlir,
+                                    lowered_llvm=lowered_llvm,
+                                    entrypoint=entrypoint,
+                                    compiler_bridge_path=compiler_bridge_path,
+                                    kernel_binary_path=kernel_binary_path,
+                                    kernel_binary_data=kernel_binary_data,
+                                    compile_option=_resolve_compile_option_from_metadata(
+                                        compile_option,
+                                        static_metadata,
+                                    ),
+                                    pass_ir_dump=pass_ir_dump,
+                                    kernel_abi=cached_kernel_abi,
+                                    abi_packer=cached_abi_packer,
+                                    runtime_metadata=static_metadata,
+                                    ub_static_bytes=int(cached.get("ub_static_bytes", 0)),
+                                    ub_programmable_bytes=int(cached.get("ub_programmable_bytes", 0)),
+                                    ub_dynamic_base=int(cached.get("ub_dynamic_base", -1)),
+                                    uses_dynamic_ub_size=bool(cached.get("uses_dynamic_ub_size", False)),
+                                    argument_trees=lowered_argument_trees,
+                                    original_signature=original_signature,
+                                    cache_manifest_generation=manifest_generation,
+                                )
+                        except (OSError, KeyError, TypeError, ValueError, TlaKernelCompileError) as exc:
+                            if cache_locked:
+                                _LOG.warning("Cannot restore compilation cache at %s; rebuilding: %s", manifest, exc)
+                            else:
+                                _LOG.debug("Retrying compilation cache snapshot at %s: %s", manifest, exc)
+                if cached_compiled is not None:
+                    if not cache_locked and _load_manifest(manifest) != cached:
+                        cached_compiled = None
+                    else:
+                        _set_memory_cached_function(cached_compiled)
+            if cached_compiled is not None or (cache_locked and not snapshot_changed):
+                break
+            # Retry a changed manifest or an interrupted lockless read using
+            # the original deadline, rather than rebuilding from a mixed snapshot.
+            remaining = snapshot_deadline - time.monotonic()
+            if remaining <= 0:
+                raise TlaKernelCompileError(f"Cannot restore a consistent cache snapshot at {manifest}")
+            time.sleep(min(_cache_artifact_retry_delay(snapshot_attempt), remaining))
+            snapshot_attempt += 1
+    if cached_compiled is not None:
+        _copy_kept_artifacts(cached_compiled)
+        return cached_compiled
 
     artifact_dir.mkdir(parents=True, exist_ok=True)
-    mlir_path = artifact_dir / "lowered.mlir"
-    pass_dump_path = artifact_dir / "pass-ir-dump.mlir"
+    build_dir = Path(cleanup.enter_context(tempfile.TemporaryDirectory(dir=artifact_dir, prefix=".compile-")))
+    mlir_path = build_dir / "lowered.mlir"
+    pass_dump_path = build_dir / "pass-ir-dump.mlir"
     kernel_binary_path = artifact_dir / "kernel.o"
+    staged_kernel_binary = build_dir / kernel_binary_path.name
 
     try:
         lowering_result = _run_tla_lowering_to_mlir(
@@ -531,7 +627,8 @@ def _compile_kernel(
         )
     except TlaKernelCompileError as exc:
         if exc.pass_ir_dump:
-            _write_pass_ir_dump(pass_dump_path, exc.pass_ir_dump)
+            failure_dump_path = artifact_dir / "failed-pass-ir-dump.mlir"
+            _write_pass_ir_dump(failure_dump_path, exc.pass_ir_dump)
             _write_early_lowering_dump(entrypoint, None, exc.pass_ir_dump)
             raise TlaKernelCompileError(
                 str(exc),
@@ -542,7 +639,7 @@ def _compile_kernel(
                     detail
                     for detail in (
                         exc.verbose_detail,
-                        f"pass IR dump: {pass_dump_path}",
+                        f"pass IR dump: {failure_dump_path}",
                     )
                     if detail
                 ),
@@ -601,7 +698,7 @@ def _compile_kernel(
         _bitcodes, dependencies_by_target = _compile_ascendc_extern_source(
             spec.source,
             source_index=source_index,
-            artifact_dir=artifact_dir,
+            artifact_dir=build_dir,
             targets=_resolve_extern_targets(
                 core_types=spec.core_types,
                 target_arch=target.target_arch,
@@ -621,7 +718,7 @@ def _compile_kernel(
         # needed; the print-bitcode ABI is validated before handing off.
         compile_module_to_kernel(
             lowered.module,
-            output_path=kernel_binary_path,
+            output_path=staged_kernel_binary,
             target=_HIVMC_A5_TARGET,
             bitcode_paths=[path for path in link_bitcodes.split(",") if path],
             stamp_attrs=_hivmc_stamp_attrs(static_metadata, template_bitcodes),
@@ -648,10 +745,21 @@ def _compile_kernel(
             diagnostic_input_mlir=lowered_llvm,
             verbose_detail=(f"hivmc input MLIR:\n{lowered_llvm}" if verbose_errors_enabled() else ""),
         ) from exc
-    if not kernel_binary_path.exists():
+    if not staged_kernel_binary.is_file():
         raise TlaKernelCompileError(
-            f"hivmc completed but output kernel artifact was not created at {kernel_binary_path}"
+            f"hivmc completed but output kernel artifact was not created at {staged_kernel_binary}"
         )
+    kernel_binary_data = staged_kernel_binary.read_bytes()
+    if not kernel_binary_data:
+        raise TlaKernelCompileError(f"hivmc completed but output kernel artifact was empty at {staged_kernel_binary}")
+    artifact_paths = [mlir_path]
+    if lowering_result.pass_ir_dump:
+        artifact_paths.append(pass_dump_path)
+    artifact_sha256 = {kernel_binary_path.name: hashlib.sha256(kernel_binary_data).hexdigest()}
+    for path in artifact_paths:
+        if not path.stat().st_size:
+            raise TlaKernelCompileError(f"Compiled artifact was empty at {path}")
+        artifact_sha256[path.name] = _file_sha256(path)
 
     manifest_data = {
         "cache_key": cache_key,
@@ -675,6 +783,7 @@ def _compile_kernel(
         "ub_programmable_bytes": ub_programmable_bytes,
         "ub_dynamic_base": lowering_result.ub_dynamic_base,
         "uses_dynamic_ub_size": lowering_result.uses_dynamic_ub_size,
+        "artifact_sha256": artifact_sha256,
     }
     if extern_compile_specs:
         _, builtin_include_roots = _ascendc_compiler_inputs()
@@ -682,7 +791,9 @@ def _compile_kernel(
             extern_dependency_groups,
             builtin_include_roots=builtin_include_roots,
         )
-    manifest.write_text(json.dumps(manifest_data, indent=2, sort_keys=True) + "\n")
+    staged_manifest = build_dir / "manifest.json"
+    staged_manifest.write_text(json.dumps(manifest_data, indent=2, sort_keys=True) + "\n")
+    manifest_generation = _manifest_generation(manifest_data)
     compiled = _new_jit_compiled_function(
         cache_key=cache_key,
         cache_dir=artifact_dir,
@@ -691,6 +802,7 @@ def _compile_kernel(
         entrypoint=entrypoint,
         compiler_bridge_path=compiler_bridge_path,
         kernel_binary_path=kernel_binary_path,
+        kernel_binary_data=kernel_binary_data,
         pass_ir_dump=lowering_result.pass_ir_dump,
         compile_option=resolved_option,
         kernel_abi=kernel_abi,
@@ -703,8 +815,29 @@ def _compile_kernel(
         argument_trees=lowered_argument_trees,
         original_signature=original_signature,
     )
-    if compile_option.cache_enabled:
-        _set_memory_cached_function(compiled)
+    with _cache_artifact_lock(artifact_dir):
+        _drop_memory_cached_function(cache_key)
+        # Invalidate the old generation before changing any artifact. A failed
+        # or interrupted publication must also invalidate peer memory caches.
+        try:
+            manifest.unlink(missing_ok=True)
+        except IsADirectoryError:
+            # This path cannot contain a valid manifest. Keep the completed
+            # binary fallback without removing an unexpected directory.
+            pass
+        # Each compiler owns its intermediates. Replace complete files on the same
+        # filesystem, keeping the published kernel intact until compilation succeeds.
+        for path in artifact_paths:
+            os.replace(path, artifact_dir / path.name)
+        os.replace(staged_kernel_binary, kernel_binary_path)
+        try:
+            os.replace(staged_manifest, manifest)
+        except OSError as exc:
+            _LOG.warning("Cannot publish compilation cache at %s; using completed artifacts: %s", manifest, exc)
+        else:
+            compiled.cache_manifest_generation = manifest_generation
+            if compile_option.cache_enabled:
+                _set_memory_cached_function(compiled)
     _copy_kept_artifacts(compiled)
     return compiled
 
@@ -719,14 +852,16 @@ def compile_and_cache(
     decorator_location: DSLLocation | None = None,
 ) -> "JitCompiledFunction":
     """Compile or load one kernel and return an independent JIT owner."""
-    return _compile_kernel(
-        fn,
-        kind=kind,
-        options=options,
-        compile_option=compile_option,
-        type_args=type_args,
-        decorator_location=decorator_location,
-    )
+    with ExitStack() as cleanup:
+        return _compile_kernel(
+            fn,
+            kind=kind,
+            options=options,
+            compile_option=compile_option,
+            cleanup=cleanup,
+            type_args=type_args,
+            decorator_location=decorator_location,
+        )
 
 
 def _new_jit_compiled_function(
@@ -749,6 +884,8 @@ def _new_jit_compiled_function(
     uses_dynamic_ub_size: bool = False,
     argument_trees: Sequence[Any | None] | None = None,
     original_signature: inspect.Signature | None = None,
+    kernel_binary_data: bytes | None = None,
+    cache_manifest_generation: str | None = None,
 ) -> "JitCompiledFunction":
     """Build a compiled function from validated, device-independent state."""
     from .base_dsl.jit_executor import (
@@ -770,6 +907,7 @@ def _new_jit_compiled_function(
     return JitCompiledFunction(
         jit_module=JitModule(
             kernel_binary_path=kernel_binary_path,
+            kernel_binary_data=kernel_binary_data,
             entrypoint=entrypoint,
             kernel_mode=compile_option.kernel_mode,
             execution_args=ExecutionArgs(
@@ -809,6 +947,7 @@ def _new_jit_compiled_function(
             cache_dir=cache_dir,
             compiler_bridge_path=compiler_bridge_path,
         ),
+        cache_manifest_generation=cache_manifest_generation,
     )
 
 
@@ -830,13 +969,21 @@ def _new_jit_compiled_function_from_cached(
     return JitCompiledFunction(
         jit_module=replace(cached.jit_module, execution_args=execution_args),
         artifacts=cached.artifacts,
+        cache_manifest_generation=getattr(cached, "cache_manifest_generation", None),
     )
 
 
-def _get_memory_cached_function(cache_key: str) -> "JitCompiledFunction | None":
+def _get_memory_cached_function(
+    cache_key: str,
+    *,
+    manifest_generation: str | None = None,
+) -> "JitCompiledFunction | None":
     with _MEMORY_COMPILE_CACHE_LOCK:
         compiled = _MEMORY_COMPILE_CACHE.get(cache_key)
     if compiled is None:
+        return None
+    if manifest_generation is not None and getattr(compiled, "cache_manifest_generation", None) != manifest_generation:
+        _drop_memory_cached_function(cache_key)
         return None
     if not compiled.kernel_binary_path.exists():
         _drop_memory_cached_function(cache_key)
@@ -1992,8 +2139,12 @@ def _copy_kept_artifacts(compiled: "JitCompiledFunction") -> None:
         (dump_dir / f"{stem}.tlair.mlir").write_text(artifacts.MLIR)
     if "tla-passes" in tokens and artifacts.PASS_IR_DUMP:
         (dump_dir / f"{stem}.tla-passes.mlir").write_text(artifacts.PASS_IR_DUMP)
-    if "kernel" in tokens and artifacts.BINARY.exists():
-        shutil.copy2(artifacts.BINARY, dump_dir / f"{stem}.o")
+    if "kernel" in tokens:
+        kernel_binary_data = getattr(compiled.jit_module, "kernel_binary_data", None)
+        if kernel_binary_data is not None:
+            (dump_dir / f"{stem}.o").write_bytes(kernel_binary_data)
+        elif artifacts.BINARY.exists():
+            shutil.copy2(artifacts.BINARY, dump_dir / f"{stem}.o")
 
 
 def _parse_arch_scope(arch_scope: str) -> tuple[str, str]:
@@ -2543,11 +2694,41 @@ def _run_typed_bridge_to_mlir(
     return result
 
 
-def _load_manifest(path: Path) -> dict[str, Any]:
+def _load_manifest(path: Path) -> dict[str, Any] | None:
     try:
-        return json.loads(path.read_text())
-    except Exception as exc:
-        raise TlaExecutionError(f"Invalid cache manifest at {path}: {exc}") from exc
+        manifest = json.loads(path.read_text())
+        if not isinstance(manifest, dict):
+            raise ValueError("cache manifest must be an object")
+        return manifest
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError) as exc:
+        _LOG.warning("Cannot read compilation cache at %s; rebuilding: %s", path, exc)
+        return None
+
+
+def _manifest_generation(manifest: Mapping[str, Any]) -> str:
+    """Stable identity for one published manifest generation."""
+    canonical = json.dumps(manifest, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def _read_verified_manifest_artifact(path: Path, manifest: Mapping[str, Any], field: str) -> bytes:
+    name = manifest.get(field)
+    artifact_sha256 = manifest.get("artifact_sha256")
+    if not isinstance(name, str) or not name:
+        raise ValueError(f"cache manifest has no {field} artifact name")
+    if not isinstance(artifact_sha256, dict):
+        raise ValueError("cache manifest has no artifact_sha256 map")
+    expected = artifact_sha256.get(name)
+    if not isinstance(expected, str) or not expected:
+        raise ValueError(f"cache manifest has no artifact_sha256 for {name}")
+    content = path.read_bytes()
+    if not content:
+        raise ValueError(f"cached artifact {name} is empty")
+    if hashlib.sha256(content).hexdigest() != expected:
+        raise ValueError(f"cached artifact {name} does not match manifest sha256")
+    return content
 
 
 def _manifest_extern_dependency_groups_match_current_files(
@@ -2589,31 +2770,37 @@ def _manifest_extern_dependency_groups_match_current_files(
         return False
 
 
+def _scan_extern_dependency_groups(
+    extern_compile_specs: Sequence[ExternCompileSpec], target_arch: str
+) -> dict[tuple[str, str], frozenset[Path]]:
+    # Re-resolve every source/target so a newly shadowing header changes its
+    # dependency group even when the previously selected file is intact.
+    groups: dict[tuple[str, str], frozenset[Path]] = {}
+    for source_index, spec in enumerate(extern_compile_specs):
+        dependencies_by_target = _scan_ascendc_extern_source_dependencies(
+            spec.source,
+            source_index=source_index,
+            targets=_resolve_extern_targets(core_types=spec.core_types, target_arch=target_arch),
+            user_include_dirs=spec.include_dirs,
+        )
+        source_sha256 = _extern_source_sha256(spec.source)
+        for target_name, dependencies in dependencies_by_target.items():
+            groups[(source_sha256, target_name)] = dependencies
+    return groups
+
+
 def _load_current_extern_cache_manifest(
     path: Path,
     *,
     cache_key: str,
     target_arch: str,
     extern_compile_specs: Sequence[ExternCompileSpec],
+    current_dependency_groups: Mapping[tuple[str, str], frozenset[Path]] | None = None,
 ) -> dict[str, Any] | None:
-    manifest = _load_manifest(path) if path.exists() else None
+    manifest = _load_manifest(path)
     if manifest is not None and isinstance(manifest.get("extern_dependency_groups"), list):
-        # Re-resolve every compiled source/target so a newly shadowing header changes
-        # its dependency group even when the previously selected file is intact.
-        current_dependency_groups: dict[tuple[str, str], frozenset[Path]] = {}
-        for source_index, spec in enumerate(extern_compile_specs):
-            dependencies_by_target = _scan_ascendc_extern_source_dependencies(
-                spec.source,
-                source_index=source_index,
-                targets=_resolve_extern_targets(
-                    core_types=spec.core_types,
-                    target_arch=target_arch,
-                ),
-                user_include_dirs=spec.include_dirs,
-            )
-            source_sha256 = _extern_source_sha256(spec.source)
-            for target_name, dependencies in dependencies_by_target.items():
-                current_dependency_groups[(source_sha256, target_name)] = dependencies
+        if current_dependency_groups is None:
+            current_dependency_groups = _scan_extern_dependency_groups(extern_compile_specs, target_arch)
         if _manifest_extern_dependency_groups_match_current_files(
             manifest,
             current_dependency_groups=current_dependency_groups,

@@ -294,6 +294,7 @@ class JitModule:
     ub_programmable_bytes: int = 0
     ub_dynamic_base: int = -1
     uses_dynamic_ub_size: bool = False
+    kernel_binary_data: bytes | None = None
 
 
 def _has_dynamic_region(module: "JitModule") -> bool:
@@ -591,11 +592,15 @@ class JitExecutor:
         self.jit_module = jit_module
         self.device = int(current_device())
         execution_mod.load_acl()
-        binary_handle, function_handle = execution_mod.load_binary(
-            entrypoint=jit_module.entrypoint,
-            kernel_mode=jit_module.kernel_mode,
-            kernel_binary_path=jit_module.kernel_binary_path,
-        )
+        load_kwargs: dict[str, Any] = {
+            "entrypoint": jit_module.entrypoint,
+            "kernel_mode": jit_module.kernel_mode,
+            "kernel_binary_path": jit_module.kernel_binary_path,
+        }
+        kernel_binary_data = getattr(jit_module, "kernel_binary_data", None)
+        if kernel_binary_data is not None:
+            load_kwargs["kernel_binary_data"] = kernel_binary_data
+        binary_handle, function_handle = execution_mod.load_binary(**load_kwargs)
         self.binary_handle = int(binary_handle)
         self.function_handle = int(function_handle)
         # Steady-state payload scratch. One buffer per (thread, executor); bound
@@ -795,9 +800,11 @@ class JitCompiledFunction:
         *,
         jit_module: JitModule,
         artifacts: JitFunctionArtifacts,
+        cache_manifest_generation: str | None = None,
     ) -> None:
         self.jit_module = jit_module
         self.artifacts = artifacts
+        self.cache_manifest_generation = cache_manifest_generation
         self._executor_lock = threading.Lock()
         self._executor: JitExecutor | None = None
 

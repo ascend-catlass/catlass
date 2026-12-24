@@ -23,6 +23,8 @@ from pathlib import Path
 
 import pytest
 
+from catlass import file_lock as file_lock_mod
+
 from catlass import bc_compile
 
 
@@ -102,6 +104,54 @@ def test_cache_lock_serializes_builds_until_release(fake_build, monkeypatch, cap
         pass
 
 
+@pytest.mark.parametrize("mock_random", (False, True))
+def test_cache_lock_uses_randomized_retry_delay(tmp_path: Path, monkeypatch, mock_random):
+    import random
+
+    original_state = random.getstate()
+    attempts = 0
+    retries = 4 if mock_random else 8
+    sleeps = []
+    delays = iter((0.11, 0.17, 0.13, 0.19))
+    uniform_calls = []
+
+    def busy_flock(fd, operation):
+        nonlocal attempts
+        if operation == file_lock_mod.fcntl.LOCK_UN:
+            return
+        attempts += 1
+        if attempts <= retries:
+            raise OSError(errno.EAGAIN, "lock busy")
+
+    def fake_uniform(low, high):
+        uniform_calls.append((low, high))
+        return next(delays)
+
+    monkeypatch.setattr(file_lock_mod.fcntl, "flock", busy_flock)
+    monkeypatch.setattr(bc_compile.time, "sleep", sleeps.append)
+    if mock_random:
+        monkeypatch.setattr(bc_compile._LOCK_RANDOM, "uniform", fake_uniform)
+    with bc_compile._cache_lock(tmp_path / "bc"):
+        pass
+
+    assert attempts == retries + 1
+    assert len(sleeps) == retries
+    assert all(0.1 <= delay <= 0.2 for delay in sleeps)
+    assert random.getstate() == original_state
+    if mock_random:
+        assert sleeps == [0.11, 0.17, 0.13, 0.19]
+        assert uniform_calls == [(0.1, 0.2)] * 4
+
+
+def test_bc_compile_standalone_cli_help():
+    result = subprocess.run(
+        [sys.executable, str(Path(bc_compile.__file__).resolve()), "--help"],
+        capture_output=True, text=True, timeout=20,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--clean" in result.stdout
+
+
 def test_cache_lock_lives_beside_the_root_and_keeps_its_file(tmp_path: Path):
     """A lock inside the root would be unlinked by ``--clean``, and unlinking the
     lock file itself would let two processes lock two different inodes."""
@@ -173,7 +223,7 @@ def test_cache_lock_raises_on_a_permanent_failure(tmp_path: Path, monkeypatch):
     def unsupported(*args, **kwargs):
         raise OSError(errno.ENOLCK, "no locks available")
 
-    monkeypatch.setattr(bc_compile.fcntl, "flock", unsupported)
+    monkeypatch.setattr(file_lock_mod.fcntl, "flock", unsupported)
 
     with pytest.raises(OSError) as excinfo:
         with bc_compile._cache_lock(tmp_path / "bc"):

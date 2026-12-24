@@ -196,12 +196,12 @@ usually produces a new key.
 
 The cache is looked up in the following order:
 
-1. **In-process cache**: when the key is the same in the same process and the compiled artifacts still exist, reuse them directly.
-2. **Disk cache**: when there is no in-process hit, check the binary and its descriptor information already persisted in the cache directory.
-3. **Recompile**: when neither cache level hits, run the backend compilation and update the disk and in-process caches.
+1. **Read the disk manifest**: read `manifest.json` to identify the currently published cache generation. Kernels using `tla.extern` also rescan and validate external source dependencies; the scan runs outside the cache lock, and the manifest is checked again for changes before reading artifacts.
+2. **Reuse the in-process cache**: when both the key and the disk manifest generation match, reuse that generation's verified binary bytes and launch descriptors.
+3. **Restore the disk cache**: when there is no in-process hit, read the disk artifacts and validate their SHA-256 hashes recorded in the manifest, runtime metadata, and launch ABI before restoring the in-process cache.
+4. **Recompile**: when no reusable generation is available, run the backend compilation and publish new disk artifacts and a manifest.
 
-Missing files or an expired cache version are treated as a miss; a corrupt cache descriptor or an invalid launch ABI reports an error and does not silently
-use an untrusted old artifact.
+When the disk manifest is missing or corrupt, the old in-process cache is not reused. When restoring from disk, missing files, an expired cache version, failed artifact validation, and an invalid launch ABI are treated as cache misses; a writable cache is rebuilt automatically. A valid read-only cache remains reusable; an error is reported if recompilation is needed but the cache is not writable. During concurrent publication, readers retry to obtain a consistent cache snapshot and report an error when the wait limit is exceeded, rather than using artifacts from different generations.
 
 Whether or not the cache is hit, every explicit call to `tla.compile(...)` returns a new
 `JitCompiledFunction`:
