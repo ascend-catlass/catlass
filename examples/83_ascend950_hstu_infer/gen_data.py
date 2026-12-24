@@ -15,7 +15,6 @@ import sys
 import logging
 import numpy as np
 import random
-from ml_dtypes import bfloat16
 from dataclasses import dataclass
 
 def gen_seqlen(max_q_seqlen: int, max_kv_seqlen: int, is_varied_len: int, batch: int):
@@ -320,10 +319,8 @@ if __name__ == "__main__":
 
     if str_dtype == "half":
         dtype = np.float16
-    elif str_dtype == "bf16":
-        dtype = bfloat16
     else:
-        logging.error("[ERROR] dtype must be half or bf16")
+        logging.error("[ERROR] dtype must be half")
         sys.exit(1)
 
     q_seqlen_list, kv_seqlen_list = gen_seqlen(q_seqlen, kv_seqlen, is_varied_len, batch)

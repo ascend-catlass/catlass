@@ -18,6 +18,9 @@
 
 #include <iostream>
 #include <cstdio>
+#include <cerrno>
+#include <cstdlib>
+#include <limits>
 #include "catlass/arch/arch.hpp"
 #include "catlass/catlass.hpp"
 
@@ -59,6 +62,25 @@ struct Options {
 
     Options() = default;
 
+    static bool ParseInteger(const char* text, const char* name, uint32_t& value, bool allowZero = false)
+    {
+        if (text[0] < '0' || text[0] > '9') {
+            cerr << "[ERROR] " << name << " must be " << (allowZero ? "a nonnegative" : "a positive") << " integer."
+                 << endl;
+            return false;
+        }
+        char* end = nullptr;
+        errno = 0;
+        unsigned long long parsed = std::strtoull(text, &end, 10);
+        if (errno == ERANGE || *end != '\0' || (!allowZero && parsed == 0) ||
+            parsed >= std::numeric_limits<uint32_t>::max()) {
+            cerr << "[ERROR] " << name << " is outside the allowed integer range." << endl;
+            return false;
+        }
+        value = static_cast<uint32_t>(parsed);
+        return true;
+    }
+
     // Define function to parse the command-line arguments.
     int Parse(int argc, const char** argv)
     {
@@ -70,16 +92,21 @@ struct Options {
 
         // Allocate arguments to parameters.
         uint32_t argIndex = 1;
-        batch = atoi(argv[argIndex++]);
-        qSeqlen = atoi(argv[argIndex++]);
-        kvSeqlen = atoi(argv[argIndex++]);
-        numHeads = atoi(argv[argIndex++]);
-        kvHeads = atoi(argv[argIndex++]);
-        embeddingSize = atoi(argv[argIndex++]);
+        if (!ParseInteger(argv[argIndex++], "batch", batch) || !ParseInteger(argv[argIndex++], "qSeqlen", qSeqlen) ||
+            !ParseInteger(argv[argIndex++], "kvSeqlen", kvSeqlen) ||
+            !ParseInteger(argv[argIndex++], "numHeads", numHeads) ||
+            !ParseInteger(argv[argIndex++], "kvHeads", kvHeads) ||
+            !ParseInteger(argv[argIndex++], "embeddingSize", embeddingSize)) {
+            return -1;
+        }
         isVariedLen = atoi(argv[argIndex++]);
         siluScale = static_cast<float>(std::atof(string(argv[argIndex++]).c_str()));
         while (argIndex < argc) {
             string flag = string(argv[argIndex++]);
+            if (argIndex >= argc) {
+                cerr << "[ERROR] Missing value for " << flag << endl;
+                return -1;
+            }
             if (flag == "--datapath") {
                 dataPath = string(argv[argIndex++]);
             } else if (flag == "--device") {
@@ -91,11 +118,17 @@ struct Options {
             } else if (flag == "--mask") {
                 maskType = atoi(argv[argIndex++]);
             } else if (flag == "--paged_block_size") {
-                pagedBlockSize = atoi(argv[argIndex++]);
+                if (!ParseInteger(argv[argIndex++], "pagedBlockSize", pagedBlockSize, true)) {
+                    return -1;
+                }
             } else {
                 printf(HELPER);
                 return -1;
             }
+        }
+        if (embeddingSize > 256 || numHeads != kvHeads || maskType > 1) {
+            cerr << "[ERROR] Require embeddingSize <= 256, numHeads == kvHeads, and maskType 0 or 1." << endl;
+            return -1;
         }
         return 0;
     }
@@ -140,8 +173,8 @@ static void Run(const Options& options)
     uint32_t maskType = options.maskType;
     uint32_t pagedBlockSize = options.pagedBlockSize;
 
-    if ((dataType != "half") && (dataType != "bf16")) {
-        cerr << "[ERROR] dtype must be 'half' or 'bf16'." << endl;
+    if (dataType != "half") {
+        cerr << "[ERROR] dtype must be half." << endl;
         return;
     }
 
@@ -330,12 +363,7 @@ static void Run(const Options& options)
     ACL_CHECK(aclrtSynchronizeStream(stream));
     // Copy the result from device to host
     vector<fp16_t> oHostHalf(qoSize / sizeof(fp16_t));
-    vector<bfloat16> oHostBf16(qoSize / sizeof(bfloat16));
-    if (dataType == "half") {
-        ACL_CHECK(aclrtMemcpy(oHostHalf.data(), qoSize, oDevice, qoSize, ACL_MEMCPY_DEVICE_TO_HOST));
-    } else if (dataType == "bf16") {
-        ACL_CHECK(aclrtMemcpy(oHostBf16.data(), qoSize, oDevice, qoSize, ACL_MEMCPY_DEVICE_TO_HOST));
-    }
+    ACL_CHECK(aclrtMemcpy(oHostHalf.data(), qoSize, oDevice, qoSize, ACL_MEMCPY_DEVICE_TO_HOST));
 
     // Compute the golden result
     vector<float> goldenHost(qoSize / sizeof(fp16_t));
@@ -346,9 +374,7 @@ static void Run(const Options& options)
     }
 
     // Compare the result
-    vector<uint64_t> errorIndices = (dataType == "half") ?
-                                        golden::CompareData(oHostHalf, goldenHost, qoSize / sizeof(fp16_t)) :
-                                        golden::CompareData(oHostBf16, goldenHost, qoSize / sizeof(fp16_t));
+    vector<uint64_t> errorIndices = golden::CompareData(oHostHalf, goldenHost, qoSize / sizeof(fp16_t));
     if (errorIndices.empty()) {
         cout << "Compare success." << endl;
     } else {

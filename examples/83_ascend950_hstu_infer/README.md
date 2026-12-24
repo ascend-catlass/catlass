@@ -2,52 +2,151 @@
 
 ## 功能说明
 
-本样例实现了 HSTU（Hierarchical Sequential Transduction Units，用于生成式推荐的分层序列转导架构）推理场景下的注意力计算算子（不携带rab编码），运行于 Ascend 950（CATLASS_ARCH=3510），基于 CATLASS的 Cube-Vector（CV）融合框架开发。
+- 算子功能：实现不含 RAB 编码的 HSTU（Hierarchical Sequential Transduction Units）推理注意力计算。样例使用 Cube-Vector 融合计算，支持可选的 causal 乘法掩码。
+- 计算公式：
 
-与标准 Attention 不同，HSTU 不做 softmax 归一化，而是对 QK^T 结果做带缩放的 SiLU 激活，计算公式如下：
+  $$
+  \begin{aligned}
+  S &= QK^T \\
+  P &= \mathrm{siluScale}\cdot S\cdot\sigma(S) \\
+  O &= PV
+  \end{aligned}
+  $$
 
-```text
-S = Q · K^T                         // Cube 侧 MMAD，fp32 累加
-P = siluScale · S · sigmoid(S)      // Vector 侧逐元素 SiLU（可选 causal mask）
-O = P · V                           // Cube 侧 MMAD
-```
+  其中 $Q$、$K$、$V$ 分别为查询、键和值，$O$ 为输出；启用 causal 掩码时对 $P$ 逐元素应用掩码。计算按 batch 和注意力头分别进行。
 
-- 支持产品型号：Ascend 950PR&950DT系列产品
+- 支持产品型号：Ascend 950PR&950DT系列产品。
 
 ## 样例参数说明
 
-以下是本样例涉及的张量类型：
+`totalQTokens` 和 `totalKvTokens` 分别为各 batch 的 Q 和 KV 序列长度之和；`headDim` 对应命令行的 `embeddingSize`。分页时 `numBlocks` 为实际分配的 KV block 数，`maxNumBlocks` 为单个 batch 所需的最大 block 数。
 
 | 参数 | 属性 | shape | dtype | 说明 |
 | --- | --- | --- | --- | --- |
-| `Q` | Input | `(totalQTokens, numHeads, headDim)`（TND）或 `(numHeads, totalQTokens, headDim)`（NTD） | half | Query 张量，`totalQTokens` 为各 batch Q 序列长度之和 |
-| `K` | Input | 非分页：`(totalKvTokens, kvHeads, headDim)`（TND/NTD 关系同 `Q`）；分页：`(numBlocks, pagedBlockSize, kvHeads, headDim)`（NHD） | half | Key 张量 / Paged KV Cache |
-| `V` | Input | 同 `K` | half | Value 张量 / Paged KV Cache |
-| `q_seqlen` | Input | `(batch + 1,)` | int64 | Q 序列长度前缀和（cu_seqlen），支持变长 |
-| `kv_seqlen` | Input | `(batch + 1,)` | int64 | KV 序列长度前缀和（cu_seqlen），支持变长 |
-| `block_table` | Input | `(batch, maxNumBlocks)` | uint32 | 逻辑 block 到物理 block 的映射（仅分页模式） |
-| `O` | Output | 同 `Q` | half | HSTU 推理结果，布局与 `Q` 相同 |
+| `Q` | Input | TND：`(totalQTokens, numHeads, headDim)`；NTD：`(numHeads, totalQTokens, headDim)` | `fp16` | 查询张量。 |
+| `K` | Input | 非分页 TND：`(totalKvTokens, kvHeads, headDim)`；非分页 NTD：`(kvHeads, totalKvTokens, headDim)`；分页：`(numBlocks, pagedBlockSize, kvHeads, headDim)` | `fp16` | 键张量；分页时采用 NHD 布局。 |
+| `V` | Input | 非分页 TND：`(totalKvTokens, kvHeads, headDim)`；非分页 NTD：`(kvHeads, totalKvTokens, headDim)`；分页：`(numBlocks, pagedBlockSize, kvHeads, headDim)` | `fp16` | 值张量；分页时采用 NHD 布局。 |
+| `q_seqlen` | Input | `(batch + 1,)` | `int64` | 各 batch 的 Q 序列长度前缀和。 |
+| `kv_seqlen` | Input | `(batch + 1,)` | `int64` | 各 batch 的 KV 序列长度前缀和。 |
+| `block_table` | Input | `(batch, maxNumBlocks)` | `int32` | 分页模式下逻辑 block 到物理 block 的映射。 |
+| `O` | Output | TND：`(totalQTokens, numHeads, headDim)`；NTD：`(numHeads, totalQTokens, headDim)` | `fp16` | HSTU 推理结果。 |
 
-以下是本样例涉及的标量参数：
+## 使用范围说明
 
-| 参数 | 属性 | shape | dtype | 说明 |
-| --- | --- | --- | --- | --- |
-| `batch` | Attr | 标量 | int | batch 数量 |
-| `qSeqlen` | Attr | 标量 | int | 最大 Q 序列长度 |
-| `kvSeqlen` | Attr | 标量 | int | 最大 KV 序列长度 |
-| `numHeads` | Attr | 标量 | int | Q 头数 |
-| `kvHeads` | Attr | 标量 | int | KV 头数 |
-| `embeddingSize` | Attr | 标量 | int | 头维度 headDim |
-| `isVariedLen` | Attr | 标量 | int / bool | 变长序列标志：`0`：定长；`1`：随机变长 |
-| `siluScale` | Attr | 标量 | float | SiLU 缩放系数 |
-| `layout` | Attr | 标量 | string | Q/O 布局：`NTD` 或 `TND`；分页时 KV 自动切换为 `NHD` |
-| `dtype` | Attr | 标量 | string | 固定为 `half`（当前样例仅以 `half` 实例化） |
-| `maskType` | Attr | 标量 | int | 掩码模式：`0`：无 mask；`1`：causal 乘法掩码 |
-| `pagedBlockSize` | Attr | 标量 | int | `0`：非分页；`>0`：Paged KV Cache 的 block 大小 |
+本样例实现 HSTU 推理注意力，支持变长序列、NTD/TND 布局、causal 乘法掩码和分页 KV Cache。
+
+支持范围：
+
+- `embeddingSize <= 256`；`numHeads == kvHeads`，不支持 GQA/MQA。
+- `maskType` 为 `0`（不使用掩码）或 `1`（causal 乘法掩码）。
+- `pagedBlockSize` 为 `0` 时不分页；分页模式下，生成的数据文件需要满足下述分页文件大小要求。
+- 定长数据的 `kvSeqlen` 须不小于 `qSeqlen`。变长模式下，生成脚本对每个 batch 随机生成 `[1, qSeqlen]` 范围内的 Q 长度，并在 `[该 Q 长度, qSeqlen + kvSeqlen]` 内生成 KV 长度。
+- 分页模式下，样例加载的 K/V 文件按 `batch * maxNumBlocks` 个 block 计算大小；生成脚本只写入各 batch 实际 block 数的总和。使用生成脚本时各 batch 的 block 数须相等，才能与加载大小一致。
+
+推荐范围：
+
+- Q/K/V 数值范围为 `[-1, 1]`，以降低过大动态范围对精度比较的影响。
+
+## 代码组织
+
+```text
+83_ascend950_hstu_infer
+├── README.md
+├── ascend950_hstu_infer.cpp  # 参数解析、数据加载和算子执行
+├── gen_data.py  # 生成输入和参考数据
+├── kernel
+│   └── hstu_infer.hpp  # HSTU kernel 实现
+├── launcher
+│   └── hstu_infer_launcher.hpp  # tiling 配置和 kernel 启动
+└── CMakeLists.txt
+```
+
+## 使用示例
+
+### 命令行参数
+
+执行样例命令如下：
+
+```bash
+83_ascend950_hstu_infer batch qSeqlen kvSeqlen numHeads kvHeads embeddingSize isVariedLen siluScale [--dtype DTYPE] [--layout LAYOUT] [--datapath DATA_PATH] [--device DEVICE_ID] [--mask MASK_TYPE] [--paged_block_size PAGED_BLOCK_SIZE]
+```
+
+上述命令行参数具体说明如下：
+
+| 参数 | 默认值 | 参数说明 |
+| --- | --- | --- |
+| `batch` | 无 | batch 数量，须为正整数。 |
+| `qSeqlen` | 无 | 定长 Q 长度或变长 Q 的上界，须为正整数。 |
+| `kvSeqlen` | 无 | 定长 KV 长度或变长 KV 的上界计算参数，须为正整数。 |
+| `numHeads` | 无 | Q 头数，须为正整数。 |
+| `kvHeads` | 无 | KV 头数，须为正整数。 |
+| `embeddingSize` | 无 | 每个头的维度，须为正整数。 |
+| `isVariedLen` | 无 | 数据生成模式：`0` 为定长，`1` 为变长。 |
+| `siluScale` | 无 | SiLU 缩放系数。 |
+| `--dtype` | `half` | 数据类型，本样例支持 `half`。 |
+| `--layout` | `TND` | Q/O 和非分页 KV 布局：`NTD` 或 `TND`。 |
+| `--datapath` | `./examples/83_ascend950_hstu_infer/data` | 输入与参考数据目录，相对于运行时工作目录。 |
+| `--device` | `0` | 设备 ID。 |
+| `--mask` | `0` | 掩码模式，须与数据生成时一致。 |
+| `--paged_block_size` | `0` | 分页 KV block 大小，须与数据生成时一致。 |
+
+生成测试数据命令如下：
+
+```bash
+python3 examples/83_ascend950_hstu_infer/gen_data.py batch qSeqlen kvSeqlen numHeads kvHeads embeddingSize isVariedLen siluScale layout str_dtype mask_type paged_block_size data_path
+```
+
+上述命令行参数具体说明如下，所有参数均为必填：
+
+| 参数 | 默认值 | 参数说明 |
+| --- | --- | --- |
+| `batch` | 无 | batch 数量。 |
+| `qSeqlen` | 无 | Q 长度参数。 |
+| `kvSeqlen` | 无 | KV 长度参数。 |
+| `numHeads` | 无 | Q 头数。 |
+| `kvHeads` | 无 | KV 头数。 |
+| `embeddingSize` | 无 | 每个头的维度。 |
+| `isVariedLen` | 无 | `0` 为定长，`1` 为变长。 |
+| `siluScale` | 无 | SiLU 缩放系数。 |
+| `layout` | 无 | `NTD` 或 `TND`。 |
+| `str_dtype` | 无 | 本样例使用 `half`。 |
+| `mask_type` | 无 | `0` 为无掩码，`1` 为 causal 乘法掩码。 |
+| `paged_block_size` | 无 | `0` 为非分页，正数为分页 block 大小。 |
+| `data_path` | 无 | 数据输出目录。 |
+
+### 执行示例
+
+1. 在项目根目录配置 CANN 环境并编译样例：
+
+    ```bash
+    source /usr/local/Ascend/cann/set_env.sh
+    bash scripts/build.sh -DCATLASS_ARCH=3510 83_ascend950_hstu_infer
+    ```
+
+2. 在项目根目录生成数据并运行样例。数据生成依赖 NumPy 和 PyTorch；以下示例使用 NTD、定长和非分页模式：
+
+    ```bash
+    python3 examples/83_ascend950_hstu_infer/gen_data.py 2 256 256 8 8 256 0 0.003 NTD half 0 0 ./examples/83_ascend950_hstu_infer/data
+    ./output/bin/83_ascend950_hstu_infer 2 256 256 8 8 256 0 0.003 --device 0 --dtype half --layout NTD --mask 0 --paged_block_size 0
+    ```
+
+3. 输出包含以下内容，表示精度比较通过：
+
+    ```text
+    Compare success.
+    ```
+
+## 补充说明
+
+### 数据文件
+
+生成脚本写入 `q.bin`、`k.bin`、`v.bin`、`q_seqlen.bin`、`kv_seqlen.bin`、`q_ntokens.bin`、`kv_ntokens.bin`、`golden.bin` 和 `golden_dtype.bin`；分页模式额外写入 `block_table.bin`。前两个 token 数文件是 `int32` 标量，`golden.bin` 为 `fp32` 参考输出，`golden_dtype.bin` 为 `fp16` 参考输出。可执行程序读取 `golden.bin` 做比较。
+
+### 静态 tiling 配置
 
 本样例使用一组静态 Tiling 值（见 [hstu_infer_launcher.hpp](launcher/hstu_infer_launcher.hpp)），当前配置为：
 
-```cpp
+```c++
 static constexpr uint32_t headDimCfg = 256;
 
 const uint32_t qkL1TileM = 96;
@@ -71,158 +170,9 @@ const uint32_t pvL0TileK = 64;
 - `qkL1TileM/N` 必须与 Silu Epilogue 的 UB Tile M/N 一致；
 - 各级 buffer（L1/L0A/L0B/L0C/UB）大小不得超出硬件容量。
 
-调整 `headDimCfg` 等参数时需满足上述约束，且 headDim 与输入的 embeddingSize 保持一致可获得最优性能。
+调整 `headDimCfg` 等参数时需满足上述约束。
 
-## 使用范围说明
-
-以下是当前样例参数所使用的参数约束及推荐场景：
-
-| 参数 | 说明 | 约束 | 推荐范围 |
-| --- | --- | --- | --- |
-| `head_dim`（`embeddingSize`） | 头维度 | `1 ≤ head_dim ≤ 256` | `1` / `64` / `128` / `256` |
-| `num_heads` | Q 头数 | `≥ 1` | `1` ~ `16` |
-| `num_kv_heads`（`kvHeads`） | KV 头数 | 需满足 `kvHeads == numHeads`（MHA，不支持 GQA / MQA） | 等于 `num_heads` |
-| `batch` | batch 数量 | `≥ 1` | `1` ~ `16` |
-| `qSeqlen` | 每 batch 最大 Q 序列长度 | `≥ 1`；变长时各 batch 独立取值 | `1` ~ `16384` |
-| `kvSeqlen` | 每 batch 最大 KV 序列长度 | 需满足 `kvSeqlen ≥ qSeqlen` | `1` ~ `16384` |
-| `block_size`（`pagedBlockSize`） | Paged KV Cache 的 block 大小 | 非分页为 `0`；分页固定 `128` | `128` |
-| `mask_type`（`maskType`） | 掩码模式 | `0`（无 mask）或 `1`（causal 乘法掩码） | `0` / `1` |
-| `silu_scale`（`siluScale`） | SiLU 缩放系数 | 计算无溢出的实数（`P = silu_scale · S · sigmoid(S)`） | `0.1` |
-| `is_varied_len`（`isVariedLen`） | 变长序列标志 | `0`：定长；`1`：随机变长 | `0` / `1` |
-
-推荐范围：
-
-- `Q`/`K`/`V` 张量的数值范围推荐在 `[-1, 1]`以内，避免过大的动态范围致使绝对误差超阈值上限
-
-## 使用示例
-
-### 命令行参数
-
-本样例测试分为数据生成和算子执行两部分
-
-1. 数据生成脚本（[`gen_data.py`](./gen_data.py)）参数
-
-    ```bash
-    python gen_data.py batch qSeqlen kvSeqlen numHeads kvHeads embeddingSize isVariedLen siluScale layout str_dtype  mask_type paged_block_size data_path
-    ```
-
-    上述命令行参数具体说明如下：
-
-    | 序号 | 参数 | 说明 |
-    | --- | --- | --- |
-    | 1 | batch | batch 数 |
-    | 2 | q_seqlen | 每 batch 最大 Q 序列长度 |
-    | 3 | kv_seqlen | 每 batch 最大 KV 序列长度 |
-    | 4 | num_head | Q 头数 |
-    | 5 | kv_heads | KV 头数 |
-    | 6 | embedding_size | 头维度（headDim） |
-    | 7 | is_varied_len | 0：定长；1：随机变长（kv_seq >= q_seq） |
-    | 8 | silu_scale | SiLU 缩放系数 |
-    | 9 | layout | `NTD` 或 `TND` |
-    | 10 | str_dtype | `half` 或 `bf16` |
-    | 11 | mask_type | 0：无 mask；1：causal mask |
-    | 12 | paged_block_size | 0：非分页；>0：Paged KV Cache 的 block 大小 |
-    | 13 | data_path | 数据输出目录 |
-
-    执行该脚本后，在数据输出目录下会生成如下文件：
-
-    | 文件 | 数据类型 | Shape | 说明 |
-    | --- | --- | --- | --- |
-    | `q.bin` | half | `[totalQTokens, numHeads, headDim]`（TND）或 `[numHeads, totalQTokens, headDim]`（NTD） | Query |
-    | k.bin / v.bin | half | 非分页：`[totalKvTokens, kvHeads, headDim]`（TND/NTD 转置关系同上）；分页：`[numBlocks, pagedBlockSize, kvHeads, headDim]` | Key / Value |
-    | q_seqlen.bin | int64 | `[batch + 1]` | Q 序列长度前缀和（cu_seqlen） |
-    | kv_seqlen.bin | int64 | `[batch + 1]` | KV 序列长度前缀和（cu_seqlen） |
-    | q_ntokens.bin / kv_ntokens.bin | int32 | `[1]` | Q / KV 总 token 数 |
-    | block_table.bin | uint32 | `[batch, maxNumBlocks]` | 分页 KV 的逻辑 block 到物理 block 映射（仅分页模式） |
-    | golden.bin | fp32 | 同 q.bin | 参考输出，用于精度比对 |
-
-2. 可执行文件参数
-
-```bash
-83_ascend950_hstu_infer batch qSeqlen kvSeqlen numHeads kvHeads embeddingSize isVariedLen siluScale
-       [--dtype DTYPE] [--layout LAYOUT] [--datapath DATA_PATH] [--device DEVICE_ID]
-       [--mask MASK_TYPE] [--paged_block_size PAGED_BLOCK_SIZE]
-```
-
-上述命令行参数具体说明如下：
-
-| 参数 | 说明 |
-| --- | --- |
-| batch / qSeqlen / kvSeqlen | 需与 gen_data.py 一致（变长时为各 batch 的最大长度） |
-| numHeads / kvHeads / embeddingSize | 头数与头维度，需与 gen_data.py 一致 |
-| isVariedLen | 是否变长，需与 gen_data.py 一致 |
-| siluScale | SiLU 缩放系数 |
-| --dtype | `half` |
-| --layout | Q/O 布局：`NTD` / `TND`（分页时 KV 自动切换为 NHD） |
-| --datapath | 数据目录，默认 `./examples/83_ascend950_hstu_infer/data` |
-| --device | 设备 ID，默认 0 |
-| --mask | 0：无 mask；1：causal mask，需与 gen_data.py 一致 |
-| --paged_block_size | 0：非分页；>0：启用 Paged KV Cache，需与 gen_data.py 一致 |
-
-## 执行示例
-
-1. 进入项目根目录，编译样例代码生成相应的算子可执行文件。
-
-    ```bash
-    bash scripts/build.sh -DCATLASS_ARCH=3510 83_ascend950_hstu_infer
-    ```
-
-2. 执行 `gen_data.py` 生成测试样例，执行后会在指定路径下生成 `data/` 目录，包含算子输入数据和用于精度验证的 golden 数据（见后续脚本 `gen_data()` 部分）。
-
-3. 切换到可执行文件的编译目录 `output/bin`，执行编译后的算子样例（见后续脚本 `run_kernel()` 部分）。
-
-4. 执行结果如下，说明精度比对成功：
-
-```text
-Compare success.
-```
-
-以下是一个完整的 shell 脚本示例：
-
-```shell
-batch=2
-qSeqlen=256
-kvSeqlen=256
-numHeads=8
-kvHeads=8
-headSize=256
-isVariedLen=0
-siluScale=0.003
-layout="NTD"
-dtype="half"
-maskType=0
-pagedBlockSize=0          # >0 时启用 Paged KV Cache，如 128
-device=0
-dataPath="./examples/83_ascend950_hstu_infer/data"
-
-function build() {
-    rm -rf build
-    rm -rf output
-    bash scripts/build.sh -DCATLASS_ARCH=3510 83_ascend950_hstu_infer
-}
-
-function gen_data() {
-    python3 examples/83_ascend950_hstu_infer/gen_data.py \
-        $batch $qSeqlen $kvSeqlen $numHeads $kvHeads $headSize $isVariedLen $siluScale \
-        "$layout" "$dtype" $maskType $pagedBlockSize "$dataPath"
-    echo "Data gen finished"
-}
-
-function run_kernel() {
-    echo 'Case: B=' $batch ' qS=' $qSeqlen ' kvS=' $kvSeqlen ' qN=' $numHeads ' kvN=' $kvHeads \
-        ' D=' $headSize ' isVariedLen=' $isVariedLen ' siluScale=' $siluScale \
-        ' layout=' $layout ' mask=' $maskType ' pagedBlockSize=' $pagedBlockSize
-    output/bin/83_ascend950_hstu_infer $batch $qSeqlen $kvSeqlen $numHeads $kvHeads $headSize \
-        $isVariedLen $siluScale --device $device --dtype $dtype --layout $layout \
-        --mask $maskType --paged_block_size $pagedBlockSize
-}
-
-build
-gen_data
-run_kernel
-```
-
-## 实现原理
+### 实现原理
 
 ### 算子特性
 
@@ -280,5 +230,5 @@ run_kernel
 启用分页（`--paged_block_size > 0`）时：
 
 - K/V 按 `NHD` 布局组织：`(numBlocks, pagedBlockSize, kvHeads, headDim)`；
-- 通过 `block_table`（shape 为 `[batch, maxNumBlocks]` 的 uint32 数组）完成逻辑 KV 序列到物理 block 的映射；
+- 通过 `block_table`（shape 为 `[batch, maxNumBlocks]`）完成逻辑 KV 序列到物理 block 的映射；生成脚本以 `int32` 保存，kernel 将其按 `uint32` 索引读取；
 - Kernel 内由 `PagedTensor` 封装 block table 间接寻址，逐 block 完成 K/V 的搬运。
