@@ -146,4 +146,4 @@ This example uses a `3*3*3` filter, input `(1, 17, 4, 9, 11)`, output gradient `
 - **Difference from 2D:** The 2D example allows `Kh*Kw>9` without padding; the default 3D instance is limited by `TAP_TILE=9`. 3D folds depth taps together with H/W tap groups into N; 2D folds only H/W tap groups.
 - **Exit codes:** 0 means accuracy passed; 1 means invalid arguments; 2 means unsupported geometry or abnormal data files; 3 means accuracy mismatch.
 - **Data-generation dependencies:** Install `torch` and `numpy` before running the generator. Inputs and reference data use contiguous memory and need no pre-conversion.
-- See [quickstart](../../docs/zh/1_Practice/01_quick_start.md#编译执行) for build and runtime setup.
+- See [quickstart](../../docs/en/1_Practice/01_quick_start.md#build-and-execution) for build and runtime setup.

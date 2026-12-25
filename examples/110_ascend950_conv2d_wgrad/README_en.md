@@ -146,4 +146,4 @@ This example uses a `3*3` filter, input `(1, 17, 9, 11)`, output gradient `dY` `
 - **Difference from 3D:** The default 3D example (`109_ascend950_conv3d_wgrad`) is limited by `TAP_TILE=9`. 2D can support `Kh*Kw>9` through multiple tap groups when padding is zero; with padding it is also limited to `Kh*Kw<=9`. Larger unpadded 3D filters need a MultiTap configuration.
 - **Exit codes:** 0 means accuracy passed; 1 means invalid arguments; 2 means unsupported geometry or abnormal data files; 3 means accuracy mismatch.
 - **Data-generation dependencies:** Install `torch` and `numpy` before running the generator. Inputs and reference data use contiguous memory and need no pre-conversion.
-- See [quickstart](../../docs/zh/1_Practice/01_quick_start.md#编译执行) for build and runtime setup.
+- See [quickstart](../../docs/en/1_Practice/01_quick_start.md#build-and-execution) for build and runtime setup.

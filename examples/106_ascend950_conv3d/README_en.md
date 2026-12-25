@@ -132,7 +132,7 @@ This example uses a `1*3*3` filter: input `(1, 16, 1, 10, 18)`, weights `(32, 16
 ## Additional Notes
 
 - Install `torch` and `numpy` before running the data generator. Inputs and weights need no pre-conversion and are read as contiguous `NCDHW` / `OIDHW` memory.
-- See [Quick Start](../../docs/zh/1_Practice/01_quick_start.md#编译执行) for build and runtime setup.
+- See [Quick Start](../../docs/en/1_Practice/01_quick_start.md#build-and-execution) for build and runtime setup.
 
 ### Mode Selection
 
