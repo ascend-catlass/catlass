@@ -12686,6 +12686,54 @@ Description:
     allowed_types=(Float32,),
 )
 
+
+@dsl_user_op
+def signbit(operand: Numeric, *, loc: mlir_ir.Location | None = None) -> Int32:
+    """Directory: SIMT Vector Compute / Basic Arithmetic
+
+    Description:
+        Test the sign bit of a per-thread f32 scalar.
+
+        Two calling forms are available: `tla.math.signbit` (preferred name) and
+        `tla.signbit` (compatibility alias); both refer to the same function object.
+
+        The result is `1` when the sign bit is set and `0` otherwise. This holds for
+        negative zero, negative infinity and negative NaN (`1`), and for positive
+        zero, positive infinity and positive NaN (`0`).
+
+        Parameters:
+        - `operand` (`Numeric`): Source f32 scalar. Required.
+
+        Returns:
+
+        - `Int32`: the sign bit, `0` or `1`.
+
+        Constraints:
+        - Must be called inside a `@tla.kernel`-decorated kernel function.
+        - Must be called inside a `tla.vec.func(mode="simt")` region.
+        - The operand must have type `tla.Float32`; the result has type `tla.Int32`.
+        - Calls the underlying SIMT math function `signbit(float)`.
+
+        Example:
+        ```python
+        with tla.vec.func(mode="simt", thread_block_dim=256):
+            y = tla.math.signbit(x)
+        ```
+    """
+    _require_frontend_state("math.signbit")
+    if not _runtime._in_simt_vec_func():
+        _op_error(
+            "math.signbit",
+            "on a scalar is only available inside a tla.vec.func with mode='simt'",
+        )
+    num = operand if isinstance(operand, Numeric) else as_numeric(operand)
+    if type(num) is not Float32:
+        _op_error("math.signbit", f"requires tla.Float32; got {type(num).__name__}")
+    value = num.ir_value(loc=loc)
+    result = _tla_ops_gen.simt_signbit(mlir_ir.IntegerType.get_signless(32), value, loc=loc)
+    return Int32(result)
+
+
 neg = _make_unary_op(
     "neg",
     doc="""Directory: SIMD Vector Compute / Basic Arithmetic
@@ -19276,6 +19324,61 @@ def arch_sff1(value: Any, *, loc: mlir_ir.Location | None = None) -> Int64:
     return _emit_arch_bit_op("arch.sff1", "sff1", value, loc=loc)
 
 
+@dsl_user_op
+def arch_popc(value: Any, *, loc: mlir_ir.Location | None = None) -> Int32:
+    """Directory: System Variable Access / Architecture Helpers
+    Description:
+        Count the `1` bits in the binary representation of a per-thread
+        `UInt32` or `UInt64` scalar.
+
+        The 32-bit input counts bits in `[0, 32]`, the 64-bit input in
+        `[0, 64]`. This is the SIMT `__popc` query: it runs once per thread and
+        is available only inside a SIMT region, not on the core's scalar unit.
+
+        Parameters:
+        - `value`: a `UInt32` or `UInt64` scalar, a non-negative Python `int`
+          that fits 64 bits, or a runtime scalar argument of that type.
+          A Python `int` below 2**32 is treated as `UInt32`, otherwise as
+          `UInt64`. Construct non-literal integers with the matching unsigned
+          type.
+
+        Returns:
+
+        - `Int32`: the number of `1` bits in the input.
+
+        Constraints:
+        - Must be called inside a `@tla.kernel`-decorated kernel function.
+        - Only available inside `tla.vec.func(mode="simt")`.
+        - A 32-bit input calls the Ascend C SIMT `__popc(unsigned int)`; a
+          64-bit input calls `__popc(unsigned long long)`.
+
+        Example:
+        ```python
+        with tla.vec.func(mode="simt", thread_block_dim=32):
+            tid, _, _ = tla.arch.thread_idx()
+            mask = tla.arch.vote_ballot_sync(tid % 2 == 0)
+            n = tla.arch.popc(mask)
+        ```
+    """
+    _require_arch_warp_region("arch.popc")
+    if isinstance(value, bool):
+        _op_error("arch.popc", "value must be a UInt32 or UInt64 scalar, not bool")
+    if isinstance(value, int):
+        if not 0 <= value < (1 << 64):
+            _op_error("arch.popc", "value must be a non-negative Python int that fits in 64 bits")
+        num = UInt32(value) if value < (1 << 32) else UInt64(value)
+    else:
+        num = value if isinstance(value, Numeric) else as_numeric(value)
+        if type(num) not in (UInt32, UInt64):
+            _op_error(
+                "arch.popc",
+                f"value must be a UInt32 or UInt64 scalar; got {type(num).__name__}",
+            )
+    operand = num.ir_value(loc=loc)
+    result = _tla_ops_gen.arch_popc(mlir_ir.IntegerType.get_signless(32), operand, loc=loc)
+    return Int32(result)
+
+
 # Largest divisor the fast-division closed form / long division is defined on.
 _FAST_DIV_INT32_MAX = (1 << 31) - 1
 _FAST_DIV_INT64_MAX = (1 << 63) - 1
@@ -19927,6 +20030,7 @@ _require_generated("arch_vote_all")
 _require_generated("arch_vote_any")
 _require_generated("arch_lanemask")
 _require_generated("arch_warp_reduce")
+_require_generated("arch_popc")
 _require_generated("scalar_bit_op")
 _require_generated("scalar_bfind")
 _require_generated("scalar_fast_div_divisor")
@@ -19955,6 +20059,7 @@ _require_generated("simt_tan")
 _require_generated("simt_erfc")
 _require_generated("simt_erfinv")
 _require_generated("simt_expm1")
+_require_generated("simt_signbit")
 _require_generated("simt_asin")
 _require_generated("simt_acos")
 _require_generated("simt_atan")
@@ -20009,6 +20114,7 @@ arch._set("clz", arch_clz)
 arch._set("bfind", arch_bfind)
 arch._set("sff0", arch_sff0)
 arch._set("sff1", arch_sff1)
+arch._set("popc", arch_popc)
 arch._set("axpy", arch_axpy)
 arch._set("sub_abs", arch_sub_abs)
 arch._set("muls_cast", arch_muls_cast)
@@ -20620,6 +20726,7 @@ __all__ = [
     "erfc",
     "erfinv",
     "expm1",
+    "signbit",
     "asin",
     "acos",
     "atan",
@@ -20729,6 +20836,7 @@ _math_namespace._set("tan", tan)
 _math_namespace._set("erfc", erfc)
 _math_namespace._set("erfinv", erfinv)
 _math_namespace._set("expm1", expm1)
+_math_namespace._set("signbit", signbit)
 _math_namespace._set("isnan", isnan)
 _math_namespace._set("isinf", isinf)
 _math_namespace._set("isfinite", isfinite)

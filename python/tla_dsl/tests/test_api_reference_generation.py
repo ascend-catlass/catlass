@@ -320,6 +320,41 @@ def test_math_namespace_special_functions_are_generated(monkeypatch) -> None:
         assert f"tla.math.{name}" not in arithmetic
 
 
+def test_math_namespace_signbit_is_generated(monkeypatch) -> None:
+    """The formal ``tla.math.signbit`` spelling comes from the namespace binding."""
+    package_root = pathlib.Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(package_root / "tools"))
+    generator = importlib.import_module("generate_kernel_api_reference")
+    entries = generator.parse_core_api(package_root / "catlass" / "core_api.py")
+    pages = generator.generate_pages(docs_dir=package_root / "docs" / "en" / "api")
+    page = pages[pathlib.Path("language/simt.md")]
+
+    entry = entries["tla.math.signbit"]
+    assert entry.qualified_name == "catlass.core_api.signbit"
+    assert [(param.name, param.annotation) for param in entry.params] == [("operand", "Numeric")]
+    assert entry.returns == "Int32"
+    assert "tla.signbit" not in entries
+    assert page.count("### `tla.math.signbit`") == 1
+    assert "## `tla.signbit`" not in page
+    assert "`tla.signbit`" in page
+
+
+def test_arch_popc_is_generated(monkeypatch) -> None:
+    """The ``tla.arch.popc`` spelling comes from the arch namespace binding."""
+    package_root = pathlib.Path(__file__).resolve().parents[1]
+    monkeypatch.syspath_prepend(str(package_root / "tools"))
+    generator = importlib.import_module("generate_kernel_api_reference")
+    entries = generator.parse_core_api(package_root / "catlass" / "core_api.py")
+    pages = generator.generate_pages(docs_dir=package_root / "docs" / "en" / "api")
+    page = pages[pathlib.Path("language/system.md")]
+
+    entry = entries["tla.arch.popc"]
+    assert entry.qualified_name == "catlass.core_api.arch_popc"
+    assert [(param.name, param.annotation) for param in entry.params] == [("value", "Any")]
+    assert entry.returns == "Int32"
+    assert page.count("### `tla.arch.popc`") == 1
+
+
 def test_scalar_aware_aliases_have_public_signatures() -> None:
     """Do not expose the narrower vector-helper signature for scalar overloads."""
     package_root = pathlib.Path(__file__).resolve().parents[1]

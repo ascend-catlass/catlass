@@ -70,6 +70,7 @@ Layout tags, vector length selection, and block helpers on `tla.arch`, pipe iden
 | [`tla.arch.bfind`](#tlaarchbfind) | Find the highest set bit of an unsigned scalar or the highest bit that differs from the sign bit of a signed scalar. |
 | [`tla.arch.sff0`](#tlaarchsff0) | Find the position of the first `0` bit of a `UInt64` value, starting from the least significant bit. |
 | [`tla.arch.sff1`](#tlaarchsff1) | Find the position of the first `1` bit of a `UInt64` value, starting from the least significant bit. |
+| [`tla.arch.popc`](#tlaarchpopc) | Count the `1` bits in the binary representation of a per-thread `UInt32` or `UInt64` scalar. |
 | [`tla.arch.icache_prefetch`](#tlaarchicache_prefetch) | Request instruction prefetch from the current call-site PC on Ascend 950. |
 | [`tla.arch.get_icache_prefetch_status`](#tlaarchget_icache_prefetch_status) | Observe the issuing core's instruction-prefetch status on Ascend 950. |
 | [`tla.arch.shuffle_sync`](#tlaarchshuffle_sync) | Return the `value` held by lane `src_lane` of the calling thread's warp. |
@@ -2643,6 +2644,55 @@ Example:
 ```python
 with tla.vector():
     pos = tla.arch.sff1(value)
+```
+
+---
+
+### `tla.arch.popc`
+
+**Source:** [`catlass.core_api.arch_popc`](../../../../catlass/core_api.py)
+
+Description:
+
+Count the `1` bits in the binary representation of a per-thread
+`UInt32` or `UInt64` scalar.
+
+The 32-bit input counts bits in `[0, 32]`, the 64-bit input in
+`[0, 64]`. This is the SIMT `__popc` query: it runs once per thread and
+is available only inside a SIMT region, not on the core's scalar unit.
+
+Prototype:
+
+```python
+tla.arch.popc(value: Any) -> Int32
+```
+
+Parameters:
+
+- `value`: a `UInt32` or `UInt64` scalar, a non-negative Python `int`
+  that fits 64 bits, or a runtime scalar argument of that type.
+  A Python `int` below 2**32 is treated as `UInt32`, otherwise as
+  `UInt64`. Construct non-literal integers with the matching unsigned
+  type.
+
+Returns:
+
+- `Int32`: the number of `1` bits in the input.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Only available inside `tla.vec.func(mode="simt")`.
+- A 32-bit input calls the Ascend C SIMT `__popc(unsigned int)`; a
+  64-bit input calls `__popc(unsigned long long)`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=32):
+    tid, _, _ = tla.arch.thread_idx()
+    mask = tla.arch.vote_ballot_sync(tid % 2 == 0)
+    n = tla.arch.popc(mask)
 ```
 
 ---

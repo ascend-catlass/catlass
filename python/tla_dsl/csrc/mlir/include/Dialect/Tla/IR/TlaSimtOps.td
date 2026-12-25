@@ -276,6 +276,25 @@ def Tla_SimtErfcOp : Tla_SimtHelperUnaryOp<"simt_erfc", "Per-thread complementar
 def Tla_SimtErfinvOp : Tla_SimtHelperUnaryOp<"simt_erfinv", "Per-thread inverse error function", F32>;
 def Tla_SimtExpm1Op : Tla_SimtHelperUnaryOp<"simt_expm1", "Per-thread exponential minus one", F32>;
 
+// The sign-bit test changes type: it consumes f32 and returns the sign as i32
+// (0 or 1). Its helper is the Ascend C SIMT signbit(float).
+def Tla_SimtSignbitOp : Tla_Op<"simt_signbit", [Pure]> {
+  let summary = "Per-thread f32 sign-bit test";
+  let description = [{
+    Return the sign bit of a per-thread ``f32`` scalar as an ``i32``: ``1``
+    when the sign bit is set, ``0`` otherwise. This is true for ``-0.0``,
+    ``-inf`` and negative NaNs, and false for ``+0.0``, ``+inf`` and positive
+    NaNs. Only available inside a ``tla.vec.func`` with ``mode = "simt"``.
+
+    Lowers to the ``_mlir_ciface_tla_simt_signbit_f32`` bitcode helper, which
+    calls the Ascend C SIMT ``signbit(float)`` function.
+  }];
+  let arguments = (ins F32:$operand);
+  let results = (outs I32:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = "$operand attr-dict `:` type($operand) `->` type($result)";
+}
+
 // Per-thread fast unsigned division / remainder. These are consumed by the
 // reflected FastDivDivisor operators when they are used inside a
 // ``tla.vec.func`` with ``mode = "simt"``: the (magic, shift) pair was

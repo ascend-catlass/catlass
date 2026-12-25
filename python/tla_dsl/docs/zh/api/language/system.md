@@ -73,6 +73,7 @@ Do not regenerate this file from a glossary.
 | [`tla.arch.bfind`](#tlaarchbfind) | 查找无符号标量中最高的 `1` 位，或有符号标量中与符号位不同的最高位。 |
 | [`tla.arch.sff0`](#tlaarchsff0) | 从最低有效位开始，查找 `UInt64` 值中首个 `0` 位的位置。 |
 | [`tla.arch.sff1`](#tlaarchsff1) | 从最低有效位开始，查找 `UInt64` 值中首个 `1` 位的位置。 |
+| [`tla.arch.popc`](#tlaarchpopc) | 统计逐线程 `UInt32` 或 `UInt64` 标量二进制表示中 `1` 的位数。 |
 | [`tla.arch.icache_prefetch`](#tlaarchicache_prefetch) | 从调用点的程序计数器地址预取指令。 |
 | [`tla.arch.get_icache_prefetch_status`](#tlaarchget_icache_prefetch_status) | 读取发起指令预取请求的当前核的状态。 |
 | [`tla.arch.shuffle_sync`](#tlaarchshuffle_sync) | 返回同一 warp 内 lane `src_lane` 所持有的 `value`，类型与 `value` 相同。 |
@@ -2363,6 +2364,47 @@ tla.arch.sff1(value: Any) -> Int64
 ```python
 with tla.vector():
     pos = tla.arch.sff1(value)
+```
+
+---
+
+### `tla.arch.popc`
+
+**源码：** [`catlass.core_api.arch_popc`](../../../../catlass/core_api.py)
+
+功能说明：
+
+统计逐线程 `UInt32` 或 `UInt64` 标量二进制表示中 `1` 的位数。
+
+32 位输入的结果范围为 `[0, 32]`，64 位输入的结果范围为 `[0, 64]`。该查询即 SIMT `__popc`，每个线程调用一次，仅在 SIMT 区域内可用，不在核的标量单元上运行。
+
+函数原型：
+
+```python
+tla.arch.popc(value: Any) -> Int32
+```
+
+参数说明：
+
+- `value`：`UInt32` 或 `UInt64` 标量、可放入 64 位的非负 Python `int`，或该类型的运行时标量入参。小于 `2**32` 的 Python `int` 按 `UInt32` 处理，否则按 `UInt64` 处理。非字面量整数须使用对应的无符号类型构造。
+
+返回值：
+
+- `Int32`：输入中 `1` 的位数。
+
+约束：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 仅在 `tla.vec.func(mode="simt")` 内可用。
+- 32 位输入调用 Ascend C SIMT `__popc(unsigned int)`；64 位输入调用 `__popc(unsigned long long)`。
+
+示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=32):
+    tid, _, _ = tla.arch.thread_idx()
+    mask = tla.arch.vote_ballot_sync(tid % 2 == 0)
+    n = tla.arch.popc(mask)
 ```
 
 ---

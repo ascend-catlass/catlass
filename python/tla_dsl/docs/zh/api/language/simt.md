@@ -40,6 +40,7 @@ with tla.vector():
 | [`tla.math.erfc`](#tlamatherfc) | 计算逐线程 f32 标量的互补误差函数值。 |
 | [`tla.math.erfinv`](#tlamatherfinv) | 计算逐线程 f32 标量的逆误差函数值。 |
 | [`tla.math.expm1`](#tlamathexpm1) | 对逐线程 f32 标量 `x` 计算 `e**x - 1`。 |
+| [`tla.math.signbit`](#tlamathsignbit) | 检测逐线程 f32 标量的符号位。 |
 | [`tla.math.isnan`](#tlamathisnan) | 每个线程返回一个 `Bool`，输入为静默 NaN 或信号 NaN 时返回真，与符号位无关。 |
 | [`tla.math.isinf`](#tlamathisinf) | 每个线程返回一个 `Bool`，输入为正无穷或负无穷时返回真。 |
 | [`tla.math.isfinite`](#tlamathisfinite) | 每个线程返回一个 `Bool`，输入为正规数、次正规数、正零或负零时返回真。 |
@@ -151,6 +152,8 @@ SIMT 形态。
 `tla.exp`、`tla.log`、`tla.math.floor`（兼容别名 `tla.floor`）、`tla.math.ceil`（兼容别名 `tla.ceil`）、`tla.math.trunc`（兼容别名 `tla.trunc`）、`tla.math.roundeven`（兼容别名 `tla.roundeven`）、`tla.math.log1p` 和 `tla.math.rsqrt` 的标量形态仅支持在 `tla.vec.func(mode="simt")` 内调用。`tla.math.sin`、`tla.math.cos`、`tla.math.tan`、`tla.math.asin`、`tla.math.acos`、`tla.math.atan`、`tla.math.sinh`、`tla.math.cosh` 和 `tla.math.tanh` 也仅支持在 SIMT 区域内调用。
 
 `tla.math.erfc`、`tla.math.erfinv` 和 `tla.math.expm1` 仅支持在 SIMT 区域内调用，每个线程接收并返回一个 `Float32` 标量。
+
+`tla.math.signbit`（兼容别名 `tla.signbit`）仅支持在 SIMT 区域内调用，每个线程接收一个 `Float32` 标量，并返回一个 `Int32` 符号位。
 
 [`tla.math.fma`](simd/arithmetic.md#tlamathfma) 对三个同类型标量（f16、bf16 或 f32）执行融合乘加，返回值与输入同类型。[`tla.math.rem`](simd/arithmetic.md#tlamathrem) 计算与被除数同号的 f32 余数。两个接口均仅支持在 SIMT 区域内调用。两个接口的顶层别名分别为 `tla.fma` 和 `tla.rem`。
 
@@ -375,6 +378,48 @@ tla.math.expm1(operand: Numeric) -> Numeric
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
     y = tla.math.expm1(x)
+```
+
+---
+
+### `tla.math.signbit`
+
+**源码：** [`catlass.core_api.signbit`](../../../../catlass/core_api.py)
+
+功能说明：
+
+检测逐线程 f32 标量的符号位。
+
+有两个调用方式：`tla.math.signbit`（正式名）和 `tla.signbit`（兼容别名）；两者是同一个函数对象。
+
+符号位为 1 时结果为 `1`，否则为 `0`。该规则同样适用于负零、负无穷和负 NaN（结果为 `1`），以及正零、正无穷和正 NaN（结果为 `0`）。
+
+函数原型：
+
+```python
+tla.math.signbit(operand: Numeric) -> Int32
+```
+
+参数说明：
+
+- `operand`（`Numeric`）：源 f32 标量。必填。
+
+返回值说明：
+
+- `Int32`：符号位，`0` 或 `1`。
+
+约束说明：
+
+- 须在 `@tla.kernel` 装饰的 kernel 函数体内调用。
+- 须在 `tla.vec.func(mode="simt")` 内调用。
+- 操作数的类型须为 `tla.Float32`，结果的类型为 `tla.Int32`。
+- 调用底层 SIMT `signbit(float)` 数学函数。
+
+调用示例：
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.signbit(x)
 ```
 
 ---

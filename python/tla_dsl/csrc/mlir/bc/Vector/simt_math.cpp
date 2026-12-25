@@ -21,6 +21,7 @@
 #if defined(__NPU_ARCH__) && __NPU_ARCH__ == 3510
 
 #include "simt_api/math_functions.h"
+#include "simt_api/device_functions.h"
 #if __has_include("simt_api/asc_fp16.h")
 #include "simt_api/asc_fp16.h"
 #define TLA_SIMT_HAS_FP16_MATH 1
@@ -60,6 +61,21 @@ __simt_callee__ __attribute__((always_inline)) float _mlir_ciface_tla_simt_erfin
 __simt_callee__ __attribute__((always_inline)) float _mlir_ciface_tla_simt_expm1_f32(float x)
 {
     return ::expm1f(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) int _mlir_ciface_tla_simt_signbit_f32(float x)
+{
+    return ::signbit(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) int _mlir_ciface_tla_simt_popc_u32(unsigned int x)
+{
+    return ::__popc(x);
+}
+
+__simt_callee__ __attribute__((always_inline)) int _mlir_ciface_tla_simt_popc_u64(unsigned long long x)
+{
+    return ::__popc(x);
 }
 
 __simt_callee__ __attribute__((always_inline)) float _mlir_ciface_tla_simt_sinh_f32(float x)

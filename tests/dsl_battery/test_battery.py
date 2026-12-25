@@ -2076,6 +2076,8 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
     # --- SIMT scalar trig: f32 sin/cos/tan, f16/bf16 sin/cos ---
     yield ("simt-trig", [["end_to_end/simt_trig.py", *dev]])
     yield ("simt-special-math", [["end_to_end/simt_special_math.py", *dev]])
+    yield ("simt-signbit", [["end_to_end/simt_signbit.py", *dev]])
+    yield ("simt-popc", [["end_to_end/simt_popc.py", *dev]])
 
     # --- SIMT scalar hyperbolic: f32 sinh/cosh/tanh ---
     yield ("simt-hyperbolic", [["end_to_end/simt_hyperbolic.py", *dev]])

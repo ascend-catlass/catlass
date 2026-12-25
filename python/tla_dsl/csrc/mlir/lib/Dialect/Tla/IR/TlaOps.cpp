@@ -1254,6 +1254,16 @@ mlir::LogicalResult SimtExpm1Op::verify()
     return requireSimtVecFunc(getOperation());
 }
 
+mlir::LogicalResult SimtSignbitOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
+mlir::LogicalResult ArchPopcOp::verify()
+{
+    return requireSimtVecFunc(getOperation());
+}
+
 mlir::LogicalResult ArchWarpReduceOp::verify()
 {
     if (failed(requireSimtVecFunc(getOperation())))

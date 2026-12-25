@@ -463,6 +463,7 @@ _CORE_API_EXPORTS = (
     "erfc",
     "erfinv",
     "expm1",
+    "signbit",
     "asin",
     "acos",
     "atan",

@@ -1940,7 +1940,8 @@ def _cache_key(
     ):
         key_payload["b64_vector_helper_build"] = _system_counter_build_id()
     elif re.search(
-        r'"tla\.simt_(?:sin|cos|tan|asin|acos|atan|sinh|cosh|tanh|erfc|erfinv|expm1|log1p|rsqrt|fma|rem|isnan|isinf|isfinite)"',
+        r'"tla\.simt_(?:sin|cos|tan|asin|acos|atan|sinh|cosh|tanh|erfc|erfinv|expm1|signbit|log1p|rsqrt|fma|rem|isnan|isinf|isfinite)"'
+        r'|"tla\.arch\.popc"',
         tlair_mlir,
     ):
         key_payload["simt_math_helper_build"] = _system_counter_build_id()

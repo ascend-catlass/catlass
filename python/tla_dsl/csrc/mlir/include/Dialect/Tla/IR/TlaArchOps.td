@@ -249,6 +249,27 @@ def Tla_ArchWarpReduceOp : Tla_Op<"arch.warp_reduce",
   let assemblyFormat = "$kind $value attr-dict `:` type($result)";
 }
 
+// Per-thread population count. SIMT only: counts the set bits of the 32- or
+// 64-bit scalar value. The frontend's unsigned types arrive as signless
+// integers of the same width; the helper ABI is __popc(unsigned int / unsigned
+// long long), which returns int.
+def Tla_ArchPopcOp : Tla_Op<"arch.popc", [Pure]> {
+  let summary = "Per-thread population count of a 32- or 64-bit integer scalar";
+  let description = [{
+    Count the set bits in the 32-bit or 64-bit scalar ``value`` for one thread.
+    The result is ``i32`` whatever the operand width; a 32-bit operand yields a
+    count in ``[0, 32]`` and a 64-bit operand one in ``[0, 64]``. Only available
+    inside a ``tla.vec.func`` with ``mode = "simt"``.
+
+    Lowers to the ``_mlir_ciface_tla_simt_popc_u32`` / ``_u64`` bitcode helper,
+    which calls the Ascend C SIMT ``__popc`` function.
+  }];
+  let arguments = (ins AnyTypeOf<[I32, I64]>:$value);
+  let results = (outs I32:$result);
+  let hasVerifier = 1;
+  let assemblyFormat = "$value attr-dict `:` type($value) `->` type($result)";
+}
+
 def Tla_ArchDcachePrefetchOp : Tla_Op<"arch.dcache_prefetch", [MemoryEffects<[MemRead, MemWrite]>]> {
   let summary = "Request one GM data-cache line on the issuing scalar core";
   let arguments = (ins Tla_PtrType:$address, I64:$byte_offset);

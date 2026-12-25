@@ -719,6 +719,26 @@ static void lowerSimtMulHiIn(func::FuncOp vf)
     }
 }
 
+// Per-thread population count. The operand width selects the unsigned Ascend C
+// __popc overload; the result is always i32.
+static void lowerArchPopcIn(func::FuncOp vf)
+{
+    ModuleOp module = vf->getParentOfType<ModuleOp>();
+    SmallVector<::tla::ArchPopcOp, 4> ops;
+    vf.walk([&](::tla::ArchPopcOp op) { ops.push_back(op); });
+    for (::tla::ArchPopcOp op : ops) {
+        Value value = op.getValue();
+        const char* name =
+            value.getType().isInteger(32) ? "_mlir_ciface_tla_simt_popc_u32" : "_mlir_ciface_tla_simt_popc_u64";
+        auto callee =
+            getOrCreateSimtCallee(module, name, TypeRange{value.getType()}, TypeRange{op.getResult().getType()});
+        OpBuilder builder(op);
+        auto call = builder.create<func::CallOp>(op.getLoc(), callee, ValueRange{value});
+        op.getResult().replaceAllUsesWith(call.getResult(0));
+        op.erase();
+    }
+}
+
 // Lower the per-thread fast unsigned division/remainder pair to the bitcode
 // helpers that use __umulhi / __umul64hi.
 static void lowerSimtFastDivIn(func::FuncOp vf)
@@ -1587,6 +1607,7 @@ public:
         lowerSimtNativeBitcodeUnaryIn<::tla::SimtLog1pOp>(vf, "_mlir_ciface_tla_simt_log1p");
         lowerSimtNativeBitcodeUnaryIn<::tla::SimtRsqrtOp>(vf, "_mlir_ciface_tla_simt_rsqrt");
         lowerSimtMulHiIn(vf);
+        lowerArchPopcIn(vf);
         lowerSimtFastDivIn(vf);
         lowerSimtTypedMathIn<::tla::SimtFmaOp>(vf, "_mlir_ciface_tla_simt_fma");
         lowerSimtTypedMathIn<::tla::SimtRemOp>(vf, "_mlir_ciface_tla_simt_rem");
@@ -1602,6 +1623,7 @@ public:
         lowerSimtBitcodeUnaryIn<::tla::SimtErfcOp>(vf, "_mlir_ciface_tla_simt_erfc");
         lowerSimtBitcodeUnaryIn<::tla::SimtErfinvOp>(vf, "_mlir_ciface_tla_simt_erfinv");
         lowerSimtBitcodeUnaryIn<::tla::SimtExpm1Op>(vf, "_mlir_ciface_tla_simt_expm1");
+        lowerSimtNativeBitcodeUnaryIn<::tla::SimtSignbitOp>(vf, "_mlir_ciface_tla_simt_signbit");
         lowerSimtNativeBitcodeUnaryIn<::tla::SimtLog2Op>(vf, "_mlir_ciface_tla_simt_log2");
         lowerSimtNativeBitcodeUnaryIn<::tla::SimtLog10Op>(vf, "_mlir_ciface_tla_simt_log10");
         lowerSimtNativeBitcodeUnaryIn<::tla::SimtIsNanOp>(vf, "_mlir_ciface_tla_simt_isnan");

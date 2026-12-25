@@ -36,6 +36,7 @@ The subsections below follow the same order as **SIMD Vector Compute**: what the
 | [`tla.math.erfc`](#tlamatherfc) | Complementary error function of a per-thread f32 scalar. |
 | [`tla.math.erfinv`](#tlamatherfinv) | Inverse error function of a per-thread f32 scalar. |
 | [`tla.math.expm1`](#tlamathexpm1) | Computes `e**x - 1` for a per-thread f32 scalar `x`. |
+| [`tla.math.signbit`](#tlamathsignbit) | Test the sign bit of a per-thread f32 scalar. |
 | [`tla.math.isnan`](#tlamathisnan) | Return a per-thread `Bool` that is true for quiet and signaling NaNs of either sign. |
 | [`tla.math.isinf`](#tlamathisinf) | Return a per-thread `Bool` that is true for positive and negative infinity. |
 | [`tla.math.isfinite`](#tlamathisfinite) | Return a per-thread `Bool` that is true for normal numbers, subnormals and both signed zeros. |
@@ -105,6 +106,8 @@ Arithmetic and unary math on `Numeric` values keep their SIMD spelling inside a 
 The scalar forms of `tla.exp`, `tla.log`, `tla.math.floor` (alias `tla.floor`), `tla.math.ceil` (alias `tla.ceil`), `tla.math.trunc` (alias `tla.trunc`), `tla.math.roundeven` (alias `tla.roundeven`), `tla.math.log1p`, and `tla.math.rsqrt` are only supported inside `tla.vec.func(mode="simt")`. `tla.math.sin`, `tla.math.cos`, `tla.math.tan`, `tla.math.asin`, `tla.math.acos`, `tla.math.atan`, `tla.math.sinh`, `tla.math.cosh`, and `tla.math.tanh` also require a SIMT region.
 
 `tla.math.erfc`, `tla.math.erfinv`, and `tla.math.expm1` require a SIMT region and take and return a `Float32` scalar per thread.
+
+`tla.math.signbit` (compatibility alias `tla.signbit`) requires a SIMT region, takes a `Float32` scalar per thread, and returns an `Int32` sign bit.
 
 [`tla.math.fma`](../language/simd/arithmetic.md#tlamathfma) computes a fused multiply-add on three scalars of the same type (f16, bf16 or f32) and returns that type. [`tla.math.rem`](../language/simd/arithmetic.md#tlamathrem) computes an f32 remainder with the sign of the dividend. Both require a SIMT region. Their top-level aliases are `tla.fma` and `tla.rem`, respectively.
 
@@ -333,6 +336,51 @@ Example:
 ```python
 with tla.vec.func(mode="simt", thread_block_dim=256):
     y = tla.math.expm1(x)
+```
+
+---
+
+### `tla.math.signbit`
+
+**Source:** [`catlass.core_api.signbit`](../../../../catlass/core_api.py)
+
+Description:
+
+Test the sign bit of a per-thread f32 scalar.
+
+Two calling forms are available: `tla.math.signbit` (preferred name) and
+`tla.signbit` (compatibility alias); both refer to the same function object.
+
+The result is `1` when the sign bit is set and `0` otherwise. This holds for
+negative zero, negative infinity and negative NaN (`1`), and for positive
+zero, positive infinity and positive NaN (`0`).
+
+Prototype:
+
+```python
+tla.math.signbit(operand: Numeric) -> Int32
+```
+
+Parameters:
+
+- `operand` (`Numeric`): Source f32 scalar. Required.
+
+Returns:
+
+- `Int32`: the sign bit, `0` or `1`.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- Must be called inside a `tla.vec.func(mode="simt")` region.
+- The operand must have type `tla.Float32`; the result has type `tla.Int32`.
+- Calls the underlying SIMT math function `signbit(float)`.
+
+Example:
+
+```python
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    y = tla.math.signbit(x)
 ```
 
 ---

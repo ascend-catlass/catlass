@@ -1,0 +1,33 @@
+// RUN: split-file %s %t
+// RUN: not %tla_compile %t/outside.mlir -o %t/outside.out 2>&1 | %filecheck %s --check-prefix=OUTSIDE
+// RUN: not %tla_compile %t/f32.mlir -o %t/f32.out 2>&1 | %filecheck %s --check-prefix=TYPE
+// RUN: not %tla_compile %t/i8.mlir -o %t/i8.out 2>&1 | %filecheck %s --check-prefix=TYPE
+
+// OUTSIDE: error:
+// OUTSIDE-SAME: must be nested inside a tla.vec.func with mode='simt'
+// TYPE: error:
+// TYPE-SAME: 'tla.arch.popc' op operand #0 must be
+
+//--- outside.mlir
+module {
+  func.func @bad(%x: i32) -> i32 {
+    %y = tla.arch.popc %x : i32 -> i32
+    return %y : i32
+  }
+}
+
+//--- f32.mlir
+module {
+  func.func @bad(%x: f32) -> i32 {
+    %y = tla.arch.popc %x : f32 -> i32
+    return %y : i32
+  }
+}
+
+//--- i8.mlir
+module {
+  func.func @bad(%x: i8) -> i32 {
+    %y = tla.arch.popc %x : i8 -> i32
+    return %y : i32
+  }
+}
