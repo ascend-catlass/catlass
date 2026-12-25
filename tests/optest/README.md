@@ -106,12 +106,13 @@ Python API (`torch_catlass.ops.*`)
 - [x] 112_ascend950_conv2d_dgrad
 - [x] 90_matmul_layer_norm_matmul (Ascend950)
 
+- [x] 24_conv_bias
+- [x] 33_basic_conv2d
+- [x] 56_ascend950_basic_conv2d_tla
+- [x] 70_ascend950_flash_attention_chunk_prefill (Ascend 950)
+
 ### 暂未接入
 
-- [ ] 24_conv_bias
-- [ ] 33_basic_conv2d
-- [ ] 56_ascend950_basic_conv2d_tla
-- [ ] 70_ascend950_flash_attention_chunk_prefill (Ascend 950)
 - [ ] 81_ascend950_rain_fusion_attention (Ascend 950)
 - [ ] 102_dynamic_optimized_matmul
 - [ ] 103_dynamic_optimized_quant_matmul_per_token_basic
