@@ -106,7 +106,7 @@ python gen_data.py [batch] [qSeqlen] [kvSeqlen] [numHeads] [kvHeads] [qkHeadSize
 3. 切换到可执行文件的编译目录 `output/bin`，执行算子样例程序，输入 shape 需与第 2 步生成数据的 shape 一致。
 
     ```bash
-    cd ../../../output/bin
+    cd ../../output/bin
     ./70_ascend950_flash_attention_chunk_prefill 1 567 1000 8 1 128 128 0 8 128 --dtype half --cache_layout nd --device 0
     ```
 
