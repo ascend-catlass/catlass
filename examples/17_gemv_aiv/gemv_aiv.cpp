@@ -121,7 +121,6 @@ static int Run(Options options)
     size_t lenA = static_cast<size_t>(m) * n;
     size_t lenX = static_cast<size_t>(n) * 1;
     size_t lenY = static_cast<size_t>(m) * 1;
-    size_t scalarLen = 1;
 
     size_t sizeA = lenA * sizeof(float);
     size_t sizeX = lenX * sizeof(float);

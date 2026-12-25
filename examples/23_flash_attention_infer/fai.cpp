@@ -350,8 +350,6 @@ static bool Run(const Options& options)
 
     FAInferTiling::GetFATilingParam(faInfo, blockDim, faTilingData);
 
-    uint32_t tilingKey = 0;
-
     ACL_CHECK(aclrtMemcpy(tilingDevice, tilingSize, &faTilingData, tilingSize, ACL_MEMCPY_HOST_TO_DEVICE));
 
     // Prepare hardware sync address

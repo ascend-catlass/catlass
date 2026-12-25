@@ -157,13 +157,6 @@ static int Run(const Options& options)
     using ArchTag = Arch::Ascend950;
 #endif
     constexpr bool enableUnitFlag = false;
-    constexpr bool useHF32 = false;
-    constexpr bool enableL1Resident = false;
-    constexpr uint32_t l0CStages = 2;
-    constexpr uint32_t l1AStages = 2;
-    constexpr uint32_t l1BStages = 2;
-    constexpr uint32_t l0AStages = 2;
-    constexpr uint32_t l0BStages = 2;
     using DispatchPolicy = Gemm::MmadPingpongPertile<ArchTag, enableUnitFlag>;
     using L1TileShape = Shape<Int<256>, Int<128>, Int<128>>;
     using L0TileShape = Shape<Int<256>, Int<128>, Int<128>>;
