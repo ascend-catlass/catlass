@@ -14,8 +14,7 @@ docs/zh/
 │   ├── 03_jit_compiler_layer.md       ─ JIT 编译层（编译管线、缓存、UUID）
 │   └── 04_kernel_common_layer.md      ─ 内核公共层（Padding、Runner、Workspace）
 └── 3_Build_and_Test/                  ← 构建与测试
-    ├── 01_build_system.md             ─ 构建系统（CMake、scikit-build、多架构）
-    └── 02_testing.md                  ─ 集成测试（pytest 模式、精度标准）
+    └── 01_build_system.md             ─ 构建系统（CMake、scikit-build、多架构）
 ```
 
 ## 分层概览
