@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
 import sys
 import sysconfig
 from pathlib import Path
@@ -28,7 +29,14 @@ _dist_plugin = (
     Path(__file__).resolve().parents[1] / "catlass/tla_dist" / f"_pipeline{sysconfig.get_config_var('EXT_SUFFIX')}"
 )
 if not _dist_plugin.is_file():
-    collect_ignore_glob.append("tla_dist/*")
+    collect_ignore_glob.append("frontend/ops/tla_dist/*")
+    # test_tla_dist_pipeline.py also verifies builds with the plugin disabled.
+    collect_ignore = [
+        "test_tla_dist_bc_compile.py",
+        "test_tla_dist_kernel_compilation.py",
+        "test_tla_dist_network.py",
+        "test_tla_dist_rdma_config.py",
+    ]
 
 _CACHE_ROOT = Path(__file__).resolve().parent / ".cache"
 
@@ -158,3 +166,23 @@ def isolated_compile_cache(require_bc: Path, tmp_path: Path, monkeypatch) -> Pat
 @pytest.fixture
 def compiler_tlair() -> Any:
     return _compiler_tlair
+
+
+@pytest.fixture
+def compile_ir():
+    """Lower frontend IR with TlaCompile and check the expected outcome."""
+    compiler = Path(__file__).resolve().parents[1] / "csrc/mlir/build/tools/tla-compile/TlaCompile"
+
+    def run(source, *, error=None, backend=None):
+        args = [compiler, "-", "-o", "-"]
+        if backend:
+            args.append(f"--rdma-backend={backend}")
+        result = subprocess.run(args, input=source, capture_output=True, text=True)
+        if error is not None:
+            assert result.returncode != 0
+            assert error in result.stderr
+        else:
+            assert result.returncode == 0, result.stderr
+        return result.stdout
+
+    return run

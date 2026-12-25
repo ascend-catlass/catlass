@@ -470,9 +470,14 @@ def _compile_kernel(
     communication_inputs = ()
     plugin = sys.modules.get(f"{__package__}.tla_dist._pipeline")
     if plugin is not None and '"tla_dist.' in tlair_mlir and plugin.contains_communication(lowered.module):
+        from ._mlir import ir
         from .tla_dist._bc_compile import get_bitcodes
+        from .tla_dist._rdma import get_rdma_config
 
         pipeline_extension = plugin.extension
+        lowered.module.operation.attributes["tla_dist.rdma_backend"] = ir.StringAttr.get(
+            get_rdma_config().backend, context=lowered.module.context
+        )
         try:
             dist_bitcodes = get_bitcodes()
         except (OSError, RuntimeError, subprocess.SubprocessError) as exc:

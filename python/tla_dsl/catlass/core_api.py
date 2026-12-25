@@ -4356,7 +4356,8 @@ def _dtype_to_str(value: Any) -> str:
 
 
 def _op_error(op_name: str, message: str) -> None:
-    raise TlaCoreAPIError(f"tla.{op_name}: {message}")
+    qualified_name = op_name if op_name.startswith("tla_dist.") else f"tla.{op_name}"
+    raise TlaCoreAPIError(f"{qualified_name}: {message}")
 
 
 def _type_name(value: Any) -> str:
@@ -10763,7 +10764,7 @@ def _as_vector_scalar_numeric(value: Any) -> Numeric | None:
 
 def _runtime_scalar_as_signless_integer(
     op_name: str,
-    scalar: Numeric,
+    scalar: Numeric | mlir_ir.Value,
     element_type: mlir_ir.Type,
     *,
     source_unsigned: bool | None = None,
@@ -10780,7 +10781,7 @@ def _runtime_scalar_as_signless_integer(
     int_ty = mlir_ir.IntegerType(element_type)
     width = int(int_ty.width)
     signless_ty = mlir_ir.IntegerType.get_signless(width)
-    value = scalar.ir_value(loc=loc)
+    value = scalar.ir_value(loc=loc) if isinstance(scalar, Numeric) else scalar
     if value.type == signless_ty:
         return value
     if isinstance(value.type, mlir_ir.IndexType):

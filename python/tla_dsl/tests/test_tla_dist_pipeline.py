@@ -15,25 +15,20 @@ from pathlib import Path
 import pytest
 
 from catlass import compiler_bridge, tla
-from catlass._mlir import ir
 from catlass.base_dsl import BaseDSL
-from catlass.base_dsl.op import dsl_user_op
 
 
-@dsl_user_op
-def _barrier(*, loc=None):
-    from catlass.tla_dist import _pipeline
+def _make_kernel():
+    from catlass import tla_dist
 
-    _pipeline.load_dist_dialect(ir.Context.current)
-    ir.Operation.create("tla_dist.barrier_all", loc=loc)
+    @tla.kernel
+    def kernel(communicate: tla.Constexpr):
+        with tla.vector():
+            tla.pipe_barrier(tla.pipes.ALL)
+            if communicate:
+                tla_dist.quiet(1, tla_dist.params.UDMARemoteCopyParams())
 
-
-@tla.kernel
-def _kernel(communicate: tla.Constexpr):
-    with tla.vector():
-        tla.pipe_barrier(tla.pipes.ALL)
-        if communicate:
-            _barrier()
+    return kernel
 
 
 def test_dist_plugin_matches_compiler_and_lowers_live_module():
@@ -46,8 +41,9 @@ def test_dist_plugin_matches_compiler_and_lowers_live_module():
 
     from catlass.tla_dist import _pipeline
 
+    kernel = _make_kernel()
     for communicate in (False, True):
-        lowered = BaseDSL()._lower(_kernel.fn, kind=_kernel.kind, type_args=(communicate,))
+        lowered = BaseDSL()._lower(kernel.fn, kind=kernel.kind, type_args=(communicate,))
         cli = subprocess.run(
             [compiler, "-", "-o", "-"], input=lowered.asm(generic=True), text=True, capture_output=True, check=True
         )
@@ -56,13 +52,13 @@ def test_dist_plugin_matches_compiler_and_lowers_live_module():
         )
         assert native.runtime_metadata.kernel_mode == "aiv"
         for output in (native.lowered_mlir, cli.stdout):
-            assert ("call @tla_dist_auto_barrier_all()" in output) == communicate
-            assert "tla_dist.barrier_all" not in output
+            assert ("call @shmem_udma_quiet(" in output) == communicate
+            assert "tla_dist.quiet" not in output
 
 
 def test_auto_sync_rejects_only_specializations_with_communication():
     pipeline = pytest.importorskip("catlass.tla_dist._pipeline", exc_type=ImportError)
-    kernel = tla.kernel(auto_sync="v0")(_kernel.fn)
+    kernel = tla.kernel(auto_sync="v0")(_make_kernel().fn)
 
     def lower(communicate):
         lowered = BaseDSL()._lower(kernel.fn, kind=kernel.kind, options=kernel.options, type_args=(communicate,))
