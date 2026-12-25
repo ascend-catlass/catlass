@@ -121,7 +121,7 @@ python3 examples/106_ascend950_conv3d/gen_data.py n cin di hi wi cout kd kh kw s
     python3 ../../examples/106_ascend950_conv3d/gen_data.py \
         1 16 1 10 18 32 1 3 3 1 1 1 1 1 1 0 0 0 float16
     ./106_ascend950_conv3d \
-        1 16 1 10 18 32 1 3 3 1 1 1 1 1 1 0 0 0 float16 0 5 20
+        1 16 1 10 18 32 1 3 3 1 1 1 1 1 1 0 0 0 float16 0
     ```
 
     生成的数据文件如下。

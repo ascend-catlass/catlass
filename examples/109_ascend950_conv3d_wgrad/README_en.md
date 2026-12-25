@@ -121,13 +121,13 @@ This example uses a `3*3*3` filter, input `(1, 17, 4, 9, 11)`, output gradient `
     python3 ../../examples/109_ascend950_conv3d_wgrad/gen_data.py \
         1 17 4 9 11 19 2 9 11 3 3 3 1 1 1 1 1 1 0 1 1 float16
     ./109_ascend950_conv3d_wgrad \
-        1 17 4 9 11 19 2 9 11 3 3 3 1 1 1 1 1 1 0 1 1 float16 1 0 5 20
+        1 17 4 9 11 19 2 9 11 3 3 3 1 1 1 1 1 1 0 1 1 float16 1 0
 
     # BF16
     python3 ../../examples/109_ascend950_conv3d_wgrad/gen_data.py \
         1 17 4 9 11 19 2 9 11 3 3 3 1 1 1 1 1 1 0 1 1 bfloat16
     ./109_ascend950_conv3d_wgrad \
-        1 17 4 9 11 19 2 9 11 3 3 3 1 1 1 1 1 1 0 1 1 bfloat16 1 0 5 20
+        1 17 4 9 11 19 2 9 11 3 3 3 1 1 1 1 1 1 0 1 1 bfloat16 1 0
     ```
 
 3. Successful execution and accuracy produce:

@@ -132,13 +132,13 @@ python3 examples/112_ascend950_conv2d_dgrad/gen_data.py \
     python3 ../../examples/112_ascend950_conv2d_dgrad/gen_data.py \
         1 16 8 8 16 3 3 1 1 1 1 1 1 float16
     ./112_ascend950_conv2d_dgrad \
-        1 16 8 8 16 3 3 1 1 1 1 1 1 float16 0 5 20
+        1 16 8 8 16 3 3 1 1 1 1 1 1 float16 0
 
     # BF16
     python3 ../../examples/112_ascend950_conv2d_dgrad/gen_data.py \
         1 16 8 8 16 3 3 1 1 1 1 1 1 bfloat16
     ./112_ascend950_conv2d_dgrad \
-        1 16 8 8 16 3 3 1 1 1 1 1 1 bfloat16 0 5 20
+        1 16 8 8 16 3 3 1 1 1 1 1 1 bfloat16 0
     ```
 
 3. 执行结果如下，说明样例执行成功，精度通过：
