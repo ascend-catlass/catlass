@@ -610,6 +610,38 @@ static LogicalResult lowerSimtRoundevenIn(func::FuncOp vf)
         hivm_regbaseintrins::RintOpBF16>(vf);
 }
 
+// round cannot ride `math`: `math.round` lowers to a libm `roundf` call that
+// leaves an undefined symbol at device link. Emit the LLVM intrinsic directly
+// so it selects inline; the intrinsic rounds midpoints away from zero.
+static LogicalResult lowerSimtRoundIn(func::FuncOp vf)
+{
+    SmallVector<::tla::SimtRoundOp, 8> ops;
+    vf.walk([&](::tla::SimtRoundOp op) { ops.push_back(op); });
+    for (::tla::SimtRoundOp op : ops) {
+        OpBuilder builder(op);
+        Location loc = op.getLoc();
+        Type resultType = op.getResult().getType();
+        Value operand = op.getOperand();
+        const char* intrinsic = nullptr;
+        if (resultType.isF32()) {
+            intrinsic = "llvm.hivm.round.f";
+        } else if (resultType.isF16()) {
+            intrinsic = "llvm.hivm.round.h";
+        } else if (resultType.isBF16()) {
+            intrinsic = "llvm.hivm.round.y";
+        } else {
+            return op.emitOpError() << "requires f16, f32, or bf16 element type, got " << resultType;
+        }
+        Value lowered =
+            builder
+                .create<LLVM::CallIntrinsicOp>(loc, resultType, builder.getStringAttr(intrinsic), ValueRange{operand})
+                .getResult(0);
+        op.getResult().replaceAllUsesWith(lowered);
+        op.erase();
+    }
+    return success();
+}
+
 // Lower every tla.simt_* arithmetic op in the outlined vector function.
 static LogicalResult lowerSimtArithmeticIn(func::FuncOp vf)
 {
@@ -681,7 +713,9 @@ static LogicalResult lowerSimtArithmeticIn(func::FuncOp vf)
         return failure();
     if (failed(lowerSimtTruncIn(vf)))
         return failure();
-    return lowerSimtRoundevenIn(vf);
+    if (failed(lowerSimtRoundevenIn(vf)))
+        return failure();
+    return lowerSimtRoundIn(vf);
 }
 
 // Declare (once) a per-thread bitcode helper and mark it as a SIMT callable so

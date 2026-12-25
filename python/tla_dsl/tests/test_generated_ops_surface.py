@@ -101,6 +101,7 @@ def test_generated_binding_symbols_exist_for_wrapped_ops() -> None:
         "simt_sqrt",
         "simt_floor",
         "simt_trunc",
+        "simt_round",
         "simt_isnan",
         "simt_isinf",
         "simt_isfinite",

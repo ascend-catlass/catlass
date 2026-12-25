@@ -28,6 +28,7 @@ Element-wise arithmetic and unary math ops. `VectorSSA` overloads `+` / `-` / `*
 | [`tla.math.floor`](#tlamathfloor) | Round toward negative infinity of a vector or of a scalar, i.e. the largest integer less than or equal to the input. |
 | [`tla.math.trunc`](#tlamathtrunc) | Round toward zero of a vector or of a scalar, returning a floating-point value of the same type. |
 | [`tla.math.roundeven`](#tlamathroundeven) | Round to the nearest integer, ties to even, of a vector or of a scalar. |
+| [`tla.math.round`](#tlamathround) | Round to the nearest integer, with midpoints rounded away from zero, of a vector or of a scalar. |
 | [`tla.abs`](#tlaabs) | Absolute value of a vector, or of a per-thread scalar. |
 | [`tla.math.fma`](#tlamathfma) | Compute `x * y + z` for each thread with a single rounding to the operand type. |
 | [`tla.math.rem`](#tlamathrem) | Compute the `tla.Float32` remainder of `x` divided by `y` using `fmodf`. |
@@ -562,6 +563,65 @@ with tla.vec.func(mode="simd"):
 with tla.vec.func(mode="simt", thread_block_dim=256):
     tid, _, _ = tla.arch.thread_idx()
     gm_out[tid] = tla.math.roundeven(gm_in[tid])
+```
+
+---
+
+## `tla.math.round`
+
+**Source:** [`catlass.core_api.round`](../../../../../catlass/core_api.py)
+
+Description:
+
+Round to the nearest integer, with midpoints rounded away from zero, of a
+vector or of a scalar.
+
+You can call it as `tla.math.round` or `tla.round`; both are the same
+function object.
+
+Given a `VectorSSA` this is the element-wise AVE op (requires f16/f32/bf16).
+Given a float `Numeric` it is the per-thread scalar form and is only
+supported inside `tla.vec.func(mode="simt")` (f16/f32/bf16). `x.round()`
+on a float `Numeric` is the same operation.
+
+Prototype:
+
+```python
+tla.math.round(operand: VectorSSA | Numeric, *, mask: MaskSSA | None = None) -> VectorSSA | Numeric
+```
+
+Parameters:
+
+- `operand` (`VectorSSA | Numeric`): Source vector register, or a float scalar. Required.
+- `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Vector form only. Optional, default `None`.
+
+Constraints:
+
+- Must be called inside a `@tla.kernel`-decorated kernel function.
+- The vector form must be called inside `tla.vec.func()`; element type must be f16/f32/bf16.
+- The scalar form is only supported inside `tla.vec.func(mode="simt")`.
+- The scalar form is float-only (f16/f32/bf16) and takes no `mask`.
+- Rounds to the nearest integer with midpoints away from zero: `0.5`
+  rounds to `1`, `-0.5` to `-1`, `2.5` to `3`, and `-2.5` to `-3`.
+- A result that rounds to zero is `+0.0`, so `-0.0` and `-0.4` return `+0.0`.
+- For f32, NaN returns NaN, `+Inf` returns `+Inf`, and `-Inf` returns `-Inf`.
+  For f16/bf16, NaN and `+/-Inf` follow the global floating saturation setting:
+  in non-saturating mode (the default) NaN returns NaN, `+Inf` returns
+  `+Inf`, and `-Inf` returns `-Inf`; in saturating mode
+  (`tla.arch.set_ctrl` with `CTRLValue(float_saturation=True,
+  saturation_strategy=OverrideStrategy.USE_GLOBAL)`), NaN returns `0`,
+  `+Inf` returns the largest positive finite value, and `-Inf` returns the
+  smallest negative finite value.
+
+Example:
+
+```python
+with tla.vec.func(mode="simd"):
+    y = tla.math.round(x_reg)
+
+with tla.vec.func(mode="simt", thread_block_dim=256):
+    tid, _, _ = tla.arch.thread_idx()
+    gm_out[tid] = tla.math.round(gm_in[tid])
 ```
 
 ---

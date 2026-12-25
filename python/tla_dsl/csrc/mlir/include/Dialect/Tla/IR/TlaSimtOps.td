@@ -227,6 +227,12 @@ def Tla_SimtTruncOp : Tla_SimtUnaryOp<"simt_trunc", "Per-thread scalar truncate 
     "``hivm_regbaseintrins.floorf``/``floorh``/``floory`` for positive operands and "
     "``ceilf``/``ceilh``/``ceily`` otherwise">;
 
+// round cannot go through `math`: `math.round` leaves an undefined `roundf`
+// symbol at device link. The LLVM intrinsic selects the scalar F2F rounding
+// form for f32/f16/bf16 and rounds midpoints away from zero.
+def Tla_SimtRoundOp : Tla_SimtUnaryOp<"simt_round", "Per-thread scalar round to nearest, ties away from zero",
+    "``llvm.hivm.round.f`` for f32, ``llvm.hivm.round.h`` for f16, and ``llvm.hivm.round.y`` for bf16">;
+
 def Tla_SimtExpOp   : Tla_SimtUnaryOp<"simt_exp",   "Per-thread scalar exponential",
     "``math.exp``">;
 def Tla_SimtAbsOp   : Tla_SimtUnaryOp<"simt_abs",   "Per-thread scalar absolute value",

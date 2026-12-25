@@ -11340,6 +11340,7 @@ _SIMT_UNARY_OPS = {
     "floor": "tla.simt_floor",
     "trunc": "tla.simt_trunc",
     "roundeven": "tla.simt_roundeven",
+    "round": "tla.simt_round",
     "math.log2": "tla.simt_log2",
     "math.log10": "tla.simt_log10",
     "log1p": "tla.simt_log1p",
@@ -11379,7 +11380,7 @@ def _emit_simt_unary(mnemonic: str, operand: Any, *, loc: mlir_ir.Location | Non
     num = operand if isinstance(operand, Numeric) else as_numeric(operand)
     if not type(num).is_float:
         _op_error(mnemonic, f"is float-only; got {type(num).__name__}")
-    if mnemonic in ("floor", "trunc", "roundeven") and type(num).dtype not in _ROUNDING_ELEMENT_TYPES:
+    if mnemonic in ("floor", "trunc", "roundeven", "round") and type(num).dtype not in _ROUNDING_ELEMENT_TYPES:
         _op_error(
             mnemonic,
             f"requires f16, f32, or bf16 element type, got {type(num).dtype}",
@@ -11432,7 +11433,7 @@ def _emit_vector_rounding(
     mask: MaskSSA | None = None,
     loc: mlir_ir.Location | None = None,
 ) -> VectorSSA:
-    """Emit a same-type float cast for a whole-vector rounding op (e.g. floor, trunc or roundeven)."""
+    """Emit a same-type float cast for a whole-vector rounding op (e.g. floor, trunc, roundeven or round)."""
     _require_category(op_name, "operand", operand, "vector_ssa", 0)
     if mask is not None:
         _require_category(op_name, "mask", mask, "mask_ssa", 1)
@@ -11487,6 +11488,15 @@ def _emit_vector_roundeven(
     loc: mlir_ir.Location | None = None,
 ) -> VectorSSA:
     return _emit_vector_rounding("roundeven", RoundMode.CAST_ROUNDEVEN, operand, mask=mask, loc=loc)
+
+
+def _emit_vector_round(
+    operand: VectorSSA,
+    *,
+    mask: MaskSSA | None = None,
+    loc: mlir_ir.Location | None = None,
+) -> VectorSSA:
+    return _emit_vector_rounding("round", RoundMode.CAST_ROUND, operand, mask=mask, loc=loc)
 
 
 _SIMT_BINARY_OPS = {"max": "tla.simt_max", "min": "tla.simt_min"}
@@ -12178,6 +12188,55 @@ Description:
     with tla.vec.func(mode="simt", thread_block_dim=256):
         tid, _, _ = tla.arch.thread_idx()
         gm_out[tid] = tla.math.roundeven(gm_in[tid])
+    ```
+    """,
+)
+round = _make_scalar_aware_unary_op(
+    "round",
+    vector_form=_emit_vector_round,
+    doc="""Directory: SIMD Vector Compute / Basic Arithmetic
+
+Description:
+    Round to the nearest integer, with midpoints rounded away from zero, of a
+    vector or of a scalar.
+
+    You can call it as `tla.math.round` or `tla.round`; both are the same
+    function object.
+
+    Given a `VectorSSA` this is the element-wise AVE op (requires f16/f32/bf16).
+    Given a float `Numeric` it is the per-thread scalar form and is only
+    supported inside `tla.vec.func(mode="simt")` (f16/f32/bf16). `x.round()`
+    on a float `Numeric` is the same operation.
+
+    Parameters:
+    - `operand` (`VectorSSA | Numeric`): Source vector register, or a float scalar. Required.
+    - `mask` (`MaskSSA | None`): Optional execution mask; `None` means all lanes enabled. Vector form only. Optional, default `None`.
+
+    Constraints:
+    - Must be called inside a `@tla.kernel`-decorated kernel function.
+    - The vector form must be called inside `tla.vec.func()`; element type must be f16/f32/bf16.
+    - The scalar form is only supported inside `tla.vec.func(mode="simt")`.
+    - The scalar form is float-only (f16/f32/bf16) and takes no `mask`.
+    - Rounds to the nearest integer with midpoints away from zero: `0.5`
+      rounds to `1`, `-0.5` to `-1`, `2.5` to `3`, and `-2.5` to `-3`.
+    - A result that rounds to zero is `+0.0`, so `-0.0` and `-0.4` return `+0.0`.
+    - For f32, NaN returns NaN, `+Inf` returns `+Inf`, and `-Inf` returns `-Inf`.
+      For f16/bf16, NaN and `+/-Inf` follow the global floating saturation setting:
+      in non-saturating mode (the default) NaN returns NaN, `+Inf` returns
+      `+Inf`, and `-Inf` returns `-Inf`; in saturating mode
+      (`tla.arch.set_ctrl` with `CTRLValue(float_saturation=True,
+      saturation_strategy=OverrideStrategy.USE_GLOBAL)`), NaN returns `0`,
+      `+Inf` returns the largest positive finite value, and `-Inf` returns the
+      smallest negative finite value.
+
+    Example:
+    ```python
+    with tla.vec.func(mode="simd"):
+        y = tla.math.round(x_reg)
+
+    with tla.vec.func(mode="simt", thread_block_dim=256):
+        tid, _, _ = tla.arch.thread_idx()
+        gm_out[tid] = tla.math.round(gm_in[tid])
     ```
     """,
 )
@@ -20053,6 +20112,7 @@ _require_generated("simt_trunc")
 _require_generated("simt_fma")
 _require_generated("simt_rem")
 _require_generated("simt_roundeven")
+_require_generated("simt_round")
 _require_generated("simt_sin")
 _require_generated("simt_cos")
 _require_generated("simt_tan")
@@ -20717,6 +20777,7 @@ __all__ = [
     "ceil",
     "trunc",
     "roundeven",
+    "round",
     "abs",
     "fma",
     "rem",
@@ -20830,6 +20891,7 @@ _math_namespace._set("rsqrt", rsqrt)
 _math_namespace._set("fma", fma)
 _math_namespace._set("rem", rem)
 _math_namespace._set("roundeven", roundeven)
+_math_namespace._set("round", round)
 _math_namespace._set("sin", sin)
 _math_namespace._set("cos", cos)
 _math_namespace._set("tan", tan)

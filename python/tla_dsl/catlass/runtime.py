@@ -454,6 +454,7 @@ _CORE_API_EXPORTS = (
     "ceil",
     "trunc",
     "roundeven",
+    "round",
     "abs",
     "fma",
     "rem",

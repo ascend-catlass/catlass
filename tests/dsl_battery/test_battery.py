@@ -1061,6 +1061,13 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
         "simt-trunc",
         [["end_to_end/simt_trunc.py", *dev]],
     )
+    # tla.round / tla.math.round: the SIMT and AVE forms over f16/f32/bf16,
+    # midpoints away from zero, signed zero, non-finite values, and both global
+    # float saturation settings.
+    yield (
+        "simt-round",
+        [["end_to_end/simt_round.py", *dev]],
+    )
     # log1p and rsqrt: formal tla.math.* names and top-level aliases for
     # f32 SIMT scalars, including subnormal and special inputs.
     for op in ("log1p", "rsqrt"):
