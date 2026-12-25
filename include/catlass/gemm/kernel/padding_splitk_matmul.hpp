@@ -192,8 +192,10 @@ public:
         GemmCoord problemShape = args.problemShape;
         LayoutA layoutA = LayoutA::template MakeLayout<ElementA>(problemShape.m(), problemShape.k());
         LayoutB layoutB = LayoutB::template MakeLayout<ElementB>(problemShape.k(), problemShape.n());
-        size_t sizeWA = GetWorkspaceLen(GetWorkspaceLayout(layoutA, args.align)) * args.elementSize;
-        size_t sizeWB = GetWorkspaceLen(GetWorkspaceLayout(layoutB, args.align)) * args.elementSize;
+        size_t sizeWA =
+            args.aNeedPadding ? GetWorkspaceLen(GetWorkspaceLayout(layoutA, args.align)) * args.elementSize : 0;
+        size_t sizeWB =
+            args.bNeedPadding ? GetWorkspaceLen(GetWorkspaceLayout(layoutB, args.align)) * args.elementSize : 0;
         size_t sizeWC =
             args.elementSize * args.problemShape.m() * args.problemShape.n() *
             GetSplitkFactor(args.problemShape.m(), args.problemShape.n(), args.problemShape.k(), args.aicCoreNum);
