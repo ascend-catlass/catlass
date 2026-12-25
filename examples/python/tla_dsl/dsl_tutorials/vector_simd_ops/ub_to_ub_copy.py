@@ -59,6 +59,7 @@ import builtins as _builtins
 
 import catlass.tla as tla
 import torch
+import torch_npu  # noqa: F401
 from catlass.tla.runtime import from_dlpack
 
 _DTYPES = {
