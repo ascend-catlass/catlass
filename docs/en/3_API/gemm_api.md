@@ -222,7 +222,9 @@ using MatmulKernel = Gemm::Kernel::BasicMatmul<BlockMmad, BlockEpilogue, BlockSc
 using Matmul = Gemm::Device::DeviceGemm<MatmulKernel>;
 Matmul matmulOp;
 // 'args' encapsulates runtime parameters such as tensor dimensions
-matmulOp(args, workspace, stream);
+matmulOp.Initialize(args, workspace);
+// 'stream' is the ACL stream for execution; 'blockDim' is the number of blocks to launch
+matmulOp(stream, blockDim);
 ```
 
 ## Tile MMAD and Copy

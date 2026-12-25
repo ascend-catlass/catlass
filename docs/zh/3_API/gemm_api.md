@@ -222,7 +222,9 @@ using MatmulKernel = Gemm::Kernel::BasicMatmul<BlockMmad, BlockEpilogue, BlockSc
 using Matmul = Gemm::Device::DeviceGemm<MatmulKernel>;
 Matmul matmulOp;
 // args为维度信息等参数的封装结构体
-matmulOp(args, workspace, stream);
+matmulOp.Initialize(args, workspace);
+// stream为任务执行的ACL stream，blockDim为启动的核数
+matmulOp(stream, blockDim);
 ```
 
 ## Tile MMAD and Copy
