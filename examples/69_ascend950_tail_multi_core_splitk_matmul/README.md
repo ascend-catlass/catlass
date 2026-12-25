@@ -65,11 +65,19 @@ C++ 样例与 PyTorch 入口均通过 `CanImplement` 检查以上条件，超范
     bash scripts/build.sh 69_ascend950_tail_multi_core_splitk_matmul -DCATLASS_ARCH=3510
     ```
 
-2. 切换到可执行文件的编译目录 `output/bin`，执行算子样例程序。以下示例按 28 核计算，`blocks = 5*6 = 30`，满足 `28 < 30 < 42`；其他设备须按实际核数选择 shape。
+2. 切换到可执行文件的编译目录 `output/bin`，执行算子样例程序。以下分别给出 28 核和 32 核设备的命令。基本块数按 `blocks = ceil(m/256)*ceil(n/256)` 计算，且需满足 `coreNum < blocks < 1.5*coreNum`。
+
+    **28 核设备：** `blocks = 5*6 = 30`，满足 `28 < 30 < 42`。
 
     ```bash
     cd output/bin
     ./69_ascend950_tail_multi_core_splitk_matmul 1280 1536 2048 0
+    ```
+
+    **32 核设备：** `blocks = 5*7 = 35`，满足 `32 < 35 < 48`。
+
+    ```bash
+    ./69_ascend950_tail_multi_core_splitk_matmul 1280 1792 2048 0
     ```
 
 3. 执行结果如下，说明样例执行成功，精度通过：
