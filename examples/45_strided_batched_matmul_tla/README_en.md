@@ -58,10 +58,10 @@ Rebuild the same target after changing the constants to cover all NN, NT, TN, an
 ./45_strided_batched_matmul_tla 5 256 512 1024 0 1100 600 600
 #
 # Specifying leading dimensions along with batch strides (supports inter-batch padding)
-./45_strided_batched_matmul_tla 5 256 512 1024 0 1100 600 600 300000 400000 500000
+./45_strided_batched_matmul_tla 5 256 512 1024 0 1100 600 600 300000 614312 153512
 
 # Mixed layout and stride usage (layoutA/layoutB must be placed as the last two parameters on the command line)
-./45_strided_batched_matmul_tla 5 256 512 1024 0 1100 600 600 300000 400000 500000 col row
+./45_strided_batched_matmul_tla 5 256 512 1024 0 1100 600 600 1125556 614312 153512 col row
 ```
 
 If the following result is displayed, precision verification is successful.
