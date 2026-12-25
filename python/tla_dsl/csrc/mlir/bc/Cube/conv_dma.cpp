@@ -56,15 +56,49 @@ CATLASS_DEVICE void copyGMToL1Nc1hwc0(
     auto dstOffset = nc1hwc0Offset<T>(dstDesc);
 
     // DataCopy counts GM->L1 in 32-byte blocks, and one C0 is exactly one block.
+    // The zNUnAlign descriptor already carries every parameter needed for a
+    // multi-burst copy. Keep the optimization in the BC backend so the DSL
+    // caller only needs to express the tensor layout with tla.copy.
+    constexpr uint32_t C0 = Catlass::BytesToElements<T>(Catlass::BYTE_PER_C0);
+    constexpr uint32_t MAX_DATACOPY_BLOCK_COUNT = 4095;
+    const uint64_t blockLenBytes = static_cast<uint64_t>(rows) * Catlass::BYTE_PER_C0;
+    const uint64_t srcPitchBytes = static_cast<uint64_t>(srcC1Pitch) * sizeof(T);
+    const bool dstPitchAligned = dstC1Pitch % C0 == 0;
+    const uint32_t dstPitchBlocks = dstPitchAligned ? dstC1Pitch / C0 : 0;
+    const bool pitchCoversSegment = srcPitchBytes >= blockLenBytes && dstPitchBlocks >= rows;
+    const int64_t srcGapBytes = pitchCoversSegment ? static_cast<int64_t>(srcPitchBytes - blockLenBytes) : 0;
+    const uint32_t dstGap = pitchCoversSegment ? dstPitchBlocks - rows : 0;
+    const bool canCombine = cin1 != 0 && rows != 0 && rows <= UINT16_MAX && cin1 <= MAX_DATACOPY_BLOCK_COUNT &&
+                            pitchCoversSegment && srcGapBytes < (1LL << 40) && dstGap <= UINT16_MAX;
+
+    if (canCombine) {
+        // One instruction transfers all C1 slices. For the target uint8_t
+        // case C0=32, so blockLen is the number of 32-byte C0 rows and the
+        // gaps are measured in the same 32-byte units. DataCopyPad accepts a
+        // byte stride for GM and a 32-byte block stride for L1, so the source
+        // pitch does not need to be C0 aligned while the destination pitch does.
+        AscendC::DataCopyExtParams copyParams(
+            static_cast<uint16_t>(cin1), static_cast<uint32_t>(blockLenBytes), srcGapBytes,
+            static_cast<int64_t>(dstGap), 0);
+        if constexpr (
+            std::is_same_v<T, hifloat8_t> || std::is_same_v<T, fp8_e4m3fn_t> || std::is_same_v<T, fp8_e5m2_t>) {
+            AscendC::DataCopyPadExtParams<uint8_t> padParams(false, 0, 0, 0);
+            AscendC::DataCopyPad(
+                dstTensor.data()[dstOffset].template ReinterpretCast<uint8_t>(),
+                srcTensor.data()[srcOffset].template ReinterpretCast<uint8_t>(), copyParams, padParams);
+        } else {
+            AscendC::DataCopyPadExtParams<T> padParams(false, 0, 0, 0);
+            AscendC::DataCopyPad(dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], copyParams, padParams);
+        }
+        return;
+    }
+
+    // Preserve the original behavior for an empty/partial tile, an
+    // unrepresentable pitch, or a pitch that does not cover one full segment.
     for (uint32_t cin1Idx = 0; cin1Idx < cin1; ++cin1Idx) {
         AscendC::DataCopy(
             dstTensor.data()[dstOffset], srcTensor.data()[srcOffset],
-            AscendC::DataCopyParams(
-                1,                           // blockCount
-                static_cast<uint16_t>(rows), // blockLen, in C0 blocks
-                0,                           // srcStride
-                0                            // dstStride
-                ));
+            AscendC::DataCopyParams(1, static_cast<uint16_t>(rows), 0, 0));
         srcOffset += srcC1Pitch;
         dstOffset += dstC1Pitch;
     }

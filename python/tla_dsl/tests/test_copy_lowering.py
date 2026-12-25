@@ -2024,6 +2024,74 @@ def test_conv_prefetch_forwards_trailing_cache_policy(tmp_path) -> None:
     assert int(consts[operands[-1]]) == 1  # kCachePolicyNormal
 
 
+def _gm_znunalign_u8_multiburst_to_l1_kernel(rows=16, c1=16):
+    """Build a GM NC1HWC0 tile with sixteen uint8 C1 slices.
+
+    The tensor layout is the complete description of the source and
+    destination pitches.  The BC implementation uses it to derive one
+    ``DataCopyParams`` value with ``blockCount == c1``.  This test deliberately
+    keeps the frontend expression as a regular ``tla.copy`` so it also pins
+    the no-extra-``blockCount`` contract established by the L1 -> UB path.
+    """
+    c0 = 32  # 32-byte C0 for uint8_t
+    cols = c1 * c0
+
+    @tla.kernel
+    def kernel(mem_in: tla.Tensor) -> None:
+        l1_ptr = tla.allocate(rows * cols, tla.UInt8, tla.AddressSpace.l1, 512)
+        with tla.cube():
+            gm = tla.make_tensor(
+                mem_in.ptr,
+                tla.make_layout(
+                    tla.make_shape((rows, 1), (c0, c1)),
+                    tla.make_stride((c0, rows * c0), (1, rows * c0)),
+                    origin_shape=tla.make_shape(rows, cols),
+                    layoutTag=tla.arch.zNUnAlign,
+                ),
+            )
+            l1 = tla.make_tensor_like(l1_ptr, gm, tla.arch.zNUnAlign)
+            tla.copy(l1, gm)
+
+    return kernel
+
+
+def test_conv_prefetch_uint8_multiple_c1_slices_uses_znunalign_route(tmp_path) -> None:
+    """A sixteen-C1 uint8 tile reaches the NC1HWC0 BC stub as one copy call.
+
+    The frontend only carries the zNUnAlign tensor layout.  ``conv_dma.cpp``
+    derives the multi-burst count and gaps in the BC backend, so no explicit
+    block-count operand is added to this call.
+    """
+    tla_compile = _require_hivm_tla_compile()
+    rows, c1, c0 = 16, 16, 32
+    cols = c1 * c0
+    mem = make_fake_tensor(
+        tla.UInt8,
+        (rows, cols),
+        (cols, 1),
+        origin_shape=(rows, cols),
+        layout_tag=tla.arch.RowMajor,
+    )
+    mlir = _gm_znunalign_u8_multiburst_to_l1_kernel(rows, c1).dump_mlir(
+        type_args=(mem,)
+    )
+    input_path = tmp_path / "gm_znunalign_u8_multiburst_to_l1.mlir"
+    input_path.write_text(mlir)
+    result = subprocess.run(
+        [str(tla_compile), str(input_path), "-o", "-"],
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+
+    symbol = "copy_gm_zNUnAlign_to_l1_zNUnAlign_uint8_t"
+    call = re.search(rf"call @{symbol}\((.*?)\)", result.stdout)
+    assert call is not None, result.stdout
+    operands = [operand.strip() for operand in call.group(1).split(",")]
+    # 2 memref + 12 src + 12 dst descriptor words + gmCachePolicy.
+    assert len(operands) == 27
+
+
 @tla.kernel
 def copy_l0c_to_l1_pertensor_kernel(gm_c: tla.Tensor) -> None:
     """L0C -> L1 zN with PER_TENSOR quant; zN is the only L1 quant layout."""
