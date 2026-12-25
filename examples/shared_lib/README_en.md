@@ -132,7 +132,7 @@ void CustomMatmul(uint32_t blockNum, aclrtStream stream, kernelInfo kernelInfo);
 ```bash
 bash scripts/build.sh shared_lib
 # Compile the executable file containing the example usage code
-bash scripts/build.sh -DCATLASS_BUILD_USAGE shared_lib
+bash scripts/build.sh -DCATLASS_BUILD_USAGE=ON shared_lib
 ```
 
 ## Precautions

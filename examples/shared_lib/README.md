@@ -61,7 +61,7 @@ output
 
 分别增加如下文件和代码：
 
-- 在`src/kernel`文件夹中创建`custom_matmul.hpp`，实现算子本身。
+- 在`src/kernels`文件夹中创建`custom_matmul.hpp`，实现算子本身。
 
 ```cpp
 #include "catlass/catlass.hpp"
@@ -132,7 +132,7 @@ void CustomMatmul(uint32_t blockNum, aclrtStream stream, kernelInfo kernelInfo);
 ```bash
 bash scripts/build.sh shared_lib
 # 编译使用示例代码的可执行文件
-bash scripts/build.sh -DCATLASS_BUILD_USAGE shared_lib
+bash scripts/build.sh -DCATLASS_BUILD_USAGE=ON shared_lib
 ```
 
 ## 注意事项
