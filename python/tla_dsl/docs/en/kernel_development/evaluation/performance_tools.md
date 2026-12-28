@@ -88,33 +88,33 @@ Through simulation, you can obtain visual data such as the **pipeline chart**, *
 
 ### msprof op simulator Usage Example
 
-First load the simulator `lib` directory in the CANN toolkit into `LD_LIBRARY_PATH`. Make sure the relative path you are in at execution time is correct, or replace it with your user directory and the corresponding version according to the actual situation.
+Set `CANN_TOOLKIT_DIR` to the local CANN toolkit installation directory. Source `set_env.sh` from that directory so Python can import `acl`, then query the target device's SoC version. If the corresponding simulator `lib` directory exists, add it to `LD_LIBRARY_PATH`.
 
 ```bash
-export LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib:$LD_LIBRARY_PATH
+CANN_TOOLKIT_DIR=/usr/local/Ascend/ascend-toolkit/latest
+source "${CANN_TOOLKIT_DIR}/set_env.sh"
+export SOC_VERSION=$(python3 -c "import acl; print(acl.get_soc_name())")
+SIMULATOR_LIB="${CANN_TOOLKIT_DIR}/tools/simulator/${SOC_VERSION}/lib"
+if [ -d "$SIMULATOR_LIB" ]; then
+    export LD_LIBRARY_PATH="$SIMULATOR_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 ```
 
 * ⚠ Notes:
-  * Ascendxxxyy mentioned in the command above is a version placeholder, which can actually be obtained by running the following command (*the expected output is the concrete SoC version name*):
+  * `SOC_VERSION` uses the target device's SoC version name returned by the command above.
 
-    ```bash
-    python3 -c "import acl; print(acl.get_soc_name())"
-    ```
+  * The device query provides only the version name; it does not establish that `msprof` supports the version. Check the supported `--soc-version` values in the local `msprof op simulator` help and the corresponding CANN version documentation.
 
-  * For example, when the output shows Ascendxxxyy, the correct form of the command above is:
-
-    ```bash
-    export LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib:$LD_LIBRARY_PATH
-    ```
+  * The absence of the directory above does not necessarily mean simulation is unsupported. For example, Ascend 950 `msprof` can load simulator libraries from camodel. Check the simulation logs and generated performance data to determine whether the run succeeded.
 
 Next, run the following command (taking the basic_mixed operator as an example below):
 
 ```bash
-msprof op simulator --soc-version=Ascendxxxyy --core-id=0 --kernel-name=basic_mixed python3 ./examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed.py
+msprof op simulator --soc-version=${SOC_VERSION} --core-id=0 --kernel-name=basic_mixed python3 ./examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed.py
 ```
 
 * **Key parameter analysis**:
-  * --soc-version: required. Explicitly specify the target version (such as Ascendxxxyy, obtained as above); the simulator loads the corresponding hardware clock cycles and memory bandwidth model accordingly.
+  * --soc-version: required. Specify the target version using the `SOC_VERSION` queried above; the simulator loads the corresponding hardware clock cycle and memory bandwidth models.
 
   * --core-id: required. Specify the target core number for simulation (usually specifying 0 is enough for single-core verification).
 

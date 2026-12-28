@@ -88,33 +88,33 @@ msprof op --application="python examples/python/tla_dsl/tla/kernel/matmul/basic_
 
 ### msprof op simulator使用示例
 
-首先将 CANN 工具包中的仿真器 `lib` 目录加载到 `LD_LIBRARY_PATH` 中。请确保在执行时所处的相对路径正确，或根据实际情况将其替换为用户目录与对应的版本。
+将 `CANN_TOOLKIT_DIR` 设为本机 CANN toolkit 的安装目录。先执行该目录下的 `set_env.sh` 加载 CANN 环境，使 Python 能导入 `acl`，再查询目标设备的 SoC 版本。若对应的仿真器 `lib` 目录存在，将其加入 `LD_LIBRARY_PATH`。
 
 ```bash
-export LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib:$LD_LIBRARY_PATH
+CANN_TOOLKIT_DIR=/usr/local/Ascend/ascend-toolkit/latest
+source "${CANN_TOOLKIT_DIR}/set_env.sh"
+export SOC_VERSION=$(python3 -c "import acl; print(acl.get_soc_name())")
+SIMULATOR_LIB="${CANN_TOOLKIT_DIR}/tools/simulator/${SOC_VERSION}/lib"
+if [ -d "$SIMULATOR_LIB" ]; then
+    export LD_LIBRARY_PATH="$SIMULATOR_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 ```
 
 * ⚠ 注意事项:
-  * 上述命令中提到的 Ascendxxxyy 为版本占位符，实际可通过执行以下命令获取（*预期输出为具体的 SoC 版本名称*）：
+  * `SOC_VERSION` 使用上方命令查询得到的目标设备 SoC 版本名称。
 
-    ```bash
-    python3 -c "import acl; print(acl.get_soc_name())"
-    ```
+  * 设备查询结果仅提供版本名称，不代表 `msprof` 支持该版本。`--soc-version` 的支持范围以本机 `msprof op simulator` 帮助信息和对应 CANN 版本文档为准。
 
-  * 例如，当输出显示 Ascendxxxyy 时，上述指令正确写法为：
-
-    ```bash
-    export LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib:$LD_LIBRARY_PATH
-    ```
+  * 上述目录不存在不一定表示不支持仿真。例如，Ascend 950 的 `msprof` 可以从 camodel 加载仿真库。根据仿真日志和生成的性能数据判断运行是否成功。
 
 接下来执行下面这条命令（以下以basic_mixed算子为例）：
 
 ```bash
-msprof op simulator --soc-version=Ascendxxxyy --core-id=0 --kernel-name=basic_mixed python3 ./examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed.py
+msprof op simulator --soc-version=${SOC_VERSION} --core-id=0 --kernel-name=basic_mixed python3 ./examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed.py
 ```
 
 * **关键参数解析**：
-  * --soc-version：必填。明确指定目标版本（如 Ascendxxxyy，获取方式同上），仿真器将据此加载对应的硬件时钟周期与内存带宽模型。
+  * --soc-version：必填。指定目标版本，使用上文查询的 `SOC_VERSION`；仿真器据此加载对应的硬件时钟周期与内存带宽模型。
 
   * --core-id：必填。指定仿真的目标核心编号（通常单核验证指定为 0 即可）。
 
