@@ -11,7 +11,7 @@
 
 ## Function
 
-This example is based on `00_basic_matmul` and uses the `MmadAtlasA2Preload` dispatch policy. In the current configuration, A and C use `RowMajor` layouts, and B uses the `layout::zN` fractal layout. For transposed B, change the example's `LayoutB` from `layout::zN` to `layout::nZ`. Recompile after changing the example source.
+This example is based on `00_basic_matmul` and uses the `MmadAtlasA2Preload` dispatch policy. In the current configuration, A and C use `RowMajor` layouts, and B uses the `layout::zN` fractal layout. For transposed B, change the example's `LayoutB` from `layout::zN` to `layout::nZ` and update `ToUnderlyingArguments()` in `basic_matmul_preload.hpp`. Recompile after changing the example source.
 
 ## Parameters
 
@@ -27,7 +27,6 @@ These parameters describe the current example configuration. Recompile and updat
 
 - The current B input uses the `zN` fractal layout. Its logical dimension `k` must be a multiple of 16, and `n` must be a multiple of `32 / sizeof(ElementB)` (16 in the current configuration); inputs that do not meet these conditions are not supported by the current example.
 - `M ≥ 256, N ≥ 256, 256 < K ≤ 3072` is the recommended MNK range for performance.
-- When both A and B are fp32, `K ≤ 6144` is recommended. These recommendations are not size boundaries for all valid inputs.
 
 ## Example
 
@@ -51,4 +50,4 @@ Compare success.
 
 ## Recommended Use Case
 
-This example and `06_optimized_matmul` use the same `MmadAtlasA2Preload` dispatch policy and tile. The difference is that this example uses the `zN` fractal layout (NZ layout) for B, so no ND2NZ on-the-fly conversion is needed when reading B from GM to L1. The recommended MNK range is `M ≥ 256, N ≥ 256, 256 < K ≤ 3072`. When both A and B are fp32, `K ≤ 6144` is recommended. These ranges are performance recommendations, not hard size boundaries.
+This example and `06_optimized_matmul` use the same `MmadAtlasA2Preload` dispatch policy and tile. The difference is that this example uses the `zN` fractal layout (NZ layout) for B, so no ND2NZ on-the-fly conversion is needed when reading B from GM to L1. The recommended MNK range is `M ≥ 256, N ≥ 256, 256 < K ≤ 3072`. These ranges are performance recommendations, not hard size boundaries.

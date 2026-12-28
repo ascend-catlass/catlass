@@ -67,8 +67,8 @@ where `C1 = CeilDiv(Cin, C0)`, `Cout1 = CeilDiv(Cout, C0)`, and `C0 = 16`.
 - Basic constraints:
   - The dilation coefficients `dilations` and the convolution strides `strides` cannot be zero.
   - The effective receptive field of the convolution kernel cannot exceed the input feature map size:
-    - `hi + padTop + padBottom > dilationH * (kh - 1) + 1`
-    - `wi + padLeft + padRight > dilationW * (kw - 1) + 1`
+    - `hi + padTop + padBottom >= dilationH * (kh - 1) + 1`
+    - `wi + padLeft + padRight >= dilationW * (kw - 1) + 1`
 
     where `hi` and `wi` are the height and width of the input feature map, `kh` and `kw` are the height and width of the convolution kernel, `dilationH` and `dilationW` are the dilation coefficients in the two directions, and `padTop`, `padBottom`, `padLeft`, and `padRight` are the top, bottom, left, and right padding sizes.
 
@@ -93,8 +93,8 @@ where `C1 = CeilDiv(Cin, C0)`, `Cout1 = CeilDiv(Cout, C0)`, and `C0 = 16`.
 - Basic constraints:
   - The dilation coefficients `dilations` and the convolution strides `strides` cannot be zero.
   - The effective receptive field of the convolution kernel cannot exceed the input feature map size:
-    - `hi + padTop + padBottom > dilationH * (kh - 1) + 1`
-    - `wi + padLeft + padRight > dilationW * (kw - 1) + 1`
+    - `hi + padTop + padBottom >= dilationH * (kh - 1) + 1`
+    - `wi + padLeft + padRight >= dilationW * (kw - 1) + 1`
   - The L1/L0 cache space constraints must be satisfied (the same as the [`basic_conv2d_tla` constraints](#basic_conv2d_tla)). Tile Shape:
     - `FmapL1TileShape<4, 8, 4>`, `FilterL1TileShape<48, 4>`, and `L0TileShape<16, 16, 16>`; estimated from the formulas above, the L1 usage is about 29% with the default configuration.
 - Cross-core synchronization mechanism (3510 bulk synchronization model):

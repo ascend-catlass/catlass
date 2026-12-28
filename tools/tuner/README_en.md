@@ -64,13 +64,19 @@ You can filter operators using the `-DCATLASS_LIBRARY_KERNELS=<kernel_name>` com
 bash scripts/build.sh -DCATLASS_LIBRARY_KERNELS=00_basic_matmul mstuner_catlass
 ```
 
+Specify the target architecture with `-DCATLASS_ARCH=<arch>`. The default is `2201` for Atlas A2 and Atlas A3 series products; use `3510` for Ascend 950PR and Ascend 950DT.
+
+```bash
+bash scripts/build.sh -DCATLASS_ARCH=3510 -DCATLASS_LIBRARY_KERNELS=43_ascend950_basic_matmul mstuner_catlass
+```
+
 You can directly specify the description information of a specific single operator instance. For example, use the following command to compile only the operator with case_id=1 shown in the Quick Start.
 
 ```bash
-bash scripts/build.sh -DCATLASS_LIBRARY_KERNELS=catlass_gemm_00_basic_matmul_fp16xRowMajor_fp16xRowMajor_fp16xRowMajor_32x128x128_32x128x32_swizzle3x1 mstuner_catlass
+bash scripts/build.sh -DCATLASS_LIBRARY_KERNELS=catlass_gemm_00_basic_matmul_fp16xRowMajor_fp16xRowMajor_fp16xRowMajor_32x128x128_32x128x32_swizzle3x0 mstuner_catlass
 ```
 
-Currently, the following operator types are supported:
+The following operator types are supported on Atlas A2 and Atlas A3 series products:
 
 - 00_basic_matmul
 - 02_grouped_matmul_slice_m
@@ -78,6 +84,10 @@ Currently, the following operator types are supported:
 - 08_grouped_matmul
 - 12_quant_matmul
 - 27_matmul_gelu
+
+On Ascend 950PR and Ascend 950DT, the supported operator is:
+
+- 43_ascend950_basic_matmul
 
 Note:
 

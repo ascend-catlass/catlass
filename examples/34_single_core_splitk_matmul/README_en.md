@@ -17,7 +17,7 @@ The underlying operator prototype is structured as follows:
 
 ## Constraints
 
-None.
+The recommended workload is `M >= 2048`, `N >= 2048`, and `4000 <= K <= 8192`.
 
 ## Accumulation and K Usage Range
 
@@ -30,7 +30,7 @@ In the current PyTorch configuration, FP32 uses `L1TileShape::K=256`, so K=8192 
 The sample code is organized as follows:
 
 ```text
-├── 34_single_splitk_matmul
+├── 34_single_core_splitk_matmul
 │   ├── CMakeLists.txt           # CMake build file
 │   ├── single_core_splitk.cpp   # Main file
 │   └── README.md

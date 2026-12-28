@@ -32,7 +32,7 @@ Constraint:
 
 Recommended range:
 
-- `k ≤ 7168`
+- `k <= 2048`
 
 ### Command Line Parameters
 

@@ -1,7 +1,5 @@
 # 950 Basic Matmul TLA Example Readme
 
-**Note: The community package does not currently support 950 capabilities. Stay tuned for a future supported version.**
-
 ## Code Organization
 
 ```text

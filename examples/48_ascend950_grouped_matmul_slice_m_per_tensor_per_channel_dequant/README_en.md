@@ -43,6 +43,7 @@ bash scripts/build.sh 48_ascend950_grouped_matmul_slice_m_per_tensor_per_channel
 cd output/bin
 # Executable file name | Number of groups | Matrix m-axis | n-axis | k-axis | Quantization mode | Device ID
 # The number of groups and the dimensions of the matrix m-axis, n-axis, and k-axis must be greater than 0.
+# The number of groups must not exceed m.
 # The quantization mode can be 0 or 1. 0 indicates per_tensor, and 1 indicates per_channel.
 # The device ID is optional. The default value is 0.
 ./48_ascend950_grouped_matmul_slice_m_per_tensor_per_channel_dequant 128 512 1024 2048 0 0
@@ -61,17 +62,17 @@ The `DispatchPolicy MmadDequant` used by `GroupedMatmulSliceMPerTensorPerChannel
 | Template Parameter | Default Value | Description                                                                                             |
 | ------------------ | ------------- | ------------------------------------------------------------------------------------------------------- |
 | ArchTag            | None          | Specifies the architecture model.                                                                       |
-| enableUnitFlag     | false         | Whether to enable Unitflag. This parameter must be set to `false` when the L0C multi-buffer is enabled. |
-| useHF32            | false         | Whether to enable HF32. Only the float type is supported.                                               |
-| l0CStages          | 1             | Specifies the number of L0C buffers. Setting this parameter to `2` enables the L0C dual-buffer.         |
-| enableL1Resident   | false         | Whether to enable L1 resident.                                                                          |
-| l1AStages          | 2             | Number of buffers for loading matrix A to L1.                                                           |
-| l1BStages          | 2             | Number of buffers for loading matrix B to L1.                                                           |
-| l0AStages          | 2             | Number of buffers for loading matrix A to L0.                                                           |
-| l0BStages          | 2             | Number of buffers for loading matrix B to L0.                                                           |
+| ENABLE_UNIT_FLAG     | false         | Whether to enable UnitFlag. This example sets it to `true`. Set it to `false` when L0C multi-buffering is enabled. |
+| USE_HF32_MODE            | false         | Whether to enable HF32. Only the float type is supported.                                               |
+| L0C_STAGES          | 1             | Specifies the number of L0C buffers. Setting this parameter to `2` enables the L0C dual-buffer.         |
+| ENABLE_L1_RESIDENT   | false         | Whether to enable L1 resident.                                                                          |
+| L1A_STAGES          | 2             | Number of buffers for loading matrix A to L1.                                                           |
+| L1B_STAGES          | 2             | Number of buffers for loading matrix B to L1.                                                           |
+| L0A_STAGES          | 2             | Number of buffers for loading matrix A to L0.                                                           |
+| L0B_STAGES          | 2             | Number of buffers for loading matrix B to L0.                                                           |
 
-Assume that the matrix shape is `M N K`, the tile size on L1 is `m1 n1 k1`, the number of blocks in the M direction is `mTiles = CeilDiv(M, m1)`, the number of blocks in the N direction is `nTiles = CeilDiv(N, n1)`, and the total number of tasks is `taskBlocks = mTiles*nTiles`. In the following two cases, `enableL1Resident` can be enabled:
+Assume that the matrix shape is `M N K`, the tile size on L1 is `m1 n1 k1`, the number of blocks in the M direction is `mTiles = CeilDiv(M, m1)`, the number of blocks in the N direction is `nTiles = CeilDiv(N, n1)`, and the total number of tasks is `taskBlocks = mTiles*nTiles`. In the following two cases, `ENABLE_L1_RESIDENT` can be enabled:
 
-1. `mTiles = 1`, `nTiles > CoreNum`, and `K < 2*k1`. In this case, you can also set `l0CStages=2` (`enableUnitFlag` must be disabled). If the space is insufficient and `l0CStages=2` cannot be set, set `n1` to half of the original value.
+1. `mTiles = 1`, `nTiles > CoreNum`, and `K < 2*k1`. You can also set `L0C_STAGES=2` with `ENABLE_UNIT_FLAG` disabled. If there is insufficient space, halve `n1`.
 
-2. `nTiles = 1`, `mTiles > CoreNum`, and `K < 2*k1`. In this case, you can also set `l0CStages=2` (`enableUnitFlag` must be disabled). If the space is insufficient and `l0CStages=2` cannot be set, set `m1` to half of the original value.
+2. `nTiles = 1`, `mTiles > CoreNum`, and `K < 2*k1`. You can also set `L0C_STAGES=2` with `ENABLE_UNIT_FLAG` disabled. If there is insufficient space, halve `m1`.

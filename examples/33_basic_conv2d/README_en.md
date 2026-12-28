@@ -66,8 +66,8 @@ where `C1 = CeilDiv(Cin, C0)`, `Cout1 = CeilDiv(Cout, C0)`, and `C0 = 16`.
 - Basic constraints:
   - Dilation coefficients `dilations` and convolution kernel strides `strides` cannot be zero.
   - The effective receptive field size of the convolution kernel cannot exceed the input feature map size:
-    - `hi + padTop + padBottom > dilationH * (kh - 1) + 1`
-    - `wi + padLeft + padRight > dilationW * (kw - 1) + 1`
+    - `hi + padTop + padBottom >= dilationH * (kh - 1) + 1`
+    - `wi + padLeft + padRight >= dilationW * (kw - 1) + 1`
 
     where `hi` and `wi` are the height and width of the input feature map, `kh` and `kw` are the height and width of the convolution kernel, `dilationH` and `dilationW` are the dilation coefficients in the two directions, and `padTop`, `padBottom`, `padLeft`, and `padRight` are the top, bottom, left, and right padding sizes.
 
@@ -101,8 +101,8 @@ where `C1 = CeilDiv(Cin, C0)`, `Cout1 = CeilDiv(Cout, C0)`, and `C0 = 16`.
 - Basic constraints:
   - Dilation coefficients `dilations` and convolution kernel strides `strides` cannot be zero.
   - The effective receptive field size of the convolution kernel cannot exceed the input feature map size:
-    - `hi + padTop + padBottom > dilationH * (kh - 1) + 1`
-    - `wi + padLeft + padRight > dilationW * (kw - 1) + 1`
+    - `hi + padTop + padBottom >= dilationH * (kh - 1) + 1`
+    - `wi + padLeft + padRight >= dilationW * (kw - 1) + 1`
   - L1/L0 cache space constraints must be satisfied (same as the [basic_conv2d constraints](#basic_conv2d)). Tile Shape:
     - `FmapL1TileShape<8, 12, 8>`, `FilterL1TileShape<96, 8>`, `L0TileShape<16, 96, 16>`
     - Note: the L1 requirement grows with `strideH/strideW` (`hi`/`wi` scale with the stride). Estimated from the Tile Shape above, with the default config a 3x3 kernel only supports stride=1 (about 98% L1 usage); for stride=2 a smaller kernel is required (for example 2x2, about 75% L1 usage), otherwise the case is rejected by `CanImplement`.
