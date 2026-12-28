@@ -15,8 +15,12 @@
 #endif
 
 // Helper methods to check for errors
-#include <iostream>
+#include <cerrno>
+#include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <iostream>
+#include <limits>
 #include "fai_kernel.cpp"
 #include "fai_tiling.cpp"
 #include "golden.hpp"
@@ -24,12 +28,29 @@
 
 using namespace std;
 
+static bool ParseNonNegativeInt32(const char* text, int32_t& value)
+{
+    if (text == nullptr || *text == '\0') {
+        return false;
+    }
+    errno = 0;
+    char* end = nullptr;
+    long parsed = std::strtol(text, &end, 10);
+    if (errno == ERANGE || end == text || *end != '\0' || parsed < 0 ||
+        parsed > static_cast<long>(std::numeric_limits<int32_t>::max())) {
+        return false;
+    }
+    value = static_cast<int32_t>(parsed);
+    return true;
+}
+
 // This code section describes the parameters to execute the run function.
 struct Options {
     static constexpr auto HELPER =
-        "Usage: fai batch qSeqlen kvSeqlen numHeads kvHeads embeddingSize isVariedLen maskType [--dtype DTYPE "
-        "--datapath DATA_PATH --device DEVICE_ID]\n";
-    static constexpr auto MIN_ARGS = 7;
+        "Usage: 40_flash_attention_infer_tla batch qSeqlen kvSeqlen numHeads kvHeads headSize isVariedLen maskType "
+        "[--dtype DTYPE] [--datapath DATA_PATH] [--device DEVICE_ID]\n";
+    // The executable name plus eight required positional arguments.
+    static constexpr auto MIN_ARGS = 9;
 
     // Define default value.
     uint32_t batch{0};
@@ -50,7 +71,7 @@ struct Options {
     // Define function to parse the command-line arguments.
     int Parse(int argc, const char** argv)
     {
-        // The number of arguments must >= 7.
+        // The number of arguments must be at least 9.
         if (argc < MIN_ARGS) {
             printf(HELPER);
             return -1;
@@ -58,20 +79,34 @@ struct Options {
 
         // Allocate arguments to parameters.
         uint32_t argIndex = 1;
-        batch = atoi(argv[argIndex++]);
-        qSeqlen = atoi(argv[argIndex++]);
-        kvSeqlen = atoi(argv[argIndex++]);
-        numHeads = atoi(argv[argIndex++]);
-        kvHeads = atoi(argv[argIndex++]);
-        embeddingSize = atoi(argv[argIndex++]);
-        isVariedLen = atoi(argv[argIndex++]);
-        maskType = atoi(argv[argIndex++]);
+        int32_t parsedValue = 0;
+        auto parsePositional = [&](uint32_t& target) {
+            if (!ParseNonNegativeInt32(argv[argIndex++], parsedValue)) {
+                return false;
+            }
+            target = static_cast<uint32_t>(parsedValue);
+            return true;
+        };
+        if (!parsePositional(batch) || !parsePositional(qSeqlen) || !parsePositional(kvSeqlen) ||
+            !parsePositional(numHeads) || !parsePositional(kvHeads) || !parsePositional(embeddingSize) ||
+            !parsePositional(isVariedLen) || !parsePositional(maskType)) {
+            printf(HELPER);
+            return -1;
+        }
         while (argIndex < argc) {
             string flag = string(argv[argIndex++]);
+            if (argIndex >= argc) {
+                printf(HELPER);
+                return -1;
+            }
             if (flag == "--datapath") {
                 dataPath = string(argv[argIndex++]);
             } else if (flag == "--device") {
-                deviceId = atoi(argv[argIndex++]);
+                if (!ParseNonNegativeInt32(argv[argIndex++], parsedValue)) {
+                    printf(HELPER);
+                    return -1;
+                }
+                deviceId = static_cast<uint32_t>(parsedValue);
             } else if (flag == "--dtype") {
                 dataType = string(argv[argIndex++]);
             } else {

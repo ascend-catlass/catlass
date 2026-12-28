@@ -10,9 +10,8 @@
 # See LICENSE in the root of the software repository for the full text of the License.
 # -----------------------------------------------------------------------------------------------------------
 
+import argparse
 import os
-import sys
-import logging
 import numpy as np
 import random
 import ml_dtypes
@@ -71,14 +70,6 @@ class TestFlashAttentionInfer:
         inner_prec: int
         max_q_seqlen: int
         max_kv_seqlen: int
-
-    @classmethod
-    def check_attr(
-        cls, batch: int, q_seqlen: int, kv_seqlen: int, num_blocks: int, block_size: int
-    ):
-        if q_seqlen > kv_seqlen:
-            logging.error("[ERROR] q_seqlen cannot exceed kv_seqlen.")
-            sys.exit(1)
 
     @classmethod
     def group_matmul(cls, head, kv_head, left, right):
@@ -567,33 +558,55 @@ class TestFlashAttentionInfer:
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(
+        description="Generate test data for the FlashAttention infer TLA example."
+    )
+    parser.add_argument("batch", type=int, help="Batch size")
+    parser.add_argument("qSeqlen", type=int, help="Query sequence length")
+    parser.add_argument("kvSeqlen", type=int, help="Key/value sequence length")
+    parser.add_argument("numHeads", type=int, help="Number of query heads")
+    parser.add_argument("kvHeads", type=int, help="Number of key/value heads")
+    parser.add_argument("headSize", type=int, help="Head dimension; must be 128")
+    parser.add_argument(
+        "isVariedLen", type=int, choices=[0], help="Variable-length flag; must be 0"
+    )
+    parser.add_argument(
+        "maskType", type=int, choices=[0, 1], help="0: no mask; 1: causal mask"
+    )
+    parser.add_argument("dtype", choices=["half", "bf16"], help="Data type")
+    parser.add_argument(
+        "cacheMode", type=int, choices=[1], help="Cache mode; must be 1 (Paged Attention)"
+    )
+    args = parser.parse_args()
+
+    if any(
+        value <= 0
+        for value in (args.batch, args.qSeqlen, args.kvSeqlen, args.numHeads, args.kvHeads)
+    ):
+        parser.error("batch, qSeqlen, kvSeqlen, numHeads and kvHeads must be positive")
+    if args.numHeads % args.kvHeads != 0:
+        parser.error("numHeads must be a positive integer multiple of kvHeads")
+    if args.qSeqlen > args.kvSeqlen:
+        parser.error("qSeqlen must not exceed kvSeqlen")
+    if args.headSize != 128:
+        parser.error("headSize must be 128")
+
     os.makedirs(os.path.join(WORKSPACE, "data"), exist_ok=True)
 
-    print("参数总数：", len(sys.argv) - 1)  # 减去脚本名本身
-    print("所有参数：", sys.argv)
-
-    batch = int(sys.argv[1])
-    q_seqlen = int(sys.argv[2])
-    kv_seqlen = int(sys.argv[3])
-    num_head = int(sys.argv[4])
-    kv_heads = int(sys.argv[5])
-    embedding_size = int(sys.argv[6])
+    batch = args.batch
+    q_seqlen = args.qSeqlen
+    kv_seqlen = args.kvSeqlen
+    num_head = args.numHeads
+    kv_heads = args.kvHeads
+    embedding_size = args.headSize
     block_size = 128
-    is_varied_len = int(sys.argv[7])
-    mask_type = int(sys.argv[8])
-
-    str_dtype = str(sys.argv[9])
-    if str_dtype == "half":
-        dtype = np.float16
-    elif str_dtype == "bf16":
-        dtype = bfloat16
-    else:
-        logging.error("[ERROR] dtype must be half or bf16")
-        sys.exit(1)
-
-    kv_dtype = int(sys.argv[10])
+    is_varied_len = args.isVariedLen
+    mask_type = args.maskType
+    dtype = np.float16 if args.dtype == "half" else bfloat16
+    kv_dtype = args.cacheMode
     layout_dtype = 1
     inner_prec = 0
+
     q_seqlen_list, kv_seqlen_list = gen_seqlen(
         q_seqlen, kv_seqlen, is_varied_len, batch
     )
