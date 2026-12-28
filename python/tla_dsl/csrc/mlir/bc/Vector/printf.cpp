@@ -26,6 +26,8 @@ TLA_AIV_SCALAR_ALIAS(_mlir_ciface_tla_printf_x_i32, int32_t)
 TLA_AIV_SCALAR_ALIAS(_mlir_ciface_tla_printf_x_u8, uint8_t)
 TLA_AIV_SCALAR_ALIAS(_mlir_ciface_tla_printf_x_u16, uint16_t)
 TLA_AIV_SCALAR_ALIAS(_mlir_ciface_tla_printf_x_u32, uint32_t)
+TLA_AIV_SCALAR_ALIAS(_mlir_ciface_tla_printf_x_i64, int64_t)
+TLA_AIV_SCALAR_ALIAS(_mlir_ciface_tla_printf_x_u64, uint64_t)
 TLA_AIV_SCALAR_ALIAS(_mlir_ciface_tla_printf_v_f16, half)
 TLA_AIV_SCALAR_ALIAS(_mlir_ciface_tla_printf_v_f32, float)
 #undef TLA_AIV_SCALAR_ALIAS

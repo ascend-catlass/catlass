@@ -501,8 +501,8 @@ def test_debug_print_rejects_invalid_public_calls(
         tla.print(*args, **kwargs)
 
 
-_SCALAR_ERROR = "expected one of f16, f32, i8, i16, i32, u8, u16, u32 scalar"
-_FORMATTED_SCALAR_ERROR = "expected one of f16, f32, i8, i16, i32, u8, u16, u32 scalar"
+_SCALAR_ERROR = "expected one of f16, f32, i8, i16, i32, u8, u16, u32, i1, bf16, i64, u64 scalar"
+_FORMATTED_SCALAR_ERROR = "expected one of f16, f32, i8, i16, i32, u8, u16, u32, i1, bf16, i64, u64 scalar"
 
 
 @pytest.mark.parametrize(
@@ -523,7 +523,6 @@ _FORMATTED_SCALAR_ERROR = "expected one of f16, f32, i8, i16, i32, u8, u16, u32 
         (("x" * (1024 * 1024 - 24),), "debug FIFO limit"),
         (("bad\x00",), "embedded NUL"),
         (("snowman \u2603",), "ASCII"),
-        (("{}", True), "unsupported value type bool"),
     ],
 )
 def test_debug_print_rejects_invalid_format_calls(
@@ -536,14 +535,6 @@ def test_debug_print_rejects_invalid_format_calls(
 @pytest.mark.parametrize(
     ("kernel", "type_args", "match"),
     [
-        *[
-            (_typed_scalar_kernel, (value,), _SCALAR_ERROR)
-            for value in (True, tla.Int64(1), tla.UInt64(1))
-        ],
-        *[
-            (_formatted_typed_scalar_kernel, (value,), _FORMATTED_SCALAR_ERROR)
-            for value in (tla.Int64(1), tla.UInt64(1))
-        ],
         (_pointer_kernel, (), _SCALAR_ERROR),
         (
             _formatted_vector_value_kernel,
@@ -604,3 +595,16 @@ def test_simt_print_preserves_unsigned_ssa(dtype) -> None:
     assert len(lines) == 2
     assert all(f"ui{dtype.width}" in line for line in lines)
     assert "builtin.unrealized_conversion_cast" in mlir
+
+
+def test_scalar_fifo_preserves_64_bit_format_values() -> None:
+    import struct
+
+    from catlass.base_dsl.runtime.ascend_debug_fifo import _format_scalar_body
+
+    payload = struct.pack("<qQ", -(1 << 63), 0xFEDCBA9876543210)
+    assert _format_scalar_body(b"signed=%ld unsigned=%lu", payload) == (
+        "signed=-9223372036854775808 unsigned=18364758544493064720"
+    )
+    assert _format_scalar_body(b"signed=%ld unsigned=%lu", payload[:8]) is None
+    assert _format_scalar_body(b"invalid=%l", payload) == ""

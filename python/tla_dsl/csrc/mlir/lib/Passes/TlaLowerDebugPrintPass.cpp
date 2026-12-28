@@ -56,6 +56,8 @@ static FailureOr<StringRef> getDebugPrintScalarTypeToken(Type type)
     auto intType = dyn_cast<IntegerType>(type);
     if (intType) {
         unsigned width = intType.getWidth();
+        if (width == 64 && (intType.isSignless() || intType.isUnsigned()))
+            return intType.isUnsigned() ? StringRef("u64") : StringRef("i64");
         if (width == 8 || width == 16 || width == 32) {
             if (intType.isSignless())
                 return width == 8 ? StringRef("i8") : width == 16 ? StringRef("i16") : StringRef("i32");
@@ -161,7 +163,11 @@ static FailureOr<std::string> getGeneratedDebugPrintFormat(::tla::DebugPrintOp o
                                    << typeToString(op.getValues()[fieldIndex].getType());
                     return failure();
                 }
-                if (typeToken->starts_with("i"))
+                if (*typeToken == "i64")
+                    generated += "%ld";
+                else if (*typeToken == "u64")
+                    generated += "%lu";
+                else if (typeToken->starts_with("i"))
                     generated += "%d";
                 else if (typeToken->starts_with("u"))
                     generated += "%u";
@@ -226,9 +232,11 @@ FailureOr<DebugPrintHelperSpec> getDebugPrintHelperSpec(
         return failure();
     }
 
-    FailureOr<StringRef> suffix = getPrintTensorHelperSuffix(type, diagnostic);
-    if (failed(suffix))
+    FailureOr<StringRef> suffix = getDebugPrintScalarTypeToken(type);
+    if (failed(suffix)) {
+        diagnostic = "unsupported tla.debug_print scalar dtype " + printTensorDiagnosticTypeToken(type);
         return failure();
+    }
     StringRef callee = llvm::StringSwitch<StringRef>(*suffix)
                            .Case("i8", "_mlir_ciface_tla_printf_x_i8")
                            .Case("i16", "_mlir_ciface_tla_printf_x_i16")
@@ -236,6 +244,8 @@ FailureOr<DebugPrintHelperSpec> getDebugPrintHelperSpec(
                            .Case("u8", "_mlir_ciface_tla_printf_x_u8")
                            .Case("u16", "_mlir_ciface_tla_printf_x_u16")
                            .Case("u32", "_mlir_ciface_tla_printf_x_u32")
+                           .Case("i64", "_mlir_ciface_tla_printf_x_i64")
+                           .Case("u64", "_mlir_ciface_tla_printf_x_u64")
                            .Case("f16", "_mlir_ciface_tla_printf_v_f16")
                            .Case("f32", "_mlir_ciface_tla_printf_v_f32")
                            .Default("");
@@ -453,6 +463,12 @@ static FailureOr<Value> createFormattedScalarSlot(OpBuilder& builder, Location l
     Type i64Type = builder.getI64Type();
     Type valueType = value.getType();
     auto intType = dyn_cast<IntegerType>(valueType);
+    if (intType && intType.getWidth() == 64) {
+        if (intType.isUnsigned())
+            return builder.create<UnrealizedConversionCastOp>(loc, i64Type, value).getResult(0);
+        if (intType.isSignless())
+            return value;
+    }
     if (intType && (intType.getWidth() == 8 || intType.getWidth() == 16 || intType.getWidth() == 32)) {
         if (intType.isSignless())
             return builder.create<arith::ExtSIOp>(loc, i64Type, value).getResult();

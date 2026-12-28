@@ -61,6 +61,8 @@ def fake_build(tmp_path: Path, monkeypatch):
         (stubs / "Vector" / f"{op}.cpp").write_text(op)
     (stubs / "Vector" / "lowp_cast.cpp").write_text("cast")
     (stubs / "Vector" / "pack_reg.cpp").write_text("pack_reg")
+    (stubs / "Vector" / "printf.cpp").write_text("printf")
+    (stubs / "print_scalar.h").write_text("scalar print helper")
     ccec = tmp_path / "ccec"
     ccec.write_bytes(b"test compiler")
     cfg = bc_compile.BCConfig(
@@ -475,6 +477,7 @@ def test_icache_aggregate_rebuilds_preexisting_counter_cache(fake_build):
         "simt_rem",
         "scalar_bit_op",
         "store",
+        "printf",
         "store_bypass_dcache",
         "trace",
         "vec_b64_2xvl",

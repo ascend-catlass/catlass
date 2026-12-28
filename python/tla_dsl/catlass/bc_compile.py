@@ -266,9 +266,11 @@ _CACHE_SOURCE_FILES = (
     "Vector/simt_rem.cpp",
     "Vector/simt_rsqrt.cpp",
     "Vector/store.cpp",
+    "Vector/printf.cpp",
     "Vector/sub_abs.cpp",
     "Vector/system_counter.cpp",
     "Vector/vec_b64_2xvl.cpp",
+    "print_scalar.h",
 )
 
 

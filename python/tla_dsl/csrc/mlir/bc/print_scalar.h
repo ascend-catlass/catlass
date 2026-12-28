@@ -33,6 +33,8 @@ TLA_PRINT_INTEGER(i32, int32_t, "x=%d", int64_t)
 TLA_PRINT_INTEGER(u8, uint8_t, "x=%u", uint64_t)
 TLA_PRINT_INTEGER(u16, uint16_t, "x=%u", uint64_t)
 TLA_PRINT_INTEGER(u32, uint32_t, "x=%u", uint64_t)
+TLA_PRINT_INTEGER(i64, int64_t, "x=%ld", int64_t)
+TLA_PRINT_INTEGER(u64, uint64_t, "x=%lu", uint64_t)
 #undef TLA_PRINT_INTEGER
 
 [aicore] __attribute__((always_inline)) void _mlir_ciface_tla_printf_v_f32(float value, uint64_t workspace)

@@ -4677,8 +4677,8 @@ _PRINT_TENSOR_SUPPORTED_DTYPES = (
 )
 _PRINT_TENSOR_SUPPORTED_DTYPES_TEXT = ", ".join(_PRINT_TENSOR_SUPPORTED_DTYPES)
 _EXTENDED_TENSOR_PRINT_DTYPES = ('i1', 'bf16', 'i64', 'u64', 'f8e4m3fn', 'f8e5m2', 'f8e8m0', 'hif8')
-_DEBUG_PRINT_SUPPORTED_DTYPES = _PRINT_TENSOR_SUPPORTED_DTYPES
-_DEBUG_PRINT_SUPPORTED_DTYPES_TEXT = _PRINT_TENSOR_SUPPORTED_DTYPES_TEXT
+_DEBUG_PRINT_SUPPORTED_DTYPES = (*_PRINT_TENSOR_SUPPORTED_DTYPES, "i1", "bf16", "i64", "u64")
+_DEBUG_PRINT_SUPPORTED_DTYPES_TEXT = ", ".join(_DEBUG_PRINT_SUPPORTED_DTYPES)
 
 
 def _is_supported_debug_print_scalar_type(value_type: mlir_ir.Type) -> bool:
@@ -4687,7 +4687,7 @@ def _is_supported_debug_print_scalar_type(value_type: mlir_ir.Type) -> bool:
     if not mlir_ir.IntegerType.isinstance(value_type):
         return False
     int_type = mlir_ir.IntegerType(value_type)
-    return int_type.width in (8, 16, 32) and (int_type.is_signless or int_type.is_unsigned)
+    return int_type.width in (8, 16, 32, 64) and (int_type.is_signless or int_type.is_unsigned)
 
 
 def _print_scalar_type_error(value_type: Any) -> NoReturn:
@@ -4784,45 +4784,26 @@ def _check_formatted_print_arg(value: Any) -> None:
         isinstance(resolved, mlir_ir.Value) and _tla_type_bridge.type_is_tensor(resolved.type)
     ):
         _op_error("print", "tensor arguments are unsupported in formatted print calls")
-    if isinstance(resolved, bool):
-        _print_scalar_type_error("bool")
 
 
 def _materialize_debug_print_numeric(value: Numeric, *, loc: mlir_ir.Location | None) -> mlir_ir.Value:
     value_type = type(value).mlir_type()
-    if isinstance(value.value, mlir_ir.Value):
-        if type(value).is_integer and not type(value).signed and value.value.type != value_type:
-            # Printing uses the operand type to select unsigned formatting and extension.
-            return mlir_ir.Operation.create(
-                "builtin.unrealized_conversion_cast",
-                operands=[value.value],
-                results=[value_type],
-                loc=loc,
-            ).results[0]
-        return value.value
-    if mlir_ir.IntegerType.isinstance(value_type):
-        int_type = mlir_ir.IntegerType(value_type)
-        if int_type.is_unsigned:
-            signless_type = mlir_ir.IntegerType.get_signless(int_type.width)
-            constant = mlir_ir.Operation.create(
-                "arith.constant",
-                results=[signless_type],
-                attributes={"value": mlir_ir.IntegerAttr.get(signless_type, int(value.value))},
-                loc=loc,
-            ).results[0]
-            return mlir_ir.Operation.create(
-                "builtin.unrealized_conversion_cast",
-                operands=[constant],
-                results=[value_type],
-                loc=loc,
-            ).results[0]
-    return value.ir_value(loc=loc)
+    operand = value.value if isinstance(value.value, mlir_ir.Value) else value.ir_value(loc=loc)
+    if type(value).is_integer and not type(value).signed and operand.type != value_type:
+        # SIMT uses signless integers, but printing selects its format and extension from the operand type.
+        return mlir_ir.Operation.create(
+            "builtin.unrealized_conversion_cast",
+            operands=[operand],
+            results=[value_type],
+            loc=loc,
+        ).results[0]
+    return operand
 
 
 def _print_scalar_operand(value: Any, *, loc: mlir_ir.Location | None) -> mlir_ir.Value:
     resolved = _resolve_bound_value(value)
     if isinstance(resolved, bool):
-        _print_scalar_type_error("bool")
+        return _const_i32(int(resolved), loc=loc)
     if isinstance(resolved, int):
         if not _DEBUG_PRINT_I32_MIN <= resolved <= _DEBUG_PRINT_I32_MAX:
             _op_error("print", f"Python int {resolved} is outside signless i32 range")
@@ -4833,30 +4814,43 @@ def _print_scalar_operand(value: Any, *, loc: mlir_ir.Location | None) -> mlir_i
         dtype = type(resolved).dtype.lower()
         if dtype not in _DEBUG_PRINT_SUPPORTED_DTYPES:
             _print_scalar_type_error(dtype)
-        return _materialize_debug_print_numeric(resolved, loc=loc)
+        if isinstance(resolved, Bool):
+            return resolved.to(Int32).ir_value(loc=loc)
+        if isinstance(resolved, BFloat16):
+            return resolved.to(Float32).ir_value(loc=loc)
+        resolved = _materialize_debug_print_numeric(resolved, loc=loc)
     if isinstance(resolved, VectorSSA):
         resolved = _resolve_bound_value(resolved.value)
     if not isinstance(resolved, mlir_ir.Value):
         _print_scalar_type_error(_type_name(value))
 
     value_type = resolved.type
+    if mlir_ir.IntegerType.isinstance(value_type) and mlir_ir.IntegerType(value_type).width == 1:
+        return Bool(resolved).to(Int32).ir_value(loc=loc)
+    if isinstance(value_type, mlir_ir.BF16Type):
+        return BFloat16(resolved).to(Float32).ir_value(loc=loc)
     if _is_supported_debug_print_scalar_type(value_type):
+        if _is_wide_print_operand(resolved) and _runtime._has_enclosing_region("vec.func"):
+            _op_error("print", "64-bit scalar printing requires scalar code outside tla.vec.func")
         return resolved
     _print_scalar_type_error(value_type)
 
 
+def _is_wide_print_operand(value: mlir_ir.Value) -> bool:
+    return mlir_ir.IntegerType.isinstance(value.type) and mlir_ir.IntegerType(value.type).width == 64
+
+
 def _emit_scalar_print(value: Any, *, loc: mlir_ir.Location | None) -> None:
-    if isinstance(value, bool):
-        _print_scalar_type_error("bool")
     if isinstance(value, int) and not _DEBUG_PRINT_I32_MIN <= value <= _DEBUG_PRINT_I32_MAX:
         _op_error("print", f"Python int {value} is outside signless i32 range")
     _require_frontend_state("print")
     _runtime._require_enclosing_cube_or_vector("print")
-    _tla_ops_gen.debug_print([_print_scalar_operand(value, loc=loc)], loc=loc)
+    operand = _print_scalar_operand(value, loc=loc)
+    _tla_ops_gen.debug_print([operand], loc=loc)
 
 
 def _emit_formatted_print(format_value: str, args: Sequence[Any], *, loc: mlir_ir.Location | None) -> None:
-    field_count, _ = _parse_debug_print_format(format_value)
+    field_count, generated_length = _parse_debug_print_format(format_value)
     if field_count != len(args):
         _op_error(
             "print",
@@ -4873,6 +4867,7 @@ def _emit_formatted_print(format_value: str, args: Sequence[Any], *, loc: mlir_i
         if not _is_supported_debug_print_scalar_type(operand_type):
             _print_scalar_type_error(operand_type)
         operands.append(operand)
+    _check_debug_print_record_size(field_count, generated_length + sum(map(_is_wide_print_operand, operands)))
     _tla_ops_gen.debug_print(operands, format=format_value, loc=loc)
 
 
@@ -5139,6 +5134,7 @@ def print(*args: object, **kwargs: object) -> None:
         Constraints:
         - Call inside `tla.cube()` / `tla.vector()` or their SIMD/SIMT `tla.vec.func` regions; output order across threads, cores and channels is unspecified.
         - Supported dtypes are `f16`, `f32`, `i8`, `i16`, `i32`, `u8`, `u16` and `u32`. Cube prints GM/L1/L0C Tensors, outer Vector prints GM/UB Tensors, SIMD prints scalars, registers and UB Tensors, and SIMT prints per-thread scalars and statically shaped GM/UB Tensors. Outer Cube and outer Vector Tensor printing also supports Bool, BF16, Int64, UInt64 and the FP8 E4M3FN, E5M2, E8M0 and HiFloat8 formats.
+        - Scalar printing additionally accepts Bool and BF16. Int64 and UInt64 are supported in scalar AIC/AIV code outside vector functions.
         - Strings must be host-side `str` values with ASCII characters only and no NUL bytes. A format string accepts at most eight empty `{}` fields, whose count must equal the number of arguments; format specifiers, indexes and names such as `{:d}`, `{0}` and `{name}` are rejected. `{{`/`}}` print literal braces and `%` prints literally.
         - GM/UB Tensors are rank 1 or 2; printing reads a contiguous prefix from the view start and ignores strides. The caller ensures the data is ready and readable.
         - `length` is an integer element count, omitted only for a static Tensor whose elements all fit one call. A register defaults to its valid element count, or its physical capacity when that count is dynamic.

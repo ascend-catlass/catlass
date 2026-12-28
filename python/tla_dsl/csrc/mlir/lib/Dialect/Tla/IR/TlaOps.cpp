@@ -169,7 +169,8 @@ static std::string printTensorDiagnosticTypeToken(mlir::Type type)
 
 static bool isSupportedDebugPrintScalar(mlir::Type type)
 {
-    return isSupportedPrintTensorInteger(type) || type.isF16() || type.isF32();
+    return isSupportedPrintTensorInteger(type) || type.isF16() || type.isF32() || type.isSignlessInteger(64) ||
+           type.isUnsignedInteger(64);
 }
 
 static mlir::LogicalResult scanDebugPrintFormat(mlir::Operation* op, llvm::StringRef format, DebugPrintFormatInfo& info)
@@ -5658,8 +5659,10 @@ mlir::LogicalResult DebugPrintOp::verify()
         if (getValues().size() != 1)
             return emitOpError("legacy debug_print expects exactly one operand");
         auto type = getValues().front().getType();
-        if (!isSupportedPrintTensorInteger(type) && !type.isF16() && !type.isF32())
-            return emitOpError("expected one of ") << kPrintTensorSupportedDtypes << " scalar, got " << type;
+        if (!isSupportedDebugPrintScalar(type))
+            return emitOpError("expected a supported scalar, got ") << type;
+        if ((type.isSignlessInteger(64) || type.isUnsignedInteger(64)) && hasEnclosing<VecFuncOp>(getOperation()))
+            return emitOpError("64-bit scalar printing requires scalar code outside tla.vec.func");
         return mlir::success();
     }
 
@@ -5672,7 +5675,9 @@ mlir::LogicalResult DebugPrintOp::verify()
     for (mlir::Value value : getValues()) {
         auto type = value.getType();
         if (!isSupportedDebugPrintScalar(type))
-            return emitOpError("expected one of ") << kPrintTensorSupportedDtypes << " scalar, got " << type;
+            return emitOpError("expected a supported scalar, got ") << type;
+        if ((type.isSignlessInteger(64) || type.isUnsignedInteger(64)) && hasEnclosing<VecFuncOp>(getOperation()))
+            return emitOpError("64-bit scalar printing requires scalar code outside tla.vec.func");
     }
     return mlir::success();
 }

@@ -65,6 +65,7 @@ def helper_config(tmp_path: Path, helper_sources):
         directory.mkdir(parents=True)
         for name in names:
             (directory / f"{name}.cpp").write_text(name)
+    (source_root / "print_scalar.h").write_text("scalar print helper")
     ccec = tmp_path / "ccec"
     ccec.write_bytes(b"test compiler")
     return bc_compile.BCConfig(
@@ -166,6 +167,8 @@ def test_build_variants_preserves_print_order_and_compiles_components_once(
         "Vector/simt_log_bases.cpp",
         "Vector/pack_reg.cpp",
         "Vector/vec_b64_2xvl.cpp",
+        "Vector/printf.cpp",
+        "print_scalar.h",
     ],
 )
 def test_helper_edit_invalidates_helper_cache(helper_build, relative_path):

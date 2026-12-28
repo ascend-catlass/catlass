@@ -639,7 +639,7 @@ def _decode_subblock(descriptor: int) -> int:
 
 
 def _is_supported_scalar_printf_format(fmt: bytes) -> bool:
-    """Match RuntimeWrapper: literals plus ``%d`` / ``%u`` / ``%f`` / ``%%``."""
+    """Accept the compiler-generated scalar conversions and escaped percent."""
     i = 0
     n = len(fmt)
     while i < n:
@@ -649,6 +649,11 @@ def _is_supported_scalar_printf_format(fmt: bytes) -> bool:
         if i + 1 >= n:
             return False
         spec = fmt[i + 1]
+        if spec == ord("l"):
+            if i + 2 >= n or fmt[i + 2] not in (ord("d"), ord("u")):
+                return False
+            i += 3
+            continue
         if spec not in (ord("%"), ord("d"), ord("u"), ord("f")):
             return False
         i += 2
@@ -679,7 +684,11 @@ def _format_scalar_body(fmt: bytes, args: bytes) -> str | None:
             continue
         if arg_offset + _PRINT_SLOT_BYTES > len(args):
             return None
-        if spec == ord("d"):
+        if spec == ord("l"):
+            (slot,) = struct.unpack_from("<Q", args, arg_offset)
+            parts.append(str(ctypes.c_int64(slot).value if fmt[i] == ord("d") else slot))
+            i += 1
+        elif spec == ord("d"):
             (slot,) = struct.unpack_from("<Q", args, arg_offset)
             parts.append(str(ctypes.c_int32(slot & 0xFFFFFFFF).value))
         elif spec == ord("u"):
