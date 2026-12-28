@@ -109,7 +109,11 @@ struct BlockSchedulerAswt {
     CATLASS_DEVICE
     void UpdateTailTile()
     {
-        uint32_t tailTileNum = endBlockIdx_ + 1;
+        if (m_ == 0 || n_ == 0 || k_ == 0) {
+            return;
+        }
+        uint32_t tailTileNum = startBlockIdx_ <= endBlockIdx_ ? endBlockIdx_ - startBlockIdx_ + 1 :
+                                                                blockNum_ - startBlockIdx_ + endBlockIdx_ + 1;
         uint32_t remainTile = blockNum_ / tailTileNum;
         if (remainTile <= 1) {
             return;
@@ -131,10 +135,20 @@ struct BlockSchedulerAswt {
         mTailSplitCnt_ = CeilDiv(tailL1M_, splitTailM);
         nTailSplitCnt_ = CeilDiv(tailL1N_, splitTailN);
         tailSplitCnt_ = mTailSplitCnt_ * nTailSplitCnt_;
+        if (tailSplitCnt_ == 1) {
+            return;
+        }
 
-        uint32_t newEndBlockIdx = tailSplitCnt_ * (endBlockIdx_ + 1) - 1;
-        if (blockIdx_ > endBlockIdx_ && blockIdx_ <= newEndBlockIdx) {
-            ++round_;
+        uint32_t newEndBlockIdx = tailSplitCnt_ * tailTileNum - 1;
+        bool isCurrentTailBlock = startBlockIdx_ <= endBlockIdx_ ?
+                                      (blockIdx_ >= startBlockIdx_ && blockIdx_ <= endBlockIdx_) :
+                                      (blockIdx_ >= startBlockIdx_ || blockIdx_ <= endBlockIdx_);
+        if (blockIdx_ <= newEndBlockIdx) {
+            if (!isCurrentTailBlock) {
+                ++round_;
+            }
+        } else if (isCurrentTailBlock && round_ > 0) {
+            --round_;
         }
         endBlockIdx_ = newEndBlockIdx;
     }
@@ -146,10 +160,12 @@ struct BlockSchedulerAswt {
         tileIdx_ = newBlockIdx + roundIdx * blockNum_;
 
         if constexpr (isGmm_) {
-            if (blockIdx_ < startBlockIdx_) {
-                tileIdx_ += blockNum_ - startBlockIdx_;
-            } else {
-                tileIdx_ -= startBlockIdx_;
+            if (!isLastGroupRound || tailSplitCnt_ == 1) {
+                if (blockIdx_ < startBlockIdx_) {
+                    tileIdx_ += blockNum_ - startBlockIdx_;
+                } else {
+                    tileIdx_ -= startBlockIdx_;
+                }
             }
         }
 
