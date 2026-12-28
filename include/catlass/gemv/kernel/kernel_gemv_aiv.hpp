@@ -16,6 +16,7 @@
 #include "catlass/coord.hpp"
 #include "catlass/layout/layout.hpp"
 #include "catlass/gemv_coord.hpp"
+#include "catlass/gemv/helper.hpp"
 
 namespace Catlass::Gemv::Kernel {
 
@@ -33,6 +34,7 @@ public:
     using ElementY = typename BlockGemv::ElementY;
     using LayoutY = typename BlockGemv::LayoutY;
     using ElementAccumulator = typename BlockGemv::ElementAccumulator;
+    using VecCopyUbToGm = typename BlockGemv::VecCopyUbToGm;
 
     /// Parameters structure
     struct Params {
@@ -47,7 +49,7 @@ public:
         GM_ADDR ptrZ;
         float alpha;
         float beta;
-        uint32_t split;
+        uint32_t split{1U};
 
         // Methods
         CATLASS_HOST_DEVICE
@@ -81,12 +83,13 @@ public:
         GM_ADDR ptrZ;
         float alpha;
         float beta;
-        uint32_t split;
+        uint32_t split{1U};
     };
 
     static bool CanImplement(const Arguments& args)
     {
-        return args.problemShape.m() > 0 && args.problemShape.n() > 0;
+        return helper::IsValidGemvSplit<LayoutA, VecCopyUbToGm>(
+            args.split, args.problemShape.m(), args.problemShape.n());
     }
 
     static size_t GetWorkspaceSize(const Arguments& args)
@@ -96,6 +99,7 @@ public:
 
     static Params ToUnderlyingArguments(const Arguments& args, uint8_t* workspace)
     {
+        (void)workspace;
         GemvCoord problemShape = args.problemShape;
         uint32_t m = problemShape.m();
         uint32_t n = problemShape.n();
@@ -123,28 +127,32 @@ public:
     template <>
     CATLASS_DEVICE void operator()<AscendC::AIV>(Params const& params)
     {
+        if (!helper::IsValidGemvSplit<LayoutA, VecCopyUbToGm>(
+                params.split, params.problemShape.m(), params.problemShape.n())) {
+            return;
+        }
+        const uint32_t m = params.problemShape.m();
+        const uint32_t n = params.problemShape.n();
+        constexpr bool isColumnMajor = std::is_same_v<LayoutA, Catlass::layout::ColumnMajor>;
+        constexpr bool isAtomicAdd = VecCopyUbToGm::IS_ATOMIC_ADD;
+
         AscendC::SetAtomicNone();
         Arch::Resource<ArchTag> resource;
         BlockGemv blockGemv(resource);
-        uint32_t align = BYTE_PER_C0 / sizeof(ElementA);
+        uint32_t align = helper::UBAlignHelper<ElementA>::ALIGN;
         uint32_t maxmPerBlock_round = RoundUp(UBTileShape::M, align);
-        uint32_t maxnPerBlock_round = RoundUp(UBTileShape::N, align);
 
         // add split k
-        uint32_t N_Split = RoundDown(params.problemShape.n(), params.split) / params.split;
-        uint32_t Mloopnum = CeilDiv(params.problemShape.m(), maxmPerBlock_round);
-        int32_t loopnum;
-        float Realbeta = params.beta;
-        if constexpr (std::is_same_v<LayoutA, Catlass::layout::ColumnMajor>) {
-            loopnum = Mloopnum * params.split;
-            Realbeta = params.beta - 1.0f;
-        } else {
-            loopnum = Mloopnum;
+        uint64_t effectiveSplit = isColumnMajor ? static_cast<uint64_t>(params.split) : 1ULL;
+        uint64_t nSplit = static_cast<uint64_t>(n) / effectiveSplit;
+        uint64_t mLoopNum = CeilDiv(static_cast<uint64_t>(m), static_cast<uint64_t>(maxmPerBlock_round));
+        uint64_t loopNum = mLoopNum * effectiveSplit;
+        float realBetaBase = params.beta;
+        if constexpr (isColumnMajor) {
+            if constexpr (isAtomicAdd) {
+                realBetaBase = params.beta - 1.0f;
+            }
         }
-
-        uint32_t offset_matrix;
-        uint32_t offset_vector_out;
-        uint32_t offset_vector_in = 0;
 
         // Represent the full gm
         AscendC::GlobalTensor<ElementA> gmA;
@@ -155,34 +163,41 @@ public:
         gmY.SetGlobalBuffer((__gm__ ElementY*)params.ptrY);
         AscendC::GlobalTensor<ElementY> gmZ;
         gmZ.SetGlobalBuffer((__gm__ ElementY*)params.ptrZ);
-        uint32_t aiv_num = AscendC::GetBlockNum() * AscendC::GetTaskRation();
-        for (uint32_t loop_id = 0; loop_id < loopnum; loop_id++) {
-            uint32_t aiv_id = AscendC::GetBlockIdx();
-            if (loop_id % aiv_num != aiv_id)
-                continue;
-            uint32_t m_actual = ((int32_t)loop_id > (int32_t)(loopnum - params.split - 1)) ?
-                                    params.problemShape.m() - ((loop_id / params.split) * maxmPerBlock_round) :
+
+        uint64_t aivNum =
+            static_cast<uint64_t>(AscendC::GetBlockNum()) * static_cast<uint64_t>(AscendC::GetTaskRation());
+        uint64_t aivId = static_cast<uint64_t>(AscendC::GetBlockIdx());
+        if (aivNum == 0ULL || aivId >= aivNum) {
+            return;
+        }
+
+        for (uint64_t loopId = aivId; loopId < loopNum; loopId += aivNum) {
+            uint64_t mBlockIdx = loopId / effectiveSplit;
+            uint64_t splitIdx = loopId % effectiveSplit;
+            uint64_t mStart = mBlockIdx * static_cast<uint64_t>(maxmPerBlock_round);
+            uint32_t m_actual = (mStart + static_cast<uint64_t>(maxmPerBlock_round) > static_cast<uint64_t>(m)) ?
+                                    static_cast<uint32_t>(static_cast<uint64_t>(m) - mStart) :
                                     maxmPerBlock_round;
-            uint32_t n_actual = params.problemShape.n();
+            uint32_t n_actual = n;
+            int64_t offset_matrix = 0;
+            int64_t offset_vector_out = static_cast<int64_t>(mStart);
+            int64_t offset_vector_in = 0;
 
-            if constexpr (std::is_same_v<LayoutA, Catlass::layout::ColumnMajor>) {
-                offset_matrix = (loop_id % params.split) * N_Split * params.problemShape.m() +
-                                (loop_id / params.split) * maxmPerBlock_round;
-                offset_vector_out = (loop_id / params.split) * maxmPerBlock_round;
-                offset_vector_in = (loop_id % params.split) * N_Split;
-
-                if ((loop_id % params.split) == params.split - 1) {
-                    n_actual = params.problemShape.n() - N_Split * (params.split - 1);
+            if constexpr (isColumnMajor) {
+                uint64_t nStart = splitIdx * nSplit;
+                offset_matrix = static_cast<int64_t>(nStart * static_cast<uint64_t>(params.layoutA.stride(1)) + mStart);
+                offset_vector_in = static_cast<int64_t>(nStart);
+                if (splitIdx == effectiveSplit - 1ULL) {
+                    n_actual = static_cast<uint32_t>(static_cast<uint64_t>(n) - nStart);
                 } else {
-                    n_actual = N_Split;
+                    n_actual = static_cast<uint32_t>(nSplit);
                 }
             } else {
-                offset_matrix = loop_id * maxmPerBlock_round * params.problemShape.n();
-                offset_vector_out = loop_id * maxmPerBlock_round;
+                offset_matrix = static_cast<int64_t>(mStart * static_cast<uint64_t>(params.layoutA.stride(0)));
             }
             GemvCoord actualBlockShape = GemvCoord{m_actual, n_actual};
 
-            float realbeta = (loop_id % params.split == 0) ? Realbeta : 0.0f;
+            float realbeta = (splitIdx == 0ULL) ? realBetaBase : 0.0f;
 
             blockGemv(
                 gmA[offset_matrix], params.layoutA, gmX[offset_vector_in], params.layoutX, gmY[offset_vector_out],

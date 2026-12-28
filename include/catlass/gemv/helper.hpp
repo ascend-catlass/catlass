@@ -17,6 +17,20 @@
 
 namespace Catlass::Gemv::helper {
 
+template <class LayoutA, class VecCopyUbToGm>
+CATLASS_HOST_DEVICE constexpr bool IsValidGemvSplit(uint32_t split, uint32_t m, uint32_t n)
+{
+    if (m == 0U || n == 0U || split == 0U || split > n) {
+        return false;
+    }
+    if (split == 1U) {
+        return true;
+    }
+    constexpr bool isColumnMajor = std::is_same_v<LayoutA, layout::ColumnMajor>;
+    constexpr bool isAtomicAdd = VecCopyUbToGm::IS_ATOMIC_ADD;
+    return isColumnMajor && isAtomicAdd;
+}
+
 template <class Element>
 struct UBAlignHelper {
     static constexpr uint32_t ALIGN = BYTE_PER_BLK / sizeof(Element);

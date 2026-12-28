@@ -21,6 +21,7 @@ namespace Catlass::Gemv::Tile {
 template <class ArchTag, class GmType, bool is_atoadd = false>
 struct VecCopyUBToGm {
     static_assert(DEPENDENT_FALSE<ArchTag>, "Unsupported copy UB to gm, can not find the specialization.");
+    static constexpr bool IS_ATOMIC_ADD = is_atoadd;
 };
 
 template <class Element>
@@ -28,6 +29,7 @@ struct VecCopyUBToGm<Arch::AtlasA2, Gemm::GemmType<Element, layout::VectorLayout
     using LayoutSrc = layout::VectorLayout;
     using LayoutDst = layout::VectorLayout;
     static constexpr uint32_t ELE_NUM_PER_C0 = BYTE_PER_C0 / sizeof(Element);
+    static constexpr bool IS_ATOMIC_ADD = false;
 
     // Methods
 
@@ -54,6 +56,7 @@ struct VecCopyUBToGm<Arch::AtlasA2, Gemm::GemmType<Element, layout::VectorLayout
     using LayoutSrc = layout::VectorLayout;
     using LayoutDst = layout::VectorLayout;
     static constexpr uint32_t ELE_NUM_PER_C0 = BYTE_PER_C0 / sizeof(Element);
+    static constexpr bool IS_ATOMIC_ADD = true;
 
     // Methods
 

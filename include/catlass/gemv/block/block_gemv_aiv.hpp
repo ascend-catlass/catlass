@@ -49,6 +49,7 @@ public:
     using UBAlignHelper = Gemv::helper::UBAlignHelper<ElementA>;
     using TensorCoord = layout::VectorLayout::TensorCoord;
     static constexpr uint32_t STAGES = DispatchPolicy::STAGES;
+    static_assert(3 * STAGES <= 8, "BlockGemv event IDs exceed hardware event limit 8");
     static constexpr uint32_t Abuf_SIZE_ = 128 * 1024;
     static constexpr uint32_t Xbuf_SIZE_ = 16 * 1024;
     static constexpr uint32_t Ybuf_SIZE_ = 16 * 1024;
@@ -78,7 +79,7 @@ public:
             // Assign event ID for each stages
             UbInAEventList[i] = i;
             UbInXEventList[i] = i + STAGES;
-            UbOutEventList[i] = i;
+            UbOutEventList[i] = i + 2 * STAGES;
 
             // The event id that needs to be set before the loop
             AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(UbInAEventList[i]);
@@ -99,22 +100,33 @@ public:
     }
 
     CATLASS_DEVICE
+    static LayoutA MakeUbLayout(LayoutA const& layoutA, uint32_t tileMRound, uint32_t tileNRound)
+    {
+        if constexpr (std::is_same_v<LayoutA, layout::RowMajor> || std::is_same_v<LayoutA, layout::ColumnMajor>) {
+            return LayoutA(tileMRound, tileNRound);
+        } else {
+            return layoutA.GetTileLayout(MakeCoord(tileMRound, tileNRound));
+        }
+    }
+
+    CATLASS_DEVICE
     void operator()(
         AscendC::GlobalTensor<ElementA> const& gmA, LayoutA const& layoutA, AscendC::GlobalTensor<ElementX> const& gmX,
         LayoutX const& layoutX, AscendC::GlobalTensor<ElementY> const& gmY, LayoutY const& layoutY,
         AscendC::GlobalTensor<ElementY> const& gmZ, GemvCoord const& actualShape, float alpha, float beta)
     {
+        if (actualShape.m() == 0U || actualShape.n() == 0U) {
+            return;
+        }
         AscendC::WaitFlag<AscendC::HardEvent::MTE3_MTE2>((event_t)(UbOutEventList[UbOutListId]));
         vecCopyGmToUb(UbYTensorList[UbOutListId], gmY, actualShape.m());
         AscendC::SetFlag<AscendC::HardEvent::MTE2_V>((event_t)(UbOutEventList[UbOutListId]));
         AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>((event_t)(UbOutEventList[UbOutListId]));
         tileVmuls(UbYTensorList[UbOutListId], UbYTensorList[UbOutListId], (ElementY)beta, actualShape.m());
-        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>((event_t)(UbOutEventList[UbOutListId]));
-        AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>((event_t)(UbOutEventList[UbOutListId]));
 
         TileMRound = RoundUp(UBTileShape::M, UBAlignHelper::ALIGN);
         TileNRound = RoundUp(UBTileShape::N, UBAlignHelper::ALIGN);
-        strideA = layoutA.stride(1) * TileNRound;
+        strideA = layoutA.stride(1) * static_cast<int64_t>(TileNRound);
         m_actual = (actualShape.m() < TileMRound) ? actualShape.m() : TileMRound;
         n_actual = (actualShape.n() < TileNRound) ? actualShape.n() : TileNRound;
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>((event_t)(UbInXEventList[UbInListId]));
@@ -122,7 +134,7 @@ public:
         AscendC::SetFlag<AscendC::HardEvent::MTE2_V>((event_t)(UbInXEventList[UbInListId]));
 
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>((event_t)(UbInAEventList[UbInListId]));
-        auto layoutAInUb = layoutA.GetTileLayout(MakeCoord(TileMRound, TileNRound));
+        auto layoutAInUb = MakeUbLayout(layoutA, TileMRound, TileNRound);
         auto layoutTileA = layoutA.GetTileLayout(MakeCoord(m_actual, n_actual));
         matrixCopyGmToUb(UbATensorList[UbInListId], gmA, layoutAInUb, layoutTileA);
         AscendC::SetFlag<AscendC::HardEvent::MTE2_V>((event_t)(UbInAEventList[UbInListId]));
@@ -147,12 +159,13 @@ public:
                 auto vecTensor = UbXTensorList[UbInListIdNext];
 
                 AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>((event_t)(UbInXEventList[UbInListIdNext]));
-                vecCopyGmToUb(vecTensor, gmX[LoopIdxNext * TileNRound], x_actual_next);
+                vecCopyGmToUb(vecTensor, gmX[static_cast<int64_t>(LoopIdxNext) * TileNRound], x_actual_next);
                 AscendC::SetFlag<AscendC::HardEvent::MTE2_V>((event_t)(UbInXEventList[UbInListIdNext]));
                 AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>((event_t)(UbInAEventList[UbInListIdNext]));
-                auto layoutAInUb = layoutA.GetTileLayout(MakeCoord(TileMRound, TileNRound));
+                auto layoutAInUb = MakeUbLayout(layoutA, TileMRound, TileNRound);
                 auto layoutTileA = layoutA.GetTileLayout(MakeCoord(m_actual_next, n_actual_next));
-                matrixCopyGmToUb(matrixTensor, gmA[LoopIdxNext * strideA], layoutAInUb, layoutTileA);
+                matrixCopyGmToUb(
+                    matrixTensor, gmA[static_cast<int64_t>(LoopIdxNext) * strideA], layoutAInUb, layoutTileA);
                 AscendC::SetFlag<AscendC::HardEvent::MTE2_V>((event_t)(UbInAEventList[UbInListIdNext]));
             }
             AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>((event_t)(UbInXEventList[UbInListId]));
@@ -160,7 +173,7 @@ public:
             AscendC::PipeBarrier<PIPE_V>();
 
             AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>((event_t)(UbInAEventList[UbInListId]));
-            auto layoutComputeInUb = layoutA.GetTileLayout(MakeCoord(TileMRound, TileNRound));
+            auto layoutComputeInUb = MakeUbLayout(layoutA, TileMRound, TileNRound);
             auto layoutTileCompute = layoutA.GetTileLayout(MakeCoord(m_actual, n_actual));
             tileVmad(
                 UbYTensorList[UbOutListId], UbXTensorList[UbInListId], UbATensorList[UbInListId],
@@ -196,7 +209,7 @@ protected:
 
     uint32_t m_actual, n_actual, x_actual, y_actual;
     uint32_t TileMRound, TileNRound;
-    uint32_t strideA;
+    int64_t strideA;
 
     TileVmad tileVmad;
     TileVmuls tileVmuls;
