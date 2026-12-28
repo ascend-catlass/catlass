@@ -43,7 +43,7 @@ tla.print(*args: object, **kwargs: object) -> None
 Parameters:
 
 - *`args`* (`object`): Values to print (variadic positional arguments). Required.
-- `desc` (`int | None`): Optional compile-time uint32 tag for a scalar-region tensor print.
+- `desc` (`int | None`): Optional label for distinguishing Tensor print records in scalar regions. The label appears in the output. If an integer is provided, it must be a compile-time Python `int` within the `uint32` range.
 
 Constraints:
 
@@ -53,7 +53,14 @@ Constraints:
 - Strings must be host-side `str` values with ASCII characters only and no NUL bytes. A format string accepts at most eight empty `{}` fields, whose count must equal the number of arguments; format specifiers, indexes and names such as `{:d}`, `{0}` and `{name}` are rejected. `{{`/`}}` print literal braces and `%` prints literally.
 - GM/UB Tensors are rank 1 or 2; printing reads a contiguous prefix from the view start and ignores strides. The caller ensures the data is ready and readable.
 - `length` is an integer element count, omitted only for a static Tensor whose elements all fit one call. A register defaults to its valid element count, or its physical capacity when that count is dynamic.
-- L1 requires Cube placement, a 32-byte-aligned contiguous VectorLayout prefix or a zN/nZ dense prefix with a 32-byte C0 dimension, and at most 64 elements; L0C requires Cube placement, L0Clayout and a 32-byte-aligned 16x16 backing view. L1 and L0C cannot be combined, and L0A/L0B are unsupported.
+- Of L1, L0A, L0B, and L0C, only L1 and L0C tensors can be printed.
+- A kernel cannot combine L1 and L0C printing.
+- L1 tensors must be on Cube. At most 64 elements can be printed.
+  - Both `VectorLayout` and `zN`/`nZ` require a 32-byte-aligned starting address.
+  - `VectorLayout` supports only contiguous prefixes.
+  - `zN`/`nZ` supports only dense prefixes whose `C0` dimension occupies 32 bytes.
+- L0C tensors must be on Cube and use `L0Clayout`.
+  - The backing view must be 16 × 16 (256 elements) with a 32-byte-aligned starting address.
 - SIMD orders print reads against preceding/subsequent Vector stores. SIMT printing does not synchronize threads; shared UB requires a block-wide barrier. Other dependencies remain the caller's responsibility.
 - Printing adds buffer, transfer and stream-synchronization costs; remove calls before performance measurements.
 - Per-call limits: a Cube print of a GM Tensor and an outer Vector print of a GM or UB Tensor accept at most 131056 Int64 or UInt64 elements and at most 262112 elements of other dtypes; a SIMD register print covers at most one 256-byte register; a SIMD UB Tensor print covers at most 1952 data bytes; a SIMT print of a statically shaped GM or UB Tensor accepts at most 262112 elements. Alignment, runtime length handling, synchronization examples, log capacity, truncation and error recovery rules are in the [Printing Guide](../../kernel_development/evaluation/print.md).

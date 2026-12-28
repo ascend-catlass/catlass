@@ -201,7 +201,13 @@ Actual values and artifact paths depend on the input and runtime environment. Ou
 
 - Printing is for debugging and adds log buffers, data transfers, and synchronization. The host synchronizes the launch stream before reading output. Remove print calls before production runs or performance measurements; skipping them through a runtime condition can retain these costs.
 - SIMD printing requires CANN VF debug support and the default reserved UB configuration.
-- Tensor printing supports GM, UB, and L1/L0C Tensors in outer `tla.cube()` regions on C310. For L1, only a 32-byte-aligned zN/nZ dense prefix is supported, the C0 dimension must occupy 32 bytes, and at most 8 elements can be printed; for L0C, only a 32-byte-aligned L0Clayout 16x16 complete fractal (256 elements) is supported. Both support `f16`, `f32`, `i8`, `i16`, `i32`, `u8`, `u16`, and `u32`. This local-buffer path depends on CANN's private DebugTunnel ABI and has been validated with CANN 9.2.0. A CANN upgrade requires checking that ABI and validating L1/L0C printing again. L1 additionally requires the driver to provide `halGetMaxResMapType`, `halResMap`, and `halResUnmap`. A kernel cannot combine L1 and L0C printing. L0A/L0B are not currently supported.
+- Tensor printing supports GM and UB. On Ascend 950, outer `tla.cube()` regions also support printing L1 and L0C Tensors.
+- A kernel cannot combine L1 and L0C Tensor printing. L0A and L0B printing are not currently supported.
+- L1 Tensors support `VectorLayout` and `zN`/`nZ` layouts. The starting address of the Tensor to print must be 32-byte aligned. Printing reads at most 64 elements consecutively in physical memory order from that address. For `zN`/`nZ`, the `C0` dimension must occupy 32 bytes.
+- L0C Tensors support only a complete 16 × 16 `L0Clayout` fractal (256 elements), with a 32-byte-aligned starting address.
+- L1 and L0C Tensors both support `f16`, `f32`, `i8`, `i16`, `i32`, `u8`, `u16`, and `u32`.
+- L1 and L0C printing depends on CANN's private DebugTunnel ABI and has been validated with CANN 9.2.0. After a CANN upgrade, check the ABI and validate L1 and L0C printing again.
+- L1 printing also requires the driver to provide `halGetMaxResMapType`, `halResMap`, and `halResUnmap`.
 - If an error or interruption leaves it unknown whether the device has finished accessing print buffers, the runtime retains them to avoid freeing memory still in use. Continue debugging in a new process to avoid accumulating device allocations through repeated launches. Confirmed completion allows normal release.
 - Logs store complete records. If the remaining space cannot hold one record, existing complete records are kept and kernel computation continues, as follows.
 

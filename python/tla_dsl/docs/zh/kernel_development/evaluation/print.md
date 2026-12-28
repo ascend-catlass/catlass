@@ -202,13 +202,13 @@ tla.print: block=(0, 0, 0) thread=(0, 0, 0) dtype=float32 shape=(64,) [0, 2, 4, 
 
 - 打印用于调试，会增加日志缓冲区、数据传输和同步开销。主机读取输出前会同步本次启动使用的设备流。正式运行和性能测量前移除打印代码；运行时条件跳过打印仍可能保留这些开销。
 - SIMD 打印要求 CANN 提供 VF 调试支持，并保留默认预留 UB 配置。
-- Tensor 打印支持 GM、UB，以及 C310 上外层 `tla.cube()` 的 L1/L0C Tensor。L1 仅支持
-  32 字节对齐的 zN/nZ 稠密前缀，C0 维度须占 32 字节，最多打印 8 个元素；
-  L0C 仅支持 32 字节对齐的 L0Clayout 16x16 完整分形（256 个元素）。两者
-  支持 `f16`、`f32`、`i8`、`i16`、`i32`、`u8`、`u16`、`u32`。该本地
-  buffer 路径依赖 CANN 的私有 DebugTunnel ABI，当前已在 CANN 9.2.0 验证。
-  升级 CANN 时须核对该 ABI 并验证 L1/L0C 打印。L1 还要求驱动提供
-  `halGetMaxResMapType`、`halResMap` 和 `halResUnmap`。同一 kernel 不能同时打印 L1 和 L0C；L0A/L0B 暂不支持。
+- Tensor 打印支持 GM 和 UB。在 Ascend 950 上，外层 `tla.cube()` 还支持打印 L1 和 L0C Tensor。
+- 同一 kernel 不能同时打印 L1 和 L0C Tensor；L0A 和 L0B 暂不支持打印。
+- L1 Tensor 支持 `VectorLayout` 和 `zN`/`nZ` 布局。待打印 Tensor 的起始地址须按 32 字节对齐。打印从该地址开始，按物理内存顺序连续读取，最多读取 64 个元素。`zN`/`nZ` 的 `C0` 维度须占 32 字节。
+- L0C Tensor 仅支持 `L0Clayout` 的 16 × 16 完整分形（256 个元素），起始地址须按 32 字节对齐。
+- L1 和 L0C Tensor 均支持 `f16`、`f32`、`i8`、`i16`、`i32`、`u8`、`u16`、`u32`。
+- L1 和 L0C 打印依赖 CANN 的私有 DebugTunnel ABI，已在 CANN 9.2.0 验证。升级 CANN 时须核对该 ABI，并重新验证 L1 和 L0C 打印。
+- L1 打印还要求驱动提供 `halGetMaxResMapType`、`halResMap` 和 `halResUnmap`。
 - 异常或用户中断后，若无法确认设备已结束访问打印缓冲区，运行时会保留缓冲区，避免提前释放。此后在新进程中继续调试，避免重复启动累计占用显存；确认完成后会正常释放。
 - 日志按完整记录写入。剩余空间放不下整条记录时，保留已完成记录，kernel 继续计算，具体规则如下。
 
