@@ -10,6 +10,7 @@
 
 """Compile with both native modules loaded; run only in a fresh subprocess."""
 
+import ctypes
 import faulthandler
 from pathlib import Path
 import resource
@@ -19,12 +20,24 @@ resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 faulthandler.enable()
 sys.path.insert(0, sys.argv[2])
 
-if sys.argv[1] == "torch-first":
+mode = sys.argv[1]
+if mode == "torch-first":
     import torch
     import catlass.tla as tla
+
+    tag = torch.__version__
+elif mode == "catlass-first":
+    import catlass.tla as tla
+    import torch
+
+    tag = torch.__version__
+elif mode == "preload-global":
+    ctypes.CDLL(sys.argv[3], mode=ctypes.RTLD_GLOBAL)
+    import catlass.tla as tla
+
+    tag = Path(sys.argv[3]).name
 else:
-    import catlass.tla as tla
-    import torch
+    raise ValueError(f"Unsupported mode: {mode}")
 
 
 @tla.kernel
@@ -34,4 +47,4 @@ def empty_kernel():
 
 compiled = tla.compile(empty_kernel, options="--npu-arch 3510")
 assert Path(compiled.artifacts.BINARY).read_bytes().startswith(b"\x7fELF")
-print("COMPILE_OK", torch.__version__, flush=True)
+print("COMPILE_OK", tag, flush=True)

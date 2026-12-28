@@ -191,6 +191,15 @@ target_link_libraries(CatlassAggregateCAPI PRIVATE
   ${CATLASS_DSL_HIVMC_REQUIRED_LIB_FILES}
   -Wl,--end-group
 )
+# Bind internally defined functions inside CatlassAggregateCAPI to its own
+# definitions so weak C++ template instantiations from the statically linked
+# HIVMC/MLIR/LLVM archives (e.g. std::__detail::_Scanner, which lacks an
+# abi:cxx11 mangling tag despite containing a std::string) cannot be interposed
+# at runtime by preloaded RTLD_GLOBAL libraries built with
+# _GLIBCXX_USE_CXX11_ABI=0 (such as CANN's libgraph_base.so). Keep
+# -Bsymbolic-functions rather than -Bsymbolic so data symbols (MLIR TypeID,
+# llvm::cl::opt, RTTI typeinfo) remain unique across DSOs.
+target_link_options(CatlassAggregateCAPI PRIVATE -Wl,-Bsymbolic-functions)
 if(CATLASS_SHARED_CXX_RUNTIME)
   # Keep this policy on the Python shared library. TlaCompile may use a
   # different final linker driver for conda toolchains. Clang needs the
