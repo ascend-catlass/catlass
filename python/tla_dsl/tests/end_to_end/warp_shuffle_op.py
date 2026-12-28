@@ -282,6 +282,11 @@ CASES = (
 )
 
 
+def _validate_atol(atol):
+    if not math.isfinite(atol) or atol < 0:
+        raise ValueError("--atol must be finite and non-negative")
+
+
 def mismatches(got, reference, atol):
     """Return the (slot, got, want) triples where `got` is wrong.
 
@@ -290,6 +295,7 @@ def mismatches(got, reference, atol):
     value here is non-finite, so a non-finite output is a mismatch in its own
     right and is reported as one.
     """
+    _validate_atol(atol)
     return [
         (i, got[i], reference[i])
         for i in range(len(reference))
@@ -412,7 +418,12 @@ def main() -> int:
     parser.add_argument("--atol", type=float, default=1e-5)
     parser.add_argument("--case", choices=CASES, default="modes")
     parser.add_argument("--all-cases", action="store_true")
-    return run(parser.parse_args())
+    args = parser.parse_args()
+    try:
+        _validate_atol(args.atol)
+    except ValueError as error:
+        parser.error(str(error))
+    return run(args)
 
 
 if __name__ == "__main__":

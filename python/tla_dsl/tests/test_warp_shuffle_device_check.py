@@ -51,3 +51,13 @@ def test_all_nan_output_fails_every_lane(harness):
     reference = [float(i + 1) for i in range(128)]
     got = [math.nan] * 128
     assert len(harness.mismatches(got, reference, 1e-5)) == 128
+
+
+@pytest.mark.parametrize("atol", [math.nan, math.inf, -math.inf, -1.0])
+def test_invalid_tolerance_is_rejected(harness, atol):
+    with pytest.raises(ValueError, match="--atol"):
+        harness.mismatches([3.0], [1.0], atol)
+
+
+def test_zero_tolerance_checks_exact_values(harness):
+    assert harness.mismatches([1.0, 3.0], [1.0, 2.0], 0.0) == [(1, 3.0, 2.0)]
