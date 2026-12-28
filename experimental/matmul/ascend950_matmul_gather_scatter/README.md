@@ -6,7 +6,7 @@
 
 ## 功能说明
 
-本样例在单次 MIX kernel 中完成输出清零、Gather、Cube Matmul 和 Scatter：
+本样例在单次 kernel 调用中完成输出清零、Gather、Matmul 和 Scatter。
 
 ```text
 D[indices, :] = A[indices, :] @ B
@@ -37,16 +37,16 @@ D[indices, :] = A[indices, :] @ B
 
 ## 实现说明
 
-Kernel 按当前设备的 AIC 数量启动，以 MIX `(1 AIC, 2 AIV)` 使用 Cube Core 和 Vector Core：
+Host 按当前设备的 AIC 数量设置 `blockDim`。FullLoadA 路径使用 MIX `(1 AIC, 2 AIV)`，SIMT 路径仅使用 AIV。
 
-1. AIV 并行清零 D，并与首个 Gather/Matmul tile 重叠。
+1. AIV 并行清零 D。FullLoadA 路径将清零与首个 Gather/Matmul tile 的计算重叠。
 2. Host 根据 K 直接分发到 SIMT、AIV Gather FullLoad 或 AIC Gather FullLoad 静态 kernel；每种 Gather
    模式只保留一个 TileShape，不在设备侧执行 selector。
 3. AIV MTE Gather 与 AIC 直接 Gather 使用不同的 FullLoad kernel 类型；Dispatch Policy 承载 Gather
    模式和输出 UB 缓冲配置，将逻辑 A tile 转换为 L1 zN。
 4. B 使用 CATLASS 的 GM/L2 到 L1 多阶段流水，Cube 使用 FP32 累加。
 5. AIV 将输出 Scatter 到 `D[indices, :]`。
-6. FullLoadA 不适用时，AIV SIMT 泛化模板直接执行 Gather、FP32 累加和 Scatter。
+6. FullLoadA 不适用时，SIMT 路径通过 `AscendC::SyncAll<true>()` 等待所有 AIV 完成清零，再执行 Gather、FP32 累加和 Scatter。
 
 FullLoadA 只表示 Gather 后的逻辑 A tile `(TileM,K)` 沿 K 维完整驻留 L1，不会将物理 A `(M,K)`
 整体搬入 L1。同一 A tile 可在多个 N tile 间复用。

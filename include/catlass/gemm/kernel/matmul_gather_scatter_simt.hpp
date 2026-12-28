@@ -174,10 +174,7 @@ public:
 
     template <>
     CATLASS_DEVICE void operator()<AscendC::AIC>(Params const&)
-    {
-        AscendC::SyncAll<false>();
-        AscendC::SyncAll<false>();
-    }
+    {}
 
     template <>
     CATLASS_DEVICE void operator()<AscendC::AIV>(Params const& params)
@@ -189,10 +186,11 @@ public:
 
         ZeroOutput(resource, gmD, static_cast<uint64_t>(params.physicalM) * params.problemShape.n());
         AscendC::PipeBarrier<PIPE_ALL>();
-        AscendC::SyncAll<false>();
+        // Only AIVs run this fallback. Finish zeroing all rows before any AIV scatters to D.
+        AscendC::SyncAll<true>();
         RunSimt(params, completionUb);
         AscendC::PipeBarrier<PIPE_ALL>();
-        AscendC::SyncAll<false>();
+        AscendC::SyncAll<true>();
     }
 
 private:
