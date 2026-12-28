@@ -10,6 +10,7 @@
 
 - 适用范围：所有架构（无架构特化）
 - 风格：非 TLA
+- 约束：`COMPUTE_LENGTH` 必须是 `BLK_NUM_PER_VECTOR_FRACTAL`（8）的整数倍。`Brcb` 每次 repeat 写满 8 个元素的向量分形，非 8 倍数会写穿输出尾部并读过输入尾部；该前置条件由 `static_assert` 在编译期强制，非 8 倍数配置无法实例化。
 
 ## 模板原型
 

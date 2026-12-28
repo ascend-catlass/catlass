@@ -15,11 +15,19 @@
 
 namespace Catlass::Epilogue::Tile {
 
+// Broadcasts each of the COMPUTE_LENGTH elements in ubIn to one 32B block in ubOut.
+// Precondition: COMPUTE_LENGTH must be a multiple of BLK_NUM_PER_VECTOR_FRACTAL (8). Brcb always
+// writes whole 8-element vector fractals, so a non-multiple would write past the output tail and
+// read past the input tail. The constraint is enforced at compile time by the static_assert below.
 template <class ArchTag_, class ComputeType_, uint32_t COMPUTE_LENGTH_>
 struct TileBroadcastOneBlk {
     using ArchTag = ArchTag_;
     using ElementCompute = typename ComputeType_::Element;
     static constexpr uint32_t COMPUTE_LENGTH = COMPUTE_LENGTH_;
+    static_assert(
+        COMPUTE_LENGTH % BLK_NUM_PER_VECTOR_FRACTAL == 0,
+        "TileBroadcastOneBlk requires COMPUTE_LENGTH to be a multiple of 8; Brcb writes full 8-element blocks and "
+        "would overrun otherwise.");
 
     CATLASS_DEVICE
     TileBroadcastOneBlk()
@@ -45,11 +53,18 @@ struct TileBroadcastOneBlk {
     }
 };
 
+// TLA version of TileBroadcastOneBlk. It ends in the same AscendC::Brcb call with the same repeat
+// formula, so it carries the same precondition: COMPUTE_LENGTH must be a multiple of
+// BLK_NUM_PER_VECTOR_FRACTAL (8), enforced at compile time by the static_assert below.
 template <class ArchTag_, class ElementCompute_, uint32_t COMPUTE_LENGTH_>
 struct TileBroadcastOneBlkTla {
     using ArchTag = ArchTag_;
     using ElementCompute = ElementCompute_;
     static constexpr uint32_t COMPUTE_LENGTH = COMPUTE_LENGTH_;
+    static_assert(
+        COMPUTE_LENGTH % BLK_NUM_PER_VECTOR_FRACTAL == 0,
+        "TileBroadcastOneBlkTla requires COMPUTE_LENGTH to be a multiple of 8; Brcb writes full 8-element blocks and "
+        "would overrun otherwise.");
 
     CATLASS_DEVICE
     TileBroadcastOneBlkTla()

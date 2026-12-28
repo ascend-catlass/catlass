@@ -10,6 +10,7 @@
 
 - Applicability: all architectures (no architecture specialization)
 - Style: TLA
+- Constraint: same as `TileBroadcastOneBlk`; this version ends in the same `AscendC::Brcb` call with the same repeat formula, so `COMPUTE_LENGTH` must be a multiple of `BLK_NUM_PER_VECTOR_FRACTAL` (8), enforced at compile time by `static_assert`.
 
 ## Template Prototype
 

@@ -10,6 +10,7 @@
 
 - 适用范围：所有架构（无架构特化）
 - 风格：TLA
+- 约束：与 `TileBroadcastOneBlk` 相同，最终调用同一个 `AscendC::Brcb`、repeat 公式一致，`COMPUTE_LENGTH` 必须是 `BLK_NUM_PER_VECTOR_FRACTAL`（8）的整数倍，由 `static_assert` 在编译期强制。
 
 ## 模板原型
 

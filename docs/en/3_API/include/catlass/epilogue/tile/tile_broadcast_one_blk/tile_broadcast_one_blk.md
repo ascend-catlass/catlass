@@ -10,6 +10,7 @@
 
 - Applicability: all architectures (no architecture specialization)
 - Style: non-TLA
+- Constraint: `COMPUTE_LENGTH` must be a multiple of `BLK_NUM_PER_VECTOR_FRACTAL` (8). Each `Brcb` repeat writes a full 8-element vector fractal, so a non-multiple writes past the output tail and reads past the input tail; the precondition is enforced at compile time by `static_assert`, so non-multiple configurations do not compile.
 
 ## Template Prototype
 
