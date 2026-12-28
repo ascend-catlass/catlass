@@ -22,9 +22,9 @@
 | ---------- | ------ | ------- | ------------------------ | -------------------- |
 | `A`        | Input  | `(m,k)` | `int8`                   | 左矩阵，layout支持`RowMajor`（默认）和`ColumnMajor` |
 | `B`        | Input  | `(k,n)` | `int8`                   | 右矩阵，layout支持`RowMajor`和`ColumnMajor`（默认） |
-| `scale`    | Input  | `(n,)`  | `fp16/bf16/fp32`         | per-channel 量化系数，layout为`VectorLayout` |
-| `perToken` | Input  | `(m,)`  | `fp16/bf16/fp32`         | per-token 量化系数，layout为`VectorLayout`，数据类型与`scale`一致 |
-| `C`        | Output | `(m,n)` | `fp16/bf16` | 矩阵乘反量化结果，layout支持`RowMajor`，`scale`与`C`数据类型映射关系为：`fp16→fp16`、`bf16→bf16`、`fp32→fp16/bf16` |
+| `scale`    | Input  | `(n,)`  | `fp16`         | per-channel 量化系数，layout为`VectorLayout` |
+| `perToken` | Input  | `(m,)`  | `fp16`         | per-token 量化系数，layout为`VectorLayout`，数据类型与`scale`一致 |
+| `C`        | Output | `(m,n)` | `fp16` | 矩阵乘反量化结果，layout支持`RowMajor`，`scale`、`perToken`与`C`数据类型均为`fp16` |
 
 ## 使用范围说明
 

@@ -20,9 +20,9 @@
 
 | 参数       | 属性 |shape|dtype| 说明                                                             |
 | ---------- | ------ | --------|---------|----------------------------------------------- |
-| `A`        | Input  | `(m,k)` | `float16/bfloat16/float32` | 左矩阵，支持转置；layout 可配置为 `RowMajor` 或 `ColumnMajor`，也可配合 Padding 使用 `zN`/`nZ` 等格式 |
-| `B`        | Input  | `(k,n)` | `float16/bfloat16/float32` | 右矩阵，支持转置；layout 可配置为 `RowMajor` 或 `ColumnMajor`，数据类型与左矩阵一致 |
-| `C`        | Output | `(m,n)` | `float16/bfloat16/float32` | 矩阵乘结果，layout为`RowMajor`，数据类型与左矩阵一致 |
+| `A`        | Input  | `(m,k)` | `float16` | 左矩阵，支持转置；layout 可配置为 `RowMajor` 或 `ColumnMajor`，也可配合 Padding 使用 `zN`/`nZ` 等格式 |
+| `B`        | Input  | `(k,n)` | `float16` | 右矩阵，支持转置；layout 可配置为 `RowMajor` 或 `ColumnMajor`，数据类型与左矩阵一致 |
+| `C`        | Output | `(m,n)` | `float16` | 矩阵乘结果，layout为`RowMajor`，数据类型与左矩阵一致 |
 
 本样例固定使用 A 为 `RowMajor`、B 为 `ColumnMajor` 的配置，命令行不提供转置开关。上述固定配置不限制算子接口的转置能力。
 

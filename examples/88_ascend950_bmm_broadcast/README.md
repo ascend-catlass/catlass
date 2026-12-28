@@ -20,10 +20,10 @@
 
 | 参数 | 属性 | shape | dtype | 说明 |
 | --- | --- | --- | --- | --- |
-| `A` | Input | `(batchA,m,k)` 或 `(batchA,k,m)` | `float16`、`bfloat16` | 分别对应 `transA=false`、`transA=true`；物理存储连续，batchA 为 1 或 batch。 |
-| `B` | Input | `(batchB,k,n)` 或 `(batchB,n,k)` | `float16`、`bfloat16` | 分别对应 `transB=false`、`transB=true`；物理存储连续，batchB 为 1 或 batch。 |
-| `Bias` | Input | `(n)` 或 `(batch,n)` | `float16`、`bfloat16` | `bias_mode=0` 时不使用，1 时共享，2 时逐 batch；沿 M 维广播，dtype 与 A/B 一致。 |
-| `C` | Output | `(batch,m,n)` | `float16`、`bfloat16` | 矩阵乘结果，连续 RowMajor，dtype 与 A/B 一致。 |
+| `A` | Input | `(batchA,m,k)` 或 `(batchA,k,m)` | `float16` | 分别对应 `transA=false`、`transA=true`；物理存储连续，batchA 为 1 或 batch。 |
+| `B` | Input | `(batchB,k,n)` 或 `(batchB,n,k)` | `float16` | 分别对应 `transB=false`、`transB=true`；物理存储连续，batchB 为 1 或 batch。 |
+| `Bias` | Input | `(n)` 或 `(batch,n)` | `float16` | `bias_mode=0` 时不使用，1 时共享，2 时逐 batch；沿 M 维广播，dtype 与 A/B 一致。 |
+| `C` | Output | `(batch,m,n)` | `float16` | 矩阵乘结果，连续 RowMajor，dtype 与 A/B 一致。 |
 
 ## 使用范围说明
 

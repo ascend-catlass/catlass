@@ -20,9 +20,9 @@
 
 | Parameter | Attribute | Shape   | dtype              | Description                                                                                                            |
 |-----------|-----------|---------|--------------------|------------------------------------------------------------------------------------------------------------------------|
-| `A`       | Input     | `(m,k)` | `float16/bfloat16` | Left matrix; the layout supports `RowMajor` (default) and `ColumnMajor`                                                |
-| `B`       | Input     | `(k,n)` | `float16/bfloat16` | Right matrix; the layout supports `RowMajor` (default) and `ColumnMajor`; the data type is the same as the left matrix |
-| `C`       | Output    | `(m,n)` | `float16/bfloat16` | Matrix multiplication result; only the `RowMajor` layout is supported; the data type is the same as the left matrix    |
+| `A`       | Input     | `(m,k)` | `float16` | Left matrix; the layout supports `RowMajor` (default) and `ColumnMajor`                                                |
+| `B`       | Input     | `(k,n)` | `float16` | Right matrix; the layout supports `RowMajor` (default) and `ColumnMajor`; the data type is the same as the left matrix |
+| `C`       | Output    | `(m,n)` | `float16` | Matrix multiplication result; only the `RowMajor` layout is supported; the data type is the same as the left matrix    |
 
 ## Usage Scope
 
