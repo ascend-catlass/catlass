@@ -57,6 +57,27 @@ def _reference_matmul(
     return torch.matmul(a, b).to(out_dtype)
 
 
+@only_on_3510
+def test_matmul_evg_queued_temporary_input():
+    import torch_catlass
+
+    a = torch.zeros((257, 128), dtype=torch.float32)
+    b = torch.zeros((128, 32), dtype=torch.float32)
+    a[:, 0] = 1
+    b[0] = torch.arange(-8, 8, dtype=torch.float32).repeat(2)
+    expected = F.leaky_relu(b[0], negative_slope=NEGATIVE_SLOPE)
+    a_npu, b_npu = a.npu(), b.npu()
+    # Drop each clone immediately after enqueue and read back only after the batch.
+    outputs = [
+        torch_catlass.ascend950_matmul_evg(
+            a_npu.clone(), b_npu, mode="leaky_relu", negative_slope=NEGATIVE_SLOPE
+        )
+        for _ in range(128)
+    ]
+    actual = torch.stack(outputs).cpu()
+    torch.testing.assert_close(actual, expected.expand_as(actual), rtol=2e-6, atol=0)
+
+
 def _make_inputs(
     in_dtype: str | torch.dtype = IN_DTYPE,
     transA: bool = TRANS_A,
@@ -70,6 +91,30 @@ def _make_inputs(
     a = torch.empty(a_shape, device=device, dtype=in_dtype).uniform_(-5, 5)
     b = torch.empty(b_shape, device=device, dtype=in_dtype).uniform_(-5, 5)
     return a, b
+
+
+@pytest.mark.parametrize("mode", ["add", "bias", "add_ub"])
+@pytest.mark.parametrize("view", ["mat1", "mat2", "extra", "all"])
+@only_on_3510
+def test_matmul_evg_contiguous_view(mode: str, view: str):
+    import torch_catlass
+
+    def operand(name, shape, value):
+        # Keep a distinct prefix so a storage-base read cannot match the selected slice.
+        pair = torch.full((2, *shape), -3.0, dtype=torch.float32)
+        pair[1].fill_(value)
+        selected = pair.npu()[1]
+        if view in (name, "all"):
+            assert selected.is_contiguous() and selected.storage_offset() > 0
+            return selected
+        return selected.clone()
+
+    a = operand("mat1", (64, 128), 1.0)
+    b = operand("mat2", (128, 128), 2.0)
+    extra = operand("extra", (128,) if mode == "bias" else (64, 128), 4.0)
+    actual = torch_catlass.ascend950_matmul_evg(a, b, mode=mode, extra=extra)
+    expected = torch.full((64, 128), 128 * 1.0 * 2.0 + 4.0, dtype=torch.float32)
+    torch.testing.assert_close(actual.cpu(), expected, rtol=0, atol=0)
 
 
 @pytest.mark.parametrize(

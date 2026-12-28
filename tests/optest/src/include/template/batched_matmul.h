@@ -12,6 +12,8 @@
 #ifndef OPTEST_BATCHED_MATMUL_H
 #define OPTEST_BATCHED_MATMUL_H
 
+#include <utility>
+
 #include <torch/torch.h>
 #include <tiling/platform/platform_ascendc.h>
 
@@ -27,6 +29,14 @@ using BatchedKernelFn = void (*)(const uint32_t, aclrtStream, const CatlassKerne
 template <BatchedKernelFn KernelFunc>
 struct BatchedMatmulLike {
     using OutputType = at::Tensor;
+
+    // RUN_NPU_FUNC captures launch by value, keeping the tensors behind the raw addresses alive.
+    struct Launch {
+        CatlassKernel::MatmulParams params;
+        at::Tensor mat1;
+        at::Tensor mat2;
+        OutputType output;
+    };
 
     static void GetKernelInfo(
         const at::Tensor& mat1, const at::Tensor& mat2,
@@ -46,8 +56,8 @@ struct BatchedMatmulLike {
         tParams.useNz["C"] = false;
 
         params.inputAddr.resize(2);
-        params.inputAddr[0] = static_cast<uint8_t*>(const_cast<void*>(mat1.storage().data()));
-        params.inputAddr[1] = static_cast<uint8_t*>(const_cast<void*>(mat2.storage().data()));
+        params.inputAddr[0] = static_cast<uint8_t*>(mat1.data_ptr());
+        params.inputAddr[1] = static_cast<uint8_t*>(mat2.data_ptr());
 
         int64_t batch = mat1.dim() >= 3 ? mat1.size(0) : 1;
         int64_t m, k1, k2, n;
@@ -72,10 +82,10 @@ struct BatchedMatmulLike {
     }
 
     static OutputType AllocOutput(
-        const CatlassKernel::TParams& tParams, CatlassKernel::MatmulParams& params)
+        const CatlassKernel::TParams& tParams, CatlassKernel::MatmulParams& params, bool hasBatchDim)
     {
         OutputType output;
-        if (params.batch > 1) {
+        if (hasBatchDim || params.batch > 1) {
             output = GetOutputTensor(
                 {params.batch, params.m, params.n}, AclDtypeToTorchDtype(tParams.elem("C")));
         } else {
@@ -93,12 +103,14 @@ struct BatchedMatmulLike {
         bool formatA, bool formatB)
     {
         CatlassKernel::TParams tParams;
-        CatlassKernel::MatmulParams  params;
+        CatlassKernel::MatmulParams params;
         GetKernelInfo(mat1, mat2, outDType, transA, transB, formatA, formatB, tParams, params);
-        OutputType output = AllocOutput(tParams, params);
+        // Both a matrix and a singleton batch use one device batch. Preserve the explicit axis.
+        OutputType output = AllocOutput(tParams, params, mat1.dim() == 3);
+        Launch launch{std::move(params), mat1, mat2, output};
         aclrtStream stream = c10_npu::getCurrentNPUStream().stream(false);
         uint32_t aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
-        RUN_NPU_FUNC(KernelFunc, aicCoreNum, stream, tParams, params);
+        RUN_NPU_FUNC(KernelFunc, aicCoreNum, stream, tParams, launch.params);
         return output;
     }
 };

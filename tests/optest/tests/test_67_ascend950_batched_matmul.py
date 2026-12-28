@@ -51,5 +51,24 @@ def test_ascend950_batched_matmul_fp16():
     assert torch.allclose(result.float(), expected, rtol=1e-2, atol=1e-2)
 
 
+@only_on_3510
+@pytest.mark.parametrize("dtype", [torch.float16, torch.float32])
+@pytest.mark.parametrize("batched", [False, True])
+def test_single_matrix_preserves_input_rank(dtype, batched):
+    prefix = (1,) if batched else ()
+    a = torch.ones((*prefix, 32, 64), device="npu", dtype=dtype)
+    b = torch.full((*prefix, 64, 96), 2.0, device="npu", dtype=dtype)
+    result = torch_catlass.ascend950_batched_matmul(a, b, dtype)
+    assert result.shape == (*prefix, 32, 96)
+    assert result.device == a.device
+    assert result.dtype == dtype
+    expected = torch.full_like(result, 128.0)
+    torch.testing.assert_close(result, expected, rtol=0, atol=0)
+    if batched:
+        # A singleton batch is still a valid input to another batched operation.
+        rhs = torch.ones((1, 96, 16), device="npu", dtype=dtype)
+        torch.testing.assert_close(torch.bmm(result, rhs), torch.bmm(expected, rhs), rtol=0, atol=0)
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v", "-s"])

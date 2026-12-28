@@ -13,6 +13,7 @@
 #define OPTEST_MATMUL_EVG_H
 
 #include <string>
+#include <utility>
 
 #include <torch/torch.h>
 #include <tiling/platform/platform_ascendc.h>
@@ -122,15 +123,24 @@ inline void BindEvgExtra(
     }
 
     params.inputAddr.resize(3);
-    params.inputAddr[2] = static_cast<uint8_t*>(const_cast<void*>(extra.storage().data()));
+    params.inputAddr[2] = static_cast<uint8_t*>(extra.data_ptr());
 }
 
-inline void LaunchEvgKernel(
-    EvgKernelFn kernelFunc, CatlassKernel::TParams& tParams, CatlassKernel::MatmulEvgParams& params)
+// RUN_NPU_FUNC captures the launch by value. Keep the tensors backing the raw
+// addresses alive while the TorchNPU command is waiting to run.
+struct EvgLaunch {
+    CatlassKernel::MatmulEvgParams params;
+    at::Tensor mat1;
+    at::Tensor mat2;
+    at::Tensor extra;
+    at::Tensor output;
+};
+
+inline void LaunchEvgKernel(EvgKernelFn kernelFunc, CatlassKernel::TParams& tParams, const EvgLaunch& launch)
 {
     aclrtStream stream = c10_npu::getCurrentNPUStream().stream(false);
     uint32_t aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
-    RUN_NPU_FUNC(kernelFunc, aicCoreNum, stream, tParams, params);
+    RUN_NPU_FUNC(kernelFunc, aicCoreNum, stream, tParams, launch.params);
 }
 
 } // namespace detail
@@ -159,15 +169,15 @@ struct MatmulEvgLike {
         params.negativeSlope = static_cast<float>(negativeSlope);
 
         params.inputAddr.resize(2);
-        params.inputAddr[0] = static_cast<uint8_t*>(const_cast<void*>(mat1.storage().data()));
-        params.inputAddr[1] = static_cast<uint8_t*>(const_cast<void*>(mat2.storage().data()));
+        params.inputAddr[0] = static_cast<uint8_t*>(mat1.data_ptr());
+        params.inputAddr[1] = static_cast<uint8_t*>(mat2.data_ptr());
 
         if (detail::NeedsEvgExtra(evgType)) {
             detail::BindEvgExtra(evgType, extra, params);
         }
 
         OutputType output = detail::AllocEvgOutput(tParams, params);
-        detail::LaunchEvgKernel(KernelFunc, tParams, params);
+        detail::LaunchEvgKernel(KernelFunc, tParams, {std::move(params), mat1, mat2, extra, output});
         return output;
     }
 };
