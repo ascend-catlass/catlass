@@ -84,28 +84,52 @@ Through simulation, you can obtain visual data such as **pipeline diagrams**, **
 
 #### Example with msprof op simulator
 
-1. Add the `--simulator` option to the build script to compile the operator in `simulator` mode.
+Set `CANN_TOOLKIT_DIR` to the local CANN toolkit installation directory. Run `set_env.sh` from that directory to load the CANN environment so that Python can import `acl`, then run the commands below. Run the remaining commands in the same terminal.
+
+```bash
+CANN_TOOLKIT_DIR=/usr/local/Ascend/ascend-toolkit/latest
+source "${CANN_TOOLKIT_DIR}/set_env.sh"
+```
+
+1. Add the `--simulator` option to the build script to compile the operator in `simulator` mode. Choose the commands for your target device.
+
+    For Atlas A2 series products and Atlas A3 series products, run the following command.
 
     ```bash
     bash scripts/build.sh --simulator 00_basic_matmul
     ```
 
-    - This option changes linking and the generated binary (non-simulator builds additionally link `ascend_hal`; binaries built without it usually cannot collect simulation data under `msprof op simulator`). Rebuild with this option before simulation profiling, and set the simulator environment variables from the build output in step 2.
-
-2. After the build completes, load the simulator binary path based on the prompt.
+    For Ascend 950PR&950DT series products, use the [43_ascend950_basic_matmul](../../../../examples/43_ascend950_basic_matmul/README_en.md) example and add `-DCATLASS_ARCH=3510` when building.
 
     ```bash
-    # Execute based on the actual output from step 1.
+    bash scripts/build.sh --simulator 43_ascend950_basic_matmul -DCATLASS_ARCH=3510
+    ```
+
+    - This option changes linking and the generated binary (non-simulator builds additionally link `ascend_hal`; binaries built without it usually cannot collect simulation data under `msprof op simulator`). Rebuild with this option before simulation profiling, and set the simulator environment variables from the build output in step 2.
+
+2. After the build completes, replace the `Ascendxxxyy` placeholder in the commands with the simulator library directory and corresponding library file paths printed by `build.sh --simulator` in step 1. Before running the commands, verify that the directory and its `libruntime_camodel.so` and `libnpu_drv_camodel.so` files exist. If the printed directory does not exist, locate and use the simulator `lib` directory containing both library files in the current CANN installation.
+
+    ```bash
+    # Use the paths printed in step 1 or the simulator library directory in the current CANN installation.
     export LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib:$LD_LIBRARY_PATH
     export LD_PRELOAD=/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib/libruntime_camodel.so:/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib/libnpu_drv_camodel.so
     ```
 
-3. Change to the executable build directory `output/bin` and execute the operator sample program using `msprof op simulator`.
+3. Run the simulation from `output/bin`. Choose the commands for your target device. The command-line arguments are the executable name, matrix m, n, and k axes, and the optional Device ID.
+
+    For Atlas A2 series products and Atlas A3 series products, run the following command.
 
     ```bash
     cd output/bin
-    # Executable file name | Matrix M-axis | N-axis | K-axis | Device ID (optional)
     msprof op simulator ./00_basic_matmul 256 512 1024 0
+    ```
+
+    For Ascend 950PR&950DT series products, simulation requires the queried SoC version in `--soc-version`.
+
+    ```bash
+    cd output/bin
+    SOC_VERSION=$(python3 -c "import acl; print(acl.get_soc_name())")
+    msprof op simulator --soc-version="${SOC_VERSION}" ./43_ascend950_basic_matmul 256 512 1024 0
     ```
 
     - ⚠ Precautions

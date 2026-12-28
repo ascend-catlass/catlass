@@ -84,28 +84,52 @@ msprof op ./00_basic_matmul 256 512 1024 0
 
 #### <a name="msprof-op-simulator-example"></a>msprof op simulator使用示例
 
-1. 编译脚本增加选项`--simulator`， 以`simulator`模式编译算子。
+将 `CANN_TOOLKIT_DIR` 设为本机 CANN toolkit 的安装目录。先执行该目录下的 `set_env.sh` 加载 CANN 环境，使 Python 能导入 `acl`，再执行下面的命令。后续命令需在同一终端中执行。
+
+```bash
+CANN_TOOLKIT_DIR=/usr/local/Ascend/ascend-toolkit/latest
+source "${CANN_TOOLKIT_DIR}/set_env.sh"
+```
+
+1. 编译脚本增加选项`--simulator`， 以`simulator`模式编译算子。按目标设备选择对应的编译命令。
+
+    目标设备为 Atlas A2系列产品、Atlas A3系列产品时，执行以下命令。
 
     ```bash
     bash scripts/build.sh --simulator 00_basic_matmul
     ```
 
-    - 该选项会改变链接方式与生成的二进制（非仿真构建会额外链接 `ascend_hal`；不加该选项编译的程序在 `msprof op simulator` 下通常无法正确采集仿真数据）。执行仿真采集前必须使用该选项重新编译，并按编译输出设置第2步的仿真器环境变量。
-
-2. 编译完成后，根据提示，加载仿真器二进制路径。
+    目标设备为 Ascend 950PR&950DT系列产品时，使用 [43_ascend950_basic_matmul](../../../../examples/43_ascend950_basic_matmul/README.md) 样例，编译时需额外指定 `-DCATLASS_ARCH=3510`。
 
     ```bash
-    # 根据第1步的实际输出执行
+    bash scripts/build.sh --simulator 43_ascend950_basic_matmul -DCATLASS_ARCH=3510
+    ```
+
+    - 该选项会改变链接方式与生成的二进制（非仿真构建会额外链接 `ascend_hal`；不加该选项编译的程序在 `msprof op simulator` 下通常无法正确采集仿真数据）。执行仿真采集前必须使用该选项重新编译，并按编译输出设置第2步的仿真器环境变量。
+
+2. 编译完成后，按第 1 步 `build.sh --simulator` 的输出，将命令中的占位符 `Ascendxxxyy` 替换为仿真器库目录及对应库文件路径。执行前，确认目录及其中的 `libruntime_camodel.so`、`libnpu_drv_camodel.so` 存在。若输出的目录不存在，在当前 CANN 安装目录中找到包含这两个库文件的 simulator `lib` 目录，并使用该目录。
+
+    ```bash
+    # 使用第 1 步输出的路径，或当前 CANN 安装中存在的仿真器库目录
     export LD_LIBRARY_PATH=/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib:$LD_LIBRARY_PATH
     export LD_PRELOAD=/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib/libruntime_camodel.so:/usr/local/Ascend/ascend-toolkit/latest/tools/simulator/Ascendxxxyy/lib/libnpu_drv_camodel.so
     ```
 
-3. 切换到可执行文件的编译目录 `output/bin` 下， 使用`msprof op simulator`执行算子样例程序。
+3. 在 `output/bin` 下运行仿真。按目标设备选择对应的运行命令。命令行参数依次为可执行文件名、矩阵 m 轴、n 轴、k 轴和可选的 Device ID。
+
+    目标设备为 Atlas A2系列产品、Atlas A3系列产品时，执行以下命令。
 
     ```bash
     cd output/bin
-    # 可执行文件名 |矩阵m轴|n轴|k轴|Device ID（可选）
     msprof op simulator ./00_basic_matmul 256 512 1024 0
+    ```
+
+    目标设备为 Ascend 950PR&950DT系列产品时，仿真必须通过 `--soc-version` 指定实际查询到的 SoC 版本。
+
+    ```bash
+    cd output/bin
+    SOC_VERSION=$(python3 -c "import acl; print(acl.get_soc_name())")
+    msprof op simulator --soc-version="${SOC_VERSION}" ./43_ascend950_basic_matmul 256 512 1024 0
     ```
 
 - ⚠ 注意事项
