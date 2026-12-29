@@ -43,9 +43,14 @@ def _rand_triangular(size, dtype, uplo):
         (0, 1, 0, 128, 64),
         (1, 0, 1, 96, 128),
         (1, 1, 0, 64, 128),
+        (0, 0, 0, 128, 17),
+        (0, 0, 0, 1, 17),
+        (0, 0, 0, 4096, 256),
+        (1, 1, 1, 256, 4096),
+        (0, 1, 1, 1025, 769),
     ],
 )
-@pytest.mark.parametrize("alpha", [1.0, 0.5])
+@pytest.mark.parametrize("alpha", [1.0, 0.5, 2.0])
 def test_trmm(side, uplo, trans, m, n, alpha):
     import torch_catlass
 

@@ -135,7 +135,7 @@ static TileVariant SelectTileVariant(uint32_t side, uint32_t uplo, uint32_t tran
 template <class LayoutTagA, class LayoutTagB, class L1TileShape, class L0TileShape, class BlockScheduler>
 static bool RunTrmmDispatch(
     GemmCoord problemShape, uint8_t* deviceA, uint8_t* deviceB, uint8_t* deviceC, uint32_t side, uint32_t uplo,
-    uint32_t trans, float alpha, aclrtStream stream, uint32_t aicCoreNum)
+    uint32_t trans, float alpha, aclrtStream stream, uint32_t aicCoreNum, uint64_t hardwareSyncAddr)
 {
     using ElementA = float;
     using ElementB = float;
@@ -178,7 +178,7 @@ static bool RunTrmmDispatch(
         }
         return false;
     }
-    trmmOp(stream, aicCoreNum);
+    trmmOp(stream, aicCoreNum, hardwareSyncAddr);
     ACL_CHECK(aclrtSynchronizeStream(stream));
 
     if (sizeWorkspace > 0) {
@@ -189,7 +189,7 @@ static bool RunTrmmDispatch(
 
 #define TRMM_DISPATCH(LayoutA_t, LayoutB_t, L1_t, L0_t, Swizzle_t)                    \
     dispatchSucceeded = RunTrmmDispatch<LayoutA_t, LayoutB_t, L1_t, L0_t, Swizzle_t>( \
-        problemShape, deviceA, deviceB, deviceC, side, uplo, trans, kernelAlpha, stream, aicCoreNum)
+        problemShape, deviceA, deviceB, deviceC, side, uplo, trans, kernelAlpha, stream, aicCoreNum, hardwareSyncAddr)
 
 static bool Run(const Options& options)
 {
@@ -255,13 +255,18 @@ static bool Run(const Options& options)
     ACL_CHECK(aclrtMalloc(reinterpret_cast<void**>(&deviceC), sizeC, ACL_MEM_MALLOC_HUGE_FIRST));
 
     auto aicCoreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
+    void* syncBasePtr = nullptr;
+    aclError syncErr = aclrtGetHardwareSyncAddr(&syncBasePtr);
+    uint64_t hardwareSyncAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(syncBasePtr));
 
     GemmCoord problemShape{m, n, k};
     TileVariant tileVariant = SelectTileVariant(side, uplo, trans, m, n);
     bool dispatchSucceeded = false;
 
     // Dispatch matching TRMM TilingKey logic
-    if (trans == 0) {
+    if (syncErr != ACL_ERROR_NONE) {
+        std::cerr << "aclrtGetHardwareSyncAddr failed with ACL error " << syncErr << std::endl;
+    } else if (trans == 0) {
         // === layout = Row/Row (trans=0) ===
         switch (tileVariant) {
             case TileVariant::TILE_DEFAULT:

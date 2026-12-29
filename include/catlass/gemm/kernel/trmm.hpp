@@ -11,6 +11,8 @@
 #ifndef CATLASS_GEMM_KERNEL_TRMM_HPP
 #define CATLASS_GEMM_KERNEL_TRMM_HPP
 
+#include <cstdint>
+
 #include "catlass/catlass.hpp"
 #include "catlass/arch/resource.hpp"
 #include "catlass/arch/cross_core_sync.hpp"
@@ -48,6 +50,10 @@ public:
     static constexpr uint32_t L1_TILE_M = tla::get<0>(L1TileShape{});
     static constexpr uint32_t L1_TILE_N = tla::get<1>(L1TileShape{});
     static constexpr uint32_t L1_TILE_K = tla::get<2>(L1TileShape{});
+    static constexpr uint32_t ELE_NUM_PER_BLK = BYTE_PER_BLK / sizeof(ElementC);
+    static_assert(
+        RoundUp(L1_TILE_N, ELE_NUM_PER_BLK) * sizeof(ElementC) <= ArchTag::UB_SIZE,
+        "Trmm requires at least one 32B-aligned output tile row to fit in UB.");
 
     struct Params {
         GemmCoord problemShape;
@@ -161,8 +167,9 @@ public:
         auto tensorB = tla::MakeTensor(gmB, params.layoutB, Arch::PositionGM{});
         auto tensorC = tla::MakeTensor(gmC, params.layoutC, Arch::PositionGM{});
 
-        for (uint32_t loopIdx = AscendC::GetBlockIdx(); loopIdx < coreLoops; loopIdx += AscendC::GetBlockNum()) {
-            GemmCoord blockCoord = matmulBlockScheduler.GetBlockCoord(loopIdx);
+        for (uint64_t loopIdx = AscendC::GetBlockIdx(); loopIdx < static_cast<uint64_t>(coreLoops);
+             loopIdx += static_cast<uint64_t>(AscendC::GetBlockNum())) {
+            GemmCoord blockCoord = matmulBlockScheduler.GetBlockCoord(static_cast<uint32_t>(loopIdx));
             GemmCoord actualBlockShape = matmulBlockScheduler.GetActualBlockShape(blockCoord);
 
             uint32_t mStart = blockCoord.m() * L1_TILE_M;
@@ -227,13 +234,13 @@ public:
         uint32_t subBlockNum = AscendC::GetSubBlockNum();
         uint32_t subBlockIdx = AscendC::GetSubBlockIdx();
         uint32_t aicoreIndex = AscendC::GetBlockIdx() / subBlockNum;
-        uint32_t aicoreNum = AscendC::GetBlockNum() / subBlockNum;
+        uint32_t aicoreNum = AscendC::GetBlockNum();
 
-        AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
-        AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(EVENT_ID0);
+        AscendC::SetFlag<AscendC::HardEvent::MTE3_MTE2>(EVENT_ID0);
 
-        for (uint32_t loopIdx = aicoreIndex; loopIdx < coreLoops; loopIdx += aicoreNum) {
-            GemmCoord blockCoord = matmulBlockScheduler.GetBlockCoord(loopIdx);
+        for (uint64_t loopIdx = aicoreIndex; loopIdx < static_cast<uint64_t>(coreLoops);
+             loopIdx += static_cast<uint64_t>(aicoreNum)) {
+            GemmCoord blockCoord = matmulBlockScheduler.GetBlockCoord(static_cast<uint32_t>(loopIdx));
             GemmCoord actualBlockShape = matmulBlockScheduler.GetActualBlockShape(blockCoord);
             uint32_t mStart = blockCoord.m() * L1_TILE_M;
             uint32_t nStart = blockCoord.n() * L1_TILE_N;
@@ -268,39 +275,42 @@ public:
             uint32_t actualSubBlockM = actualBlockShape.m() - subBlockMOffset;
             actualSubBlockM = actualSubBlockM < subBlockM ? actualSubBlockM : subBlockM;
 
-            auto tensorBlockC = GetTile(
-                tensorC, tla::MakeCoord(mStart + subBlockMOffset, nStart),
-                tla::MakeShape(actualSubBlockM, actualBlockShape.n()));
-            // DataCopyPad rounds each UB row up to a data block, including the last partial tile.
-            constexpr uint32_t elementsPerBlock = BYTE_PER_BLK / sizeof(ElementC);
-            const uint32_t ubRowStride = RoundUp(actualBlockShape.n(), elementsPerBlock);
-            auto layoutUbC = tla::MakeLayout(
-                tla::MakeShape(actualSubBlockM, actualBlockShape.n()), tla::MakeStride(ubRowStride, tla::Int<1>{}));
-            auto tensorUbC = tla::MakeTensor(ubTensor, layoutUbC, Arch::PositionUB{});
+            uint32_t ubRowStride = RoundUp(actualBlockShape.n(), ELE_NUM_PER_BLK);
+            uint32_t maxRowsPerChunk = ArchTag::UB_SIZE / (ubRowStride * sizeof(ElementC));
+            uint8_t rightPad = static_cast<uint8_t>(ubRowStride - actualBlockShape.n());
+            AscendC::DataCopyPadExtParams<ElementC> padParams(rightPad > 0, 0, rightPad, ElementC{});
 
-            using CopyGmToUbC = Epilogue::Tile::CopyGm2UbTla<ArchTag, decltype(tensorBlockC), decltype(tensorUbC)>;
-            using CopyUbToGmC = Epilogue::Tile::CopyUb2GmTla<ArchTag, decltype(tensorUbC), decltype(tensorBlockC)>;
-            CopyGmToUbC copyGmToUbC;
-            CopyUbToGmC copyUbToGmC;
+            for (uint32_t rowOffset = 0; rowOffset < actualSubBlockM; rowOffset += maxRowsPerChunk) {
+                uint32_t chunkRows = actualSubBlockM - rowOffset;
+                chunkRows = chunkRows < maxRowsPerChunk ? chunkRows : maxRowsPerChunk;
 
-            AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(EVENT_ID0);
-            AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
-            copyGmToUbC(tensorUbC, tensorBlockC);
-            AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
-            AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
-            AscendC::Muls(
-                tensorUbC.data(), tensorUbC.data(), static_cast<ElementC>(params.alpha), actualSubBlockM * ubRowStride);
-            AscendC::PipeBarrier<PIPE_V>();
-            AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
+                auto tensorBlockC = GetTile(
+                    tensorC, tla::MakeCoord(mStart + subBlockMOffset + rowOffset, nStart),
+                    tla::MakeShape(chunkRows, actualBlockShape.n()));
+                auto layoutUbC = tla::MakeLayout(
+                    tla::MakeShape(chunkRows, actualBlockShape.n()),
+                    tla::MakeStride(static_cast<int64_t>(ubRowStride), tla::Int<1>{}));
+                auto tensorUbC = tla::MakeTensor(ubTensor, layoutUbC, Arch::PositionUB{});
 
-            AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
-            AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
-            copyUbToGmC(tensorBlockC, tensorUbC);
-            AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(EVENT_ID0);
+                using CopyGmToUbC = Epilogue::Tile::CopyGm2UbTla<ArchTag, decltype(tensorBlockC), decltype(tensorUbC)>;
+                using CopyUbToGmC = Epilogue::Tile::CopyUb2GmTla<ArchTag, decltype(tensorUbC), decltype(tensorBlockC)>;
+                CopyGmToUbC copyGmToUbC;
+                CopyUbToGmC copyUbToGmC;
+
+                AscendC::WaitFlag<AscendC::HardEvent::MTE3_MTE2>(EVENT_ID0);
+                copyGmToUbC(tensorUbC, tensorBlockC, padParams);
+                AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
+                AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
+                AscendC::Muls(
+                    tensorUbC.data(), tensorUbC.data(), static_cast<ElementC>(params.alpha), chunkRows * ubRowStride);
+                AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+                AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+                copyUbToGmC(tensorBlockC, tensorUbC);
+                AscendC::SetFlag<AscendC::HardEvent::MTE3_MTE2>(EVENT_ID0);
+            }
         }
 
-        AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
-        AscendC::WaitFlag<AscendC::HardEvent::MTE3_V>(EVENT_ID0);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE3_MTE2>(EVENT_ID0);
         AscendC::PipeBarrier<PIPE_ALL>();
     }
 

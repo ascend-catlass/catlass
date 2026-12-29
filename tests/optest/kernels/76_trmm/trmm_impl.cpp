@@ -16,10 +16,22 @@
 #include "tla/tensor.hpp"
 
 #include "catlass_kernel.h"
-#include "common/kernel_runner.h"
 #include "common/tile_shape_scaler_tla.h"
+#include "common/workspace_alloc.h"
 
+#include <acl/acl.h>
+#include <cstdint>
+#include <stdexcept>
+#include <string>
 #include <type_traits>
+
+#ifndef KERNEL_NAME
+#define KERNEL_NAME undefined
+#endif
+
+#ifndef KERNEL_TYPE
+#define KERNEL_TYPE
+#endif
 
 using namespace Catlass;
 
@@ -89,10 +101,28 @@ using BlockEpilogue = void;
 
 using TrmmKernel = Gemm::Kernel::Trmm<BlockMmad, BlockEpilogue, BlockScheduler>;
 
-extern "C" void run(uint32_t blockNum, aclrtStream stream, const CatlassKernel::TrmmParams* params)
+namespace Catlass {
+template <class Kernel>
+CATLASS_GLOBAL KERNEL_TYPE void KERNEL_NAME(typename Kernel::Params params)
 {
-    if (params == nullptr) {
-        return;
+    Kernel kernel;
+    kernel(params);
+}
+
+template <class Kernel>
+CATLASS_GLOBAL KERNEL_TYPE void KERNEL_NAME(typename Kernel::Params params, uint64_t hardwareSyncAddr)
+{
+    AscendC::SetSyncBaseAddr(hardwareSyncAddr);
+    Kernel kernel;
+    kernel(params);
+}
+} // namespace Catlass
+
+extern "C" void run(uint32_t blockNum, aclrtStream stream, const void* rawParams)
+{
+    const auto* params = static_cast<const CatlassKernel::TrmmParams*>(rawParams);
+    if (params == nullptr || params->inputAddr.size() < 2 || params->outputAddr.empty()) {
+        throw std::invalid_argument("TrmmParams must contain non-null inputAddr[0..1] and outputAddr[0]");
     }
 
     auto layoutA = tla::MakeLayout<ElementA, LayoutTagA>(params->m, params->k);
@@ -113,5 +143,30 @@ extern "C" void run(uint32_t blockNum, aclrtStream stream, const CatlassKernel::
         params->diag,
         params->alpha};
 
-    Catlass::RunKernel<TrmmKernel>(arguments, stream, blockNum);
+    if (!TrmmKernel::CanImplement(arguments)) {
+        throw std::invalid_argument("Unsupported TRMM kernel arguments");
+    }
+
+    void* syncBasePtr = nullptr;
+    aclError syncErr = aclrtGetHardwareSyncAddr(&syncBasePtr);
+    if (syncErr != ACL_ERROR_NONE) {
+        throw std::runtime_error("aclrtGetHardwareSyncAddr failed with ACL error " + std::to_string(syncErr));
+    }
+    uint64_t hardwareSyncAddr = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(syncBasePtr));
+
+    size_t wsSize = TrmmKernel::GetWorkspaceSize(arguments);
+    uint8_t* ws = nullptr;
+    if (wsSize > 0) {
+        ws = g_catlassWorkspaceAlloc(wsSize);
+    }
+    auto kernelParams = TrmmKernel::ToUnderlyingArguments(arguments, ws);
+    if (hardwareSyncAddr == 0) {
+        KERNEL_NAME<TrmmKernel><<<blockNum, nullptr, stream>>>(kernelParams);
+    } else {
+        KERNEL_NAME<TrmmKernel><<<blockNum, nullptr, stream>>>(kernelParams, hardwareSyncAddr);
+    }
+
+    if (ws != nullptr && g_catlassWorkspaceFree != nullptr && aclrtSynchronizeStream(stream) == ACL_ERROR_NONE) {
+        g_catlassWorkspaceFree(ws, wsSize);
+    }
 }
