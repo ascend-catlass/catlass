@@ -70,6 +70,11 @@ class FAInferKernel {
 
     static constexpr uint32_t MM2_LEFT_SIZE = qSeqlenTemplateType * kvSeqlenTemplateType * sizeof(ElementP);
 
+    static bool CanImplement(int64_t qSeqlen, int64_t kvSeqlen)
+    {
+        return EpilogueOnlineSoftmax::CanImplement(qSeqlen, kvSeqlen) == Status::kSuccess;
+    }
+
     // Methods
     CATLASS_DEVICE
     FAInferKernel() {
@@ -541,17 +546,7 @@ class FAInferKernel {
 };
 
 template <class Dtype, bool enableMaskFlag = false, bool enablePaFlag = false>
-CATLASS_GLOBAL __mix__(1,2) void FAInferTla(
-    GM_ADDR q,
-    GM_ADDR k,
-    GM_ADDR v,
-    GM_ADDR mask,
-    GM_ADDR blockTables,
-    GM_ADDR o,
-    GM_ADDR actualQSeqlen,
-    GM_ADDR actualKvSeqlen,
-    GM_ADDR tiling
-) {
+struct FAInferConfig {
     using ArchTag = Arch::Ascend950;
     using ElementQ = Dtype;
     using LayoutTagQ = layout::RowMajor;
@@ -602,11 +597,26 @@ CATLASS_GLOBAL __mix__(1,2) void FAInferTla(
     using OTmpType = Gemm::GemmType<ElementOTmp, LayoutTagOTmp>;
     using EpilogueRescaleO = Epilogue::Block::BlockEpilogue<DispatchPolicyRescaleO, L1TileShape, OType, OTmpType>;
 
-    using FAInferKernel = FAInferKernel<
+    using Kernel = FAInferKernel<
         BlockMmadQK, BlockMmadPV, EpilogueOnlineSoftmax, EpilogueRescaleO, enablePaFlag>;
+};
+
+template <class Dtype, bool enableMaskFlag = false, bool enablePaFlag = false>
+CATLASS_GLOBAL __mix__(1,2) void FAInferTla(
+    GM_ADDR q,
+    GM_ADDR k,
+    GM_ADDR v,
+    GM_ADDR mask,
+    GM_ADDR blockTables,
+    GM_ADDR o,
+    GM_ADDR actualQSeqlen,
+    GM_ADDR actualKvSeqlen,
+    GM_ADDR tiling
+) {
+    using Kernel = typename FAInferConfig<Dtype, enableMaskFlag, enablePaFlag>::Kernel;
     FAIKernelParams params{q, k, v, mask, blockTables, actualQSeqlen, actualKvSeqlen, o, tiling};
     // call kernel
-    FAInferKernel flashAttnInfer;
+    Kernel flashAttnInfer;
     flashAttnInfer(params);
 }
 

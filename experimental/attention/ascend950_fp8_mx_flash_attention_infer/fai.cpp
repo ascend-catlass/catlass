@@ -418,6 +418,11 @@ int main(int argc, const char **argv) {
     if (options.Parse(argc, argv) != 0) {
         return -1;
     }
+    // The Softmax tile shape is shared by all output types, mask and cache modes.
+    if (!FAInferConfig<float8_e4m3_t, half>::Kernel::CanImplement(options.qSeqlen, options.kvSeqlen)) {
+        cerr << "[ERROR] Unsupported Flash Attention Softmax tile shape." << endl;
+        return -1;
+    }
     Run(options);
     return 0;
 }

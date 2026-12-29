@@ -80,6 +80,11 @@ class FAInferKernel {
 
     static constexpr uint32_t MM2_LEFT_SIZE = qSeqlenTemplateType * kvSeqlenTemplateType * sizeof(ElementP);
 
+    static bool CanImplement(int64_t qSeqlen, int64_t kvSeqlen)
+    {
+        return EpilogueOnlineSoftmax::CanImplement(qSeqlen, kvSeqlen) == Status::kSuccess;
+    }
+
     // Methods
     CATLASS_DEVICE
     FAInferKernel() {
@@ -589,21 +594,7 @@ class FAInferKernel {
 };
 
 template <class InDtype, class OutDtype, bool enableMaskFlag = false, bool enablePaFlag = false, bool enablePscale = false>
-CATLASS_GLOBAL void FAInferTla(
-    GM_ADDR q,
-    GM_ADDR k,
-    GM_ADDR v,
-    GM_ADDR mask,
-    GM_ADDR blockTables,
-    GM_ADDR o,
-    GM_ADDR actualQSeqlen,
-    GM_ADDR actualKvSeqlen,
-    GM_ADDR mxScaleQ,
-    GM_ADDR mxScaleK,
-    GM_ADDR mxScaleV,
-    GM_ADDR pScale,
-    GM_ADDR tiling
-) {
+struct FAInferConfig {
     using ArchTag = Arch::Ascend950;
     using ElementQ = InDtype;
     using LayoutTagQ = layout::RowMajor;
@@ -624,10 +615,10 @@ CATLASS_GLOBAL void FAInferTla(
     using ElementMxScale = float8_e8m0_t;
     
     // Template shape to obtain Layout, 128 means nothing.
-    auto layoutMxScaleQ = tla::MakeMxScaleLayout<ElementMxScale, LayoutTagQ, false>(128, 128);
-    auto layoutMxScaleK = tla::MakeMxScaleLayout<ElementMxScale, LayoutTagK, true>(128, 128);
-    auto layoutMxScaleP = tla::MakeMxScaleLayout<ElementMxScale, LayoutTagQ, false>(128, 128);
-    auto layoutMxScaleV = tla::MakeMxScaleLayout<ElementMxScale, LayoutTagV, true>(128, 128);
+    using LayoutMxScaleQ = decltype(tla::MakeMxScaleLayout<ElementMxScale, LayoutTagQ, false>(128, 128));
+    using LayoutMxScaleK = decltype(tla::MakeMxScaleLayout<ElementMxScale, LayoutTagK, true>(128, 128));
+    using LayoutMxScaleP = decltype(tla::MakeMxScaleLayout<ElementMxScale, LayoutTagQ, false>(128, 128));
+    using LayoutMxScaleV = decltype(tla::MakeMxScaleLayout<ElementMxScale, LayoutTagV, true>(128, 128));
 
     // L1TileShape::K must be embdding
     using L1TileShape = tla::Shape<_128, _128, _128>;
@@ -635,7 +626,7 @@ CATLASS_GLOBAL void FAInferTla(
     // GEMM Block模块，实现Flash Attention Infer的Q * K^T
     using DispatchPolicyQK = Gemm::MmadFAIQKMx<ArchTag, enablePaFlag>;
     using TileCopyQK = Gemm::Tile::PackedMxTileCopyTlaToUB<
-        ArchTag, ElementQ, LayoutTagQ, ElementK, LayoutTagK, ElementMxScale, decltype(layoutMxScaleQ), ElementMxScale, decltype(layoutMxScaleK),
+        ArchTag, ElementQ, LayoutTagQ, ElementK, LayoutTagK, ElementMxScale, LayoutMxScaleQ, ElementMxScale, LayoutMxScaleK,
         ElementS, LayoutTagS, void, Gemm::Tile::CopyL0CToUBMode::SPLIT_M>;
     
     using TileMmadQK = Gemm::Tile::TileMmadTla<ArchTag, ElementQ, typename TileCopyQK::LayoutTagL1A>;
@@ -653,7 +644,7 @@ CATLASS_GLOBAL void FAInferTla(
     // GEMM Block模块，实现Flash Attention Infer的P * V
     using DispatchPolicyPV = Gemm::MmadFAIPVMx<ArchTag, enablePaFlag>; 
     using TileCopyPV = Gemm::Tile::PackedMxTileCopyTlaToUB<
-        ArchTag, ElementP, LayoutTagP, ElementV, LayoutTagV, ElementMxScale, decltype(layoutMxScaleP), ElementMxScale, decltype(layoutMxScaleV),
+        ArchTag, ElementP, LayoutTagP, ElementV, LayoutTagV, ElementMxScale, LayoutMxScaleP, ElementMxScale, LayoutMxScaleV,
         ElementOTmp, LayoutTagV, void, Gemm::Tile::CopyL0CToUBMode::SPLIT_M>;
     using TileMmadPV = Gemm::Tile::TileMmadTla<ArchTag, ElementP, typename TileCopyPV::LayoutTagL1A>;
     using BlockMmadPV = Gemm::Block::BlockMmadTla<
@@ -665,11 +656,30 @@ CATLASS_GLOBAL void FAInferTla(
     using OTmpType = Gemm::GemmType<ElementOTmp, LayoutTagOTmp>;
     using EpilogueRescaleO = Epilogue::Block::BlockEpilogue<DispatchPolicyRescaleO, L1TileShape, OType, OTmpType>;
 
-    using FAInferKernel = FAInferKernel<
+    using Kernel = FAInferKernel<
         BlockMmadQK, BlockMmadPV, EpilogueOnlineSoftmax, EpilogueRescaleO, enablePaFlag, enablePscale>;
+};
+
+template <class InDtype, class OutDtype, bool enableMaskFlag = false, bool enablePaFlag = false, bool enablePscale = false>
+CATLASS_GLOBAL void FAInferTla(
+    GM_ADDR q,
+    GM_ADDR k,
+    GM_ADDR v,
+    GM_ADDR mask,
+    GM_ADDR blockTables,
+    GM_ADDR o,
+    GM_ADDR actualQSeqlen,
+    GM_ADDR actualKvSeqlen,
+    GM_ADDR mxScaleQ,
+    GM_ADDR mxScaleK,
+    GM_ADDR mxScaleV,
+    GM_ADDR pScale,
+    GM_ADDR tiling
+) {
+    using Kernel = typename FAInferConfig<InDtype, OutDtype, enableMaskFlag, enablePaFlag, enablePscale>::Kernel;
     FAIKernelParams params{q, k, v, mask, blockTables, actualQSeqlen, actualKvSeqlen, o, mxScaleQ, mxScaleK, mxScaleV, pScale, tiling};
     // call kernel
-    FAInferKernel flashAttnInfer;
+    Kernel flashAttnInfer;
     flashAttnInfer(params);
 }
 

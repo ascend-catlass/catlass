@@ -60,7 +60,7 @@ struct BlockEpilogueBatchedMatmulSoftmax {
         constexpr uint32_t srcOffset = 0;
         uint32_t dstOffset = tileElems * elementBytes;
         uint32_t tmpOffset = dstOffset + tileElems * elementBytes;
-        uint32_t tmpBytes = ArchTag::UB_SIZE - tmpOffset;
+        uint32_t tmpBytes = Gemm::Kernel::BatchedMatmulSoftmaxTuning::SOFTMAX_UB_SIZE - tmpOffset;
         auto srcLocal = resource.ubBuf.template GetBufferByByte<Element>(srcOffset);
         auto dstLocal = resource.ubBuf.template GetBufferByByte<Element>(dstOffset);
         auto tmpLocal = resource.ubBuf.template GetBufferByByte<uint8_t>(tmpOffset);

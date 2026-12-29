@@ -13,6 +13,7 @@
 
 #include <acl/acl.h>
 #include <cmath>
+#include <stdexcept>
 
 #include "catlass_kernel_prebuilt.h"
 #include "kernel_operator.h"
@@ -31,6 +32,10 @@ namespace CatlassKernel {
 template <class DType, bool enableMaskFlag, bool enablePaFlag>
 void FAImplDispatch(const uint32_t blockNum, aclrtStream stream, const FlashAttentionParams &params)
 {
+    using Kernel = typename FAInferConfig<DType, enableMaskFlag, enablePaFlag>::Kernel;
+    if (!Kernel::CanImplement(params.qSeqlen, params.kvSeqlen)) {
+        throw std::invalid_argument("Unsupported Flash Attention Softmax tile shape");
+    }
     int32_t batch = params.batch;
     int32_t qSeqlen = params.qSeqlen;
     int32_t kvSeqlen = params.kvSeqlen;

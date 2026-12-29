@@ -17,6 +17,7 @@
 #include "catlass/epilogue/dispatch_policy.hpp"
 #include "catlass/gemm_coord.hpp"
 #include "catlass/matrix_coord.hpp"
+#include "catlass/status.hpp"
 #include "catlass/epilogue/tile/tile_copy.hpp"
 
 namespace Catlass::Epilogue::Block {
@@ -48,6 +49,13 @@ public:
     static constexpr uint32_t HALF_ELENUM_PER_LINE = 256;  // 128 * 2
     static constexpr uint32_t FLOAT_ELENUM_PER_LINE = 128; // 128
     static constexpr uint32_t MULTIPLIER = 2;
+
+    // The two-stage block reduction covers one half-precision vector per row.
+    CATLASS_HOST_DEVICE
+    static constexpr Status CanImplement(uint32_t qkN)
+    {
+        return qkN <= HALF_ELENUM_PER_VECCALC ? Status::kSuccess : Status::kInvalid;
+    }
 
     CATLASS_DEVICE
     BlockEpilogue(Arch::Resource<ArchTag>& resource, half tor_)
@@ -161,18 +169,15 @@ public:
             AscendC::PipeBarrier<PIPE_V>();
             AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
             // lm = rowmax(ls)
-            if (qkN <= HALF_ELENUM_PER_VECCALC) {
-                SetMask(qkN);
-                AscendC::BlockReduceMax<half, false>(
-                    tvUbTensor.ReinterpretCast<half>(), lsUbTensor[offset], subM, 0, 2, 1,
-                    qkNRound / HALF_ELENUM_PER_BLK);
-                AscendC::PipeBarrier<PIPE_V>();
-                SetVcgMask(qkNRound / HALF_ELENUM_PER_BLK);
-                AscendC::BlockReduceMax<half, false>(
-                    lmUbTensor, tvUbTensor.ReinterpretCast<half>(),
-                    (subM * HALF_ELENUM_PER_BLK + HALF_ELENUM_PER_VECCALC - 1) / HALF_ELENUM_PER_VECCALC, 0, 1, 1, 8);
-                AscendC::SetVectorMask<int8_t>((uint64_t)-1, (uint64_t)-1);
-            }
+            SetMask(qkN);
+            AscendC::BlockReduceMax<half, false>(
+                tvUbTensor.ReinterpretCast<half>(), lsUbTensor[offset], subM, 0, 2, 1, qkNRound / HALF_ELENUM_PER_BLK);
+            AscendC::PipeBarrier<PIPE_V>();
+            SetVcgMask(qkNRound / HALF_ELENUM_PER_BLK);
+            AscendC::BlockReduceMax<half, false>(
+                lmUbTensor, tvUbTensor.ReinterpretCast<half>(),
+                (subM * HALF_ELENUM_PER_BLK + HALF_ELENUM_PER_VECCALC - 1) / HALF_ELENUM_PER_VECCALC, 0, 1, 1, 8);
+            AscendC::SetVectorMask<int8_t>((uint64_t)-1, (uint64_t)-1);
             AscendC::PipeBarrier<PIPE_V>();
             if (nIdx == 0) {
                 // hm = lm

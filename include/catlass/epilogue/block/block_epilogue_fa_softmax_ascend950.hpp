@@ -17,6 +17,7 @@
 #include "catlass/epilogue/dispatch_policy.hpp"
 #include "catlass/gemm_coord.hpp"
 #include "catlass/matrix_coord.hpp"
+#include "catlass/status.hpp"
 #include "tla/tensor.hpp"
 #include "tla/layout.hpp"
 
@@ -45,6 +46,30 @@ public:
     static constexpr int32_t HALF_MASK_BLOCK_SIZE = HALF_S1_BASE_SIZE * S2_BASE_SIZE * sizeof(ElementMask);
     static constexpr int32_t HALF_SCM_BLOCK_SIZE = HALF_S1_BASE_SIZE * S2_BASE_SIZE * sizeof(ElementP);
     static constexpr uint32_t ELE_NUM_PER_C0 = BYTE_PER_C0 / sizeof(ElementP);
+
+    // A reduction reads at most two vectors. An update uses one vector per AIV.
+    CATLASS_HOST_DEVICE
+    static constexpr Status CanImplement(uint32_t m, uint32_t n, bool isUpdate)
+    {
+        if (n == 0 || n > S2_BASE_SIZE || n > DOUBLE_FLOAT_REP_SIZE || m > HALF_S1_BASE_SIZE ||
+            (isUpdate && m > FLOAT_REP_SIZE)) {
+            return Status::kInvalid;
+        }
+        return Status::kSuccess;
+    }
+
+    // Split-M assigns the extra row of an odd query tile to the first AIV.
+    // Checking the largest tile covers the tails. Only subsequent KV tiles update the running state.
+    CATLASS_HOST_DEVICE
+    static constexpr Status CanImplement(int64_t qSeqlen, int64_t kvSeqlen)
+    {
+        if (qSeqlen <= 0 || kvSeqlen <= 0) {
+            return Status::kInvalid;
+        }
+        uint32_t rows = qSeqlen < static_cast<int64_t>(S1_BASE_SIZE) ? static_cast<uint32_t>(qSeqlen) : S1_BASE_SIZE;
+        uint32_t cols = kvSeqlen < static_cast<int64_t>(S2_BASE_SIZE) ? static_cast<uint32_t>(kvSeqlen) : S2_BASE_SIZE;
+        return CanImplement((rows + 1) / 2, cols, kvSeqlen > static_cast<int64_t>(S2_BASE_SIZE));
+    }
 
     CATLASS_DEVICE
     BlockEpilogue(

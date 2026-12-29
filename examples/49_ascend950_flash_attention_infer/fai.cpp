@@ -109,6 +109,11 @@ static bool CanImplement(
              << ", kvHeads=" << kvHeads << endl;
         return false;
     }
+    // The Softmax tile shape is shared by all input types, mask and cache modes.
+    if (!FAInferConfig<half>::Kernel::CanImplement(qSeqlen, kvSeqlen)) {
+        cerr << "[ERROR] Unsupported Flash Attention Softmax tile shape." << endl;
+        return false;
+    }
     if (numHeads % kvHeads != 0) {
         cerr << "[ERROR] numHeads (" << numHeads << ") must be a positive multiple of kvHeads (" << kvHeads
              << ") for GQA/MQA." << endl;

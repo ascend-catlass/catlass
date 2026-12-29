@@ -17,6 +17,7 @@
 #include "catlass/epilogue/dispatch_policy.hpp"
 #include "catlass/gemm_coord.hpp"
 #include "catlass/matrix_coord.hpp"
+#include "catlass/status.hpp"
 #include "tla/tensor.hpp"
 #include "tla/layout.hpp"
 
@@ -39,6 +40,17 @@ public:
     static constexpr int32_t HALF_SCM_BLOCK_SIZE = HALF_S1_BASE_SIZE * S2_BASE_SIZE * sizeof(ElementP);
     static constexpr int32_t HALF_BRCB_SIZE = S1_BASE_SIZE * 32;
     static constexpr uint32_t ELE_NUM_PER_C0 = BYTE_PER_C0 / sizeof(ElementP);
+
+    // A reduction reads at most two vectors. An update uses one vector per AIV.
+    CATLASS_HOST_DEVICE
+    static constexpr Status CanImplement(uint32_t m, uint32_t n, bool isUpdate)
+    {
+        if (n == 0 || n > S2_BASE_SIZE || n > DOUBLE_FLOAT_REP_SIZE || m > HALF_S1_BASE_SIZE ||
+            (isUpdate && m > FLOAT_REP_SIZE)) {
+            return Status::kInvalid;
+        }
+        return Status::kSuccess;
+    }
 
     CATLASS_DEVICE
     BlockEpilogue(Arch::Resource<ArchTag>& resource, uint32_t& ubBufAddrStart, ElementS scaleValue_, uint32_t qHeads_)

@@ -642,7 +642,8 @@ public:
         uint32_t rowActualThisSubBlock = (subBlockIdx == 1) ? (rowNum - rowSplitSubBlock) : rowSplitSubBlock;
         uint32_t rowOffsetThisSubBlock = subBlockIdx * rowSplitSubBlock;
         uint32_t maxRowNumPerLoop = MAX_UB_S_ELEM_NUM / columnNumRound;
-        uint32_t rowNumTile = RoundDown(maxRowNumPerLoop, FLOAT_BLOCK_SIZE);
+        // Each running max/sum update processes one FP32 vector. Keep the row offset across chunks.
+        uint32_t rowNumTile = Min(FLOAT_VECTOR_SIZE, RoundDown(maxRowNumPerLoop, FLOAT_BLOCK_SIZE));
         uint32_t rowLoopNum = CeilDiv(rowActualThisSubBlock, rowNumTile);
         uint32_t preLoad = 1;
 
@@ -714,7 +715,8 @@ public:
         auto layoutMaskThisSubBlock = layoutMask;
 
         uint32_t maxRowNumPerLoop = MAX_UB_S_ELEM_NUM / columnNumRound;
-        uint32_t rowNumTile = RoundDown(maxRowNumPerLoop, FLOAT_BLOCK_SIZE);
+        // Each running max/sum update processes one FP32 vector. Keep the row offset across chunks.
+        uint32_t rowNumTile = Min(FLOAT_VECTOR_SIZE, RoundDown(maxRowNumPerLoop, FLOAT_BLOCK_SIZE));
         uint32_t rowLoopNum = CeilDiv(rowActualThisSubBlock, rowNumTile);
         uint32_t preLoad = 1;
 
