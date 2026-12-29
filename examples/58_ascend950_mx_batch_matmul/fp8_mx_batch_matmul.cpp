@@ -12,6 +12,7 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <cmath>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -275,6 +276,10 @@ static int Run(const Options& options)
                 std::vector<uint64_t> errors;
                 for (uint64_t i = 0; i < hostC.size(); ++i) {
                     float actual = static_cast<float>(hostC[i]);
+                    if (!std::isfinite(actual) || !std::isfinite(hostGolden[i])) {
+                        errors.push_back(i);
+                        continue;
+                    }
                     float diff = std::fabs(actual - hostGolden[i]);
                     if (diff > rtolBf16 * std::max(1.0f, std::fabs(hostGolden[i]))) {
                         errors.push_back(i);
