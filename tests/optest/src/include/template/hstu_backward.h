@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <dlfcn.h>
 #include <limits>
 #include <tuple>
 
@@ -92,6 +93,14 @@ struct Ascend950HstuBackwardOp {
         TORCH_CHECK(
             numHeads <= maxUint32 && headDimQk <= maxUint32 && headDimV <= maxUint32,
             "head count and head dimensions must fit in uint32");
+
+        const uint32_t* kernelHeadDims =
+            static_cast<const uint32_t*>(dlsym(RTLD_DEFAULT, "CatlassHstuBackwardHeadDims"));
+        TORCH_CHECK(kernelHeadDims != nullptr, "prebuilt HSTU backward kernel is not loaded");
+        TORCH_CHECK(
+            headDimQk == static_cast<int64_t>(kernelHeadDims[0]) && headDimV == static_cast<int64_t>(kernelHeadDims[1]),
+            "head_dim_qk and head_dim_v must match the prebuilt HSTU backward kernel (expected ",
+            kernelHeadDims[0], "/", kernelHeadDims[1], ", got ", headDimQk, "/", headDimV, ")");
 
         auto seqQHost = seq_offsets_q.cpu().contiguous();
         auto seqKHost = seq_offsets_k.cpu().contiguous();
