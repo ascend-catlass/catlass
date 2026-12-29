@@ -28,17 +28,18 @@ pytestmark = pytest.mark.skipif(
 )
 
 @pytest.mark.parametrize(
-    "group_count,m,n,k",
+    "group_count,m,n,k,input_scale",
     [
-        (4, 256, 512, 1024),
+        (4, 256, 512, 1024, 1.0),
+        (4, 256, 512, 1024, 1000.0),
     ],
-    ids=["g4_m256_n512_k1024"],
+    ids=["g4_m256_n512_k1024", "g4_m256_n512_k1024_overflow"],
 )
-def test_ascend950_fp8_mx_grouped_matmul_slice_m_swiglu_mx_quant(group_count, m, n, k):
+def test_ascend950_fp8_mx_grouped_matmul_slice_m_swiglu_mx_quant(group_count, m, n, k, input_scale):
     """Compare CATLASS Grouped MX FP8 matmul + SwiGLU + MX quant against golden reference."""
     (a_fp8, b_fp8_trans, a_scale, b_scale_trans, group_list,
     expected_q, expected_q_scale) = prepare_grouped_mx_swiglu_quant_inputs(
-        m, n, k, group_count, device="npu"
+        m, n, k, group_count, device="npu", input_scale=input_scale
     )
     results = torch_catlass.ascend950_fp8_mx_grouped_matmul_slice_m_swiglu_mx_quant(
         a_fp8, b_fp8_trans, a_scale, b_scale_trans, group_list, transB=True,
@@ -65,7 +66,11 @@ def test_ascend950_fp8_mx_grouped_matmul_slice_m_swiglu_mx_quant(group_count, m,
     q_cpu = q_result.cpu()
     q_scale_cpu = q_scale_result.cpu()
 
-    q_match = (q_cpu.view(torch.uint8) == expected_q.view(torch.uint8)).float().mean().item()
+    q_bytes = q_cpu.view(torch.uint8)
+    nan_count = ((q_bytes == 0x7F) | (q_bytes == 0xFF)).sum().item()
+    assert nan_count == 0, f"Q contains {nan_count} FP8 NaN encodings (0x7F/0xFF)"
+
+    q_match = (q_bytes == expected_q.view(torch.uint8)).float().mean().item()
     q_scale_match = (q_scale_cpu.view(torch.uint8) == expected_q_scale.view(torch.uint8)).float().mean().item()
 
     assert q_match > 0.99, f"Q byte match rate: {q_match:.4f} (expected > 0.99)"

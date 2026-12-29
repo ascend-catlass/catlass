@@ -780,7 +780,7 @@ def _mx_fp8_quant_output(swiglu_out: torch.Tensor) -> tuple:
 
 
 def prepare_grouped_mx_swiglu_quant_inputs(
-    m: int, n: int, k: int, group_count: int, device: str = "npu"
+    m: int, n: int, k: int, group_count: int, device: str = "npu", input_scale: float = 1.0
 ) -> tuple:
     """Build inputs and golden reference for example 66 grouped MX FP8 matmul + SwiGLU + MX quant.
 
@@ -795,7 +795,7 @@ def prepare_grouped_mx_swiglu_quant_inputs(
     fp8_dtype = torch.float8_e4m3fn
     emax, fp8_max = 8, 448.0
 
-    a_fp32 = torch.randn(m, k, dtype=torch.float32) * 10.0
+    a_fp32 = torch.randn(m, k, dtype=torch.float32) * (10.0 * input_scale)
     a_fp8, a_scale_raw, _ = _quantize_axis_last(a_fp32, fp8_dtype, emax, fp8_max)
 
     k0 = mx_scale_k(k)

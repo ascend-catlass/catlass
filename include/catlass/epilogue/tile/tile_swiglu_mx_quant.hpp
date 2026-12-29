@@ -11,6 +11,8 @@
 #ifndef CATLASS_EPILOGUE_TILE_TILE_SWIGLU_AND_MX_QUANT_HPP
 #define CATLASS_EPILOGUE_TILE_TILE_SWIGLU_AND_MX_QUANT_HPP
 
+#include <type_traits>
+
 #include "catlass/catlass.hpp"
 #include "catlass/arch/arch.hpp"
 #include "tla/tensor.hpp"
@@ -42,6 +44,7 @@ struct TileSwigluAndMxQuant {
     static constexpr uint16_t SPECIAL_EXP_THRESHOLD = 0x0040;
     static constexpr uint32_t VF_BLOCK_BYTES = 256;
     static constexpr int64_t OUT_ELE_NUM_ONE_BLK = 64;
+    static constexpr float E4M3_MAX = 448.0f;
 
 #if defined(__NPU_ARCH__) && ((__NPU_ARCH__ == 3510 || __NPU_ARCH__ == 3511 || __NPU_ARCH__ == 3512))
     CATLASS_DEVICE void operator()(
@@ -258,11 +261,23 @@ struct TileSwigluAndMxQuant {
                 Cast<float, bfloat16_t, castTraitZero>(vdExp0FP32Zero, vdExp0, dataMask1);
                 Cast<float, bfloat16_t, castTraitOne>(vdExp0FP32One, vdExp0, dataMask1);
                 Interleave(vdExp0FP32Zero, vdExp0FP32One, vdExp0FP32Zero, vdExp0FP32One);
+                if constexpr (std::is_same_v<QuantOutType, float8_e4m3_t>) {
+                    Maxs(vdExp0FP32Zero, vdExp0FP32Zero, -E4M3_MAX, dataMask3);
+                    Mins(vdExp0FP32Zero, vdExp0FP32Zero, E4M3_MAX, dataMask3);
+                    Maxs(vdExp0FP32One, vdExp0FP32One, -E4M3_MAX, dataMask3);
+                    Mins(vdExp0FP32One, vdExp0FP32One, E4M3_MAX, dataMask3);
+                }
                 Cast<QuantOutType, float, castTrait32to8>(vdExp0FP8Zero, vdExp0FP32Zero, dataMask3);
                 Cast<QuantOutType, float, castTrait32to8>(vdExp0FP8One, vdExp0FP32One, dataMask3);
                 Cast<float, bfloat16_t, castTraitZero>(vdExp1FP32Zero, vdExp1, dataMask2);
                 Cast<float, bfloat16_t, castTraitOne>(vdExp1FP32One, vdExp1, dataMask2);
                 Interleave(vdExp1FP32Zero, vdExp1FP32One, vdExp1FP32Zero, vdExp1FP32One);
+                if constexpr (std::is_same_v<QuantOutType, float8_e4m3_t>) {
+                    Maxs(vdExp1FP32Zero, vdExp1FP32Zero, -E4M3_MAX, dataMask4);
+                    Mins(vdExp1FP32Zero, vdExp1FP32Zero, E4M3_MAX, dataMask4);
+                    Maxs(vdExp1FP32One, vdExp1FP32One, -E4M3_MAX, dataMask4);
+                    Mins(vdExp1FP32One, vdExp1FP32One, E4M3_MAX, dataMask4);
+                }
                 Cast<QuantOutType, float, castTrait32to8>(vdExp1FP8Zero, vdExp1FP32Zero, dataMask4);
                 Cast<QuantOutType, float, castTrait32to8>(vdExp1FP8One, vdExp1FP32One, dataMask4);
                 StoreAlign<int8_t, PostLiteral::POST_MODE_UPDATE, StoreDist::DIST_PACK4_B32>(
