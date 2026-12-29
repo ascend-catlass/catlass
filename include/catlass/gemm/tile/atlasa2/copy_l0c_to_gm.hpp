@@ -516,7 +516,7 @@ struct CopyL0CToGmSparseTla<
             tla::get<1, 0>(srcShape) * tla::get<1, 1>(srcShape), tla::get<1>(dstShape) - tla::get<1>(coord));
         params.mSize = tla::min<int, int>(
             tla::get<0, 0>(srcShape) * tla::get<0, 1>(srcShape), tla::get<0>(dstShape) - tla::get<0>(coord));
-        params.srcStride = tla::get<0, 0>(srcShape) * tla::get<0, 1>(srcShape);
+        params.srcStride = tla::get<1, 1>(srcTensor.stride()) / tla::get<1, 0>(srcTensor.shape());
         params.dstStride = tla::get<0>(dstStride);
         params.quantPre = quantPre;
 

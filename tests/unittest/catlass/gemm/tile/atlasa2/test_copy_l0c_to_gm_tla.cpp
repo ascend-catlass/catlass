@@ -116,6 +116,39 @@ TEST_P(TileCopyL0CToGmTlaTest, L0CToRowMajorTestBasic)
     ASSERT_EQ(intriParams->unitFlag, unitFlag);
 }
 
+TEST_P(TileCopyL0CToGmTlaTest, L0CToRowMajorSparseSubView)
+{
+    using ElementAccumulator = float;
+    using ElementDst = float;
+    using LayoutDstTag = layout::RowMajor;
+    using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
+
+    AscendC::LocalTensor<ElementAccumulator> l0cSrc;
+    AscendC::GlobalTensor<ElementDst> gmDst;
+
+    setShape<ElementDst>();
+    auto layoutSrc = tla::MakeLayoutL0C(_row, _col);
+    auto layoutDst = tla::MakeLayout<ElementDst, LayoutDstTag>(_dst_row, _dst_col);
+    L0CToGmTensorSrc<ElementAccumulator, decltype(layoutSrc)> tensorL0C(l0cSrc, layoutSrc);
+    auto subTensor = tla::GetTile(tensorL0C, tla::MakeCoord(0, 0), tla::MakeShape(16, _col));
+    L0CToGmTensorDst<ElementDst, LayoutDst> tensorGm(gmDst, layoutDst);
+
+    CopyL0CToGmSparseTla<Arch::AtlasA2, decltype(subTensor), decltype(tensorGm)> copyL0CToGm;
+    copyL0CToGm(tensorGm, subTensor);
+
+    auto logs = AscendCCallLogger::Instance().GetLogs();
+    ASSERT_EQ(logs.size(), 1);
+    const auto& logTileCopy = logs[0];
+    BaseCheck<ElementDst, ElementAccumulator>(logTileCopy);
+
+    const auto* intriParams = logTileCopy.GetArgsAt(2).Value<AscendC::FixpipeParamsV220>();
+    ASSERT_EQ(intriParams->nSize, _col);
+    ASSERT_EQ(intriParams->mSize, 16);
+    const auto expectedSrcStride = tla::get<1, 1>(subTensor.stride()) / tla::get<1, 0>(subTensor.shape());
+    ASSERT_EQ(intriParams->srcStride, expectedSrcStride);
+    ASSERT_EQ(intriParams->dstStride, _col);
+}
+
 // Data-path: L0C → zN
 // Element-type: no-except (float)
 // Speciality: basic (TLA NO_QUANT zN output, channelSplit enabled)
