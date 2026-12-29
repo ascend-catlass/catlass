@@ -31,6 +31,7 @@
 - The following basic constraints must be satisfied:
   - The dilation factors `dilations` and the convolution strides `strides` must not be zero.
   - The convolution kernel sizes `kd`, `kh`, and `kw` and the channel split factors `cin0` and `cin1` must not be zero.
+  - Padding on either side of each direction must not exceed 255. The device `Load3D` `padList` uses 8-bit fields, so larger values are rejected on the host without launching the operator.
   - The effective receptive field of the convolution kernel must not exceed the input feature map size, that is:
     - `di + 2 * padD >= dD * (kd - 1) + 1`
     - `hi + 2 * padH >= dH * (kh - 1) + 1`

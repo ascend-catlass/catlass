@@ -34,6 +34,7 @@
 支持范围：
 
 - `stride`、`dilation` 三个方向均不能为 0；`kd`、`kh`、`kw`、`cin0`、`cin1`、`cout` 均不能为 0。
+- `padding` 三个方向的左右补零均不能超过 255；设备 `Load3D` 的 `padList` 为 8 位字段，超限参数会在 host 侧拒绝，不下发算子。
 - `batch`、`di`、`hi`、`wi` 须为正整数。
 - 卷积核有效感受野不得大于补零后的输入：`di + 2*padD >= dD*(kd-1)+1`、`hi + 2*padH >= dH*(kh-1)+1`、`wi + 2*padW >= dW*(kw-1)+1`。
 - L1 搬运量需满足（w 轴全载）：
