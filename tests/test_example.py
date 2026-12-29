@@ -1481,23 +1481,72 @@ def test_104_ascend950_hstu_backward(build_env, dtype, causal, has_rab):
 @only_on_3510
 @pytest.mark.parametrize("dtype", ["half", "bf16"])
 @pytest.mark.parametrize("mask", [0, 1], ids=["no_mask", "causal"])
-def test_105_ascend950_fmha_backward(build_env, dtype, mask):
+def test_105_ascend950_fmha_backward(build_env, tmp_path, dtype, mask):
     # gen_data args: batch, seqlen_list, numHeads, kvHeads, headSize, mask, dtype, data_dir
     # example args: <data_dir> --device DEVICE_ID
-    data_path = os.path.join(CMAKE_EXAMPLES_PATH, "105_ascend950_fmha_backward", "data")
-    case_py = ["2", "256,128", "8", "1", "128", str(mask), dtype, data_path]
+    case_py = ["2", "256,128", "8", "1", "128", str(mask), dtype, tmp_path]
     subprocess.run(
         [
             "python",
             os.path.join(CMAKE_EXAMPLES_PATH, "105_ascend950_fmha_backward", "gen_data.py"),
         ]
         + case_py,
-        check=True,  # a failed generator must not leave the previous case in data/
+        check=True,
     )
-    ret = run_case(build_env, "105_ascend950_fmha_backward", [data_path, "--device", DEVICE_ID])
-    # Example 105 reports the golden comparison on stdout and still exits 0 when it
-    # cannot load a case, so ret_check alone cannot tell a PASS from a no-op.
+    ret = run_case(build_env, "105_ascend950_fmha_backward", [tmp_path, "--device", DEVICE_ID])
     assert b"[verify] RESULT: PASS" in ret.stdout, ret.stdout.decode(errors="replace")[-2000:]
+
+
+@pytest.fixture(scope="session")
+def run_fab_binary(build_env):
+    # Exercise the process exit code directly. run_case requires a successful exit.
+    example = "105_ascend950_fmha_backward"
+    build_case(build_env, example)
+    binary = os.path.join(CMAKE_BINARY_PATH, example)
+
+    def run(data_path, *args):
+        return subprocess.run(
+            [binary, data_path, "--device", DEVICE_ID, *args], capture_output=True, timeout=RUN_TIMEOUT, check=False
+        )
+
+    return run
+
+
+def _generate_fab_case(data_path, dtype="half"):
+    generator = os.path.join(CMAKE_EXAMPLES_PATH, "105_ascend950_fmha_backward", "gen_data.py")
+    subprocess.run([sys.executable, generator, "1", "128", "8", "1", "128", "0", dtype, data_path], check=True)
+
+
+@only_on_3510
+@pytest.mark.parametrize("dtype", ["half", "bf16"])
+def test_105_ascend950_fmha_backward_nonfinite_golden(run_fab_binary, tmp_path, dtype):
+    from ml_dtypes import bfloat16
+
+    _generate_fab_case(tmp_path, dtype)
+    with (tmp_path / "golden_dq.bin").open("r+b") as golden:
+        np.array([np.nan, np.inf, -np.inf], dtype=np.float16 if dtype == "half" else bfloat16).tofile(golden)
+
+    ret = run_fab_binary(tmp_path)
+    assert ret.returncode == 1, ret.stderr
+    assert ret.stderr.count(b"[verify] ERROR: non-finite dq[0]") == 1, ret.stderr
+    assert b"golden=nan" in ret.stderr and b"Possible numerical overflow" in ret.stderr, ret.stderr
+    assert re.search(rb"\[verify\] dq: .*bad=3/131072\b", ret.stdout), ret.stdout.decode(errors="replace")[-2000:]
+    assert b"[verify] RESULT: FAIL" in ret.stdout, ret.stdout.decode(errors="replace")[-2000:]
+
+
+@only_on_3510
+def test_105_ascend950_fmha_backward_missing_golden(run_fab_binary, tmp_path):
+    _generate_fab_case(tmp_path)
+    (tmp_path / "golden_dk.bin").unlink()
+
+    ret = run_fab_binary(tmp_path)
+    assert ret.returncode == 1, ret.stderr
+    assert b"golden_dk.bin" in ret.stderr
+    assert b"[verify] RESULT: FAIL" in ret.stdout
+
+    ret = run_fab_binary(tmp_path, "--no-verify")
+    ret_check(ret)
+    assert b"SKIPPED (--no-verify)" in ret.stdout
 
 
 # ---------------------------------------------------------------------------

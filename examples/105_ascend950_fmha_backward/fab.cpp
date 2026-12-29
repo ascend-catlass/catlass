@@ -14,13 +14,11 @@
 #endif
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <fstream>
 #include <iostream>
 #include <string>
 #include <vector>
@@ -37,14 +35,17 @@ using namespace Catlass::Gemm::Kernel;
 
 static inline uint64_t FabFileSizeOf(const std::string& path)
 {
-    FILE* f = fopen(path.c_str(), "rb");
-    if (!f) {
+    FILE* file = fopen(path.c_str(), "rb");
+    if (file == nullptr) {
         return UINT64_MAX;
     }
-    fseek(f, 0, SEEK_END);
-    long n = ftell(f);
-    fclose(f);
-    return (n < 0) ? UINT64_MAX : (uint64_t)n;
+    if (fseek(file, 0, SEEK_END) != 0) {
+        fclose(file);
+        return UINT64_MAX;
+    }
+    const long size = ftell(file);
+    fclose(file);
+    return size < 0 ? UINT64_MAX : static_cast<uint64_t>(size);
 }
 
 struct FabCaseInputs {
@@ -55,17 +56,21 @@ struct FabCaseInputs {
 static inline bool FabReadExact(
     const std::string& dataPath, const char* fname, std::vector<uint8_t>& buf, uint64_t size)
 {
-    buf.resize(size);
-    const std::string p = dataPath + "/" + fname;
-    if (!ReadFile(p, buf.data(), size)) {
-        fprintf(stderr, "[FAB] read %s failed.\n", fname);
+    const std::string path = dataPath + "/" + fname;
+    const uint64_t actual = FabFileSizeOf(path);
+    if (actual == UINT64_MAX) {
+        fprintf(stderr, "[FAB] cannot open %s\n", path.c_str());
         return false;
     }
-    const uint64_t actual = FabFileSizeOf(p);
     if (actual != size) {
         fprintf(
-            stderr, "[FAB] read %s failed (size mismatch: file=%llu expect=%llu).\n", fname, (unsigned long long)actual,
+            stderr, "[FAB] size mismatch for %s: file=%llu expect=%llu\n", path.c_str(), (unsigned long long)actual,
             (unsigned long long)size);
+        return false;
+    }
+    buf.resize(size);
+    if (!ReadFile(path, buf.data(), size)) {
+        fprintf(stderr, "[FAB] cannot read %s\n", path.c_str());
         return false;
     }
     return true;
@@ -303,14 +308,6 @@ static inline void BuildPaddedCase(
     pc.usedCores =
         FABTiling::GetTilingParam(info, blockDim, pc.tilingData, pc.bnS2Prefix, info.detDkv ? &pc.partOff : nullptr);
     pc.partOffSize = (uint64_t)pc.partOff.size() * sizeof(int64_t);
-    printf(
-        "[tiling] pre-clamp blockDim=%u usedCores=%d totalOuterS2=%lld coreNum=%d tasks=%lld chunkW=%lld "
-        "chunkOrder=%lld flatStride=%lld maskType=%u det=%d\n",
-        blockDim, pc.usedCores, (long long)pc.tilingData.multiCoreParams.totalS2Blocks,
-        pc.tilingData.multiCoreParams.coreNum, (long long)pc.tilingData.multiCoreParams.totalTasks,
-        (long long)pc.tilingData.multiCoreParams.chunkW, (long long)pc.tilingData.multiCoreParams.chunkOrder,
-        (long long)pc.tilingData.multiCoreParams.flatStride, (unsigned)pc.tilingData.inputParams.maskType,
-        (int)deterministic);
 
     pc.qSize = (uint64_t)pc.tQ * meta.qHeads * meta.headSize * elemSize;
     pc.kvSize = (uint64_t)pc.tKv * meta.kvHeads * meta.headSize * elemSize;
@@ -702,28 +699,33 @@ static void LaunchMain(
 #undef FAB_LAUNCH
 }
 
-static inline void VerifyOutputs(
+constexpr int kCasePass = 0;
+constexpr int kCaseVerifyFail = 1;
+constexpr int kCaseRunError = 2;
+constexpr int kCaseFileError = -1;
+
+static inline int VerifyOutputs(
     const std::string& dataPath, const fab_data_io::CaseMeta& meta, uint8_t* dqDevice, uint8_t* dkDevice,
     uint8_t* dvDevice)
 {
     const uint64_t dqB = (uint64_t)meta.totalQ * meta.qHeads * meta.headSize * kElemBytes;
     const uint64_t dkvB = (uint64_t)meta.totalKv * meta.kvHeads * meta.headSize * kElemBytes;
+    std::vector<uint8_t> gDq, gDk, gDv;
+    if (!FabReadExact(dataPath, "golden_dq.bin", gDq, dqB) || !FabReadExact(dataPath, "golden_dk.bin", gDk, dkvB) ||
+        !FabReadExact(dataPath, "golden_dv.bin", gDv, dkvB)) {
+        printf("[verify] RESULT: FAIL (cannot load golden data)\n");
+        return kCaseFileError;
+    }
     std::vector<uint8_t> dqOut(dqB), dkOut(dkvB), dvOut(dkvB);
     ACL_CHECK(aclrtMemcpy(dqOut.data(), dqB, dqDevice, dqB, ACL_MEMCPY_DEVICE_TO_HOST));
     ACL_CHECK(aclrtMemcpy(dkOut.data(), dkvB, dkDevice, dkvB, ACL_MEMCPY_DEVICE_TO_HOST));
     ACL_CHECK(aclrtMemcpy(dvOut.data(), dkvB, dvDevice, dkvB, ACL_MEMCPY_DEVICE_TO_HOST));
-    std::vector<uint8_t> gDq(dqB), gDk(dkvB), gDv(dkvB);
-    const uint64_t gDqSize = FabFileSizeOf(dataPath + "/golden_dq.bin");
-    const uint64_t gDkSize = FabFileSizeOf(dataPath + "/golden_dk.bin");
-    const uint64_t gDvSize = FabFileSizeOf(dataPath + "/golden_dv.bin");
-    bool okDq = (gDqSize == dqB) && ReadFile(dataPath + "/golden_dq.bin", gDq.data(), dqB);
-    bool okDk = (gDkSize == dkvB) && ReadFile(dataPath + "/golden_dk.bin", gDk.data(), dkvB);
-    bool okDv = (gDvSize == dkvB) && ReadFile(dataPath + "/golden_dv.bin", gDv.data(), dkvB);
-    int badPost = 0;
+    int64_t badPost = 0;
     double maxPost = 0.0;
     auto cmpHalf = [&](const std::vector<uint8_t>& dev, const std::vector<uint8_t>& gold, const char* tag) {
         int64_t n = (int64_t)dev.size() / kElemBytes;
         int64_t badC = 0;
+        int64_t nonFinite = 0;
         double mare = 0.0, mereSum = 0.0, rmseSum = 0.0;
         int64_t smallErrCnt = 0;
         const double tol = meta.isBf16 ? 0.05 : 0.01;
@@ -734,6 +736,21 @@ static inline void VerifyOutputs(
                                     (float)fab_data_io::HalfToFloat(((const uint16_t*)dev.data())[i]);
             float g = meta.isBf16 ? (float)fab_data_io::Bf16ToFloat(((const uint16_t*)gold.data())[i]) :
                                     (float)fab_data_io::HalfToFloat(((const uint16_t*)gold.data())[i]);
+            if (!std::isfinite(d) || !std::isfinite(g)) {
+                ++badC;
+                ++nonFinite;
+                if (nonFinite == 1) {
+                    std::cerr << "[verify] ERROR: non-finite " << tag << "[" << i << "] (dtype=" << meta.dtype
+                              << ", device=" << d << ", golden=" << g << ") in " << dataPath
+                              << ". Possible numerical overflow. Check input magnitudes and the golden data.\n";
+                }
+                if (badC <= 3) {
+                    printf(
+                        "    [bad-sample] %s bad#%lld idx=%lld non-finite got=%.5f ref=%.5f\n", tag, (long long)badC,
+                        (long long)i, (double)d, (double)g);
+                }
+                continue;
+            }
             double a = std::fabs((double)d - g);
             maxPost = std::max(maxPost, a);
             if (a > tol + tol * std::fabs(g)) {
@@ -755,43 +772,23 @@ static inline void VerifyOutputs(
                 smallErrCnt++;
             }
         }
-        badPost += (int)badC;
-        double mere = mereSum / (double)n;
-        double rmse = std::sqrt(rmseSum / (double)n);
+        badPost += badC;
+        const int64_t finiteCount = n - nonFinite;
+        if (finiteCount == 0) {
+            printf("  [verify] %s: bad=%lld/%lld (no finite pairs)\n", tag, (long long)badC, (long long)n);
+            return;
+        }
+        double mere = mereSum / (double)finiteCount;
+        double rmse = std::sqrt(rmseSum / (double)finiteCount);
         printf(
             "  [verify] %s: max_abs_err=%.3e bad=%lld/%lld MARE=%.3e MERE=%.3e RMSE=%.3e smallValErrCnt=%lld\n", tag,
             maxPost, (long long)badC, (long long)n, mare, mere, rmse, (long long)smallErrCnt);
     };
-    if (okDq) {
-        cmpHalf(dqOut, gDq, "dq");
-    }
-    if (okDk) {
-        cmpHalf(dkOut, gDk, "dk");
-    }
-    if (okDv) {
-        cmpHalf(dvOut, gDv, "dv");
-    }
-    if (!(okDq && okDk && okDv)) {
-        printf("[verify] RESULT: SKIP (golden incomplete:");
-        auto miss = [&](const char* tag, bool ok, uint64_t sz, uint64_t expect) {
-            if (ok) {
-                return;
-            }
-            if (sz == UINT64_MAX) {
-                printf(" %s=missing", tag);
-            } else if (sz == expect) {
-                printf(" %s=read-failed", tag);
-            } else {
-                printf(" %s=size %llu!=%llu", tag, (unsigned long long)sz, (unsigned long long)expect);
-            }
-        };
-        miss("dq", okDq, gDqSize, dqB);
-        miss("dk", okDk, gDkSize, dkvB);
-        miss("dv", okDv, gDvSize, dkvB);
-        printf(" - verify NOT performed)\n");
-    } else {
-        printf("[verify] RESULT: %s\n", badPost == 0 ? "PASS" : "FAIL");
-    }
+    cmpHalf(dqOut, gDq, "dq");
+    cmpHalf(dkOut, gDk, "dk");
+    cmpHalf(dvOut, gDv, "dv");
+    printf("[verify] RESULT: %s\n", badPost == 0 ? "PASS" : "FAIL");
+    return badPost == 0 ? kCasePass : kCaseVerifyFail;
 }
 
 struct Options {
@@ -799,12 +796,10 @@ struct Options {
     int32_t deviceId = 0;
     int32_t coreNum = 0;
     bool noVerify = false;
-    string casesFile;
     bool deterministic = false;
 
     static constexpr auto HELPER =
-        "Usage: fab <data_dir> [--device N] [--core-num N] [--no-verify] [--cases-file LIST] "
-        "[--deterministic]\n";
+        "Usage: fab <data_dir> [--device N] [--core-num N] [--no-verify] [--deterministic]\n";
 
     int Parse(int argc, const char** argv)
     {
@@ -826,8 +821,6 @@ struct Options {
                 }
             } else if (flag == "--no-verify") {
                 noVerify = true;
-            } else if (flag == "--cases-file" && i + 1 < argc) {
-                casesFile = string(argv[++i]);
             } else if (flag == "--deterministic") {
                 deterministic = true;
             } else {
@@ -858,9 +851,6 @@ static inline bool FabCheckSpinFail(void* sync)
     const int32_t aivErr = *reinterpret_cast<const int32_t*>(mark + 2 * kSyncSentinelLineBytes);
     const int32_t diag = *reinterpret_cast<const int32_t*>(mark + 3 * kSyncSentinelLineBytes);
     if (exitCode == 0 && aicErr == 0 && aivErr == 0) {
-        if (diag != 0) {
-            printf("  [spin] diag=%d\n", diag);
-        }
         return true;
     }
     fprintf(
@@ -889,12 +879,12 @@ static inline bool SyncStreamOrFail(aclrtStream stream, const char* where)
     return false;
 }
 
-static bool RunOne(
+static int RunOne(
     const Options& options, const string& dataPath, uint32_t blockDim, aclrtStream stream, uint32_t aicCoreNum)
 {
     FabCaseInputs in;
     if (!LoadCaseInputs(dataPath, in)) {
-        return false;
+        return kCaseFileError;
     }
 
     FabPaddedCase pc;
@@ -907,12 +897,12 @@ static bool RunOne(
         fprintf(
             stderr, "[FAB] ERROR: launch blockDim=%u != tiling usedCores=%d; full-core SyncAll needs one wave\n",
             blockDim, pc.usedCores);
-        return false;
+        return kCaseRunError;
     }
 
     FabDeviceCase dev;
     if (!dev.Upload(pc)) {
-        return false;
+        return kCaseRunError;
     }
     printf(
         "[FAB] blockDim=%u (aic=%u) workspace=%llu bytes dkPartRows=%llu partOff=%llu B\n", blockDim, aicCoreNum,
@@ -926,7 +916,6 @@ static bool RunOne(
     }
     LaunchPreLse(blockDim, stream, dev.lse, dev.tiling, dev.lseT, dev.workspace, pc.wsSize);
 
-    auto t0 = chrono::steady_clock::now();
     if (in.meta.isBf16) {
         LaunchMain<bfloat16_t>(
             headDim, in.meta.causal, blockDim, stream, dev.q, dev.k, dev.v, dev.o, dev.dO, dev.lse, dev.cuQ, dev.cuKv,
@@ -938,23 +927,18 @@ static bool RunOne(
             dev.tiling, dev.prefix, dev.workspace, dev.dq, dev.dk, dev.dv, dev.sync, dev.cuQOrig, dev.cuKvOrig,
             dev.lseT, dev.dRowT, dev.partOff);
     }
-    {
-        if (!SyncStreamOrFail(stream, "single-run")) {
-            return false;
-        }
-        auto t1 = chrono::steady_clock::now();
-        printf("  [timing] kernel time = %.3f ms\n", chrono::duration<double, milli>(t1 - t0).count());
-        if (!FabCheckSpinFail(dev.sync)) {
-            return false;
-        }
+    if (!SyncStreamOrFail(stream, "single-run")) {
+        return kCaseRunError;
+    }
+    if (!FabCheckSpinFail(dev.sync)) {
+        return kCaseRunError;
     }
 
     if (options.noVerify) {
         printf("  [verify] SKIPPED (--no-verify)\n");
-    } else {
-        VerifyOutputs(dataPath, in.meta, dev.dq, dev.dk, dev.dv);
+        return kCasePass;
     }
-    return true;
+    return VerifyOutputs(dataPath, in.meta, dev.dq, dev.dk, dev.dv);
 }
 
 int Run(const Options& options)
@@ -975,56 +959,23 @@ int Run(const Options& options)
             stderr, "[FAB] warn: aclrtGetDeviceInfo(AICORE_CORE_NUM) failed (acl=0x%x/%d), fallback platform AIC=%u\n",
             (unsigned)aicErr, (int)aicErr, aicCoreNum);
     }
+
+    int caseExitCode = EXIT_FAILURE;
     if (aicCoreNum == 0) {
         fprintf(stderr, "[FAB] ERROR: cannot determine the physical AIC core number; refusing an unbounded launch\n");
-        return EXIT_FAILURE;
-    }
-    const uint32_t requestedCores = (options.coreNum > 0) ? (uint32_t)options.coreNum : aicCoreNum;
-    uint32_t blockDim = min(requestedCores, aicCoreNum);
-    blockDim = min(blockDim, FAB_MAX_CORE_NUM);
-    blockDim = max(blockDim, 1u);
-    printf(
-        "[FAB] core-num: requested=%u physical_aic=%u -> blockDim=%u (tiling cap=%u)\n", requestedCores, aicCoreNum,
-        blockDim, FAB_MAX_CORE_NUM);
-
-    int caseExitCode = 0;
-    if (options.casesFile.empty()) {
-        if (!RunOne(options, options.dataPath, blockDim, stream, (uint32_t)aicCoreNum)) {
+    } else {
+        const uint32_t requestedCores = (options.coreNum > 0) ? (uint32_t)options.coreNum : aicCoreNum;
+        uint32_t blockDim = min(requestedCores, aicCoreNum);
+        blockDim = min(blockDim, FAB_MAX_CORE_NUM);
+        blockDim = max(blockDim, 1u);
+        printf(
+            "[FAB] core-num: requested=%u physical_aic=%u -> blockDim=%u (tiling cap=%u)\n", requestedCores, aicCoreNum,
+            blockDim, FAB_MAX_CORE_NUM);
+        if (RunOne(options, options.dataPath, blockDim, stream, aicCoreNum) != kCasePass) {
             fflush(stdout);
             fprintf(stderr, "[FAB] single-case run failed: %s\n", options.dataPath.c_str());
-            fflush(stderr);
-            caseExitCode = EXIT_FAILURE;
-        }
-    } else {
-        ifstream cf(options.casesFile.c_str());
-        if (!cf) {
-            fprintf(stderr, "[batch] cannot open cases file: %s\n", options.casesFile.c_str());
         } else {
-            string line;
-            int n = 0, nOk = 0;
-            while (getline(cf, line)) {
-                if (line.empty() || line[0] == '#') {
-                    continue;
-                }
-                string dp = line;
-                const size_t sp = dp.find_first_of(" \t");
-                if (sp != string::npos) {
-                    dp.resize(sp);
-                }
-                if (dp.empty()) {
-                    continue;
-                }
-                const bool ok = RunOne(options, dp, blockDim, stream, (uint32_t)aicCoreNum);
-                ++n;
-                nOk += ok ? 1 : 0;
-                printf("[batch] %d %s res=%s\n", n, dp.c_str(), ok ? "OK" : "FAIL");
-                fflush(stdout);
-                if (gSyncFailed) {
-                    fprintf(stderr, "[batch] aborting: stream sync failed\n");
-                    break;
-                }
-            }
-            printf("[batch] done: %d/%d OK\n", nOk, n);
+            caseExitCode = EXIT_SUCCESS;
         }
     }
 

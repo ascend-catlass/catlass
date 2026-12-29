@@ -282,7 +282,12 @@ inline bool ReadFileBytes(const std::string& path, std::vector<uint8_t>& out)
         return false;
     }
     f.seekg(0, std::ios::end);
-    size_t n = (size_t)f.tellg();
+    const std::streamoff end = f.tellg();
+    if (!f || end < 0) {
+        fprintf(stderr, "[ERROR] seek %s failed\n", path.c_str());
+        return false;
+    }
+    const size_t n = (size_t)end;
     f.seekg(0, std::ios::beg);
     out.resize(n);
     f.read((char*)out.data(), n);

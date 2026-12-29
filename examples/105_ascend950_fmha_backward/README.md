@@ -84,7 +84,7 @@
 执行样例命令如下：
 
 ```bash
-105_ascend950_fmha_backward <data_dir> [--device N] [--core-num N] [--no-verify] [--cases-file LIST] [--deterministic]
+105_ascend950_fmha_backward <data_dir> [--device N] [--core-num N] [--no-verify] [--deterministic]
 ```
 
 上述命令行参数具体说明如下：
@@ -95,7 +95,6 @@
 | `--device` | `0` | 指定运行设备 ID |
 | `--core-num` | 自动 | 省略时请求设备的 AIC 核数。显式指定时须传入正整数，传入 `0` 会报错。传给 tiling 的核数取请求核数、设备 AIC 核数和 `FAB_MAX_CORE_NUM`（64）中的最小值。 |
 | `--no-verify` | 关 | 跳过 golden 比对 |
-| `--cases-file` | 空 | 批量运行；每行一个 `<data_dir>`，空行与 `#` 开头的行跳过 |
 | `--deterministic` | 关 | 确定性 tiling，dQ/dK/dV 逐位可复现 |
 
 数据由随样例提供的 [gen_data.py](./gen_data.py) 生成。生成测试数据命令行如下：
@@ -142,7 +141,9 @@ python3 examples/105_ascend950_fmha_backward/gen_data.py <batch> <seqlen_list> <
     [verify] RESULT: PASS
     ```
 
-    若 golden 三件套缺失或尺寸不符，回显 `[verify] RESULT: SKIP` 并列出缺失项；任一元素超出容差则回显 `[verify] RESULT: FAIL`。`--no-verify` 跳过比对。
+    任一元素超出容差，或比对时出现 NaN 或无穷值，样例会输出 `[verify] RESULT: FAIL`。精度比对通过时进程返回 0，失败时返回非零退出码。
+
+    若无法读取输入文件或 golden 文件，或二进制文件大小与预期不符，样例会报告出错的文件，停止运行并返回非零退出码。使用 `--no-verify` 时，样例跳过精度比对，无需提供 golden 文件。
 
 ## 补充说明
 
