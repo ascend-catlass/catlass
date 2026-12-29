@@ -115,4 +115,16 @@ foreach(exe catlass_unittest_2201 catlass_unittest_3510)
     if(EXISTS ${ASCEND_HOME_PATH}/lib64/libunified_dlog.so)
         target_link_libraries(${exe} PRIVATE unified_dlog)
     endif()
+    # Newer CANN releases keep the protobuf/absl symbols pulled in by
+    # libplatform.so and the cce::runtime internals used by libruntime.so in
+    # companion shared libraries, so link them when they are available.
+    foreach(_extra_lib ascend_protobuf runtime_common)
+        if(EXISTS ${ASCEND_HOME_PATH}/lib64/lib${_extra_lib}.so)
+            target_link_libraries(${exe} PRIVATE ${_extra_lib})
+        endif()
+    endforeach()
+    # These tests run against the stub, so references that the CANN runtime
+    # shared libraries resolve from the Ascend driver at load time must not
+    # break the link (e.g. libruntime.so -> libascend_hal.so).
+    target_link_options(${exe} PRIVATE "-Wl,--allow-shlib-undefined")
 endforeach()

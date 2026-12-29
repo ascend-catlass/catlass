@@ -202,6 +202,8 @@ struct CopyL0CToGmTla<
         CopyL0CToDstQuantMode<ArchTag, ElementSrc, ElementDst, ScaleGranularity::NO_QUANT>::VALUE;
     static constexpr auto reluEn = ReluEnable_;
 
+    static constexpr uint32_t ELE_NUM_PER_C0 = 16;
+
     template <class TensorDst, class TensorSrc>
     CATLASS_DEVICE void operator()(TensorDst const& dstTensor, TensorSrc const& srcTensor, uint8_t unitFlag = 0)
     {
@@ -212,7 +214,7 @@ struct CopyL0CToGmTla<
 
         AscendC::DataCopyCO12DstParams intriParams;
 
-        intriParams.nSize = tla::get<1>(dstTensor.originShape());
+        intriParams.nSize = RoundUp<ELE_NUM_PER_C0>(tla::get<1>(dstTensor.originShape()));
         intriParams.mSize = tla::get<0>(dstTensor.originShape());
         intriParams.dstStride = tla::get<1, 1>(dstTensor.stride()) / (BYTE_PER_C0 / sizeof(ElementDst));
         intriParams.srcStride = tla::get<1, 1>(srcTensor.stride()) / tla::get<0, 0>(srcTensor.stride());
@@ -223,6 +225,7 @@ struct CopyL0CToGmTla<
 
         if constexpr (std::is_same_v<ElementSrc, float> && std::is_same_v<ElementDst, float>) {
             intriParams.channelSplit = true;
+            intriParams.nSize = RoundUp<8>(tla::get<1>(dstTensor.originShape()));
         }
 
         auto dstOffset = dstTensor.layout()(dstTensor.coord());

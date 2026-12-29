@@ -119,7 +119,7 @@ struct CopyUb2L1Tla<
               tla::detail::isRowMajor<LayoutSrc>::value && tla::detail::iszN<ElementDst, LayoutDst>::value>> {};
 #endif
 
-/// Partial specialization for Ascend950, zN in and zN out.
+/// Partial specialization for Ascend950, zNUnAlign in and zN out.
 template <class ElementSrc, class ElementDst, class LayoutSrc, class LayoutDst, class CoordSrc, class CoordDst>
 struct CopyUb2L1Tla<
     Arch::Ascend950, tla::Tensor<AscendC::LocalTensor<ElementSrc>, LayoutSrc, CoordSrc, AscendC::TPosition::VECCALC>,
@@ -140,14 +140,14 @@ struct CopyUb2L1Tla<
             tla::detail::iszNUnAlign<typename TensorSrc::Element, typename TensorSrc::Layout>::value &&
                 tla::detail::iszN<typename TensorDst::Element, typename TensorDst::Layout>::value &&
                 TensorSrc::position == AscendC::TPosition::VECCALC && TensorDst::position == AscendC::TPosition::A1,
-            "The input parameters do not match. TensorSrc must be UB and zN, "
+            "The input parameters do not match. TensorSrc must be UB and zNUnAlign, "
             "while TensorDst must be L1 and zN");
 
-        int64_t srcShape = tla::get<0, 0>(srcTensor.originShape());
+        const uint32_t blockCount = CeilDiv<ELE_NUM_PER_C0>(tla::get<1>(srcTensor.originShape()));
+        const uint32_t blockLen = tla::get<0>(srcTensor.originShape());
         AscendC::DataCopyParams dataCopyParams(
-            tla::get<1, 1>(srcTensor.shape()), srcShape,
-            (tla::get<1, 1>(srcTensor.stride()) / ELE_NUM_PER_C0 - srcShape),
-            (tla::get<1, 1>(dstTensor.stride()) / ELE_NUM_PER_C0 - srcShape));
+            blockCount, blockLen, (tla::get<1, 1>(srcTensor.stride()) / ELE_NUM_PER_C0 - blockLen),
+            (tla::get<1, 1>(dstTensor.stride()) / ELE_NUM_PER_C0 - blockLen));
 
         auto dstOffset = dstTensor.layout()(dstTensor.coord());
         auto srcOffset = srcTensor.layout()(srcTensor.coord());
@@ -219,9 +219,8 @@ struct CopyUb2L1Tla<
             "The input parameters do not match. TensorSrc must be UB and zN, "
             "while TensorDst must be L1 and zN");
 
-        const uint32_t blockCount = tla::get<1, 1>(srcTensor.shape());
+        const uint32_t blockCount = CeilDiv<ELE_NUM_PER_C0>(tla::get<1>(srcTensor.originShape()));
         const uint32_t blockLen = tla::get<0>(dstTensor.originShape());
-        const uint32_t dstOuterStrideCol = tla::get<1, 1>(dstTensor.stride());
 
         AscendC::DataCopyParams repeatParams;
 

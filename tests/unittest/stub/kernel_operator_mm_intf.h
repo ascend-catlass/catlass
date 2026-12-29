@@ -65,6 +65,17 @@ inline void LoadData(const LocalTensor<T>& dst, const LocalTensor<T>& src, const
     const std::vector<Arg> args = {dst, src, params};
     ASCENDC_LOG_CALL_T(LoadData, argsT, args);  
 }
+
+// MX scale variant: data + scale + 2D params.
+template <typename T, typename U>
+inline void LoadData(
+    const LocalTensor<T>& dst, const LocalTensor<T>& src, const LocalTensor<U>& scale,
+    const LoadData2DParamsV2& params, const LoadData2DMxParams& mxParams)
+{
+    const std::vector<Arg> argsT = {Arg::MakeArg<T>()};
+    const std::vector<Arg> args = {dst, src, scale, params, mxParams};
+    ASCENDC_LOG_CALL_T(LoadData, argsT, args);
+}
 #endif // __NPU_ARCH__ == 3510
 
 // Load 3D模式

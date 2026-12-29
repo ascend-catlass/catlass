@@ -53,11 +53,11 @@ protected:
 
 using L0CToGm950CoordZero = tla::Coord<tla::Int<0>, tla::Int<0>>;
 template <class Element, class LayoutSrc>
-using L0CToGm950TensorSrc = tla::Tensor<AscendC::LocalTensor<Element>, LayoutSrc, L0CToGm950CoordZero,
-    AscendC::TPosition::CO1>;
+using L0CToGm950TensorSrc =
+    tla::Tensor<AscendC::LocalTensor<Element>, LayoutSrc, L0CToGm950CoordZero, AscendC::TPosition::CO1>;
 template <class Element, class LayoutDst>
-using L0CToGm950TensorDst = tla::Tensor<AscendC::GlobalTensor<Element>, LayoutDst, L0CToGm950CoordZero,
-    AscendC::TPosition::GM>;
+using L0CToGm950TensorDst =
+    tla::Tensor<AscendC::GlobalTensor<Element>, LayoutDst, L0CToGm950CoordZero, AscendC::TPosition::GM>;
 
 // Data-path: L0C → RowMajor (GM)
 // Element-type: no-except (float → float)
@@ -69,8 +69,8 @@ TEST_P(TileCopyL0CToGmTlaAscend950Test, L0CToRowMajorTestNoQuant)
     using LayoutSrc = detail::LayoutL0C;
     using LayoutDstTag = layout::RowMajor;
     using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
-    constexpr auto quantPre = CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst,
-        ScaleGranularity::NO_QUANT>::VALUE;
+    constexpr auto quantPre =
+        CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst, ScaleGranularity::NO_QUANT>::VALUE;
 
     AscendC::LocalTensor<ElementAccumulator> l0cSrc;
     AscendC::GlobalTensor<ElementDst> gmDst;
@@ -90,9 +90,9 @@ TEST_P(TileCopyL0CToGmTlaAscend950Test, L0CToRowMajorTestNoQuant)
 
     const auto& logFixpipeCfg = logs[0];
     ASSERT_EQ(logFixpipeCfg.name, "SetFixpipeNz2ndFlag");
-    ASSERT_EQ(*logFixpipeCfg.GetArgsAt(0).Value<uint16_t>(), _1);  // ndNum
-    ASSERT_EQ(*logFixpipeCfg.GetArgsAt(1).Value<uint16_t>(), _1);  // srcNdStride
-    ASSERT_EQ(*logFixpipeCfg.GetArgsAt(2).Value<uint32_t>(), _1);  // dstNdStride
+    ASSERT_EQ(*logFixpipeCfg.GetArgsAt(0).Value<uint16_t>(), _1); // ndNum
+    ASSERT_EQ(*logFixpipeCfg.GetArgsAt(1).Value<uint16_t>(), _1); // srcNdStride
+    ASSERT_EQ(*logFixpipeCfg.GetArgsAt(2).Value<uint32_t>(), _1); // dstNdStride
 
     const auto& logTileCopy = logs[1];
     ASSERT_EQ(logTileCopy.name, "DataCopy");
@@ -124,8 +124,8 @@ TEST_P(TileCopyL0CToGmTlaAscend950Test, L0CToColumnMajorTestNoQuant)
     using LayoutDstTag = layout::ColumnMajor;
     using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
     constexpr auto fixpipeFmt = AscendC::CO2Layout::COLUMN_MAJOR;
-    constexpr auto quantPre = CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst,
-        ScaleGranularity::NO_QUANT>::VALUE;
+    constexpr auto quantPre =
+        CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst, ScaleGranularity::NO_QUANT>::VALUE;
 
     AscendC::LocalTensor<ElementAccumulator> l0cSrc;
     AscendC::GlobalTensor<ElementDst> gmDst;
@@ -179,8 +179,8 @@ TEST_P(TileCopyL0CToGmTlaAscend950Test, L0CTozNTestNoQuant)
     using LayoutSrc = detail::LayoutL0C;
     using LayoutDstTag = layout::zN;
     using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
-    constexpr auto quantPre = CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst,
-        ScaleGranularity::NO_QUANT>::VALUE;
+    constexpr auto quantPre =
+        CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst, ScaleGranularity::NO_QUANT>::VALUE;
 
     AscendC::LocalTensor<ElementAccumulator> l0cSrc;
     AscendC::GlobalTensor<ElementDst> gmDst;
@@ -225,8 +225,8 @@ TEST_P(TileCopyL0CToGmTlaAscend950Test, L0CToRowMajorTestPerTensor)
     using LayoutSrc = detail::LayoutL0C;
     using LayoutDstTag = layout::RowMajor;
     using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
-    constexpr auto quantPre = CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst,
-        ScaleGranularity::PER_TENSOR>::VALUE;
+    constexpr auto quantPre =
+        CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst, ScaleGranularity::PER_TENSOR>::VALUE;
 
     AscendC::LocalTensor<ElementAccumulator> l0cSrc;
     AscendC::GlobalTensor<ElementDst> gmDst;
@@ -237,8 +237,8 @@ TEST_P(TileCopyL0CToGmTlaAscend950Test, L0CToRowMajorTestPerTensor)
     L0CToGm950TensorSrc<ElementAccumulator, LayoutSrc> tensorL0C(l0cSrc, layoutSrc);
     L0CToGm950TensorDst<ElementDst, LayoutDst> tensorGm(gmDst, layoutDst);
 
-    using CopyL0CToGm = CopyL0CToGmTla<Arch::Ascend950, decltype(tensorL0C), decltype(tensorGm),
-        ScaleGranularity::PER_TENSOR>;
+    using CopyL0CToGm =
+        CopyL0CToGmTla<Arch::Ascend950, decltype(tensorL0C), decltype(tensorGm), ScaleGranularity::PER_TENSOR>;
     CopyL0CToGm copyL0CToGm(typename CopyL0CToGm::Params{2.0f});
     const uint8_t unitFlag = 0;
     copyL0CToGm(tensorGm, tensorL0C, unitFlag);
@@ -263,13 +263,104 @@ TEST_P(TileCopyL0CToGmTlaAscend950Test, L0CToRowMajorTestPerTensor)
     ASSERT_EQ(fixpipeArg->unitFlag, unitFlag);
 }
 
+// Non-aligned N on the zN output path: nSize uses 8-element alignment when float ->
+// float enables channelSplit; other destination types use the fixed 16-element alignment.
+TEST(TileCopyL0CToGmTlaNonAlignedNTest, L0CTozNNoQuantFloatToFloat)
+{
+    AscendCCallLogger::Instance().Clear();
+
+    using ElementAccumulator = float;
+    using ElementDst = float;
+    using LayoutSrc = detail::LayoutL0C;
+    using LayoutDstTag = layout::zN;
+    using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
+    constexpr auto quantPre =
+        CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst, ScaleGranularity::NO_QUANT>::VALUE;
+    constexpr uint32_t M = 64U;
+    constexpr uint32_t N = 100U;
+
+    AscendC::LocalTensor<ElementAccumulator> l0cSrc;
+    AscendC::GlobalTensor<ElementDst> gmDst;
+
+    auto layoutSrc = tla::MakeLayoutL0C(M, N);
+    auto layoutDst = tla::MakeLayout<ElementDst, LayoutDstTag>(M, N);
+    L0CToGm950TensorSrc<ElementAccumulator, LayoutSrc> tensorL0C(l0cSrc, layoutSrc);
+    L0CToGm950TensorDst<ElementDst, LayoutDst> tensorGm(gmDst, layoutDst);
+
+    CopyL0CToGmTla<Arch::Ascend950, decltype(tensorL0C), decltype(tensorGm)> copyL0CToGm;
+    const uint8_t unitFlag = 0;
+    copyL0CToGm(tensorGm, tensorL0C, unitFlag);
+
+    const auto logs = AscendCCallLogger::Instance().GetLogs();
+    ASSERT_EQ(logs.size(), 1U);
+    const auto& log = logs.front();
+    ASSERT_EQ(log.name, "DataCopy");
+    ASSERT_EQ(log.args.size(), 3U);
+    ASSERT_EQ(log.GetArgsTAt(0).Type(), typeid(ElementDst));
+    ASSERT_EQ(log.GetArgsTAt(1).Type(), typeid(ElementAccumulator));
+
+    const auto* dataCopyArg = log.GetArgsAt(2).Value<AscendC::DataCopyCO12DstParams>();
+    ASSERT_NE(dataCopyArg, nullptr);
+    ASSERT_EQ(dataCopyArg->nSize, RoundUp<8>(N)); // 104, not N = 100
+    ASSERT_EQ(dataCopyArg->mSize, M);
+    ASSERT_EQ(dataCopyArg->dstStride, 64U); // RoundUp<16>(M)
+    ASSERT_EQ(dataCopyArg->srcStride, 64U); // RoundUp<16>(M)
+    ASSERT_EQ(dataCopyArg->quantPre, quantPre);
+    ASSERT_FALSE(dataCopyArg->nz2ndEn);
+    ASSERT_TRUE(dataCopyArg->channelSplit);
+    ASSERT_EQ(dataCopyArg->unitFlag, unitFlag);
+}
+
+// Non-aligned N for float -> half: channel split is off; nSize uses the fixed
+// 16-element alignment.
+TEST(TileCopyL0CToGmTlaNonAlignedNTest, L0CTozNNoQuantFloatToHalf)
+{
+    AscendCCallLogger::Instance().Clear();
+
+    using ElementAccumulator = float;
+    using ElementDst = half;
+    using LayoutSrc = detail::LayoutL0C;
+    using LayoutDstTag = layout::zN;
+    using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
+    constexpr auto quantPre =
+        CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst, ScaleGranularity::NO_QUANT>::VALUE;
+    constexpr uint32_t M = 64U;
+    constexpr uint32_t N = 100U;
+
+    AscendC::LocalTensor<ElementAccumulator> l0cSrc;
+    AscendC::GlobalTensor<ElementDst> gmDst;
+
+    auto layoutSrc = tla::MakeLayoutL0C(M, N);
+    auto layoutDst = tla::MakeLayout<ElementDst, LayoutDstTag>(M, N);
+    L0CToGm950TensorSrc<ElementAccumulator, LayoutSrc> tensorL0C(l0cSrc, layoutSrc);
+    L0CToGm950TensorDst<ElementDst, LayoutDst> tensorGm(gmDst, layoutDst);
+
+    CopyL0CToGmTla<Arch::Ascend950, decltype(tensorL0C), decltype(tensorGm)> copyL0CToGm;
+    const uint8_t unitFlag = 0;
+    copyL0CToGm(tensorGm, tensorL0C, unitFlag);
+
+    const auto logs = AscendCCallLogger::Instance().GetLogs();
+    ASSERT_EQ(logs.size(), 1U);
+    const auto& log = logs.front();
+    ASSERT_EQ(log.name, "DataCopy");
+    ASSERT_EQ(log.args.size(), 3U);
+    ASSERT_EQ(log.GetArgsTAt(0).Type(), typeid(ElementDst));
+    ASSERT_EQ(log.GetArgsTAt(1).Type(), typeid(ElementAccumulator));
+
+    const auto* dataCopyArg = log.GetArgsAt(2).Value<AscendC::DataCopyCO12DstParams>();
+    ASSERT_NE(dataCopyArg, nullptr);
+    ASSERT_EQ(dataCopyArg->nSize, RoundUp<16>(N)); // 112, not N = 100
+    ASSERT_EQ(dataCopyArg->mSize, M);
+    ASSERT_EQ(dataCopyArg->dstStride, 64U); // RoundUp<16>(M)
+    ASSERT_EQ(dataCopyArg->srcStride, 64U); // RoundUp<16>(M)
+    ASSERT_EQ(dataCopyArg->quantPre, quantPre);
+    ASSERT_FALSE(dataCopyArg->nz2ndEn);
+    ASSERT_FALSE(dataCopyArg->channelSplit);
+    ASSERT_EQ(dataCopyArg->unitFlag, unitFlag);
+}
+
 INSTANTIATE_TEST_SUITE_P(
-    CopyL0CToGmTlaAscend950,
-    TileCopyL0CToGmTlaAscend950Test,
-    ::testing::Values(
-        TestMatrixShape{128U, 256U},
-        TestMatrixShape{64U, 128U}
-    )
-);
+    CopyL0CToGmTlaAscend950, TileCopyL0CToGmTlaAscend950Test,
+    ::testing::Values(TestMatrixShape{128U, 256U}, TestMatrixShape{64U, 128U}));
 
 #endif // CATLASS_ARCH == 3510
