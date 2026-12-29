@@ -32,6 +32,10 @@ struct TileCastFp8ToFp16Dequant {
         std::is_same_v<LayoutSrc, layout::RowMajor> || std::is_same_v<LayoutSrc, layout::ColumnMajor>,
         "Unsupported layout, only can be Row/Column Major.");
     static_assert(std::is_same_v<LayoutDst, LayoutSrc>, "layout src and dst must be the same.");
+    static_assert(
+        COMPUTE_LENGTH >= 256 && (COMPUTE_LENGTH % 256 == 0) && (COMPUTE_LENGTH / 128) <= 255 &&
+            (static_cast<uint64_t>(COMPUTE_LENGTH) * 10ULL + 512ULL <= ArchTag::UB_SIZE),
+        "COMPUTE_LENGTH must be a positive multiple of 256 fitting 8-bit repeat count and UB capacity.");
 
     static const uint32_t Alignment = 256;
     // static constexpr uint32_t ELE_NUM_PER_BLK = BYTE_PER_BLK / sizeof(int8_t);
@@ -306,18 +310,20 @@ private:
     CATLASS_DEVICE
     void InitLocalMaskVec(Arch::Resource<ArchTag>& resource, int64_t& bufferOffset)
     {
-        int16_t value_uint = 0x4000;
+        // Pre-populate quiet NaN (0x7F80) in 32B UB for SetCmpMask + Select (reuses slot of previous 0x4000 mask,
+        // zero extra UB).
+        int16_t qnan_bits = 0x7F80;
         value_vector1 = (resource.ubBuf.template GetBufferByByte<ElementSrc>(bufferOffset * sizeof(ElementSrc)))
                             .template ReinterpretCast<int16_t>();
         bufferOffset += 256;
-        AscendC::Duplicate<int16_t>(value_vector1, value_uint, 128);
+        AscendC::Duplicate<int16_t>(value_vector1, qnan_bits, 16);
         AscendC::PipeBarrier<PIPE_V>();
-        // AscendC::PipeBarrier<PIPE_V>();
-        value_uint = 0x3FFF;
+        // Mask clearing bit 14 after arithmetic right-shift aligns sign (bit 15) and exp+mant (bits [13:7]).
+        int16_t clear_bit14_mask = static_cast<int16_t>(0xBFFF);
         value_vector2 = (resource.ubBuf.template GetBufferByByte<ElementSrc>(bufferOffset * sizeof(ElementSrc)))
                             .template ReinterpretCast<int16_t>();
         bufferOffset += 256;
-        AscendC::Duplicate<int16_t>(value_vector2, value_uint, 128);
+        AscendC::Duplicate<int16_t>(value_vector2, clear_bit14_mask, 128);
         AscendC::PipeBarrier<PIPE_V>();
     }
 
@@ -338,28 +344,40 @@ private:
         AscendC::Adds<half>(dst, dst, 1024, num);
         pipe_barrier(PIPE_V);
 
+        // Shift FP8 byte into bits [15:8] (bit 15 = sign), arithmetic right-shift by 1 to
+        // sign-extend bit 15 and place exp+mant in bits [13:7], then clear bit 14 via 0xBFFF.
         AscendC::ShiftLeft<uint16_t>(
-            dst.template ReinterpretCast<uint16_t>(), dst.template ReinterpretCast<uint16_t>(), 7, num);
+            dst.template ReinterpretCast<uint16_t>(), dst.template ReinterpretCast<uint16_t>(), 8, num);
+        pipe_barrier(PIPE_V);
+
+        AscendC::ShiftRight<int16_t>(
+            dst.template ReinterpretCast<int16_t>(), dst.template ReinterpretCast<int16_t>(), 1, num);
         pipe_barrier(PIPE_V);
 
         uint64_t mask = 128;
-        AscendC::And<int16_t>(
-            workspace.template ReinterpretCast<int16_t>(), dst.template ReinterpretCast<int16_t>(), value_vector1, mask,
-            num / 128, {1, 1, 1, 8, 8, 0});
-        pipe_barrier(PIPE_V);
-
-        AscendC::ShiftLeft<uint16_t>(
-            workspace.template ReinterpretCast<uint16_t>(), workspace.template ReinterpretCast<uint16_t>(), 1, num);
-        pipe_barrier(PIPE_V);
-
         AscendC::And<int16_t>(
             dst.template ReinterpretCast<int16_t>(), dst.template ReinterpretCast<int16_t>(), value_vector2, mask,
             num / 128, {1, 1, 1, 8, 8, 0});
         pipe_barrier(PIPE_V);
 
-        AscendC::Or<int16_t>(
-            dst.template ReinterpretCast<int16_t>(), dst.template ReinterpretCast<int16_t>(),
-            workspace.template ReinterpretCast<int16_t>(), num);
+        // FP8 E4M3FN encodes NaN as 0x7F/0xFF (exp=15, mant=7), which the bit shift above
+        // maps to +/-1.875 (0x3F80/0xBF80) before multiplying by 256, whereas all 254 finite
+        // encodings satisfy |dst| <= 1.75 (0x3F00) before multiplying by 256 (final E4M3FN
+        // max finite value after Muls(1 << 8) is 448). Reuse dead `src` (size >= num / 8 bytes)
+        // for the 1-bit compare mask and replace |dst| > 1.75 with quiet NaN (0x7F80) via
+        // SetCmpMask + Select (no TMP_UB_OFFSET scratch, zero extra UB).
+        AscendC::Abs<half>(workspace, dst, num);
+        pipe_barrier(PIPE_V);
+
+        auto nanMask = src.template ReinterpretCast<uint8_t>();
+        AscendC::CompareScalar(nanMask, workspace, static_cast<half>(1.75f), AscendC::CMPMODE::LE, num);
+        pipe_barrier(PIPE_V);
+
+        AscendC::SetCmpMask(value_vector1.template ReinterpretCast<half>());
+        pipe_barrier(PIPE_V);
+
+        AscendC::SetVectorMask<half>(128);
+        AscendC::Select(dst, nanMask, dst, static_cast<uint8_t>(num / 128), {1, 1, 1, 8, 8, 0});
         pipe_barrier(PIPE_V);
 
         AscendC::Muls<half>(dst.template ReinterpretCast<half>(), dst.template ReinterpretCast<half>(), 1 << 8, num);
