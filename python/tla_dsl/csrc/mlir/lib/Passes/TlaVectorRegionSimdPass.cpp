@@ -2232,11 +2232,9 @@ static FailureOr<Value> createVectorCastResult(
         return failure();
     }
 
-    // A same-type float cast has no width to convert, so it is a pure re-round:
-    // vtrc applies the round mode to every lane and nothing else. It has no
-    // saturation operand and no even/odd part selector, so the trait's sat_mode
-    // and reg_slot are simply ignored here (the frontend rejects the values
-    // that would silently mean nothing).
+    // For same-type float casts, vtrc rounds each active lane without a
+    // saturation operand or a part selector. The frontend requires UNKNOWN
+    // saturation and accepts ZERO and ONE as equivalent slots. It rejects TWO and THREE.
     if (sFloat && dFloat && s == d)
         return b.create<hivmave::VFVtrcOp>(loc, dstVecType, src, rnd, mask).getResult();
     if (sFloat && dFloat) {

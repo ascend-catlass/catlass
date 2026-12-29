@@ -1,0 +1,16 @@
+// RUN: sed -n '/^\/\/ BEGIN$/,/^\/\/ END$/p' %s | sed '1d;$d;s|^// ||' > %t.mlir && not %tla_compile %t.mlir -o %t 2>&1 | %filecheck %s
+// CHECK: error: 'tla.CopyL0C2DstParams' op quant_scale requires PER_TENSOR
+// BEGIN
+// module {
+//   tla.func @no_quant_with_scale() {
+//     %scale = arith.constant 2.0 : f32
+//     %params = "tla.CopyL0C2DstParams"(%scale) <{
+//       unit_flag = 0 : i64, relu_enable = false,
+//       quant_mode = #tla.quant_mode<NO_QUANT>,
+//       l0c2ub_mode = #tla.l0c2ub_mode<NO_SPLIT_VEC_0>,
+//       operandSegmentSizes = array<i32: 1, 0, 0>
+//     }> : (f32) -> !tla.copy_l0c2dst_params
+//     tla.return
+//   }
+// }
+// END

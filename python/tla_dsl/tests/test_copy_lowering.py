@@ -35,6 +35,54 @@ def copy_gm_to_l1_kernel(mem_in: tla.Tensor) -> None:
 
 
 @tla.kernel
+def copy_gm_to_l1_with_fixpipe_params(mem_in: tla.Tensor) -> None:
+    tile = tla.tile_view(mem_in, tla.make_shape(32, 32), tla.make_coord(0, 0))
+    ptr = tla.allocate((32, 32), tla.Float32, tla.AddressSpace.l1, 512)
+    local = tla.make_tensor_like(ptr, tile, tla.arch.zN)
+    with tla.cube():
+        tla.copy(local, tile, tla.params.CopyL0C2DstParams(relu_enable=True))
+
+
+def test_gm_to_l1_rejects_fixpipe_params():
+    mem = make_fake_tensor(
+        tla.Float32, (32, 32), (32, 1), origin_shape=(32, 32), layout_tag=tla.arch.RowMajor
+    )
+    with pytest.raises(tla.TlaCoreAPIError, match="requires an L0C source"):
+        copy_gm_to_l1_with_fixpipe_params.dump_mlir(type_args=(mem,))
+
+
+def test_gm_to_ub_rejects_fixpipe_params() -> None:
+    @tla.kernel
+    def kernel(gm: tla.Tensor) -> None:
+        ub = tla.make_tensor_like(
+            tla.allocate((32, 32), tla.Float32, tla.AddressSpace.ub, 256),
+            gm,
+            tla.arch.RowMajor,
+        )
+        with tla.vector():
+            tla.copy(ub, gm, tla.params.CopyL0C2DstParams(relu_enable=True))
+
+    gm = _fp_tensor(tla.Float32, tla.arch.RowMajor)
+    with pytest.raises(tla.TlaCoreAPIError, match="CopyL0C2DstParams requires an L0C source, got gm -> ub"):
+        kernel.dump_mlir(type_args=(gm,))
+
+
+@pytest.mark.parametrize(
+    "mode,field",
+    [
+        (tla.params.QuantMode.NO_QUANT, "quant_scale"),
+        (tla.params.QuantMode.NO_QUANT, "quant_tensor"),
+        (tla.params.QuantMode.PER_CHANNEL, "quant_scale"),
+        (tla.params.QuantMode.PER_TENSOR, "quant_tensor"),
+    ],
+)
+def test_fixpipe_rejects_unused_quant_fields(mode, field):
+    params = tla.params.CopyL0C2DstParams(quant_mode=mode, **{field: 0.0})
+    with pytest.raises(TlaLoweringError, match=rf"{field} requires QuantMode"):
+        params._validate()
+
+
+@tla.kernel
 def copy_kernel_arg_directly_to_ub_kernel(mem_in: tla.Tensor) -> None:
     ub_ptr = tla.allocate((16, 16), tla.Float32, tla.AddressSpace.ub, 256)
     ub = tla.make_tensor(
@@ -1041,6 +1089,26 @@ def _fp_tensor(dtype: object, layout_tag: object) -> object:
         origin_shape=(32, 32),
         layout_tag=layout_tag,
     )
+
+
+def test_l0c_to_gm_rejects_quant_scale_without_quantization() -> None:
+    @tla.kernel
+    def kernel(gm: tla.Tensor) -> None:
+        l0c = tla.make_tensor_like(
+            tla.allocate((32, 32), tla.Float32, tla.AddressSpace.l0c, 1024),
+            gm,
+            tla.arch.L0Clayout,
+        )
+        with tla.cube():
+            tla.copy(
+                gm,
+                l0c,
+                tla.params.CopyL0C2DstParams(quant_mode=tla.params.QuantMode.NO_QUANT, quant_scale=2.0),
+            )
+
+    gm = _fp_tensor(tla.Float32, tla.arch.RowMajor)
+    with pytest.raises(TlaLoweringError, match=r"quant_scale requires QuantMode\.PER_TENSOR"):
+        kernel.dump_mlir(type_args=(gm,))
 
 
 @tla.kernel

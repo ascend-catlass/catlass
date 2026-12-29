@@ -137,6 +137,7 @@ with tla.vector():
 | --- | --- | --- |
 | 打包四位转换<br>位宽相差四倍的整数转换<br>`UInt8` → `Float32`<br>`Float32` ↔ `Float8E4M3FN`、`Float8E5M2`、`HiFloat8` | `ZERO`、`ONE`、`TWO`、`THREE` | 较窄类型一侧的位置 0 到 3。 |
 | 单 VL `Int32` 或 `Float32` → 双 VL `Int64`<br>双 VL `Int64` → 单 VL `Int32` 或 `Float32` | `ZERO` | 全部 64 个 lane 一一对应，目标中未选中的 lane 填零。 |
+| `Float16`、`BFloat16` 或 `Float32` 的同类型转换 | `ZERO`、`ONE` | 两个槽位均保留全部 lane。只有 `round_mode` 影响结果。 |
 | 其他受支持的单 VL 转换 | `ZERO`、`ONE` | 转换使用两个槽位时，`ZERO` 选择较窄类型一侧的偶数位置，`ONE` 选择奇数位置。 |
 
 函数原型：

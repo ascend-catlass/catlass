@@ -32,6 +32,7 @@ def Tla_CopyL0C2DstParamsOp : Tla_Op<"CopyL0C2DstParams", [Pure, AttrSizedOperan
     Optional<Tla_TensorType>:$quant_tensor
   );
   let results = (outs Tla_CopyL0C2DstParamsType:$params);
+  let hasVerifier = 1;
 }
 
 def Tla_CopyL12UBParamsOp : Tla_Op<"CopyL12UBParams", [Pure]> {

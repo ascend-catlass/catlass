@@ -663,6 +663,10 @@ class CopyL0C2DstParams(CopyParams):
             raise TlaLoweringError(
                 f"{cls_name}.l0c2ub_mode must be a {L0C2UBMode}, got {type(self.l0c2ub_mode).__name__}"
             )
+        if self.quant_scale is not None and self.quant_mode != QuantMode.PER_TENSOR:
+            raise TlaLoweringError(f"{cls_name}.quant_scale requires QuantMode.PER_TENSOR")
+        if self.quant_tensor is not None and self.quant_mode != QuantMode.PER_CHANNEL:
+            raise TlaLoweringError(f"{cls_name}.quant_tensor requires QuantMode.PER_CHANNEL")
         if self.quant_mode == QuantMode.PER_TENSOR:
             if self.quant_scale is None:
                 raise TlaLoweringError(f"{cls_name}.quant_scale is required when quant_mode is PER_TENSOR")
@@ -813,6 +817,8 @@ class CastParams:
 
     Args:
         reg_slot: destination packed-register position (:class:`RegSlot`).
+            For same-type Float16, BFloat16 and Float32 casts, ``ZERO`` and
+            ``ONE`` are equivalent. Only ``round_mode`` is passed to ``vtrc``.
         sat_mode: overflow behaviour (:class:`SatMode`). Defaults to
             ``UNKNOWN``. Conversions with configurable saturation require an
             explicit supported mode.

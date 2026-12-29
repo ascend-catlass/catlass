@@ -150,6 +150,7 @@ infinity as `0xfe`, the largest finite scale. It encodes NaN as `0xff`.
 | --- | --- | --- |
 | Packed 4-bit conversions<br>Integer conversions where one type is four times as wide as the other<br>`UInt8` → `Float32`<br>`Float32` ↔ `Float8E4M3FN`, `Float8E5M2`, `HiFloat8` | `ZERO`, `ONE`, `TWO`, `THREE` | Positions 0 through 3 on the narrower side of the conversion. |
 | Single-VL `Int32` or `Float32` → double-VL `Int64`<br>Double-VL `Int64` → single-VL `Int32` or `Float32` | `ZERO` | All 64 lanes map one-to-one. Unselected destination lanes are zero. |
+| Same-type `Float16`, `BFloat16` or `Float32` | `ZERO`, `ONE` | Both slots preserve all lanes. Only `round_mode` affects the result. |
 | Other supported single-VL conversions | `ZERO`, `ONE` | When a conversion uses two slots, `ZERO` selects even positions and `ONE` selects odd positions on the narrower side. |
 
 Prototype:

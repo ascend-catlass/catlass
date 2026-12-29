@@ -1324,6 +1324,7 @@ class VectorSSA(_RegisterSSA):
             | --- | --- | --- |
             | Packed 4-bit conversions<br>Integer conversions where one type is four times as wide as the other<br>`UInt8` → `Float32`<br>`Float32` ↔ `Float8E4M3FN`, `Float8E5M2`, `HiFloat8` | `ZERO`, `ONE`, `TWO`, `THREE` | Positions 0 through 3 on the narrower side of the conversion. |
             | Single-VL `Int32` or `Float32` → double-VL `Int64`<br>Double-VL `Int64` → single-VL `Int32` or `Float32` | `ZERO` | All 64 lanes map one-to-one. Unselected destination lanes are zero. |
+            | Same-type `Float16`, `BFloat16` or `Float32` | `ZERO`, `ONE` | Both slots preserve all lanes. Only `round_mode` affects the result. |
             | Other supported single-VL conversions | `ZERO`, `ONE` | When a conversion uses two slots, `ZERO` selects even positions and `ONE` selects odd positions on the narrower side. |
 
         Parameters:
@@ -8599,6 +8600,10 @@ def copy(
         if src_dtype == "f8e8m0" and src_step is not None and src_step % 2:
             _op_error("copy", "E8M0 source batch stride must preserve exponent pairs")
 
+    if params is not None and not isinstance(params, CopyParams):
+        _op_error("copy", f"unsupported params type {type(params).__name__} for route {_route[0]} -> {_route[1]}")
+    if _route[0] == "l0c" and params is not None and not isinstance(params, CopyL0C2DstParams):
+        _op_error("copy", f"L0C copy expects CopyL0C2DstParams, got {type(params).__name__}")
     compact = False
     if isinstance(params, (CopyGmToUbParams, CopyUbToGmParams)):
         try:
@@ -8622,6 +8627,10 @@ def copy(
             _op_error("copy", "CopyL12UBParams.l12ub_mode must be a compile-time L12UBMode")
     elif _route == ("l1", "ub") and params is not None:
         _op_error("copy", f"L1 to UB expects None or CopyL12UBParams, got {type(params).__name__}")
+    if _route == ("ub", "gm") and params is not None and not isinstance(params, (CopyUbToGmParams, CopyPadParams)):
+        _op_error("copy", f"UB-to-GM copy expects CopyUbToGmParams, got {type(params).__name__}")
+    if isinstance(params, CopyL0C2DstParams) and _route[0] != "l0c":
+        _op_error("copy", f"CopyL0C2DstParams requires an L0C source, got {_route[0]} -> {_route[1]}")
     if bias_copy and (src_dtype, dst_dtype) not in _L1_TO_BIAS_DTYPE_PAIRS:
         _op_error("copy", f"unsupported L1 to BiasTable conversion {src_dtype} -> {dst_dtype}")
 
@@ -8960,19 +8969,6 @@ def copy(
             pad_value_bits_value,
             loc=loc,
         )
-    elif _route == ("ub", "gm") and params is not None:
-        if not isinstance(params, CopyUbToGmParams):
-            _op_error(
-                "copy",
-                f"UB-to-GM copy expects CopyUbToGmParams, got {type(params).__name__}",
-            )
-    elif params is not None and not isinstance(params, (CopyGmToUbParams, CopyL0C2DstParams, CopyL12UBParams)):
-        # Reject unknown CopyParams subclasses early when they lack atomic_mode.
-        if not hasattr(params, "atomic_mode") and _route[0] != "l0c":
-            _op_error(
-                "copy",
-                f"unsupported params type {type(params).__name__} for route {_route[0]}→{_route[1]}",
-            )
 
     # Check if atomic mode enabled and acquire lowered atomic_mode_attr
     atomic_mode_attr = None

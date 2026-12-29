@@ -4996,6 +4996,22 @@ static mlir::LogicalResult verifyGmToL1StridedCopy(
     return mlir::success();
 }
 
+mlir::LogicalResult CopyL0C2DstParamsOp::verify()
+{
+    const auto mode = getQuantMode().getQuantMode();
+    if (getQuantScale() && mode != QuantMode::PER_TENSOR)
+        return emitOpError("quant_scale requires PER_TENSOR");
+    if (getQuantOffset() && mode != QuantMode::PER_TENSOR)
+        return emitOpError("quant_offset requires PER_TENSOR");
+    if (getQuantTensor() && mode != QuantMode::PER_CHANNEL)
+        return emitOpError("quant_tensor requires PER_CHANNEL");
+    if (mode == QuantMode::PER_TENSOR && !getQuantScale())
+        return emitOpError("PER_TENSOR requires quant_scale");
+    if (mode == QuantMode::PER_CHANNEL && !getQuantTensor())
+        return emitOpError("PER_CHANNEL requires quant_tensor");
+    return mlir::success();
+}
+
 mlir::LogicalResult CopyOp::verify()
 {
     auto srcTy = mlir::dyn_cast<TlaTensorType>(getSrc().getType());
