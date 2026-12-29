@@ -48,7 +48,7 @@ target_include_directories(_tla_type_bridge_native PRIVATE
 )
 target_link_libraries(_tla_type_bridge_native PRIVATE
   Python3::Module
-  ${CATLASS_DSL_MLIR_PYTHON_CAPI_LIBRARY}
+  CatlassAggregateCAPI
 )
 target_compile_options(_tla_type_bridge_native PRIVATE
   $<$<CXX_COMPILER_ID:GNU>:-Wno-attributes>
