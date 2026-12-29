@@ -1974,14 +1974,27 @@ struct TileCopySparseTla<
         nd2nzParams.dValue = tla::min<int, int>(
             tla::get<1, 0>(dstShape) * tla::get<1, 1>(dstShape), tla::get<1>(srcShape) - tla::get<1>(coord));
         nd2nzParams.srcNdMatrixStride = 0;
-        nd2nzParams.srcDValue = tla::get<0>(srcStride);
         nd2nzParams.dstNzC0Stride = tla::get<0, 0>(dstShape) * tla::get<0, 1>(dstShape);
         nd2nzParams.dstNzNStride = 1;
         nd2nzParams.dstNzMatrixStride = 0;
 
         auto offset = srcTensor.layout()(coord);
+        const auto srcDValue = tla::get<0>(srcStride);
 
-        AscendC::DataCopy(dstTensor.data(), srcTensor.data()[offset], nd2nzParams);
+        if (srcDValue < STRIDE_LIMIT) {
+            nd2nzParams.srcDValue = static_cast<uint16_t>(srcDValue);
+            AscendC::DataCopy(dstTensor.data(), srcTensor.data()[offset], nd2nzParams);
+        } else {
+            // Nd2NzParams::srcDValue is 16-bit; split by row when the source row stride cannot be represented.
+            const uint32_t nValue = static_cast<uint32_t>(nd2nzParams.nValue);
+            nd2nzParams.nValue = 1;
+            nd2nzParams.srcDValue = 0;
+            nd2nzParams.dstNzNStride = 0;
+            for (uint32_t i = 0; i < nValue; i++) {
+                AscendC::DataCopy(
+                    dstTensor.data()[i * ELE_NUM_PER_C0], srcTensor.data()[offset + i * srcDValue], nd2nzParams);
+            }
+        }
     }
 };
 

@@ -1865,6 +1865,92 @@ TEST_P(TileCopyGmToL1TestAtlasA2, ColumnMajorTonZTestSparseTlaLongStride)
     }
 }
 
+// Data-path: RowMajor → zN
+// Element-type: no-except (float)
+// Speciality: sparse-tla-max-stride (TileCopySparseTla, largest uint16_t srcDValue stays on ND2NZ fast path)
+TEST_P(TileCopyGmToL1TestAtlasA2, RowMajorTozNTestSparseTlaMaxStride)
+{
+    using Element = float;
+    using ArchTag = Catlass::Arch::AtlasA2;
+
+    setShape<Element>();
+    int64_t maxUint16Stride = STRIDE_LIMIT - 1;
+    auto baseSrc = tla::MakeLayout<Element, layout::RowMajor>(_row, _col);
+    auto layoutSrc = tla::MakeLayout(baseSrc.shape(),
+        tla::MakeStride(maxUint16Stride, tla::Int<1>{}), baseSrc.originShape());
+    auto layoutDst = tla::MakeLayout<Element, layout::zN>(_row, _col);
+    using LayoutSrc = decltype(layoutSrc);
+    using LayoutDst = decltype(layoutDst);
+
+    AscendC::GlobalTensor<Element> gmTensor;
+    AscendC::LocalTensor<Element> l1Tensor;
+    tla::Tensor<AscendC::GlobalTensor<Element>, LayoutSrc, CoordZeroTla, AscendC::TPosition::GM> tensorGm(gmTensor, layoutSrc);
+    tla::Tensor<AscendC::LocalTensor<Element>, LayoutDst, CoordZeroTla, AscendC::TPosition::A1> tensorL1(l1Tensor, layoutDst);
+
+    TileCopySparseTla<ArchTag, decltype(tensorGm), decltype(tensorL1)> copyGmToL1;
+    copyGmToL1(tensorL1, tensorGm);
+
+    auto logs = AscendCCallLogger::Instance().GetLogs();
+    ASSERT_EQ(logs.size(), 1);
+    BaseCheck<Element>(logs[0]);
+    ASSERT_EQ(logs[0].GetArgsAt(0).GetInstAddr(), 0);
+    ASSERT_EQ(logs[0].GetArgsAt(1).GetInstAddr(), 0);
+    const auto* nd2nzArg = logs[0].GetArgsAt(2).Value<AscendC::Nd2NzParams>();
+    ASSERT_EQ(nd2nzArg->ndNum, _1);
+    ASSERT_EQ(nd2nzArg->nValue, _row);
+    ASSERT_EQ(nd2nzArg->dValue, _col);
+    ASSERT_EQ(nd2nzArg->srcNdMatrixStride, _0);
+    ASSERT_EQ(nd2nzArg->srcDValue, maxUint16Stride);
+    ASSERT_EQ(nd2nzArg->dstNzC0Stride, _row_round);
+    ASSERT_EQ(nd2nzArg->dstNzNStride, _1);
+    ASSERT_EQ(nd2nzArg->dstNzMatrixStride, _0);
+}
+
+// Data-path: RowMajor → zN
+// Element-type: no-except (float)
+// Speciality: sparse-tla-long-stride (TileCopySparseTla, srcDValue == STRIDE_LIMIT boundary, per-row split)
+TEST_P(TileCopyGmToL1TestAtlasA2, RowMajorTozNTestSparseTlaLongStride)
+{
+    using Element = float;
+    using ArchTag = Catlass::Arch::AtlasA2;
+    constexpr uint32_t ELE_NUM_PER_C0 = GetEleNumPerC0<Element>();
+
+    setShape<Element>();
+    int64_t bigStride = STRIDE_LIMIT;
+    auto baseSrc = tla::MakeLayout<Element, layout::RowMajor>(_row, _col);
+    auto layoutSrc = tla::MakeLayout(baseSrc.shape(),
+        tla::MakeStride(bigStride, tla::Int<1>{}), baseSrc.originShape());
+    auto layoutDst = tla::MakeLayout<Element, layout::zN>(_row, _col);
+    using LayoutSrc = decltype(layoutSrc);
+    using LayoutDst = decltype(layoutDst);
+
+    AscendC::GlobalTensor<Element> gmTensor;
+    AscendC::LocalTensor<Element> l1Tensor;
+    tla::Tensor<AscendC::GlobalTensor<Element>, LayoutSrc, CoordZeroTla, AscendC::TPosition::GM> tensorGm(gmTensor, layoutSrc);
+    tla::Tensor<AscendC::LocalTensor<Element>, LayoutDst, CoordZeroTla, AscendC::TPosition::A1> tensorL1(l1Tensor, layoutDst);
+
+    TileCopySparseTla<ArchTag, decltype(tensorGm), decltype(tensorL1)> copyGmToL1;
+    copyGmToL1(tensorL1, tensorGm);
+
+    auto logs = AscendCCallLogger::Instance().GetLogs();
+    uint32_t dstNzC0Stride = _row_round;
+    ASSERT_EQ(logs.size(), _row);
+    for (uint32_t i = 0; i < _row; ++i) {
+        BaseCheck<Element>(logs[i]);
+        ASSERT_EQ(logs[i].GetArgsAt(0).GetInstAddr(), (uint64_t)i * ELE_NUM_PER_C0 * sizeof(Element));
+        ASSERT_EQ(logs[i].GetArgsAt(1).GetInstAddr(), (uint64_t)i * (uint32_t)bigStride * sizeof(Element));
+        const auto* nd2nzArg = logs[i].GetArgsAt(2).Value<AscendC::Nd2NzParams>();
+        ASSERT_EQ(nd2nzArg->ndNum, _1);
+        ASSERT_EQ(nd2nzArg->nValue, _1);
+        ASSERT_EQ(nd2nzArg->dValue, _col);
+        ASSERT_EQ(nd2nzArg->srcNdMatrixStride, _0);
+        ASSERT_EQ(nd2nzArg->srcDValue, _0);
+        ASSERT_EQ(nd2nzArg->dstNzC0Stride, dstNzC0Stride);
+        ASSERT_EQ(nd2nzArg->dstNzNStride, _0);
+        ASSERT_EQ(nd2nzArg->dstNzMatrixStride, _0);
+    }
+}
+
 // ============================================================================
 // Testsuite from **Vector**
 // ============================================================================
