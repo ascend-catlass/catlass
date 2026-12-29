@@ -65,8 +65,15 @@ public:
         tempReduceSum = resource.ubBuf.template GetBufferByByte<uint8_t>(tempReduceSum_OFFSET); // Offset example
     }
 
+    // ExtraInfo is the caller-provided split-KV tiling data (the original
+    // operator's TilingData). Its complete definition is not part of catlass,
+    // so it is deduced from the caller to keep this header self-contained.
+    // ExtraInfo must expose a `splitInfo` array whose elements provide
+    // batchIdx, headStartIdx, headEndIdx, qStartIdx, qEndIdx, splitNum,
+    // lseTaskOffset and oTaskOffset.
+    template <class ExtraInfo>
     __aicore__ inline void operator()(
-        uint32_t qHeads, uint32_t kvSplitCoreNum, uint32_t headSizeV, __gm__ SplitKvExtraInfo* extraInfo,
+        uint32_t qHeads, uint32_t kvSplitCoreNum, uint32_t headSizeV, __gm__ ExtraInfo* extraInfo,
         AscendC::GlobalTensor<ElementLse> lGmTensor, AscendC::GlobalTensor<ElementLse> oCoreTmpGmTensor,
         AscendC::GlobalTensor<ElementOutput> oGmTensor, AscendC::GlobalTensor<int32_t> gActualQseqlen,
         bool inputLayoutTND = true)

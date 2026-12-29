@@ -252,13 +252,16 @@ class CombineScale { ... };
 ### operator() 签名
 
 ```cpp
+template <class ExtraInfo>
 void operator()(uint32_t qHeads, uint32_t kvSplitCoreNum, uint32_t headSizeV,
-                __gm__ SplitKvExtraInfo* extraInfo,
+                __gm__ ExtraInfo* extraInfo,    // 调用方提供的 split-KV TilingData
                 GlobalTensor lGmTensor,        // 各 split 的 LSE（局部）
                 GlobalTensor oCoreTmpGmTensor, // 各 split 的 O（局部，未归一）
                 GlobalTensor oGmTensor,        // 合并后最终 O
                 GlobalTensor gActualQseqlen, bool inputLayoutTND = true);
 ```
+
+`ExtraInfo` 为调用方提供的 split-KV TilingData 类型，不属于 catlass；其 `splitInfo` 元素需提供 batchIdx/headStartIdx/headEndIdx/qStartIdx/qEndIdx/splitNum/lseTaskOffset/oTaskOffset。
 
 任务遍历：`for (process = subBlockID; process < kvSplitCoreNum * 2; process += subBlockNum)`，从 `extraInfo->splitInfo` 解析 batchIdx/headStartIdx/headEndIdx/qStartIdx/qEndIdx/splitNum 及 LSE/O 任务偏移。
 

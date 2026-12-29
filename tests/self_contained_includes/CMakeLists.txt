@@ -57,6 +57,14 @@ foreach(CATLASS_HEADER ${CATLASS_HEADERS})
     # install(TARGETS ${TEST_TARGET} DESTINATION obj COMPONENT catlass_test_self_contained_includes)
 endforeach()
 
+# Block headers are excluded from the sweep above. The XFAI combine-scale header must still be
+# independently includable (issue #1416): it may not name a split-KV tiling type that only exists
+# in the caller's TilingData.
+add_library(self_contained_epilogue_block_epilogue_xfai_combine_scale OBJECT test_self_contained_includes.cpp)
+target_compile_definitions(self_contained_epilogue_block_epilogue_xfai_combine_scale PRIVATE
+    CATLASS_TEST_HEADER=catlass/epilogue/block/block_epilogue_xfai_combine_scale.hpp)
+add_dependencies(test_self_contained_includes self_contained_epilogue_block_epilogue_xfai_combine_scale)
+
 # No 3511/3512 toolchain in CI: the 3511/3512 entries only keep ascend950nx out of the 2201/3510 sweeps.
 # gemm/tile/ascend950nx headers are instead checked for self-containment on the dav-3510 toolchain with
 # CATLASS_ARCH overridden to each of 3511 and 3512.
