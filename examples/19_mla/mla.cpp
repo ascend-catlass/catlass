@@ -346,8 +346,8 @@ static bool Run(const Options& options)
     uint64_t kRopeSize =
         (uint64_t)numBlocks * (uint64_t)blockSize * (uint64_t)kvHeads * (uint64_t)embeddingSizeRope * sizeof(fp16_t);
     uint64_t maskSize = (uint64_t)numTokens * (uint64_t)maxKvSeqlen * sizeof(fp16_t);
-    uint64_t blockTableSize =
-        static_cast<uint64_t>(batch * ((maxKvSeqlen + blockSize - 1) / blockSize) * sizeof(int32_t));
+    uint64_t blockTableSize = static_cast<uint64_t>(batch) *
+                              static_cast<uint64_t>((maxKvSeqlen + blockSize - 1) / blockSize) * sizeof(int32_t);
     uint32_t tilingSize = (MLATiling::TILING_HEAD_SIZE + batch * MLATiling::TILING_PARA_SIZE) * sizeof(int32_t);
     if (specStraKey > 0) {
         tilingSize = (MLATiling::TILING_HEAD_SIZE + numTokens * MLATiling::TILING_PARA_SIZE) * sizeof(int32_t);
@@ -440,8 +440,9 @@ static bool Run(const Options& options)
     ACL_CHECK(aclrtMemcpy(tilingDevice, tilingSize, tilingHost, tilingSize, ACL_MEMCPY_HOST_TO_DEVICE));
 
     uint32_t maxKvSplitCoreNum = *((uint32_t*)tilingHost + MLATiling::TILING_KVCORENUM);
-    uint64_t oFdSize = embeddingSize * numHeads * numTokens * maxKvSplitCoreNum * sizeof(float);
-    uint64_t lSize = numTokens * numHeads * maxKvSplitCoreNum * sizeof(float);
+    uint64_t oFdSize = (uint64_t)embeddingSize * (uint64_t)numHeads * (uint64_t)numTokens *
+                       (uint64_t)maxKvSplitCoreNum * sizeof(float);
+    uint64_t lSize = (uint64_t)numTokens * (uint64_t)numHeads * (uint64_t)maxKvSplitCoreNum * sizeof(float);
 
     uint8_t* oCoreTmpDevice;
     ACL_CHECK(aclrtMalloc((void**)(&oCoreTmpDevice), oFdSize, ACL_MEM_MALLOC_HUGE_FIRST));
