@@ -180,7 +180,7 @@ public:
         AscendC::GlobalTensor<ElementFilter> const& filterGm, LayoutFilter const& layoutFilter,
         AscendC::GlobalTensor<ElementOut> const& outGm, LayoutFmap const& layoutOut,
         AscendC::GlobalTensor<ElementBias> const& biasGm, Conv3d6HdCoord const& actualBlockShape,
-        Conv3d6HdCoord const& actualIdxStartFmap)
+        Conv3d6HdCoord const& actualIdxStartFmap, uint64_t coutStart = 0)
     {
         // Initialization of the loop parameter in the K direction
         InitKLoopParams();
@@ -236,10 +236,12 @@ public:
                 tileParams.l0CurrentM = CeilDiv(m, BLOCK_L0_M) * BLOCK_L0_M;
                 tileParams.l0CurrentN = CeilDiv(n, BLOCK_L0_N) * BLOCK_L0_N;
 
-                uint32_t biasGmOffset =
-                    iterParams.nBL1Iter * FilterL1TileShape::nBL1 + iterParams.nBL0Iter * L0TileShape::nL0;
-
-                auto layoutTileBias = layout::VectorLayout(actualBlockShape.c1() * conv3dParams.n0());
+                const uint64_t biasGmOffset = static_cast<uint64_t>(iterParams.nBL1Iter) * FilterL1TileShape::nBL1 +
+                                              static_cast<uint64_t>(iterParams.nBL0Iter) * L0TileShape::nL0;
+                // Only the filter and output are padded to N0. GM holds exactly cout bias elements.
+                const uint64_t channelStart = coutStart + biasGmOffset;
+                const uint32_t remaining = channelStart < conv3dParams.cout() ? conv3dParams.cout() - channelStart : 0;
+                auto layoutTileBias = layout::VectorLayout(Min(remaining, tileParams.l0CurrentN));
                 auto layoutBiasInL1 = layout::VectorLayout(tileParams.l0CurrentN);
                 auto l0BiasTile = l0BiasTensor;
                 AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(L1A_STAGES + L1B_STAGES);

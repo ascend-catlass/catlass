@@ -166,11 +166,12 @@ public:
             int64_t gmOffsetFmap = params.layoutFmap.GetOffset(offsetFmap);
             int64_t gmOffsetFilter = params.layoutFilter.GetOffset(offsetFilter);
             int64_t gmOffsetOut = params.layoutOut.GetOffset(offsetOut);
-            int64_t gmOffsetBias = dimStartCoord.c1() * params.problemShape.cout0();
+            const uint64_t gmOffsetBias = static_cast<uint64_t>(dimStartCoord.c1()) * params.problemShape.cout0();
 
             blockConv(
                 fmapGm[gmOffsetFmap], params.layoutFmap, filterGm[gmOffsetFilter], params.layoutFilter,
-                outGm[gmOffsetOut], params.layoutOut, biasGm[gmOffsetBias], actualBlockShape, actualIdxStartFmap);
+                outGm[gmOffsetOut], params.layoutOut, biasGm[gmOffsetBias], actualBlockShape, actualIdxStartFmap,
+                gmOffsetBias);
         }
     }
 

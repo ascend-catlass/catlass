@@ -18,6 +18,14 @@
 namespace AscendC {
 
 template <typename T>
+inline void InitConstValue(const LocalTensor<T>& dst, const InitConstValueParams<T>& initParams)
+{
+    const std::vector<Arg> argsT = {Arg::MakeArg<T>()};
+    const std::vector<Arg> args = {dst, initParams};
+    ASCENDC_LOG_CALL_T(InitConstValue, argsT, args);
+}
+
+template <typename T>
 inline void LoadData(const LocalTensor<T>& dst, const LocalTensor<T>& src, const LoadData2DParamsV2& params)
 {
     const std::vector<Arg> argsT = {Arg::MakeArg<T>()};
