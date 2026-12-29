@@ -8,11 +8,17 @@
 
 """Compile the actual UDMA and RDMA kernels without initializing an NPU."""
 
+import hashlib
+import json
+import multiprocessing
+from unittest.mock import Mock, patch
+
 import pytest
+from end_to_end.tla_dist import tla_dist_network as net
+from end_to_end.tla_dist.tla_dist_runtime import Runtime
 
 from catlass import execution, tla
 from catlass.tla_dist import _bc_compile, _rdma
-from end_to_end.tla_dist import tla_dist_network as net
 
 
 def kernel_args(test):
@@ -44,6 +50,80 @@ def kernel_args(test):
         args.append(tla.Int32(0))
     args.append(test.case)
     return tuple(args)
+
+
+def _rank_runtime(rank):
+    torch = Mock()
+    torch.distributed.get_rank.return_value = rank
+    torch.distributed.get_world_size.return_value = 2
+    return Runtime(torch)
+
+
+def _compile_get(runtime):
+    test = next(case for case in net.iter_cases("udma") if case.name == "basic/get")
+    return runtime.compile(test.kernel, *kernel_args(test))
+
+
+def _compile_on_rank(rank, barrier):
+    runtime = _rank_runtime(rank)
+    compile_module = execution.compile_module_to_kernel
+
+    def compile_together(*args, **kwargs):
+        # Both ranks must miss the cache before either can publish its binary.
+        barrier.wait()
+        return compile_module(*args, **kwargs)
+
+    with patch.object(execution, "compile_module_to_kernel", compile_together):
+        artifact = _compile_get(runtime)
+    runtime.dist.all_gather_object.assert_called_once_with([None, None], None)
+    assert artifact.jit_module.kernel_binary_data.startswith(b"\x7fELF")
+
+
+def test_ranks_compile_into_shared_cache(isolated_compile_cache, monkeypatch):
+    monkeypatch.setenv("CATLASS_DSL_CACHE", "1")
+    monkeypatch.setenv("CATLASS_DSL_FORCE_RECOMPILE", "0")
+    ctx = multiprocessing.get_context("spawn")
+    barrier = ctx.Barrier(2, timeout=60)
+    ranks = [ctx.Process(target=_compile_on_rank, args=(rank, barrier)) for rank in range(2)]
+    for process in ranks:
+        process.start()
+    try:
+        for process in ranks:
+            process.join(timeout=120)
+            assert process.exitcode == 0
+    finally:
+        for process in ranks:
+            if process.is_alive():
+                process.kill()
+                process.join()
+
+    (manifest_path,) = isolated_compile_cache.glob("*/manifest.json")
+    manifest = json.loads(manifest_path.read_text())
+    assert {"kernel.o", "lowered.mlir"} <= manifest["artifact_sha256"].keys()
+    for name, digest in manifest["artifact_sha256"].items():
+        assert hashlib.sha256((manifest_path.parent / name).read_bytes()).hexdigest() == digest
+
+    # Require disk reuse even if another test compiled the same kernel.
+    monkeypatch.setattr(execution, "_MEMORY_COMPILE_CACHE", {})
+    with patch.object(execution, "compile_module_to_kernel", side_effect=AssertionError("unexpected rebuild")):
+        restored = _compile_get(_rank_runtime(0))
+    assert restored.jit_module.kernel_binary_data == (manifest_path.parent / "kernel.o").read_bytes()
+
+
+@pytest.mark.parametrize("rank", [0, 1])
+def test_compile_failure_reaches_all_ranks(rank, monkeypatch):
+    runtime = _rank_runtime(rank)
+    message = "compilation failed: ValueError: invalid kernel"
+
+    def gather(errors, local_error):
+        assert local_error == (message if rank == 1 else None)
+        errors[1] = message
+
+    runtime.dist.all_gather_object.side_effect = gather
+    monkeypatch.setattr(tla, "compile", Mock(side_effect=ValueError("invalid kernel") if rank == 1 else None))
+    with pytest.raises(RuntimeError, match=f"rank 1: {message}"):
+        runtime.compile(net.copy_kernel)
+    runtime.dist.all_gather_object.assert_called_once()
 
 
 @pytest.mark.parametrize(

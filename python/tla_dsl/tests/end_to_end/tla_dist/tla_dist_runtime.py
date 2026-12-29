@@ -32,15 +32,13 @@ class Runtime:
             raise RuntimeError("\n".join(failures))
 
     def compile(self, kernel, *args):
-        # Serialize writers to the shared kernel cache in this test harness.
-        for rank in range(self.world_size):
-            error = None
-            if self.rank == rank:
-                try:
-                    artifact = tla.compile(kernel, *args)
-                except Exception as exc:
-                    error = f"compilation failed: {type(exc).__name__}: {exc}"
-            self.check_errors(error)
+        artifact = None
+        error = None
+        try:
+            artifact = tla.compile(kernel, *args)
+        except Exception as exc:
+            error = f"compilation failed: {type(exc).__name__}: {exc}"
+        self.check_errors(error)
         return artifact
 
     def launch(self, artifact, *args):
