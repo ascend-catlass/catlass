@@ -228,6 +228,7 @@ public:
         ubGmmResList[ubListId] = resource.ubBuf.template GetBufferByByte<ElementC>(0);
 
         uint32_t lastGroupIdx = 0;
+        bool hasDispatchedTile = false;
         for (uint32_t groupIdx = 0; groupIdx < params.problemCount; ++groupIdx) {
             uint32_t groupValue = groupList.GetValue(groupIdx);
             uint32_t currentM = groupValue;
@@ -307,15 +308,16 @@ public:
                     auto tensorBlockBias =
                         GetTile(tensorBias, tla::MakeCoord(realNStart), tla::MakeShape(actualBlockShape.n()));
                     blockMmad.template operator()<AIC_SYNC_AIV_MODE_2>(
-                        tensorBlockA, tensorBlockB, tensorBlockC, actualBlockShape, (groupIdx != 0 || loopIdx != 0),
+                        tensorBlockA, tensorBlockB, tensorBlockC, actualBlockShape, hasDispatchedTile,
                         AIV_SYNC_AIC_FLAG + ubListId, AIC_SYNC_AIV_FLAG + ubListId, tensorBlockMxScaleA,
                         tensorBlockMxScaleB, tensorBlockBias);
                 } else {
                     blockMmad.template operator()<AIC_SYNC_AIV_MODE_2>(
-                        tensorBlockA, tensorBlockB, tensorBlockC, actualBlockShape, (groupIdx != 0 || loopIdx != 0),
+                        tensorBlockA, tensorBlockB, tensorBlockC, actualBlockShape, hasDispatchedTile,
                         AIV_SYNC_AIC_FLAG + ubListId, AIC_SYNC_AIV_FLAG + ubListId, tensorBlockMxScaleA,
                         tensorBlockMxScaleB);
                 }
+                hasDispatchedTile = true;
             }
 
             totalM += inGroupProblemShape.m();
@@ -327,7 +329,9 @@ public:
             gmGroupOffsetMxScaleB += mxScaleAlignedK * inGroupProblemShape.n();
         }
 
-        AscendC::CrossCoreWaitFlag<AIC_SYNC_AIV_MODE_2>(AIV_SYNC_AIC_FLAG + ubListId);
+        if (hasDispatchedTile) {
+            AscendC::CrossCoreWaitFlag<AIC_SYNC_AIV_MODE_2>(AIV_SYNC_AIC_FLAG + ubListId);
+        }
         if constexpr (BlockMmad::DispatchPolicy::ASYNC) {
             blockMmad.template SynchronizeBlock<decltype(tensorC)>();
         }
