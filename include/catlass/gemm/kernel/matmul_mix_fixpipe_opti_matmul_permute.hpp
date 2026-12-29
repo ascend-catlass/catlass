@@ -122,6 +122,12 @@ public:
     constexpr static uint32_t UB_TILE_SIZE = UB_TILE_ROWS * UB_TILE_COL_BYTES;
     constexpr static uint32_t UB_SCRATCH_SIZE = RoundUp(L1_TILE_N * sizeof(ElementC), BYTE_PER_BLK);
     constexpr static uint32_t WORKSPACE_ELEMENTS = L1_TILE_N;
+    // TileMatmulPermute treats the workspace as a private staging buffer. Under dual dst the two
+    // AIV sub-blocks of one AIC run the epilogue concurrently, so each of them must get its own
+    // slice; sharing one slice lets the sub-blocks overwrite each other's staging data.
+    constexpr static uint32_t WORKSPACE_SLICES_PER_BLOCK = ENABLE_DUAL_DST ? 2U : 1U;
+    constexpr static uint32_t WORKSPACE_SLICE_BYTES =
+        RoundUp(WORKSPACE_ELEMENTS * static_cast<uint32_t>(sizeof(ElementC)), BYTE_PER_BLK);
 
     static_assert(
         UB_TILE_SIZE * UB_STAGES + UB_SCRATCH_SIZE <= ArchTag::UB_SIZE,
@@ -230,10 +236,11 @@ public:
                 AscendC::CrossCoreWaitFlag<AIC_SYNC_AIV_MODE_4, PIPE_MTE3>(AIC_SYNC_AIV_FLAG + (ubListId));
                 // Calulate epilogue
                 if constexpr (detail::BlockEpilogueUsesWorkspace<BlockEpilogue>::value) {
-                    GM_ADDR workspace =
-                        params.workspaceGmAddr == nullptr ?
-                            nullptr :
-                            params.workspaceGmAddr + curBlockIdx * WORKSPACE_ELEMENTS * sizeof(ElementC);
+                    uint32_t workspaceSlice =
+                        curBlockIdx * WORKSPACE_SLICES_PER_BLOCK + (ENABLE_DUAL_DST ? AscendC::GetSubBlockIdx() : 0U);
+                    GM_ADDR workspace = params.workspaceGmAddr == nullptr ?
+                                            nullptr :
+                                            params.workspaceGmAddr + workspaceSlice * WORKSPACE_SLICE_BYTES;
                     epilogueOp(cTileTensor, cLocalTensor, ubScratch_, workspace);
                 } else {
                     epilogueOp(cTileTensor, cLocalTensor);
@@ -261,7 +268,7 @@ public:
     {
         uint64_t taskNum = static_cast<uint64_t>(CeilDiv(args.problemShape.m(), L1_TILE_M)) *
                            CeilDiv(args.problemShape.n(), L1_TILE_N);
-        return taskNum * WORKSPACE_ELEMENTS * sizeof(ElementC);
+        return taskNum * WORKSPACE_SLICES_PER_BLOCK * WORKSPACE_SLICE_BYTES;
     }
 
     CATLASS_HOST_DEVICE
