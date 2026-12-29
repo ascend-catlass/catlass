@@ -21,6 +21,7 @@ dependencies:
       - pybind11==2.13.6
       # runtime
       - numpy>=1.24,<3
+      - cann-shmem==1.9.0.post20261224
       - attrs
       - cython
       - decorator

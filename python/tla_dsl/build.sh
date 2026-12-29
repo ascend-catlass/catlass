@@ -21,13 +21,12 @@ Usage: build.sh [--release] [--clean] [--enable-dist]
 Options:
   --release    CMAKE_BUILD_TYPE=Release
   --clean      Remove all build artifacts and rebuild from scratch
-  --enable-dist  Build the distributed compiler and Python extension (requires SHMEM headers)
+  --enable-dist  Build distributed compiler support (requires the installed cann-shmem package)
   (default)    CMAKE_BUILD_TYPE=Debug and editable installation
 
 Environment variables:
   ASCEND_HOME_PATH                      CANN / ascend-toolkit root (REQUIRED)
   CATLASS_DSL_PREBUILT_ASCENDNPU_IR     Shared AscendNPU-IR source/build root
-  CATLASS_DSL_SHMEM_ROOT                SHMEM source tree (default: 3rdparty/shmem)
 EOF
 }
 

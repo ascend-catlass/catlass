@@ -6,17 +6,29 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
-if(NOT CATLASS_DSL_SHMEM_ROOT)
-  set(CATLASS_DSL_SHMEM_ROOT "$ENV{CATLASS_DSL_SHMEM_ROOT}")
-endif()
-if(NOT CATLASS_DSL_SHMEM_ROOT)
-  set(CATLASS_DSL_SHMEM_ROOT "${TLA_REPO_ROOT}/3rdparty/shmem")
-endif()
-if(NOT EXISTS "${CATLASS_DSL_SHMEM_ROOT}/include/host_device/shmem_common_types.h")
+execute_process(
+  COMMAND "${Python3_EXECUTABLE}" -c
+    "import importlib.util; from pathlib import Path; spec = importlib.util.find_spec('shmem'); print(Path(spec.origin).parent if spec and spec.origin else '')"
+  OUTPUT_VARIABLE CATLASS_DSL_SHMEM_PACKAGE_ROOT
+  OUTPUT_STRIP_TRAILING_WHITESPACE
+  RESULT_VARIABLE CATLASS_DSL_SHMEM_RESULT
+)
+if(CATLASS_DSL_SHMEM_RESULT OR NOT CATLASS_DSL_SHMEM_PACKAGE_ROOT)
   message(FATAL_ERROR
-    "Missing SHMEM headers under ${CATLASS_DSL_SHMEM_ROOT}/include. "
-    "Set CATLASS_DSL_SHMEM_ROOT or run git submodule update --init python/tla_dsl/3rdparty/shmem "
-    "from the repository root.")
+    "Distributed support requires the installed cann-shmem package. Install the "
+    "CATLASS Python dependencies declared in pyproject.toml or requirements.txt.")
+endif()
+foreach(shmem_directory IN ITEMS include src/device src/device_simt src/host_device)
+  if(NOT IS_DIRECTORY "${CATLASS_DSL_SHMEM_PACKAGE_ROOT}/${shmem_directory}")
+    message(FATAL_ERROR
+      "The installed cann-shmem package is missing ${shmem_directory}; "
+      "distributed support requires a complete package. Reinstall the CATLASS Python dependencies.")
+  endif()
+endforeach()
+if(NOT EXISTS "${CATLASS_DSL_SHMEM_PACKAGE_ROOT}/include/shmem.h")
+  message(FATAL_ERROR
+    "The installed cann-shmem package is missing include/shmem.h; distributed support "
+    "requires a complete package. Reinstall the CATLASS Python dependencies.")
 endif()
 
 set(dist_td_dir "${CMAKE_CURRENT_SOURCE_DIR}/include/Dialect/TlaDist/IR")
@@ -50,7 +62,7 @@ target_include_directories(TlaDistPasses
   PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/include"
   PRIVATE "${CMAKE_CURRENT_BINARY_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/tblgen"
           "${METAPASSES_TBLGEN_OUTPUT_DIR}"
-          "${CATLASS_DSL_SHMEM_ROOT}/include" "${ASCEND_HOME_PATH}/include"
+          "${CATLASS_DSL_SHMEM_PACKAGE_ROOT}/include" "${ASCEND_HOME_PATH}/include"
 )
 add_dependencies(TlaDistPasses TlaTblgen)
 

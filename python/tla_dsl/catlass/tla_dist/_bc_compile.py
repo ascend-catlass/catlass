@@ -6,7 +6,7 @@
 # INCLUDING BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE.
 # See LICENSE in the root of the software repository for the full text of the License.
 
-"""Build the AIV and mixed-kernel SHMEM helpers with the active CANN toolchain."""
+"""Build distributed AIV and mixed-kernel SHMEM helpers with the active CANN toolchain."""
 
 from __future__ import annotations
 
@@ -30,19 +30,14 @@ _SHMEM_DIRS = ("include", "src/device", "src/device_simt", "src/host_device")
 
 
 def _shmem_root() -> Path:
-    # A packaged runtime supplies its matching device headers. A source checkout
-    # can also compile MTE and UDMA helpers offline without a host runtime.
     spec = find_spec("shmem")
-    roots = []
     if spec and spec.origin:
-        roots.append(Path(spec.origin).parent)
-    source = os.environ.get("CATLASS_DSL_SHMEM_ROOT")
-    roots.append(Path(source).expanduser() if source else Path(__file__).resolve().parents[2] / "3rdparty/shmem")
-    for root in roots:
-        if (root / "include/shmem.h").is_file() and all((root / d).is_dir() for d in _SHMEM_DIRS):
+        root = Path(spec.origin).parent
+        if (root / "include/shmem.h").is_file() and all((root / directory).is_dir() for directory in _SHMEM_DIRS):
             return root.resolve()
     raise RuntimeError(
-        "Missing SHMEM device headers. Install cann-shmem or set CATLASS_DSL_SHMEM_ROOT to the SHMEM source tree."
+        "Missing SHMEM device headers for distributed compilation. The cann-shmem "
+        "dependency is installed with CATLASS Python; see pyproject.toml or requirements.txt."
     )
 
 

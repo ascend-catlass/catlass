@@ -18,25 +18,34 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-
 from catlass import bc_compile
 from catlass.tla_dist import _bc_compile as shmem
 from catlass.tla_dist._rdma import RdmaConfig, get_rdma_config
 from catlass.tla_dist._rma_types import REMOTE_COPY_TYPES
 
 
-def test_device_headers_prefer_complete_package(tmp_path, monkeypatch):
+def test_device_headers_are_resolved_from_installed_package(tmp_path, monkeypatch):
     package = tmp_path / "package"
-    source = tmp_path / "source"
     monkeypatch.setattr(shmem, "find_spec", lambda _: SimpleNamespace(origin=package / "__init__.py"))
-    monkeypatch.setenv("CATLASS_DSL_SHMEM_ROOT", str(source))
-    with pytest.raises(RuntimeError, match="CATLASS_DSL_SHMEM_ROOT"):
+    for subdir in ("include", "src/device", "src/device_simt", "src/host_device"):
+        (package / subdir).mkdir(parents=True)
+    (package / "include/shmem.h").touch()
+    assert shmem._shmem_root() == package.resolve()
+
+
+def test_missing_shmem_package_reports_dependency(monkeypatch):
+    monkeypatch.setattr(shmem, "find_spec", lambda _: None)
+    with pytest.raises(RuntimeError, match="cann-shmem"):
         shmem._shmem_root()
-    for root in (source, package):
-        for subdir in ("include", "src/device", "src/device_simt", "src/host_device"):
-            (root / subdir).mkdir(parents=True)
-        (root / "include/shmem.h").touch()
-        assert shmem._shmem_root() == root
+
+
+def test_incomplete_shmem_package_reports_dependency(tmp_path, monkeypatch):
+    package = tmp_path / "package"
+    (package / "include").mkdir(parents=True)
+    (package / "include/shmem.h").touch()
+    monkeypatch.setattr(shmem, "find_spec", lambda _: SimpleNamespace(origin=package / "__init__.py"))
+    with pytest.raises(RuntimeError, match="Missing SHMEM device headers"):
+        shmem._shmem_root()
 
 
 def test_prebuild_without_toolchain_defers_error(monkeypatch):
