@@ -60,6 +60,12 @@ public:
     using LayoutB = typename BlockMmad::LayoutB;
     using LayoutC = typename BlockMmad::LayoutC;
 
+    static_assert(
+        (tla::detail::isRowMajor<LayoutA>::value || tla::detail::isColumnMajor<LayoutA>::value) &&
+            (tla::detail::isRowMajor<LayoutB>::value || tla::detail::isColumnMajor<LayoutB>::value) &&
+            (tla::detail::isRowMajor<LayoutC>::value || tla::detail::isColumnMajor<LayoutC>::value),
+        "KernelSparseMatmul per-tile layouts require flat ND (RowMajor/ColumnMajor) GM layouts");
+
     /**
      * @struct BlockMmadArguments
      * @brief Kernel arguments for the host side
@@ -365,9 +371,23 @@ public:
             auto cGlobalT = cGlobal_[offsetC];
             auto indexGlobalT = indexGlobal_[offsetIndex];
 
-            auto aGlobalTensor = tla::MakeTensor(aGlobalT, aTlaTensor_.layout(), Arch::PositionGM{});
-            auto bGlobalTensor = tla::MakeTensor(bGlobalT, bTlaTensor_.layout(), Arch::PositionGM{});
-            auto cGlobalTensor = tla::MakeTensor(cGlobalT, cTlaTensor_.layout(), Arch::PositionGM{});
+            auto blockShapeM = static_cast<uint32_t>(tla::get<0>(blockShape));
+            auto blockShapeN = static_cast<uint32_t>(tla::get<1>(blockShape));
+            auto blockShapeK = static_cast<uint32_t>(tla::get<2>(blockShape));
+
+            // Supported GM layouts for A/B/C are flat ND (RowMajor/ColumnMajor), whose full-matrix
+            // strides depend only on global matrix dimensions (independent of tile shape).
+            // CheckShape enforces k % 64 == 0 (2:4 sparsity) and BlockSchedulerIterateK keeps
+            // blockShapeK == k, so blockShapeK is always divisible by DENSE_MATRIX_B_OFFSET (2).
+            auto aBlockLayout = tla::MakeLayout(tla::MakeShape(blockShapeM, blockShapeK), aTlaTensor_.stride());
+            auto bBlockLayout =
+                tla::MakeLayout(tla::MakeShape(blockShapeK / DENSE_MATRIX_B_OFFSET, blockShapeN), bTlaTensor_.stride());
+            auto cBlockLayout = tla::MakeLayout(tla::MakeShape(blockShapeM, blockShapeN), cTlaTensor_.stride());
+
+            auto aGlobalTensor = tla::MakeTensor(aGlobalT, aBlockLayout, Arch::PositionGM{});
+            auto bGlobalTensor = tla::MakeTensor(bGlobalT, bBlockLayout, Arch::PositionGM{});
+            auto cGlobalTensor = tla::MakeTensor(cGlobalT, cBlockLayout, Arch::PositionGM{});
+            // Keep full-matrix n in indexLayout: CopyGmToL1BIdx derives GM row stride as (n - nPart) / 4.
             auto indexGlobalTensor = tla::MakeTensor(indexGlobalT, indexTlaTensor_.layout(), Arch::PositionGM{});
             blockMmadOp(cGlobalTensor, aGlobalTensor, bGlobalTensor, indexGlobalTensor, blockShape);
         }
