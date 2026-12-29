@@ -8,8 +8,8 @@
 // See LICENSE in the root of the software repository for the full text of the License.
 // -----------------------------------------------------------------------------------------------------------
 
-#include <acl/acl_base.h>
-#include <profiling/aprof_pub.h>
+#include "acl_stub.h"
+#include "msprof_stub.h"
 
 #include <pybind11/pybind11.h>
 #include <pybind11/stl.h>
@@ -35,16 +35,6 @@ namespace {
 
 std::atomic<unsigned> profileL0{0};
 std::atomic<unsigned> profileL1{0};
-
-struct ProfApi {
-    decltype(&MsprofRegisterCallback) registerCallback;
-    decltype(&MsprofUnRegisterCallback) unregisterCallback;
-    decltype(&MsprofSysCycleTime) sysCycleTime;
-    decltype(&MsprofGetHashId) getHashId;
-    decltype(&MsprofReportApi) reportApi;
-    decltype(&MsprofReportCompactInfo) reportCompactInfo;
-    decltype(&MsprofReportAdditionalInfo) reportAdditionalInfo;
-};
 
 constexpr uint32_t kProfilerModuleId = 0;
 
@@ -85,7 +75,7 @@ inline bool profilingActive()
     return profileL0Active() || profileL1Active();
 }
 
-int profileControl(unsigned type, void* data, unsigned len)
+int32_t profileControl(uint32_t type, void* data, uint32_t len)
 {
     if (!data || !len)
         return 1;
