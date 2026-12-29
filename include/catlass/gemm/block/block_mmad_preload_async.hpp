@@ -138,6 +138,11 @@ public:
         Callback&& callback = Callback{})
     {
         uint32_t kTileCount = CeilDiv<L1TileShape::K>(actualShape.k());
+        if (kTileCount == 0) {
+            // No K tiles to load or compute; return early so the shuffle index below does not divide by
+            // kTileCount when ENABLE_SHUFFLE_K is enabled.
+            return;
+        }
 
         uint32_t mRound = RoundUp<L1AAlignHelper::M_ALIGNED>(actualShape.m());
         uint32_t nRound = RoundUp<L1BAlignHelper::N_ALIGNED>(actualShape.n());

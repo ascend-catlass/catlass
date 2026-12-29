@@ -202,39 +202,42 @@ public:
                                                   (groupList.GetValue(groupIdx) - groupList.GetValue(groupIdx - 1));
             GemmCoord inGroupProblemShape{params.problemShape.m(), params.problemShape.n(), currentK};
 
-            LayoutA layoutA = params.layoutA.GetTileLayout(inGroupProblemShape.GetCoordMK());
-            LayoutB layoutB = params.layoutB.GetTileLayout(inGroupProblemShape.GetCoordKN());
-            LayoutC layoutC = LayoutC(inGroupProblemShape.m(), inGroupProblemShape.n());
-
             blockScheduler.Update(inGroupProblemShape, MakeCoord(L1TileShape::M, L1TileShape::N));
             uint32_t coreLoops = blockScheduler.GetCoreLoops();
+            // Empty groups are zero-filled by the AIV epilogue without waiting on the AIC finish flag, so only the
+            // layout and matmul are skipped here; the loop tail below still advances all offsets and startCoreIdx.
+            if (currentK > 0) {
+                LayoutA layoutA = params.layoutA.GetTileLayout(inGroupProblemShape.GetCoordMK());
+                LayoutB layoutB = params.layoutB.GetTileLayout(inGroupProblemShape.GetCoordKN());
+                LayoutC layoutC = LayoutC(inGroupProblemShape.m(), inGroupProblemShape.n());
 
-            // Determine the starting loopIdx of the current core under the current groupIdx
-            uint32_t startLoopIdx = ((coreIdx < startCoreIdx) ? (coreIdx + coreNum) : coreIdx) - startCoreIdx;
-            // Loop through the matmul of each groupIdx
-            for (uint32_t loopIdx = startLoopIdx; loopIdx < coreLoops; loopIdx += coreNum) {
-                // Compute block location
-                GemmCoord blockCoord = blockScheduler.GetBlockCoord(loopIdx);
-                GemmCoord actualBlockShape = blockScheduler.GetActualBlockShape(blockCoord);
+                // Determine the starting loopIdx of the current core under the current groupIdx
+                uint32_t startLoopIdx = ((coreIdx < startCoreIdx) ? (coreIdx + coreNum) : coreIdx) - startCoreIdx;
+                // Loop through the matmul of each groupIdx
+                for (uint32_t loopIdx = startLoopIdx; loopIdx < coreLoops; loopIdx += coreNum) {
+                    // Compute block location
+                    GemmCoord blockCoord = blockScheduler.GetBlockCoord(loopIdx);
+                    GemmCoord actualBlockShape = blockScheduler.GetActualBlockShape(blockCoord);
 
-                // Compute initial location in logical coordinates
-                MatrixCoord offsetA{blockCoord.m() * L1TileShape::M, blockCoord.k() * L1TileShape::K};
-                MatrixCoord offsetB{blockCoord.k() * L1TileShape::K, blockCoord.n() * L1TileShape::N};
-                MatrixCoord offsetC{blockCoord.m() * L1TileShape::M, blockCoord.n() * L1TileShape::N};
-                int64_t gmOffsetA = layoutA.GetOffset(offsetA);
-                int64_t gmOffsetB = layoutB.GetOffset(offsetB);
-                int64_t gmOffsetC = layoutC.GetOffset(offsetC);
+                    // Compute initial location in logical coordinates
+                    MatrixCoord offsetA{blockCoord.m() * L1TileShape::M, blockCoord.k() * L1TileShape::K};
+                    MatrixCoord offsetB{blockCoord.k() * L1TileShape::K, blockCoord.n() * L1TileShape::N};
+                    MatrixCoord offsetC{blockCoord.m() * L1TileShape::M, blockCoord.n() * L1TileShape::N};
+                    int64_t gmOffsetA = layoutA.GetOffset(offsetA);
+                    int64_t gmOffsetB = layoutB.GetOffset(offsetB);
+                    int64_t gmOffsetC = layoutC.GetOffset(offsetC);
 
-                // Compute block-scoped matrix multiply-add
-                if constexpr (BlockMmad::DispatchPolicy::ASYNC) {
-                    blockMmad(
-                        gmA[gmGroupOffsetA + gmOffsetA], layoutA, gmB[gmGroupOffsetB + gmOffsetB], layoutB,
-                        gmC[gmGroupOffsetC + gmOffsetC], layoutC, actualBlockShape, MakeCallback(&aicFinishSync));
-                } else {
-                    blockMmad(
-                        gmA[gmGroupOffsetA + gmOffsetA], layoutA, gmB[gmGroupOffsetB + gmOffsetB], layoutB,
-                        gmC[gmGroupOffsetC + gmOffsetC], layoutC, actualBlockShape);
-                    aicFinishSync();
+                    // Compute block-scoped matrix multiply-add
+                    if constexpr (BlockMmad::DispatchPolicy::ASYNC) {
+                        blockMmad(
+                            gmA[gmGroupOffsetA + gmOffsetA], layoutA, gmB[gmGroupOffsetB + gmOffsetB], layoutB,
+                            gmC[gmGroupOffsetC + gmOffsetC], layoutC, actualBlockShape, MakeCallback(&aicFinishSync));
+                    } else {
+                        blockMmad(
+                            gmA[gmGroupOffsetA + gmOffsetA], layoutA, gmB[gmGroupOffsetB + gmOffsetB], layoutB,
+                            gmC[gmGroupOffsetC + gmOffsetC], layoutC, actualBlockShape);
+                        aicFinishSync();
+                    }
                 }
             }
 
