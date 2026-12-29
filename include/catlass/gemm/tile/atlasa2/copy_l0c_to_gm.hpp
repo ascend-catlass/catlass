@@ -221,7 +221,11 @@ struct CopyL0CToGm<
 
         // Fixpipe auxiliary arguments
         intriParams.quantPre = quantPre;
-        intriParams.deqScalar = static_cast<uint64_t>(*reinterpret_cast<int32_t*>(&params.scale));
+        // Zero-extend the FP32 payload so a negative scale cannot set any control bits.
+        intriParams.deqScalar = *reinterpret_cast<const uint32_t*>(&params.scale);
+        if constexpr (std::is_same_v<ElementDst, int8_t>) {
+            intriParams.deqScalar |= 1ULL << 46; // Signed 8-bit destination.
+        }
         intriParams.reluEn = reluEn;
         intriParams.unitFlag = unitFlag;
 

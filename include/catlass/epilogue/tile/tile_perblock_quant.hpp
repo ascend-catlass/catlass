@@ -49,7 +49,7 @@ struct TilePerBlockQuant {
         __ubuf__ ElementSrc* srcUb, __ubuf__ ElementDst* dstUb, __ubuf__ ElementScale* scaleUb, uint16_t nLoops)
     {
         static constexpr CastTrait ctFp322Fp8 = {
-            RegLayout::ZERO, SatMode::NO_SAT, MaskMergeMode::ZEROING, AscendC::RoundMode::CAST_RINT};
+            RegLayout::ZERO, SatMode::SAT, MaskMergeMode::ZEROING, AscendC::RoundMode::CAST_RINT};
         static constexpr CastTrait ctFp322Fp16 = {
             RegLayout::ZERO, SatMode::NO_SAT, MaskMergeMode::ZEROING, AscendC::RoundMode::CAST_RINT};
         static constexpr CastTrait ctHalf2Fp32Zero = {
@@ -81,6 +81,9 @@ struct TilePerBlockQuant {
             (RegTensor<uint16_t>&)srcMaxReg, (RegTensor<uint16_t>&)srcMaxReg, pregFullB16);
         Cast<float, bfloat16_t, ctHalf2Fp32Zero>(srcMaxReg, (RegTensor<bfloat16_t>&)srcMaxReg, pregFullB16);
         Duplicate(srcMaxReg, srcMaxReg, pregFullB32);
+        // Match the minimum amax used by the per-block reference in example 62.
+        Duplicate(maxReg, 1.0e-12f, pregFullB32);
+        Max(srcMaxReg, srcMaxReg, maxReg, pregFullB32);
         Duplicate(maxReg, FP8_E4M3FN_MAX, pregFullB32);
         Div(mulScaleReg, maxReg, srcMaxReg, pregFullB32);
         Div(scaleReg, srcMaxReg, maxReg, pregFullB32);
