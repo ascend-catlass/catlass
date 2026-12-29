@@ -11,8 +11,8 @@
 
 ## Template Description
 
-This template is a multi-core split-K template for the tail block. It tiles the K-dimension of the tail block to generate more task blocks, so that more cores can be used to compute the tail block.
-During tiling, the computation workload of the tail block is evenly distributed to all compute cores.
+Stream-K splits tail blocks along K to use more cores.
+See the [StreamkMatmul design document](../102_dynamic_optimized_matmul/docs/en/StreamkMatmul_en.md) for details.
 
 ```sh
 # Compiling a specified case
@@ -20,7 +20,7 @@ bash scripts/build.sh 37_streamk_matmul
 cd output/bin
 # Executable file name | Matrix M-axis | N-axis | K-axis | Device ID
 # The device ID is optional. The default value is 0.
-./37_streamk_matmul 256 512 1024 0
+./37_streamk_matmul 896 2048 4096 0
 ```
 
 If the following result is displayed, precision verification is successful.
@@ -29,9 +29,10 @@ If the following result is displayed, precision verification is successful.
 Compare success.
 ```
 
+With 24 cores, the 56 basic blocks form two full rounds and an 8-block tail.
+
 ## Usage Scenarios
 
-Assume that the matrix shape is `M N K`, the tile size on L1 is `m1 n1 k1`, and the number of AI Cores is `C`. The number of basic blocks that can be partitioned is `B = CeilDiv(M, m1)*CeilDiv(N, n1)`, and the number of computation rounds is `B / C`. If `B % C > 0`, a tail round needs to be calculated.
-When `B/C > 1` and `B % C ≤ C*0.8·, this template can be used to obtain better performance.
+Let `B = ceil(M/128)*ceil(N/256)` be the basic block count and `C` the Cube Core count. Consider Stream-K when `B % C > 0`. If `B < C`, the first round is the tail.
 
-**To test the performance, you are advised to comment out the accuracy comparison code.**
+Measure kernel time separately when benchmarking this sample.

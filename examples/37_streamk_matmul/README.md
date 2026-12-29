@@ -3,6 +3,7 @@
 ## 功能说明
 
 - 算子功能：完成矩阵乘，将尾轮基本块的归约维度分配到多个核心，再归约部分结果。
+- 设计原理参见 [StreamkMatmul 设计文档](../102_dynamic_optimized_matmul/docs/zh/StreamkMatmul.md)。
 - 计算公式：
 
   $$
@@ -26,11 +27,16 @@
 
 ## 使用范围说明
 
-本样例通过 Stream-K 均分尾轮任务，采用 L1 分块 `(128,256,256)`、L0 分块 `(128,256,64)`。
+本样例采用 L1 分块 `(128,256,256)`、L0 分块 `(128,256,64)`。
+
+- 基本块数为 `B = ceil(M/128)*ceil(N/256)`。
+- Cube Core 数 `C` 通过 `PlatformAscendCManager::GetInstance()->GetCoreNumAic()` 查询。
 
 推荐范围：
 
-- 设 `B=ceil(M/128)*ceil(N/256)`，实际 Cube Core 数为 `C`（通过 `PlatformAscendCManager::GetInstance()->GetCoreNumAic()` 查询），推荐 `B/C > 1` 且 `0 < B%C <= C*0.8`。
+当 `B % C > 0` 时，可尝试 Stream-K。`B < C` 时，首轮即尾轮。
+
+尾轮每个基本块沿 K 维切成 `ceil(K/256)` 块，再分配给各核。收益取决于并行度和归约开销。
 
 ## 使用示例
 
@@ -63,7 +69,7 @@
 
     ```bash
     cd output/bin
-    ./37_streamk_matmul 256 512 1024 0
+    ./37_streamk_matmul 896 2048 4096 0
     ```
 
 3. 执行结果如下，说明样例执行成功，精度通过：
@@ -72,6 +78,8 @@
     Compare success.
     ```
 
+本例有 `B = 7*8 = 56` 个基本块。24 核时，前两轮各 24 块，尾轮 8 块。尾轮的 `8*16 = 128` 个 K 维分块分配到 24 个核心。
+
 ## 补充说明
 
-原路由参考来自 `102_dynamic_optimized_matmul`：在24核配置下记录的场景为 `24 < blocks < 192`、`blocks % 24` 在1至19之间、`K > 3072`。该记录为历史场景，不替代本机实际核数，不作为算子能力上限。尾轮分配按当前核心数执行。测试性能时原说明采用注释精度比较代码的方式；本示例保留精度校验，不将带校验的总耗时作为算子性能。
+[`102_dynamic_optimized_matmul`](../102_dynamic_optimized_matmul/README.md) 中的阈值用于内核选型。性能测试单独统计内核耗时。
