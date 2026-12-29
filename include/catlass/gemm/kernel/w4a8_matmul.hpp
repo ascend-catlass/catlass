@@ -13,6 +13,7 @@
 
 #include "catlass/catlass.hpp"
 #include "catlass/coord.hpp"
+#include "catlass/detail/alignment.hpp"
 #include "catlass/gemm_coord.hpp"
 #include "catlass/matrix_coord.hpp"
 #include "catlass/arch/resource.hpp"
@@ -94,6 +95,31 @@ public:
 
     static bool CanImplement(const Arguments& args)
     {
+        if constexpr (BlockMmad::ENABLE_UNIT_FLAG && std::is_same_v<ElementA, int8_t>) {
+            return false;
+        }
+        uint32_t m = args.problemShape.m();
+        uint32_t n = args.problemShape.n();
+        uint32_t k = args.problemShape.k();
+        if (m == 0U || n == 0U || k == 0U) {
+            return false;
+        }
+        using PrologueB = typename BlockMmad::PrologueB;
+        if constexpr (!std::is_void_v<PrologueB>) {
+            auto isTileWidthSupported = [](uint32_t tileLen) {
+                return tileLen > 0 && PrologueB::COMPUTE_LEN / RoundUp(tileLen, PrologueB::ELE_NUM_PER_BLK_INT4) > 0;
+            };
+            uint32_t kFull = (k < L1TileShape::K) ? k : L1TileShape::K;
+            uint32_t kRem = k % L1TileShape::K;
+            uint32_t kTail = (kRem == 0U) ? kFull : kRem;
+            uint32_t nFull = (n < L1TileShape::N) ? n : L1TileShape::N;
+            uint32_t nRem = n % L1TileShape::N;
+            uint32_t nTail = (nRem == 0U) ? nFull : nRem;
+            if (!isTileWidthSupported(kFull) || !isTileWidthSupported(kTail) || !isTileWidthSupported(nFull) ||
+                !isTileWidthSupported(nTail)) {
+                return false;
+            }
+        }
         return true;
     }
 

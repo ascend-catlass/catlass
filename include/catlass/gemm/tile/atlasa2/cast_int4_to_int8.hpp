@@ -110,7 +110,13 @@ struct TileCastInt4ToInt8 {
             taskOffsetSrc += (tilesNum % AscendC::GetSubBlockNum()) * tileStrideSrc;
             taskOffsetDst += (tilesNum % AscendC::GetSubBlockNum()) * tileStrideDst;
         }
-        uint32_t tilesPerLoop = 32;
+        if (tileLenRoundInt4 == 0) {
+            return;
+        }
+        uint32_t tilesPerLoop = AscendC::Std::min(32U, COMPUTE_LEN / tileLenRoundInt4);
+        if (tilesPerLoop == 0) {
+            return;
+        }
         uint32_t loops = CeilDiv(tilesPerAiv, tilesPerLoop);
         uint32_t pingpong = 0;
         for (uint32_t loopIdx = 0; loopIdx < loops; loopIdx++) {
