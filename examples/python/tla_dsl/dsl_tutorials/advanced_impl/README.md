@@ -6,6 +6,7 @@
 | --- | --- |
 | [`sort_topk/`](sort_topk/README.md) | 基数排序与 TopK |
 | [`mask_merging/`](mask_merging/README.md) | 使用 `tla.where` 合并运算结果与目的向量原值。 |
+| [`soft_sync_all_aiv/`](soft_sync_all_aiv/README.md) | AIV 全核软同步实现样例。 |
 
 ## 代码组织
 
@@ -13,6 +14,9 @@
 ./advanced_impl
 ├── mask_merging
 │   ├── mask_merging.py
+│   └── README.md
+├── soft_sync_all_aiv
+│   ├── soft_sync_all_aiv.py
 │   └── README.md
 └── sort_topk
     ├── sort.py
@@ -28,4 +32,5 @@
 python examples/python/tla_dsl/dsl_tutorials/advanced_impl/sort_topk/sort.py --device 0
 python examples/python/tla_dsl/dsl_tutorials/advanced_impl/sort_topk/topk.py --device 0 --k 8
 python examples/python/tla_dsl/dsl_tutorials/advanced_impl/mask_merging/mask_merging.py
+python examples/python/tla_dsl/dsl_tutorials/advanced_impl/soft_sync_all_aiv/soft_sync_all_aiv.py --device 0
 ```

@@ -1287,6 +1287,54 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
                     )
 
     # --- vector_ops: each of these sweeps or batches many kernels internally ---
+    # Soft all-core sync for pure-AIV kernels: two generations of per-core
+    # counters in GM, the second pass reusing the workspace without a reset.
+    # The companion case pins --used-cores, a runtime scalar (same cache_key for
+    # any value): only the first N cores count toward the sync target and the
+    # data check, while the rest still run the kernel and call the sync.
+    # basic_mixed_sync_all covers tla.sync_all() (hardware), not this soft path.
+    yield (
+        "soft-sync-all-aiv",
+        [["dsl_tutorials/advanced_impl/soft_sync_all_aiv/soft_sync_all_aiv.py", *dev]],
+    )
+    yield (
+        "soft-sync-all-aiv-core2",
+        [[
+            "dsl_tutorials/advanced_impl/soft_sync_all_aiv/soft_sync_all_aiv.py",
+            "--used-cores", "2", *dev,
+        ]],
+    )
+    # Timed cases with a controlled late core (--lag-core): the lagged core waits
+    # on the system cycle counter before it writes its row and records a probe
+    # when the wait ends. With all cores participating the sync must hold the ring
+    # until the lagged core arrives (data check plus generation probe); with
+    # --used-cores 2 the excluded cores must not be waited on (core 0 has finished
+    # both generations by then). The generation-2 case delays the lagged core
+    # before writing dst2, so only the second-generation barrier can release it
+    # early (out2 data check plus out2 probe). Together these catch a sync that
+    # never blocks, one whose target is wrongly pinned to all launched cores, or
+    # one whose second-generation wait is skipped.
+    yield (
+        "soft-sync-all-aiv-lag",
+        [[
+            "dsl_tutorials/advanced_impl/soft_sync_all_aiv/soft_sync_all_aiv.py",
+            "--lag-core", "3", *dev,
+        ]],
+    )
+    yield (
+        "soft-sync-all-aiv-core2-lag",
+        [[
+            "dsl_tutorials/advanced_impl/soft_sync_all_aiv/soft_sync_all_aiv.py",
+            "--used-cores", "2", "--lag-core", "2", *dev,
+        ]],
+    )
+    yield (
+        "soft-sync-all-aiv-lag-gen2",
+        [[
+            "dsl_tutorials/advanced_impl/soft_sync_all_aiv/soft_sync_all_aiv.py",
+            "--lag-core", "3", "--lag-generation", "2", *dev,
+        ]],
+    )
     yield (
         "vector-mask-merging",
         [["dsl_tutorials/advanced_impl/mask_merging/mask_merging.py", *dev]],

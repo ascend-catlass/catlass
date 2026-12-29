@@ -51,6 +51,8 @@
 # examples/python/tla_dsl/dsl_tutorials/lazy_conditions (lazy_conditions.py).
 # examples/python/tla_dsl/dsl_tutorials/constexpr_callable (constexpr_callable_epilogue.py).
 # examples/python/tla_dsl/dsl_tutorials/jit_callable (jit_callable_epilogue.py).
+# examples/python/tla_dsl/dsl_tutorials/advanced_impl/soft_sync_all_aiv (soft_sync_all_aiv.py:
+# software all-core synchronization for pure-AIV kernels, --used-cores 0 and 2).
 # examples/python/tla_dsl/dsl_tutorials/vector_simt_ops/basic_vadd_simt (basic_vadd_simt.py).
 # examples/python/tla_dsl/tla/kernel/matmul/multi_core_splitk_matmul (multi_core_splitk_matmul.py,
 # tail_multi_core_splitk_matmul.py).
@@ -189,6 +191,7 @@ BASIC_MMAD_EPILOGUE_TANH_REL="tla/kernel/matmul/basic_mmad_epilogue/matmul_tanh.
 CAST_MULTI_REL="dsl_tutorials/vector_simd_ops/cast_multi.py"
 GATHER_OP_REL="dsl_tutorials/vector_simd_ops/gather_op.py"
 SHIFT_OP_REL="dsl_tutorials/vector_simd_ops/shift_op.py"
+SOFT_SYNC_ALL_AIV_REL="dsl_tutorials/advanced_impl/soft_sync_all_aiv/soft_sync_all_aiv.py"
 
 usage() {
     cat <<EOF
@@ -740,6 +743,10 @@ if [[ ! -f "${EXAMPLES_DIR}/${SHIFT_OP_REL}" ]]; then
 fi
 if [[ ! -f "${EXAMPLES_DIR}/${LOAD_MASK_DIST_REL}" ]]; then
     echo "error: missing ${LOAD_MASK_DIST_REL} under ${EXAMPLES_DIR}" >&2
+    exit 1
+fi
+if [[ ! -f "${EXAMPLES_DIR}/${SOFT_SYNC_ALL_AIV_REL}" ]]; then
+    echo "error: missing ${SOFT_SYNC_ALL_AIV_REL} under ${EXAMPLES_DIR}" >&2
     exit 1
 fi
 
