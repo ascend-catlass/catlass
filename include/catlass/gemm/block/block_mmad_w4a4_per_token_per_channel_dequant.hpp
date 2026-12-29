@@ -154,7 +154,7 @@ public:
         }
 
         // Copy scale from GM to L1
-        auto layoutTileScale = layoutScale.GetTileLayout(MakeCoord(L1TileShape::N));
+        auto layoutTileScale = layoutScale.GetTileLayout(MakeCoord(actualShape.n()));
         LayoutL1Scale layoutL1KTileScale{L1TileShape::N};
         AscendC::WaitFlag<AscendC::HardEvent::FIX_MTE2>(l1ScaleEventList[l1ScaleListId]);
         copyGmToL1Scale(l1ScaleBufList[l1ScaleListId], gmScale, layoutL1KTileScale, layoutTileScale);
