@@ -61,6 +61,39 @@ public:
     static constexpr uint32_t HALF_LL_UB_SIZE = 256;
     static constexpr uint32_t SEQ_TILE_SIZE = 8;
 
+    // S has two regions, P one. The broadcast temp holds one FP32 block per row.
+    CATLASS_HOST_DEVICE static constexpr bool FitsTile(uint64_t rows, uint64_t pitch)
+    {
+        return rows <= 4 * UB_UINT8_LINE_SIZE / BYTE_PER_BLK && pitch > 0 && pitch % FLOAT_BLOCK_SIZE == 0 &&
+               pitch / FLOAT_BLOCK_SIZE <= UINT8_MAX &&
+               rows * pitch <= 2 * UB_UINT8_BLOCK_SIZE_UNSHARED / sizeof(float) &&
+               rows * pitch <= UB_UINT8_BLOCK_SIZE_UNSHARED / sizeof(ElementOutput);
+    }
+
+    CATLASS_HOST_DEVICE static constexpr uint32_t SplitRows(uint32_t rows, uint32_t subBlockNum)
+    {
+        // An even row offset keeps the half-precision P write aligned to 32 bytes.
+        return RoundUp<2>(rows / subBlockNum);
+    }
+
+    CATLASS_HOST_DEVICE static constexpr bool CanImplement(uint32_t decodeStep, uint32_t maxDecodeStep)
+    {
+        return decodeStep > 0 && decodeStep <= maxDecodeStep;
+    }
+
+    CATLASS_HOST_DEVICE static constexpr bool CanImplement(uint32_t maxDecodeStep, uint32_t headNum, uint32_t groupSize)
+    {
+        uint64_t rows = static_cast<uint64_t>(headNum) * groupSize;
+        uint64_t width = static_cast<uint64_t>(maxDecodeStep) * headNum;
+        if (rows == 0 || rows > UINT32_MAX || width == 0 || width > UINT32_MAX) {
+            return false;
+        }
+        // KERNEL_TYPE_MIX_AIC_1_2 assigns two vector cores to each cube core.
+        uint32_t split = SplitRows(static_cast<uint32_t>(rows), 2);
+        uint64_t pitch = RoundUp<SEQ_TILE_SIZE>(width);
+        return FitsTile(split, pitch) && FitsTile(rows - split, pitch);
+    }
+
     CATLASS_DEVICE
     BlockEpilogue(
         Arch::Resource<ArchTag>& resource, float tor_, uint32_t unsharedKvSeqLen, uint32_t maxDecodeStep,
@@ -97,18 +130,15 @@ public:
     void InitUnsharedMaskV2(uint32_t unsharedKvSeqLen, uint32_t maxDecodeStep, uint32_t headNum, uint32_t groupSize)
     {
         uint32_t subBlockIdx = AscendC::GetSubBlockIdx();
-        uint32_t subBlockNum = AscendC::GetSubBlockNum();
-        // Split rows even when there is only one KV group. Each sub-core's UB holds at most 64 rows.
-        // An even split offset also keeps the half-precision P write aligned to 32 bytes.
         uint32_t rowNum = headNum * groupSize;
-        uint32_t rowSplitSubBlock = (rowNum / subBlockNum + 1) / 2 * 2;
+        uint32_t rowSplitSubBlock = SplitRows(rowNum, AscendC::GetSubBlockNum());
         uint32_t rowOffsetSubBlock = subBlockIdx * rowSplitSubBlock;
         uint32_t rowNumThisSubBlock = (subBlockIdx == 0) ? rowSplitSubBlock : (rowNum - rowSplitSubBlock);
         if (rowNumThisSubBlock == 0) {
             return;
         }
 
-        uint32_t kSeqTileRound = (maxDecodeStep * headNum + SEQ_TILE_SIZE - 1) / SEQ_TILE_SIZE * SEQ_TILE_SIZE;
+        uint32_t kSeqTileRound = RoundUp<SEQ_TILE_SIZE>(maxDecodeStep * headNum);
         AscendC::Duplicate(
             unsharedMaskUbTensor, std::numeric_limits<float>::lowest(), kSeqTileRound * rowNumThisSubBlock);
         AscendC::PipeBarrier<PIPE_V>();
@@ -345,10 +375,7 @@ public:
         uint32_t nActual = actualBlockShape.n();
 
         uint32_t subBlockIdx = AscendC::GetSubBlockIdx();
-        uint32_t subBlockNum = AscendC::GetSubBlockNum();
-
-        // Keep this partition identical to InitUnsharedMaskV2, including splits within a GQA group.
-        uint32_t rowSplitSubBlock = (rowActual / subBlockNum + 1) / 2 * 2;
+        uint32_t rowSplitSubBlock = SplitRows(rowActual, AscendC::GetSubBlockNum());
         uint32_t rowActualThisSubBlock = (subBlockIdx == 0) ? rowSplitSubBlock : (rowActual - rowSplitSubBlock);
         uint32_t rowOffsetSubBlock = subBlockIdx * rowSplitSubBlock;
 

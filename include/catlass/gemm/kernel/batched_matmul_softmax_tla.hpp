@@ -71,8 +71,13 @@ public:
 
     static bool CanImplement(Arguments const& args)
     {
-        return args.batch > 0 && args.problemShape.m() > 0 && args.problemShape.n() > 0 && args.problemShape.k() > 0 &&
-               args.ptrA != nullptr && args.ptrB != nullptr && args.ptrC != nullptr;
+        if (args.batch == 0 || args.problemShape.m() == 0 || args.problemShape.k() == 0 ||
+            !BatchedMatmulSoftmaxTuning::IsSoftmaxNSupported(args.problemShape.n()) || args.ptrA == nullptr ||
+            args.ptrB == nullptr || args.ptrC == nullptr) {
+            return false;
+        }
+        auto params = ToUnderlyingArguments(args, nullptr);
+        return SoftmaxEpilogue::CanImplement(params.n, params.alignedN, params.rowsPerTile);
     }
 
     static size_t GetWorkspaceSize(Arguments const&)

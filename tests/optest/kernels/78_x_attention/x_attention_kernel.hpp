@@ -50,6 +50,18 @@ class UnsharedFAInferKernel {
     using ElementO = typename BlockMmadPV::ElementC;
     using LayoutO = typename BlockMmadPV::LayoutC;
 
+    // The decode length may only be available on the device after host tiling.
+    CATLASS_HOST_DEVICE static constexpr bool CanImplement(uint32_t decodeStep, uint32_t maxDecodeStep)
+    {
+        return EpilogueFAUnsharedSoftmax::CanImplement(decodeStep, maxDecodeStep);
+    }
+
+    static constexpr bool CanImplement(const XAttentionTilingData& tiling)
+    {
+        return EpilogueFAUnsharedSoftmax::CanImplement(
+            tiling.maxDecodeStep, tiling.unshareGroupCountPerLoop, tiling.groupSize);
+    }
+
     CATLASS_DEVICE
     UnsharedFAInferKernel(__gm__ XAttentionTilingData* tilingDataPtr): faTilingData(tilingDataPtr) {
     }
@@ -115,7 +127,7 @@ class UnsharedFAInferKernel {
         uint64_t actualSOffset = 0;
         auto kvLen = unshareGroupCountPerLoop * maxDecodeStep;
         auto qLen = unshareGroupCountPerLoop * groupSize;
-        auto kvLenAlign = (kvLen + 7) / 8 * 8;
+        auto kvLenAlign = RoundUp<EpilogueFAUnsharedSoftmax::SEQ_TILE_SIZE>(kvLen);
         LayoutQ layoutQTemp(qLen, embeddingSize);
         LayoutK layoutKTemp(embeddingSize, kvLen);
         LayoutV layoutVTemp(kvLen, embeddingSize);
@@ -170,13 +182,10 @@ class UnsharedFAInferKernel {
         gS.SetGlobalBuffer((__gm__ ElementS *)params.s);
         AscendC::GlobalTensor<ElementP> gP;
         gP.SetGlobalBuffer((__gm__ ElementP *)params.p);
-        AscendC::GlobalTensor<uint32_t> gDecodeStep;
-        gDecodeStep.SetGlobalBuffer((__gm__ uint32_t *)params.decodeStep);
-
         uint32_t batch = faTilingData->batch;
         uint32_t beamSize = faTilingData->beamSize;
         uint32_t numHeads = faTilingData->numHeads;
-        uint32_t unsharedKvSeqLen = gDecodeStep.GetValue(0);
+        uint32_t unsharedKvSeqLen = params.decodeStep;
         uint32_t maxDecodeStep = faTilingData->maxDecodeStep;
         uint32_t embeddingSize = faTilingData->embeddingSize;
         uint32_t groupSize = faTilingData->groupSize;
@@ -211,7 +220,7 @@ class UnsharedFAInferKernel {
         uint64_t gmUnsharedGmGlOffset = taskStartIdx * gmGlBaseBlockSize;
         auto kvLen = unshareGroupCountPerLoop * maxDecodeStep;
         auto qLen = unshareGroupCountPerLoop * groupSize;
-        auto kvLenAlign = (kvLen + 7) / 8 * 8;
+        auto kvLenAlign = RoundUp<EpilogueFAUnsharedSoftmax::SEQ_TILE_SIZE>(kvLen);
         LayoutS layoutSTemp(qLen, kvLen, kvLenAlign);
         LayoutP layoutPTemp(qLen, kvLen, kvLenAlign);
         GemmCoord actualBlockShapeQK{unshareGroupCountPerLoop * groupSize, unshareGroupCountPerLoop * maxDecodeStep,

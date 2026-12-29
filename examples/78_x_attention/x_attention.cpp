@@ -15,6 +15,7 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <stdexcept>
 #include <string>
@@ -131,6 +132,13 @@ static void Release(HostDeviceBuffer& buffer)
     buffer = {};
 }
 
+static void Release(aclrtStream stream, uint32_t deviceId)
+{
+    ACL_CHECK(aclrtDestroyStream(stream));
+    ACL_CHECK(aclrtResetDevice(deviceId));
+    ACL_CHECK(aclFinalize());
+}
+
 static bool Run(const Options& options)
 {
     aclrtStream stream{nullptr};
@@ -154,7 +162,26 @@ static bool Run(const Options& options)
     XAttentionTilingData tilingData;
     uint64_t workspaceSize = 0;
     uint64_t tilingKey = XAttentionTiling::GetTiling(context, tilingData, workspaceSize);
+    // Paging does not affect the tile layout. Both supported output types use 16 bits.
+    static_assert(sizeof(half) == sizeof(bfloat16_t));
+    using UnsharedKernel = UnsharedFAConfig<half, false>::Kernel;
+    if (!UnsharedKernel::CanImplement(tilingData)) {
+        std::cerr << "x_attention unshared Softmax tile exceeds the UB limits.\n";
+        Release(stream, options.deviceId);
+        return false;
+    }
     tilingKey += options.dataType == "bf16" ? 2 : 0;
+
+    HostDeviceBuffer decodeStep;
+    Load(decodeStep, options.dataPath + "/decode_step.bin", sizeof(int32_t));
+    uint32_t actualDecodeStep;
+    std::memcpy(&actualDecodeStep, decodeStep.host, sizeof(actualDecodeStep));
+    if (!UnsharedKernel::CanImplement(actualDecodeStep, tilingData.maxDecodeStep)) {
+        std::cerr << "decode_step.bin must contain a value in [1, maxDecodeStep].\n";
+        Release(decodeStep);
+        Release(stream, options.deviceId);
+        return false;
+    }
 
     uint32_t blockSize = XAttentionTiling::PAGED_BLOCK_SIZE;
     uint32_t maxBlocksPerBatch =
@@ -179,7 +206,6 @@ static bool Run(const Options& options)
     HostDeviceBuffer sharedBlockTable;
     HostDeviceBuffer unsharedBlockTable;
     HostDeviceBuffer sharedKvLens;
-    HostDeviceBuffer decodeStep;
 
     Load(query, options.dataPath + "/query.bin", outputSize);
     Load(sharedKey, options.dataPath + "/shared_key.bin", sharedElements * elementBytes);
@@ -194,7 +220,6 @@ static bool Run(const Options& options)
         static_cast<uint64_t>(options.batch) * sizeof(int32_t));
     Load(
         sharedKvLens, options.dataPath + "/shared_kv_lens.bin", static_cast<uint64_t>(options.batch) * sizeof(int32_t));
-    Load(decodeStep, options.dataPath + "/decode_step.bin", sizeof(int32_t));
 
     cout << "tilingKey: " << tilingKey << ", workspace: " << workspaceSize << " bytes\n";
 
@@ -270,9 +295,7 @@ static bool Run(const Options& options)
     ACL_CHECK(aclrtFree(outputDevice));
     ACL_CHECK(aclrtFree(workspaceDevice));
     ACL_CHECK(aclrtFree(tilingDevice));
-    ACL_CHECK(aclrtDestroyStream(stream));
-    ACL_CHECK(aclrtResetDevice(options.deviceId));
-    ACL_CHECK(aclFinalize());
+    Release(stream, options.deviceId);
     return success;
 }
 

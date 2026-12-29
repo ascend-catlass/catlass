@@ -147,7 +147,7 @@ struct XAttnKernelParams {
     GM_ADDR sharedBlockTable;
     GM_ADDR unsharedBlockTable;
     GM_ADDR actualKvseqlen; // shared Kv
-    GM_ADDR decodeStep;     // valid unshared KV length: 1 <= decodeStep <= maxDecodeStep <= 256
+    uint32_t decodeStep;     // valid unshared KV length: 1 <= decodeStep <= maxDecodeStep <= 256
     GM_ADDR s;
     GM_ADDR p;
     GM_ADDR oTemp;
@@ -170,7 +170,7 @@ struct XAttnKernelParams {
     GM_ADDR sharedBlockTable_,
     GM_ADDR unsharedBlockTable_,
     GM_ADDR actualKvseqlen_,
-    GM_ADDR decodeStep_,
+    uint32_t decodeStep_,
     GM_ADDR s_,
     GM_ADDR p_,
     GM_ADDR oTemp_,

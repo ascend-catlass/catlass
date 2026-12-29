@@ -235,9 +235,7 @@ CATLASS_DEVICE void CallSharedInferKernelShort(const XAttnKernelParams& params, 
 }
 
 template <typename INPUT_T, bool isPAEnabled>
-CATLASS_DEVICE void CallUnsharedInferKernel(const XAttnKernelParams& params, __gm__ XAttentionTilingData* tilingData)
-{
-    using ArchTag = Arch::AtlasA2;
+struct UnsharedFAConfig {
     using ElementQ = INPUT_T;
     using LayoutQ = layout::RowMajor;
     using ElementK = INPUT_T;
@@ -248,8 +246,6 @@ CATLASS_DEVICE void CallUnsharedInferKernel(const XAttnKernelParams& params, __g
     using LayoutS = layout::RowMajor;
     using ElementP = INPUT_T;
     using LayoutP = layout::RowMajor;
-    using ElementO = INPUT_T;
-    using LayoutO = layout::RowMajor;
     using ElementMask = INPUT_T;
     using LayoutMask = layout::RowMajor;
     using ElementOTmp = float;
@@ -257,8 +253,6 @@ CATLASS_DEVICE void CallUnsharedInferKernel(const XAttnKernelParams& params, __g
     using QType = Gemm::GemmType<ElementQ, LayoutQ>;
     using KType = Gemm::GemmType<ElementK, LayoutK>;
     using SType = Gemm::GemmType<ElementS, LayoutS>;
-    using PType = Gemm::GemmType<ElementP, LayoutP>;
-    using maskType = Gemm::GemmType<ElementMask, LayoutMask>;
     using VType = Gemm::GemmType<ElementV, LayoutV>;
     using OTmpType = Gemm::GemmType<ElementOTmp, LayoutOTmp>;
 
@@ -278,10 +272,13 @@ CATLASS_DEVICE void CallUnsharedInferKernel(const XAttnKernelParams& params, __g
     using MmadDispatchPolicyPV = Gemm::MmadAtlasA2UnsharedFAPV;
     using BlockMmadPV =
         Gemm::Block::BlockMmad<MmadDispatchPolicyPV, PVL1TileShape, PVL0TileShape, PType, VType, OTmpType>;
-    using UnsharedFAInferKernel =
-        UnsharedFAInferKernel<BlockMmadQK, BlockMmadPV, EpilogueFAUnsharedSoftmax, isPAEnabled>;
+    using Kernel = UnsharedFAInferKernel<BlockMmadQK, BlockMmadPV, EpilogueFAUnsharedSoftmax, isPAEnabled>;
+};
 
-    UnsharedFAInferKernel unsharedInferKernel(tilingData);
+template <typename INPUT_T, bool isPAEnabled>
+CATLASS_DEVICE void CallUnsharedInferKernel(const XAttnKernelParams& params, __gm__ XAttentionTilingData* tilingData)
+{
+    typename UnsharedFAConfig<INPUT_T, isPAEnabled>::Kernel unsharedInferKernel(tilingData);
     unsharedInferKernel(params);
 }
 

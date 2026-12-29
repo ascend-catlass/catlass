@@ -47,6 +47,11 @@ void PrepareXAttention(const uint32_t blockNum, XAttentionParams& params)
     XAttentionTilingData tilingData{};
     uint64_t workspaceSize = 0;
     XAttentionTiling::GetTiling(context, tilingData, workspaceSize);
+    // Paging does not affect the tile layout. Both supported output types use 16 bits.
+    using UnsharedKernel = UnsharedFAConfig<half, false>::Kernel;
+    if (!UnsharedKernel::CanImplement(tilingData)) {
+        throw std::invalid_argument("x_attention unshared Softmax tile exceeds the UB limits");
+    }
     if (params.scaleValue > 0.0f) {
         tilingData.scaleValue = params.scaleValue;
     }

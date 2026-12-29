@@ -43,6 +43,19 @@ constexpr uint32_t SOFTMAX_MAX_ROWS_N512 = 32;
 constexpr uint32_t SOFTMAX_MAX_ROWS_N1024 = 16;
 constexpr uint32_t SOFTMAX_MAX_ROWS_LARGE = 8;
 
+// CalculateNDSplitM needs one FP32 reduction block and one vector, plus a conversion row for FP16.
+CATLASS_HOST_DEVICE constexpr bool FitsSoftmaxTile(
+    uint32_t rows, uint32_t alignedN, uint32_t elementBytes, uint32_t ubBytes)
+{
+    uint64_t scratchBytes = BYTE_PER_BLK + BYTE_PER_VECTOR_FRACTAL;
+    if (elementBytes < sizeof(float)) {
+        scratchBytes += static_cast<uint64_t>(alignedN) * sizeof(float);
+    }
+    // Compare element counts before multiplying by buffer sizes to avoid overflow.
+    return alignedN != 0 && elementBytes != 0 && scratchBytes <= ubBytes &&
+           static_cast<uint64_t>(rows) * alignedN <= (ubBytes - scratchBytes) / SOFTMAX_BUFFER_COUNT / elementBytes;
+}
+
 inline uint32_t AlignSoftmaxN(uint32_t n)
 {
     constexpr uint32_t elementsPerBlock = SOFTMAX_DATA_BLOCK_BYTES / SOFTMAX_ELEMENT_BYTES;
@@ -60,7 +73,11 @@ inline uint32_t SelectSoftmaxRowsPerTile(uint32_t alignedN)
     constexpr uint32_t budgetBytes = SOFTMAX_UB_SIZE - SOFTMAX_TMP_RESERVE;
     uint32_t bytesPerRow = alignedN * SOFTMAX_ELEMENT_BYTES * SOFTMAX_BUFFER_COUNT;
     uint32_t budgetRows = bytesPerRow == 0 ? 0 : budgetBytes / bytesPerRow;
-    return budgetRows < maxRows ? budgetRows : maxRows;
+    uint32_t rows = budgetRows < maxRows ? budgetRows : maxRows;
+    while (rows > 0 && !FitsSoftmaxTile(rows, alignedN, SOFTMAX_ELEMENT_BYTES, SOFTMAX_UB_SIZE)) {
+        --rows;
+    }
+    return rows;
 }
 
 inline uint32_t SelectSoftmaxBasicBlock(uint32_t n, uint32_t alignedN, uint32_t rowsPerTile)
@@ -74,9 +91,13 @@ inline uint32_t SelectSoftmaxBasicBlock(uint32_t n, uint32_t alignedN, uint32_t 
 constexpr bool IsSoftmaxNSupported(uint64_t n)
 {
     constexpr uint64_t elementsPerBlock = SOFTMAX_DATA_BLOCK_BYTES / SOFTMAX_ELEMENT_BYTES;
-    uint64_t alignedN = ((n + elementsPerBlock - 1) / elementsPerBlock) * elementsPerBlock;
+    if (n == 0 || n > SOFTMAX_MAX_ALIGNED_N) {
+        return false;
+    }
+    uint32_t alignedN = ((n + elementsPerBlock - 1) / elementsPerBlock) * elementsPerBlock;
     uint64_t buffers = alignedN * SOFTMAX_ELEMENT_BYTES * SOFTMAX_BUFFER_COUNT;
-    return buffers <= SOFTMAX_UB_SIZE - SOFTMAX_TMP_RESERVE && alignedN <= SOFTMAX_MAX_ALIGNED_N;
+    return buffers <= SOFTMAX_UB_SIZE - SOFTMAX_TMP_RESERVE &&
+           FitsSoftmaxTile(1, alignedN, SOFTMAX_ELEMENT_BYTES, SOFTMAX_UB_SIZE);
 }
 
 } // namespace BatchedMatmulSoftmaxTuning

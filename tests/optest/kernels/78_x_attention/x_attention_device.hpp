@@ -28,6 +28,12 @@ CATLASS_GLOBAL void XAttention(
     AscendC::SetSyncBaseAddr(hardwareSyncAddr);
 
     __gm__ XAttentionTilingData* tilingData = reinterpret_cast<__gm__ XAttentionTilingData*>(tiling);
+    // decodeStep lives on the device. All cores must agree before entering the cross-core barriers.
+    using UnsharedKernel = typename UnsharedFAConfig<InputType, UnsharedPaged>::Kernel;
+    uint32_t actualDecodeStep = *reinterpret_cast<__gm__ uint32_t*>(decodeStep);
+    if (!UnsharedKernel::CanImplement(actualDecodeStep, tilingData->maxDecodeStep)) {
+        return;
+    }
     GM_ADDR s = workspace;
     GM_ADDR p = s + tilingData->mm1OutSize;
     GM_ADDR oTemp = p + tilingData->smOnlineOutSize;
@@ -37,7 +43,7 @@ CATLASS_GLOBAL void XAttention(
 
     XAttnKernelParams params{
         query, sharedKey, sharedValue, unsharedKey, unsharedValue, sharedBlockTable, unsharedBlockTable,
-        sharedKvLens, decodeStep, s, p, oTemp, oUpdate, sharedWorkspace, unsharedWorkspace, output, tiling};
+        sharedKvLens, actualDecodeStep, s, p, oTemp, oUpdate, sharedWorkspace, unsharedWorkspace, output, tiling};
 
     int64_t coreIdx = AscendC::GetBlockIdx() / AscendC::GetSubBlockNum();
     if (coreIdx < tilingData->sharedCoreNum) {

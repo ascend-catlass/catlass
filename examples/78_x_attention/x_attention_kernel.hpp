@@ -44,6 +44,18 @@ public:
     using ElementO = typename BlockMmadPV::ElementC;
     using LayoutO = typename BlockMmadPV::LayoutC;
 
+    // The decode length may only be available on the device after host tiling.
+    CATLASS_HOST_DEVICE static constexpr bool CanImplement(uint32_t decodeStep, uint32_t maxDecodeStep)
+    {
+        return EpilogueFAUnsharedSoftmax::CanImplement(decodeStep, maxDecodeStep);
+    }
+
+    static constexpr bool CanImplement(const XAttentionTilingData& tiling)
+    {
+        return EpilogueFAUnsharedSoftmax::CanImplement(
+            tiling.maxDecodeStep, tiling.unshareGroupCountPerLoop, tiling.groupSize);
+    }
+
     CATLASS_DEVICE
     UnsharedFAInferKernel(__gm__ XAttentionTilingData* tilingDataPtr) : faTilingData(tilingDataPtr)
     {}
@@ -111,7 +123,7 @@ public:
         uint64_t actualSOffset = 0;
         auto kvLen = unshareGroupCountPerLoop * maxDecodeStep;
         auto qLen = unshareGroupCountPerLoop * groupSize;
-        auto kvLenAlign = (kvLen + 7) / 8 * 8;
+        auto kvLenAlign = RoundUp<EpilogueFAUnsharedSoftmax::SEQ_TILE_SIZE>(kvLen);
         LayoutQ layoutQTemp(qLen, embeddingSize);
         LayoutK layoutKTemp(embeddingSize, kvLen);
         LayoutV layoutVTemp(kvLen, embeddingSize);
@@ -209,7 +221,7 @@ public:
         uint64_t gmUnsharedGmGlOffset = taskStartIdx * gmGlBaseBlockSize;
         auto kvLen = unshareGroupCountPerLoop * maxDecodeStep;
         auto qLen = unshareGroupCountPerLoop * groupSize;
-        auto kvLenAlign = (kvLen + 7) / 8 * 8;
+        auto kvLenAlign = RoundUp<EpilogueFAUnsharedSoftmax::SEQ_TILE_SIZE>(kvLen);
         LayoutS layoutSTemp(qLen, kvLen, kvLenAlign);
         LayoutP layoutPTemp(qLen, kvLen, kvLenAlign);
         GemmCoord actualBlockShapeQK{

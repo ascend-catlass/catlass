@@ -38,13 +38,21 @@ struct BlockEpilogueBatchedMatmulSoftmax {
     BlockEpilogueBatchedMatmulSoftmax(Arch::Resource<ArchTag>& resource) : resource(resource)
     {}
 
+    CATLASS_HOST_DEVICE
+    static constexpr bool CanImplement(uint32_t n, uint32_t alignedN, uint32_t rowsPerTile)
+    {
+        constexpr uint32_t elementsPerBlock = BYTE_PER_BLK / sizeof(Element);
+        return n > 0 && alignedN >= n && alignedN % elementsPerBlock == 0 && rowsPerTile > 0 &&
+               Gemm::Kernel::BatchedMatmulSoftmaxTuning::FitsSoftmaxTile(
+                   rowsPerTile, alignedN, sizeof(Element), ArchTag::UB_SIZE);
+    }
+
     CATLASS_DEVICE
     void operator()(
         GM_ADDR ptrC, uint32_t batch, uint32_t m, uint32_t n, uint32_t alignedN, uint32_t rowsPerTile,
         uint32_t useBasicBlock) const
     {
         constexpr uint32_t elementBytes = sizeof(Element);
-        constexpr uint32_t elementsPerBlock = BYTE_PER_BLK / elementBytes;
         constexpr uint32_t BASIC_SOFTMAX_ROWS_ALIGNMENT = 8;
         constexpr uint32_t INPUT_EVENT = 0;
         constexpr uint32_t OUTPUT_EVENT = 1;
