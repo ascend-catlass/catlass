@@ -47,6 +47,12 @@ void operator()(TensorDst const &dstTensor, TensorSrc const &srcTensor)
 
 Internally, `AscendC::DataCopy(dstData[dstOffset], srcData[srcOffset], dataCopyParams)` is used, and data is moved by segment according to the zN format.
 
+## Constraints
+
+- An unaligned `zN` layout means that the logical shape does not have to be a multiple of `C0`. It does not allow an unaligned source address. The actual start addresses of the source UB tile and destination L1 tile must both be 32-byte aligned.
+- For multi-row transfers, the physical row pitch in UB must cover the logical column count and must be aligned to the number of elements in 32 bytes. The caller must reserve a complete rounded-up block for each row. The component does not repack tightly stored data.
+- The destination L1 `zN` layout must be aligned and must reserve space for the complete fractals produced by the transfer.
+
 ## Examples
 
 ```cpp

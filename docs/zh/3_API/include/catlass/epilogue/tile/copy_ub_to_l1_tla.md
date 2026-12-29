@@ -47,6 +47,12 @@ void operator()(TensorDst const &dstTensor, TensorSrc const &srcTensor)
 
 内部使用 `AscendC::DataCopy(dstData[dstOffset], srcData[srcOffset], dataCopyParams)`，按 zN 格式分段搬运。
 
+## 约束说明
+
+- `zN` 非对齐布局表示逻辑 shape 可以不是 `C0` 的整数倍，不表示源地址可以非 32 字节对齐。源 UB tile 和目的 L1 tile 的实际起始地址均须满足 32 字节对齐要求。
+- 多行搬运时，源 UB 的物理行距须覆盖逻辑列数，并且须按 32 字节对应的元素数对齐。调用方须为每行向上取整后的完整数据块预留空间，组件不重新排列紧凑存储的数据。
+- 目的 L1 的 zN 布局须为对齐布局，并为搬运产生的完整分形预留空间。
+
 ## 调用示例
 
 ```cpp
