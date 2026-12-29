@@ -12,7 +12,9 @@
 #define K_MAX_SHAPE_DIM 0
 #endif
 
+#include <cmath>
 #include <iostream>
+#include <limits>
 #include "catlass/arch/arch.hpp"
 #include "catlass/catlass.hpp"
 #include "catlass/epilogue/block/block_epilogue_syrk_axpby.hpp"
@@ -144,7 +146,7 @@ static int Run(const Options& options)
     std::vector<bfloat16> hostD(lenY);
     ACL_CHECK(aclrtMemcpy(hostD.data(), sizeY, deviceD, sizeY, ACL_MEMCPY_DEVICE_TO_HOST));
 
-    std::vector<float> hostGolden(lenY);
+    std::vector<double> hostGolden(lenY);
     std::vector<GemmCoord> problemShapeList(batch, GemmCoord{m, m, k});
     std::vector<float> alphaList(batch, options.alpha);
     std::vector<float> betaList(batch, options.beta);
@@ -155,11 +157,15 @@ static int Run(const Options& options)
         batch, problemShapeList, alphaList, betaList, hostX, tagXList, hostX, tagXtList, hostY, tagYList, hostGolden,
         tagYList);
 
-    std::vector<uint64_t> errorIndices = golden::CompareData(hostD, hostGolden, k);
-    if (errorIndices.empty()) {
+    // Scale the FP32 absolute tolerance by the input range before cancellation.
+    constexpr double fp32Unit = std::numeric_limits<float>::epsilon() / 2.0;
+    constexpr double bf16Unit = 1.0 / 256; // Round to nearest with 7 fraction bits.
+    const double scale = std::abs(options.alpha) * static_cast<double>(k) * 5.0f * 5.0f + std::abs(options.beta) * 5.0f;
+    const auto metrics = golden::CompareElementwise(hostD, hostGolden, {fp32Unit * scale, bf16Unit});
+    if (metrics.passed) {
         std::cout << "Compare success." << std::endl;
     } else {
-        std::cerr << "Compare failed. Error count: " << errorIndices.size() << std::endl;
+        std::cerr << "Compare failed. Error count: " << metrics.mismatchCount << std::endl;
     }
 
     ACL_CHECK(aclrtFree(deviceX));
@@ -172,7 +178,7 @@ static int Run(const Options& options)
     ACL_CHECK(aclrtDestroyStream(stream));
     ACL_CHECK(aclrtResetDevice(options.deviceId));
     ACL_CHECK(aclFinalize());
-    return errorIndices.empty() ? 0 : 1;
+    return metrics.passed ? 0 : 1;
 }
 
 int main(int argc, const char** argv)
