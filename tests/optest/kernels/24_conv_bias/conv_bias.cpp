@@ -27,7 +27,7 @@
 namespace CatlassKernel {
 
 template <class Kernel>
-CATLASS_GLOBAL __mix__(1, 0) void ConvBiasKernelLauncher(typename Kernel::Params params)
+CATLASS_GLOBAL __mix__(1, 2) void ConvBiasKernelLauncher(typename Kernel::Params params)
 {
     Kernel kernel;
     kernel(params);
@@ -95,8 +95,11 @@ void ConvBias(const uint32_t blockNum, aclrtStream stream, const ConvParams& par
 
     ConvBiasKernelLauncher<ConvKernel><<<blockNum, nullptr, stream>>>(kernelParams);
 
-    if (sizeWorkspace > 0 && deviceWorkspace != nullptr && aclrtSynchronizeStream(stream) == ACL_ERROR_NONE) {
-        g_catlassWorkspaceFree(deviceWorkspace, sizeWorkspace);
+    if (sizeWorkspace > 0) {
+        (void)aclrtSynchronizeStream(stream);
+        if (deviceWorkspace != nullptr) {
+            g_catlassWorkspaceFree(deviceWorkspace, sizeWorkspace);
+        }
     }
 }
 

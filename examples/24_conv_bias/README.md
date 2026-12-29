@@ -29,12 +29,12 @@
 
 ## 使用范围说明
 
-本样例为 w 轴全载的基础 Conv3D 实现，不含 weight bypass、L1 double buffer、pointwise 与 w 轴切分等优化分支；`CoreTileShape = (2,2,2,2)`、`FmapL1TileShape = (16,1,1)`、`FilterL1TileShape = (1,1,16)`、`L0TileShape = (16,16,16)`。
+本样例默认采用 w 轴全载的基础 Conv3D 实现，不含 weight bypass、L1 double buffer、pointwise 与 w 轴切分等优化分支；`CoreTileShape = (2,2,2,2)`、`FmapL1TileShape = (16,1,1)`、`FilterL1TileShape = (1,1,16)`、`L0TileShape = (16,16,16)`。当补零、卷积核高宽、地址偏移或归约长度超出默认路径支持范围时，使用[分块回退路径](../../include/catlass/conv/block/block_conv3d_gather.hpp)，整窗补零的位置只输出偏置。
 
 支持范围：
 
 - `stride`、`dilation` 三个方向均不能为 0；`kd`、`kh`、`kw`、`cin0`、`cin1`、`cout` 均不能为 0。
-- `padding` 三个方向的左右补零均不能超过 255；设备 `Load3D` 的 `padList` 为 8 位字段，超限参数会在 host 侧拒绝，不下发算子。
+- 各方向补零后的输入长度须能用 `uint32_t` 表示；单侧补零超过 255、卷积核高度或宽度超过 511，或归约长度超过 65535 时使用分块回退路径，SplitK 路径需使用 AIC+AIV 混合启动并传入非空 workspace。
 - `batch`、`di`、`hi`、`wi` 须为正整数。
 - 卷积核有效感受野不得大于补零后的输入：`di + 2*padD >= dD*(kd-1)+1`、`hi + 2*padH >= dH*(kh-1)+1`、`wi + 2*padW >= dW*(kw-1)+1`。
 - L1 搬运量需满足（w 轴全载）：

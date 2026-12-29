@@ -11,10 +11,13 @@
 #ifndef CATLASS_CONV_KERNEL_CONV3D_BIAS_HPP
 #define CATLASS_CONV_KERNEL_CONV3D_BIAS_HPP
 
+#include <stdexcept>
+
 #include "catlass/catlass.hpp"
 #include "catlass/arch/resource.hpp"
 #include "catlass/conv_coord.hpp"
 #include "catlass/coord.hpp"
+#include "catlass/conv/block/block_conv3d_gather.hpp"
 #include "catlass/matrix_coord.hpp"
 
 namespace Catlass::Conv::Kernel {
@@ -49,6 +52,7 @@ public:
         GM_ADDR ptrOut;
         LayoutOut layoutOut;
         GM_ADDR ptrBias;
+        GM_ADDR workspace = nullptr;
 
         // Methods
         CATLASS_HOST_DEVICE
@@ -85,12 +89,17 @@ public:
             shape.dW() == 0 || shape.dout() == 0 || shape.ho() == 0 || shape.wo() == 0) {
             return false;
         }
-        if (shape.padhead() > UINT8_MAX || shape.padtail() > UINT8_MAX || shape.padtop() > UINT8_MAX ||
-            shape.padbottom() > UINT8_MAX || shape.padleft() > UINT8_MAX || shape.padright() > UINT8_MAX) {
+        if (shape.cin0() != Conv3dParams::N0 || shape.cout() == 0 || shape.batch() == 0 || shape.di() == 0 ||
+            shape.hi() == 0 || shape.wi() == 0) {
+            return false;
+        }
+        // MakeConvCoord uses 32-bit padded extents.
+        if (shape.padhead() > (UINT32_MAX - shape.di()) / 2 || shape.padtop() > (UINT32_MAX - shape.hi()) / 2 ||
+            shape.padleft() > (UINT32_MAX - shape.wi()) / 2) {
             return false;
         }
         // These dimensions are used as divisors or moduli when BlockConv initializes and loads L1.
-        if (shape.kd() == 0 || shape.kh() == 0 || shape.kw() == 0 || shape.cin1() == 0 || shape.cin0() == 0) {
+        if (shape.kd() == 0 || shape.kh() == 0 || shape.kw() == 0 || shape.cin1() == 0) {
             return false;
         }
         return true;
@@ -98,11 +107,15 @@ public:
 
     static size_t GetWorkspaceSize(const Arguments& args)
     {
-        return 0;
+        return Block::BlockConv3dGather<BlockConv>::WorkspaceSize(args.problemShape);
     }
 
     static Params ToUnderlyingArguments(const Arguments& args, uint8_t* workspace)
     {
+        using Gather = Block::BlockConv3dGather<BlockConv>;
+        if (Gather::SplitK(args.problemShape) && workspace == nullptr) {
+            throw std::invalid_argument("ConvBias SplitK requires a non-null workspace");
+        }
         LayoutFmap layoutFmap = LayoutFmap::MakeLayout(
             args.problemShape.batch(), args.problemShape.di(), args.problemShape.cin1(), args.problemShape.hi(),
             args.problemShape.wi(), args.problemShape.cin0());
@@ -113,6 +126,7 @@ public:
             args.problemShape.wo(), args.problemShape.cout0());
         Params params{args.problemShape, args.ptrFmap, layoutFmap, args.ptrFilter,
                       layoutFilter,      args.ptrOut,  layoutOut,  args.ptrBias};
+        params.workspace = workspace;
         return params;
     }
 
@@ -131,6 +145,12 @@ public:
     template <>
     CATLASS_DEVICE void operator()<AscendC::AIC>(Params const& params)
     {
+        Arch::Resource<ArchTag> resource;
+        using Gather = Block::BlockConv3dGather<BlockConv>;
+        if (Gather::IsNeeded(params.problemShape)) {
+            Gather(resource, params).Run();
+            return;
+        }
         BlockScheduler convBlockScheduler(
             Conv3d6HdCoord{
                 params.problemShape.batch(), params.problemShape.dout(), params.problemShape.cout1(),
@@ -138,7 +158,6 @@ public:
             Conv3d6HdCoord{CoreTileShape::noCnt, CoreTileShape::doCnt, CoreTileShape::co1Cnt, CoreTileShape::howoCnt});
         uint32_t coreLoops = convBlockScheduler.GetCoreLoops();
 
-        Arch::Resource<ArchTag> resource;
         BlockConv blockConv(resource, params.problemShape);
 
         // represent the full gm
@@ -181,7 +200,13 @@ public:
 
     template <>
     CATLASS_DEVICE void operator()<AscendC::AIV>(Params const& params)
-    {}
+    {
+        using Gather = Block::BlockConv3dGather<BlockConv>;
+        if (Gather::SplitK(params.problemShape)) {
+            Arch::Resource<ArchTag> resource;
+            Gather(resource, params).Run();
+        }
+    }
 
     __aicore__ inline uint32_t Max(uint32_t a, uint32_t b, uint32_t c)
     {

@@ -146,10 +146,6 @@ struct Options {
             return false;
         }
 
-        if (std::any_of(pads.begin(), pads.end(), [](uint32_t pad) { return pad > UINT8_MAX; })) {
-            return false;
-        }
-
         if (fmapRelated[2] == 0 || fmapRelated[5] == 0 || filterRelated[0] == 0 || filterRelated[1] == 0 ||
             filterRelated[2] == 0) {
             // cin1, cin0, kd, kh and kw are used as divisors in kernel, they should not be 0.
