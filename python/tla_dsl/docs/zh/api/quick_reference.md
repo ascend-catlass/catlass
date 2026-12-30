@@ -140,3 +140,50 @@ nav_order: 5
 | [`tla.TlaJitFunction.dump_mlir`](runtime/compile_launch.md#tlatlajitfunctiondump_mlir) | 返回前端 TLA IR，不构建或启动二进制。 | Host；类型样本规则与编译相同。 |
 | [`tla.print`](language/debug.md#tlaprint) | 打印标量、格式化字符串或 Tensor／寄存器前缀。 | Kernel / Cube 或 Vector，包括 `vec.func`。SIMD：标量／寄存器／UB；SIMT：标量／GM／UB。dtype、长度和同步规则见 API 说明。 |
 | [`tla.trap`](language/debug.md#tlatrap) | 以 trap 异常终止 AI Core，使 kernel 启动失败。 | Kernel / kernel 函数体本身、Cube 或 Vector 内的标量代码；`vec.func` 内不支持。无条件、不返回；输出未定义，stream／context 不可恢复，应退出进程。 |
+
+## 7. `tla_dist` 分布式通信
+
+`tla_dist` 是 CATLASS Python 的分布式通信入口。本节按五个主题分类，详细签名和约束见语言参考中的 [原子与信号](language/distribution/amo.md)、[集合同步](language/distribution/collective.md)、[PE 查询与完成等待](language/distribution/direct.md)、[对称内存视图](language/distribution/mem.md) 和 [单边远程内存访问](language/distribution/rma.md)。
+
+### 原子与信号
+
+| API | 用途 | 上下文或关键约束 |
+| --- | --- | --- |
+| [`tla_dist.signal_op`](language/distribution/amo.md#tla_dist.signal_op) | 向指定 PE 的单元素信号字执行 SET 或 ADD。 | Kernel / Vector；信号字位于对称 GM，ADD 受硬件原子能力和数据类型约束。 |
+| [`tla_dist.signal_wait`](language/distribution/amo.md#tla_dist.signal_wait) | 读取本地信号字并阻塞等待比较条件成立，返回观察到的值。 | Kernel / Vector；等待对象是本地 GM 信号字。 |
+| [`tla_dist.wait_op`](language/distribution/amo.md#tla_dist.wait_op) | 按显式比较条件读取本地信号字并阻塞等待。 | Kernel / Vector；只能在 `tla.vector()` 的标量区域调用。 |
+| [`tla_dist.wait`](language/distribution/amo.md#tla_dist.wait) | 等待本地信号字离开指定值。 | Kernel / Vector；只能在 `tla.vector()` 的标量区域调用。 |
+| [`tla_dist.params.SignalParams`](language/distribution/amo.md#signalparams) | 描述信号操作使用的 UB 工作区和事件号。 | 由 `signal_op` 使用，资源需在同一 AIV 的调用间保持不重叠。 |
+
+### 集合同步
+
+| API | 用途 | 上下文或关键约束 |
+| --- | --- | --- |
+| [`tla_dist.sync`](language/distribution/collective.md#tla_dist.sync)、[`tla_dist.sync_all`](language/distribution/collective.md#tla_dist.sync_all) | 等待 team 内或全部 PE 到达同步点。 | Kernel / Vector；只同步到达，不排空未完成传输。 |
+| [`tla_dist.barrier`](language/distribution/collective.md#tla_dist.barrier)、[`tla_dist.barrier_all`](language/distribution/collective.md#tla_dist.barrier_all) | 排空指定传输后，再等待 team 或全部 PE 到达。 | Kernel / Vector；`auto` 或 `rdma` 需要 UB 工作区和事件号，MTE 使用 `sync`。 |
+| [`tla_dist.params.SyncParams`](language/distribution/collective.md#syncparams) | 指定 collective 使用的 transport、UB 工作区和事件号。 | `mte` 可省略资源，`auto`/`rdma` 需要显式资源。 |
+
+### PE 查询与完成等待
+
+| API | 用途 | 上下文或关键约束 |
+| --- | --- | --- |
+| [`tla_dist.my_pe`](language/distribution/direct.md#tla_dist.my_pe)、[`tla_dist.n_pes`](language/distribution/direct.md#tla_dist.n_pes)、[`tla_dist.team_my_pe`](language/distribution/direct.md#tla_dist.team_my_pe)、[`tla_dist.team_n_pes`](language/distribution/direct.md#tla_dist.team_n_pes) | 查询 WORLD 或 team 中的 PE rank 和数量。 | Kernel / Vector 或 `tla.vec.func(mode="simt")` 区域，返回 device 侧整数。 |
+| [`tla_dist.has_credit`](language/distribution/direct.md#tla_dist.has_credit) | 查询 UDMA 队列是否至少剩余指定数量的 WQE block。 | Kernel / Vector 或 `tla.vec.func(mode="simt")` 区域；只适用于 UDMA 参数。 |
+| [`tla_dist.quiet`](language/distribution/direct.md#tla_dist.quiet)、[`tla_dist.quiet_warp`](language/distribution/direct.md#tla_dist.quiet_warp)、[`tla_dist.quiet_block`](language/distribution/direct.md#tla_dist.quiet_block) | 等待已提交的远程搬运达到对应完成点。 | Kernel / Vector 或 SIMT；参数和调用范围必须匹配通信接口。 |
+
+### 对称内存视图
+
+| API | 用途 | 上下文或关键约束 |
+| --- | --- | --- |
+| [`tla_dist.get_peer_tensor`](language/distribution/mem.md#tla_dist.get_peer_tensor) | 获取指定 PE 上对称 GM 的借用视图。 | Kernel / Vector；只做地址转换，不搬运和同步，不能再次传给带 `pe` 的通信接口。 |
+
+### 单边远程内存访问
+
+| API | 用途 | 上下文或关键约束 |
+| --- | --- | --- |
+| [`tla_dist.p`](language/distribution/rma.md#tla_dist.p)、[`tla_dist.g`](language/distribution/rma.md#tla_dist.g) | 对远端对称内存执行标量写入或读取。 | Kernel / Vector 或 `tla.vec.func(mode="simt")` 区域；地址必须属于 SHMEM 对称内存。 |
+| [`tla_dist.put`](language/distribution/rma.md#tla_dist.put)、[`tla_dist.get`](language/distribution/rma.md#tla_dist.get) | 提交阻塞式 tile 搬运。 | Kernel / Vector 或 SIMT；标量区域根据参数选择 MTE、UDMA 或 RDMA。 |
+| [`tla_dist.put_nbi`](language/distribution/rma.md#tla_dist.put_nbi)、[`tla_dist.get_nbi`](language/distribution/rma.md#tla_dist.get_nbi) | 提交非阻塞 tile 搬运。 | Kernel / Vector 或 SIMT；UDMA/RDMA 在复用队列或数据前需要 `quiet`。 |
+| [`tla_dist.put_warp`](language/distribution/rma.md#tla_dist.put_warp)、[`tla_dist.get_warp`](language/distribution/rma.md#tla_dist.get_warp)、[`tla_dist.put_block`](language/distribution/rma.md#tla_dist.put_block)、[`tla_dist.get_block`](language/distribution/rma.md#tla_dist.get_block) | 在 SIMT warp 或 block 作用域执行阻塞式 MTE 搬运。 | Kernel / Vector / SIMT；参与线程必须一致执行。 |
+| [`tla_dist.put_nbi_warp`](language/distribution/rma.md#tla_dist.put_nbi_warp)、[`tla_dist.get_nbi_warp`](language/distribution/rma.md#tla_dist.get_nbi_warp)、[`tla_dist.put_nbi_block`](language/distribution/rma.md#tla_dist.put_nbi_block)、[`tla_dist.get_nbi_block`](language/distribution/rma.md#tla_dist.get_nbi_block) | 在 SIMT warp 或 block 作用域提交非阻塞 MTE 或 UDMA 搬运。 | Kernel / Vector / SIMT；参与线程必须一致执行，UDMA 需配合 `quiet_warp` 或 `quiet_block`。 |
+| [`tla_dist.params.MTERemoteCopyParams`](language/distribution/rma.md#mteremotecopyparams)、[`tla_dist.params.UDMARemoteCopyParams`](language/distribution/rma.md#udmaremotecopyparams)、[`tla_dist.params.RDMARemoteCopyParams`](language/distribution/rma.md#rdmaremotecopyparams) | 描述各传输方式的工作区、事件号、QP 和提交策略。 | 参数必须与 API、调用区域和传输类型匹配。 |

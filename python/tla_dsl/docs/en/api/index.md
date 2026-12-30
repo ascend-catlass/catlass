@@ -9,7 +9,7 @@ API references and documentation generation/maintenance instructions for CATLASS
 | Document | Scope |
 |----------|-------|
 | [API Quick Reference](quick_reference.md) | Choose common APIs by task and execution context: Host, kernel, Cube, Vector, SIMD, and SIMT. |
-| [Language Reference](language/index.md) | Values and types, layout and tensor, data movement, compute, synchronization, resources, and debug, organized by language concept. |
+| [Language Reference](language/index.md) | Values and types, layout and tensor, data movement, compute, distributed communication, synchronization, resources, and debug, organized by language concept. |
 | [Program Lifecycle Reference](runtime/index.md) | Kernel entry, language-boundary declarations, compile and launch, and Host tensor binding. |
 | [API Documentation Generation](generate_api_docs.md) | Regenerate the Language / Program Lifecycle reference from English docstrings. |
 

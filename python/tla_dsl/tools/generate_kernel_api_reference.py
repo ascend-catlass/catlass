@@ -626,6 +626,16 @@ DIRECTORY_SECTIONS: list[tuple[str, str]] = [
 DIRECTORY_ORDER = [path for path, _ in DIRECTORY_SECTIONS]
 DIRECTORY_INTROS = dict(DIRECTORY_SECTIONS)
 
+
+DISTRIBUTION_REFERENCE_LINES = [
+    "- [Distributed Communication](distribution/index.md)",
+    "    - [Atomic and Signal Operations](distribution/amo.md)",
+    "    - [Collective Synchronization](distribution/collective.md)",
+    "    - [PE Queries and Completion Waits](distribution/direct.md)",
+    "    - [Symmetric-Memory Views](distribution/mem.md)",
+    "    - [One-Sided Remote Memory Access](distribution/rma.md)",
+]
+
 # Display name for the reference heading / prototype (source link keeps
 # ``qualified_name``). Prefer frontend spelling over dunder method names.
 KERNEL_DISPLAY_NAMES: dict[str, str] = {
@@ -944,11 +954,14 @@ def _import_core_api() -> ModuleType:
     return core_api
 
 
-HANDWRITTEN_DIRECTORIES = frozenset({"Data Movement"})
+HANDWRITTEN_DIRECTORY_DOCS = {
+    "Data Movement": "data_movement",
+    "Distributed Communication": "distribution",
+}
 
 
 def _is_handwritten_directory(entry: APIEntry) -> bool:
-    return directory_path(entry.docstring) in HANDWRITTEN_DIRECTORIES
+    return directory_path(entry.docstring) in HANDWRITTEN_DIRECTORY_DOCS
 
 
 def _apply_doc_hooks(entries: dict[str, APIEntry]) -> None:
@@ -1026,20 +1039,24 @@ def parse_core_api(path: Path) -> dict[str, APIEntry]:
 
 
 def _rendered_entries(entries: dict[str, APIEntry]) -> dict[str, APIEntry]:
-    """Drop Data Movement symbols. Their reference is hand-maintained."""
+    """Drop hand-maintained directory symbols and validate their links."""
     rendered: dict[str, APIEntry] = {}
-    missing: list[str] = []
+    missing: list[tuple[str, str, str]] = []
     for name, entry in entries.items():
-        if not _is_handwritten_directory(entry):
+        directory = directory_path(entry.docstring)
+        doc_subdir = HANDWRITTEN_DIRECTORY_DOCS.get(directory)
+        if doc_subdir is None:
             rendered[name] = entry
             continue
         text = entry.docstring or ""
-        if "docs/zh/api/language/data_movement/" not in text or "docs/en/api/language/data_movement/" not in text:
-            missing.append(entry.qualified_name)
+        for language in ("zh", "en"):
+            marker = f"docs/{language}/api/language/{doc_subdir}/"
+            if marker not in text:
+                missing.append((entry.qualified_name, directory, language))
     if missing:
         raise MissingAPIDocError(
-            "Data Movement docstrings must point at the hand-maintained "
-            "zh/en data_movement/ trees:\n" + "\n".join(f"- {name}" for name in missing)
+            "Hand-maintained directory docstrings must point at both language trees:\n"
+            + "\n".join(f"- {name} ({directory}, missing {language} link)" for name, directory, language in missing)
         )
     return rendered
 
@@ -1058,14 +1075,15 @@ def generate(*, docs_dir: Path | None = None) -> str:
             "and execution context. This document is the **CATLASS Python language reference** "
             "(typically imported as `import catlass.tla as tla`). "
             "It covers values and types, layout and tensor, data movement, compute, "
-            "synchronization, resources, and debug printing. Compilation, launch, and "
+            "distributed communication, synchronization, resources, and debug printing. "
+            "Compilation, launch, and "
             "Host tensor binding are in the [Program Lifecycle Reference](runtime/index.md); "
             "environment variables are in "
             "[Environment Variables](../kernel_development/core_concepts/env_vars.md).",
             "Interface descriptions and examples come from each op's source docstring "
             "(`Directory:` plus `Description:` / `Parameters:` / `Constraints:` / `Example:`). "
-            "Data Movement is the exception: those pages are hand-maintained, and the "
-            "docstring only points at them.",
+            "Data Movement and Distributed Communication are exceptions: those pages are "
+            "hand-maintained, and the docstring only points at them.",
             "Unless an entry explicitly allows Host use, these APIs must be called inside "
             "a `@tla.kernel`-decorated kernel function body. For example, "
             "`tla.arch.get_capacity_in_bytes` is also available on the Host.",
@@ -1106,12 +1124,20 @@ def generate_pages(*, docs_dir: Path | None = None) -> dict[Path, str]:
         reference_label="Language Reference",
         quick_label="API Quick Reference",
     )
-    # The Data Movement chapter stays in the generated outline so later
-    # section numbers do not shift, but its body is not written: the
-    # hand-maintained tree under language/data_movement/ is the reference.
+    # Hand-maintained chapters stay in the generated outline so later section
+    # numbers do not shift, but their bodies are not written. Their reference
+    # trees under language/data_movement/ and language/distribution/ are the
+    # source of truth.
     pages.pop(Path("language/data_movement.md"), None)
     index_key = Path("language/index.md")
     pages[index_key] = pages[index_key].replace("(data_movement.md)", "(data_movement/index.md)")
+    index_lines = pages[index_key].rstrip().splitlines()
+    simt_entry = "- [SIMT Vector Compute](simt.md)"
+    if simt_entry not in index_lines:
+        raise ValueError("generated language index is missing the SIMT Vector Compute entry")
+    insert_at = index_lines.index(simt_entry) + 1
+    index_lines[insert_at:insert_at] = DISTRIBUTION_REFERENCE_LINES
+    pages[index_key] = "\n".join(index_lines).rstrip() + "\n"
     return pages
 
 

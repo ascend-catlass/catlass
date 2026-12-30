@@ -10,11 +10,11 @@ Do not regenerate this file from a glossary.
 
 先通过 [API 速查](../quick_reference.md) 按任务与执行上下文选择接口。
 本文档是 **CATLASS Python 语言参考**（通常以 `import catlass.tla as tla` 导入），
-覆盖值与数据类型、Layout 与 Tensor、数据搬运、计算、同步、资源与调试打印。
+覆盖值与数据类型、Layout 与 Tensor、数据搬运、计算、分布式通信、同步、资源与调试打印。
 编译、启动与 Host tensor 绑定见 [程序生命周期参考](../runtime/index.md)；
 DLPack 接入教程见 [Host Tensor 接入](../../kernel_development/core_concepts/tensor_binding.md)。
 
-接口说明与调用示例来自各 op 源码 docstring（`Directory:` 以及 `Description:` / `Parameters:` / `Constraints:` / `Example:`）。数据搬运是例外：这些页面手工维护，docstring 只保留文档路径。除非条目明确说明可在 Host 使用，
+接口说明与调用示例来自各 op 源码 docstring（`Directory:` 以及 `Description:` / `Parameters:` / `Constraints:` / `Example:`）。数据搬运与分布式通信是例外：这些页面手工维护，docstring 只保留文档路径。除非条目明确说明可在 Host 使用，
 所有接口均须在 `@tla.kernel` 装饰的 kernel 函数体内调用。例如
 `tla.arch.get_capacity_in_bytes` 也可在 Host 调用。
 
@@ -41,6 +41,12 @@ DLPack 接入教程见 [Host Tensor 接入](../../kernel_development/core_concep
     - [类型转换](simd/type_conversion.md)
     - [直方图计算](simd/histogram.md)
 - [SIMT 向量计算](simt.md)
+- [分布式通信](distribution/index.md)
+    - [原子与信号](distribution/amo.md)
+    - [集合同步](distribution/collective.md)
+    - [PE 查询与完成等待](distribution/direct.md)
+    - [对称内存视图](distribution/mem.md)
+    - [单边远程内存访问](distribution/rma.md)
 - [同步控制](sync.md)
 - [系统变量访问](system.md)
 - [资源管理](resources.md)

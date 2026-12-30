@@ -6,9 +6,9 @@ Do not edit manually. Update docstrings/Examples in catlass/core_api.py
 
 # CATLASS Python Language Reference
 
-Start with the [API Quick Reference](../quick_reference.md) to choose an API by task and execution context. This document is the **CATLASS Python language reference** (typically imported as `import catlass.tla as tla`). It covers values and types, layout and tensor, data movement, compute, synchronization, resources, and debug printing. Compilation, launch, and Host tensor binding are in the [Program Lifecycle Reference](../runtime/index.md); environment variables are in [Environment Variables](../../kernel_development/core_concepts/env_vars.md).
+Start with the [API Quick Reference](../quick_reference.md) to choose an API by task and execution context. This document is the **CATLASS Python language reference** (typically imported as `import catlass.tla as tla`). It covers values and types, layout and tensor, data movement, compute, distributed communication, synchronization, resources, and debug printing. Compilation, launch, and Host tensor binding are in the [Program Lifecycle Reference](../runtime/index.md); environment variables are in [Environment Variables](../../kernel_development/core_concepts/env_vars.md).
 
-Interface descriptions and examples come from each op's source docstring (`Directory:` plus `Description:` / `Parameters:` / `Constraints:` / `Example:`). Data Movement is the exception: those pages are hand-maintained, and the docstring only points at them.
+Interface descriptions and examples come from each op's source docstring (`Directory:` plus `Description:` / `Parameters:` / `Constraints:` / `Example:`). Data Movement and Distributed Communication are exceptions: those pages are hand-maintained, and the docstring only points at them.
 
 Unless an entry explicitly allows Host use, these APIs must be called inside a `@tla.kernel`-decorated kernel function body. For example, `tla.arch.get_capacity_in_bytes` is also available on the Host.
 
@@ -32,6 +32,12 @@ The vector unit has two execution modes, and they are separate chapters below. *
     - [Type Conversion](simd/type_conversion.md)
     - [Histogram Compute](simd/histogram.md)
 - [SIMT Vector Compute](simt.md)
+- [Distributed Communication](distribution/index.md)
+    - [Atomic and Signal Operations](distribution/amo.md)
+    - [Collective Synchronization](distribution/collective.md)
+    - [PE Queries and Completion Waits](distribution/direct.md)
+    - [Symmetric-Memory Views](distribution/mem.md)
+    - [One-Sided Remote Memory Access](distribution/rma.md)
 - [Synchronization](sync.md)
 - [System Variable Access](system.md)
 - [Resource Management](resources.md)
