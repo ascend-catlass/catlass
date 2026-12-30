@@ -11,6 +11,8 @@
 #ifndef CATLASS_GEMM_KERNEL_OPTIMIZED_MATMUL_TLA_HPP
 #define CATLASS_GEMM_KERNEL_OPTIMIZED_MATMUL_TLA_HPP
 
+#include <cstdint>
+#include <limits>
 #include "catlass/catlass.hpp"
 #include "catlass/coord.hpp"
 #include "catlass/gemm_coord.hpp"
@@ -48,6 +50,8 @@ public:
     using CopyGm2Ub = Catlass::Gemm::Tile::TileCopyTla<ArchTag, TensorInnerSrcGm, TensorInnerUb>;
     using CopyUb2Gm = Catlass::Gemm::Tile::TileCopyTlaExt<
         ArchTag, TensorInnerUb, TensorInnerDstGm, layout::RowMajor, layout::PaddingRowMajor>;
+
+    static constexpr uint32_t ELE_NUM_PER_C0 = BYTE_PER_C0 / sizeof(Element);
 
     CopyGm2Ub copyGm2Ub;
     CopyUb2Gm copyUb2Gm;
@@ -91,16 +95,45 @@ public:
     template <class TensorDst, class TensorSrc>
     CATLASS_DEVICE void operator()(TensorDst& tensorDst, TensorSrc const& tensorSrc)
     {
-        auto paddingTensorSrc = GetPaddingTensorSrc(tensorSrc);
-        auto paddingTensorDst = GetPaddingTensorDst(tensorDst);
-
         uint32_t aivNum = AscendC::GetBlockNum() * AscendC::GetSubBlockNum();
         uint32_t aivId = AscendC::GetBlockIdx();
+        if (static_cast<uint64_t>(tla::get<0>(tensorSrc.shape())) == 0ULL ||
+            static_cast<uint64_t>(tla::get<1>(tensorSrc.shape())) == 0ULL || aivNum == 0U || aivId >= aivNum) {
+            return;
+        }
+        // Fail loudly on invalid non-empty block geometry instead of silently signaling padding completion.
+        if (static_cast<uint64_t>(tla::get<0, 0>(tensorDst.shape())) == 0ULL ||
+            static_cast<uint64_t>(tla::get<1, 0>(tensorDst.shape())) == 0ULL) {
+            AscendC::Trap();
+            return;
+        }
+        auto paddingTensorSrc = GetPaddingTensorSrc(tensorSrc);
+        auto paddingTensorDst = GetPaddingTensorDst(tensorDst);
 
         // 按照行切块，每行为一个tile块
         uint32_t tilesNum = tla::get<0>(paddingTensorSrc.shape());
         uint32_t tileLen = tla::get<1>(paddingTensorSrc.shape());
-        uint32_t roundTileLen = RoundUp<BYTE_PER_BLK / sizeof(Element)>(tla::get<1>(paddingTensorSrc.shape()));
+        uint32_t blockCols = tla::get<1, 0>(paddingTensorDst.shape());
+        if (tilesNum == 0U || tileLen == 0U) {
+            return;
+        }
+        if (blockCols == 0U || blockCols > COMPUTE_LENGTH || blockCols > static_cast<uint32_t>(UINT16_MAX)) {
+            AscendC::Trap();
+            return;
+        }
+        uint32_t roundTileLen = 0;
+        uint32_t maxRowRead = 0;
+        bool useChunkedLoop = (tileLen > COMPUTE_LENGTH) || (tileLen > static_cast<uint32_t>(UINT16_MAX));
+        if (!useChunkedLoop) {
+            roundTileLen = RoundUp<BYTE_PER_BLK / sizeof(Element)>(tileLen);
+            uint32_t padTileLen = RoundUp(tileLen, blockCols);
+            // Trailing [tileLen, padTileLen) in GM workspace is don't-care padding (downstream Nd2Nz/Mmad strictly
+            // bounds reads and MACs to actualShape), so UB rows stay densely packed at stride roundTileLen while
+            // maxRowRead keeps the last tile's copyUb2Gm read strictly within [0, COMPUTE_LENGTH).
+            maxRowRead = Max(roundTileLen, padTileLen);
+            uint64_t singleTransferBlocks = 1ULL + (static_cast<uint64_t>(tileLen) - 1U) / blockCols;
+            useChunkedLoop = (maxRowRead > COMPUTE_LENGTH) || (singleTransferBlocks > 4095ULL);
+        }
         // 计算每一个aiv要计算的大小，对于剩余的工作从前向后增加
         uint32_t tilesPerAiv = tilesNum / aivNum;
         uint32_t tileRemain = tilesNum % aivNum;
@@ -116,23 +149,34 @@ public:
         // 配置UB到GM的信号量
         AscendC::SetFlag<AscendC::HardEvent::MTE3_MTE2>(eventIds[0]);
         AscendC::SetFlag<AscendC::HardEvent::MTE3_MTE2>(eventIds[1]);
-        uint32_t coreLoops{0};
-        if (roundTileLen > COMPUTE_LENGTH) {
-            // Handle the same tile on multiple loops.
-            uint32_t loopsPerTile = (tileLen + COMPUTE_LENGTH - 1) / COMPUTE_LENGTH;
-            coreLoops = tilesPerAiv * loopsPerTile;
-            for (uint32_t loopIdx = 0; loopIdx < coreLoops; ++loopIdx) {
-                uint32_t tileIdx = loopIdx / loopsPerTile;
-                uint32_t inTileLoopIdx = loopIdx % loopsPerTile;
-                auto offset = tla::MakeCoord(mIdx + tileIdx, inTileLoopIdx * COMPUTE_LENGTH);
-                uint32_t actualDataNum = COMPUTE_LENGTH;
-                if (tileLen - inTileLoopIdx * COMPUTE_LENGTH < COMPUTE_LENGTH) {
-                    actualDataNum = tileLen - inTileLoopIdx * COMPUTE_LENGTH;
+        uint64_t coreLoops{0};
+        if (useChunkedLoop) {
+            // Handle the same tile on multiple loops; cap chunk width at UINT16_MAX and DMA blocks <= 4095.
+            uint64_t capByDma = static_cast<uint64_t>(blockCols) * 4095ULL;
+            uint64_t baseCap = (COMPUTE_LENGTH < static_cast<uint32_t>(UINT16_MAX)) ? COMPUTE_LENGTH :
+                                                                                      static_cast<uint32_t>(UINT16_MAX);
+            uint32_t chunkLimit = static_cast<uint32_t>((baseCap < capByDma) ? baseCap : capByDma);
+            uint32_t maxChunkLen = RoundDown(chunkLimit, blockCols);
+            uint32_t loopsPerTile = 1U + (tileLen - 1U) / maxChunkLen;
+            coreLoops = static_cast<uint64_t>(tilesPerAiv) * loopsPerTile;
+            for (uint64_t loopIdx = 0; loopIdx < coreLoops; ++loopIdx) {
+                uint32_t tileIdx = static_cast<uint32_t>(loopIdx / loopsPerTile);
+                uint32_t inTileLoopIdx = static_cast<uint32_t>(loopIdx % loopsPerTile);
+                auto offset = tla::MakeCoord(mIdx + tileIdx, inTileLoopIdx * maxChunkLen);
+                uint32_t actualDataNum = maxChunkLen;
+                if (tileLen - inTileLoopIdx * maxChunkLen < maxChunkLen) {
+                    actualDataNum = tileLen - inTileLoopIdx * maxChunkLen;
+                }
+
+                auto tensorTileSrc =
+                    GetTile(paddingTensorSrc, offset, tla::MakeShape(static_cast<uint32_t>(1), actualDataNum));
+                // Skip chunks entirely beyond originShape to avoid 0-byte DataCopyPad calls.
+                if (static_cast<uint64_t>(tla::get<0>(tensorTileSrc.originShape())) == 0ULL ||
+                    static_cast<uint64_t>(tla::get<1>(tensorTileSrc.originShape())) == 0ULL) {
+                    continue;
                 }
 
                 AscendC::WaitFlag<AscendC::HardEvent::MTE3_MTE2>(eventIds[bufferIndex]);
-                auto tensorTileSrc =
-                    GetTile(paddingTensorSrc, offset, tla::MakeShape(static_cast<uint32_t>(1), actualDataNum));
                 auto tensorTileDst =
                     GetTile(paddingTensorDst, offset, tla::MakeShape(static_cast<uint32_t>(1), actualDataNum));
 
@@ -146,9 +190,7 @@ public:
                 AscendC::WaitFlag<AscendC::HardEvent::MTE2_MTE3>(eventIds[bufferIndex]);
 
                 auto layoutSrcUb = MakeLayout(
-                    tla::MakeShape(
-                        CeilDiv(actualDataNum, tla::get<1, 0>(paddingTensorDst.shape())),
-                        tla::get<1, 0>(paddingTensorDst.shape())),
+                    tla::MakeShape(1U + (actualDataNum - 1U) / blockCols, tla::get<1, 0>(paddingTensorDst.shape())),
                     tla::MakeStride(static_cast<int64_t>(tla::get<1, 0>(paddingTensorDst.shape())), tla::Int<1>{}));
                 auto tensorSrcUb = tla::MakeTensor(inputBuffer[bufferIndex], layoutSrcUb, Arch::PositionUB{});
                 copyUb2Gm(tensorTileDst, tensorSrcUb);
@@ -158,10 +200,20 @@ public:
             }
         } else {
             // Handle multiple tile each loop.
-            uint32_t tilesPerLoop = COMPUTE_LENGTH / roundTileLen;
-            coreLoops = (tilesPerAiv + tilesPerLoop - 1) / tilesPerLoop;
-            for (uint32_t loopIdx = 0; loopIdx < coreLoops; ++loopIdx) {
-                uint32_t tileIdx = loopIdx * tilesPerLoop;
+            uint32_t tilesPerLoop = (COMPUTE_LENGTH - maxRowRead) / roundTileLen + 1U;
+            if (tilesPerLoop > 4095U) {
+                tilesPerLoop = 4095U;
+            }
+            int64_t srcStride = static_cast<int64_t>(tla::get<0>(paddingTensorSrc.stride()));
+            constexpr uint64_t maxGapElems = std::numeric_limits<uint32_t>::max() / sizeof(Element);
+            if ((srcStride < static_cast<int64_t>(tileLen)) ||
+                ((srcStride > static_cast<int64_t>(tileLen)) &&
+                 (static_cast<uint64_t>(srcStride - static_cast<int64_t>(tileLen)) > maxGapElems))) {
+                tilesPerLoop = 1U;
+            }
+            coreLoops = (tilesPerAiv == 0U) ? 0ULL : (static_cast<uint64_t>(tilesPerAiv) - 1U) / tilesPerLoop + 1U;
+            for (uint64_t loopIdx = 0; loopIdx < coreLoops; ++loopIdx) {
+                uint32_t tileIdx = static_cast<uint32_t>(loopIdx) * tilesPerLoop;
                 uint32_t actualTilesNum = tilesPerLoop;
                 if (tilesPerAiv - tileIdx < tilesPerLoop) {
                     actualTilesNum = tilesPerAiv - tileIdx;
@@ -181,9 +233,7 @@ public:
                 AscendC::WaitFlag<AscendC::HardEvent::MTE2_MTE3>(eventIds[bufferIndex]);
 
                 auto layoutSrcUb = MakeLayout(
-                    tla::MakeShape(
-                        CeilDiv(tileLen, tla::get<1, 0>(paddingTensorDst.shape())),
-                        tla::get<1, 0>(paddingTensorDst.shape())),
+                    tla::MakeShape(1U + (tileLen - 1U) / blockCols, tla::get<1, 0>(paddingTensorDst.shape())),
                     tla::MakeStride(static_cast<int64_t>(tla::get<1, 0>(paddingTensorDst.shape())), tla::Int<1>{}));
                 for (uint32_t i = 0; i < actualTilesNum; ++i) {
                     auto tensorTileDst = GetTile(
@@ -211,7 +261,12 @@ private:
     AscendC::LocalTensor<Element> inputBuffer[BUFFER_NUM];
     AscendC::TEventID eventIds[BUFFER_NUM] = {EVENT_ID0, EVENT_ID1};
     uint32_t bufferIndex{0};
-    static_assert(BUFFER_NUM * COMPUTE_LENGTH * sizeof(Element) <= ArchTag::UB_SIZE, "Excedding the UB space!");
+    static_assert(
+        static_cast<uint64_t>(BUFFER_NUM) * COMPUTE_LENGTH <= ArchTag::UB_SIZE / sizeof(Element),
+        "Excedding the UB space!");
+    static_assert(
+        (ELE_NUM_PER_C0 > 0U) && (COMPUTE_LENGTH >= ELE_NUM_PER_C0) && ((COMPUTE_LENGTH % ELE_NUM_PER_C0) == 0U),
+        "COMPUTE_LENGTH must be a positive multiple of C0 elements.");
 };
 
 template <class BlockMmad_, class BlockEpilogue_, class BlockScheduler_, class PaddingA, class PaddingB>

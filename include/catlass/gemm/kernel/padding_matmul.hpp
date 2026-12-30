@@ -11,6 +11,8 @@
 #ifndef CATLASS_GEMM_KERNEL_PADDING_MATMUL_HPP
 #define CATLASS_GEMM_KERNEL_PADDING_MATMUL_HPP
 
+#include <cstdint>
+#include <limits>
 #include "catlass/catlass.hpp"
 #include "catlass/coord.hpp"
 #include "catlass/gemm_coord.hpp"
@@ -277,6 +279,10 @@ struct PaddingMatrixNZ {
             } else {
                 AscendC::TransDataTo5HD<Element>(dstLocalList, srcLocalList, paramsRepeatOne);
             }
+            // Stage 2 reads outputBuffer[bufferIndex] (RAW) and overwrites inputBuffer[bufferIndex] (WAR) from
+            // Stage 1 on PIPE_V; cross-iteration reuse is serialized by the buffer swap plus V_MTE2/MTE3_V events.
+            // CommonND2NZ uses disjoint rows with paired event sync.
+            AscendC::PipeBarrier<PIPE_V>();
 
             uint32_t vnchwPerInnerAxis = CeilDiv(innerAxisLen, ELE_NUM_PER_C0);
             for (uint32_t i = 0; i < vnchwPerInnerAxis; ++i) {
@@ -384,6 +390,7 @@ public:
     using CopyGm2Ub = Catlass::Epilogue::Tile::CopyGm2Ub<ArchTag, Gemm::GemmType<Element, ComputeLayout>>;
     using CopyUb2Gm = Catlass::Epilogue::Tile::CopyUb2Gm<ArchTag, Gemm::GemmType<Element, ComputeLayout>>;
 
+    static constexpr uint32_t ELE_NUM_PER_C0 = BYTE_PER_C0 / sizeof(Element);
     static const PaddingTag paddingTag = PaddingTag::PADDING_BLOCK_ND;
     CATLASS_HOST_DEVICE static LayoutOut GetWorkspaceLayout(
         const LayoutIn& layout, uint32_t rowAlign, uint32_t colAlign)
@@ -439,16 +446,44 @@ public:
         AscendC::GlobalTensor<Element> const& dst, AscendC::GlobalTensor<Element> const& src,
         LayoutOut const& layoutDst, LayoutIn const& layoutSrc)
     {
-        auto computeLayoutSrc = GetPaddingComputeLayout(layoutSrc);
-        auto computeLayoutDst = GetPaddingComputeLayout(layoutDst);
-
         uint32_t aivNum = AscendC::GetBlockNum() * AscendC::GetSubBlockNum();
         uint32_t aivId = AscendC::GetBlockIdx();
+        if (layoutSrc.shape(0) == 0U || layoutSrc.shape(1) == 0U || layoutDst.orgShape(0) == 0U ||
+            layoutDst.orgShape(1) == 0U || aivNum == 0U || aivId >= aivNum) {
+            return;
+        }
+        // Fail loudly on invalid non-empty block geometry instead of silently signaling padding completion.
+        if (layoutDst.shape(0) == 0U || layoutDst.shape(2) == 0U) {
+            AscendC::Trap();
+            return;
+        }
+        auto computeLayoutSrc = GetPaddingComputeLayout(layoutSrc);
+        auto computeLayoutDst = GetPaddingComputeLayout(layoutDst);
 
         // Each line is a tile.
         uint32_t tilesNum = computeLayoutSrc.shape(0);
         uint32_t tileLen = computeLayoutSrc.shape(1);
-        uint32_t roundTileLen = RoundUp<BYTE_PER_BLK / sizeof(Element)>(computeLayoutSrc.shape(1));
+        uint32_t blockCols = computeLayoutDst.shape(2);
+        if (tilesNum == 0U || tileLen == 0U) {
+            return;
+        }
+        if (blockCols == 0U || blockCols > COMPUTE_LENGTH || blockCols > static_cast<uint32_t>(UINT16_MAX)) {
+            AscendC::Trap();
+            return;
+        }
+        uint32_t roundTileLen = 0;
+        uint32_t maxRowRead = 0;
+        bool useChunkedLoop = (tileLen > COMPUTE_LENGTH) || (tileLen > static_cast<uint32_t>(UINT16_MAX));
+        if (!useChunkedLoop) {
+            roundTileLen = RoundUp<BYTE_PER_BLK / sizeof(Element)>(tileLen);
+            uint32_t padTileLen = RoundUp(tileLen, blockCols);
+            // Trailing [tileLen, padTileLen) in GM workspace is don't-care padding (downstream Nd2Nz/Mmad strictly
+            // bounds reads and MACs to orgShape/actualShape), so UB rows stay densely packed at stride roundTileLen
+            // while maxRowRead keeps the last tile's copyUb2Gm read strictly within [0, COMPUTE_LENGTH).
+            maxRowRead = Max(roundTileLen, padTileLen);
+            uint64_t singleTransferBlocks = 1ULL + (static_cast<uint64_t>(tileLen) - 1U) / blockCols;
+            useChunkedLoop = (maxRowRead > COMPUTE_LENGTH) || (singleTransferBlocks > 4095ULL);
+        }
 
         uint32_t tilesPerAiv = tilesNum / aivNum;
         uint32_t tileRemain = tilesNum % aivNum;
@@ -463,27 +498,31 @@ public:
 
         AscendC::SetFlag<AscendC::HardEvent::MTE3_MTE2>(eventIds[0]);
         AscendC::SetFlag<AscendC::HardEvent::MTE3_MTE2>(eventIds[1]);
-        uint32_t coreLoops{0};
-        if (roundTileLen > COMPUTE_LENGTH) {
-            // Handle the same tile on multiple loops.
-            uint32_t loopsPerTile = (tileLen + COMPUTE_LENGTH - 1) / COMPUTE_LENGTH;
-            coreLoops = tilesPerAiv * loopsPerTile;
-            for (uint32_t loopIdx = 0; loopIdx < coreLoops; ++loopIdx) {
-                uint32_t tileIdx = loopIdx / loopsPerTile;
-                uint32_t inTileLoopIdx = loopIdx % loopsPerTile;
-                MatrixCoord loopOffset(tileIdx, inTileLoopIdx * COMPUTE_LENGTH);
+        uint64_t coreLoops{0};
+        if (useChunkedLoop) {
+            // Handle the same tile on multiple loops; cap chunk width at UINT16_MAX and DMA blocks <= 4095.
+            uint64_t capByDma = static_cast<uint64_t>(blockCols) * 4095ULL;
+            uint64_t baseCap = (COMPUTE_LENGTH < static_cast<uint32_t>(UINT16_MAX)) ? COMPUTE_LENGTH :
+                                                                                      static_cast<uint32_t>(UINT16_MAX);
+            uint32_t chunkLimit = static_cast<uint32_t>((baseCap < capByDma) ? baseCap : capByDma);
+            uint32_t maxChunkLen = RoundDown(chunkLimit, blockCols);
+            uint32_t loopsPerTile = 1U + (tileLen - 1U) / maxChunkLen;
+            coreLoops = static_cast<uint64_t>(tilesPerAiv) * loopsPerTile;
+            for (uint64_t loopIdx = 0; loopIdx < coreLoops; ++loopIdx) {
+                uint32_t tileIdx = static_cast<uint32_t>(loopIdx / loopsPerTile);
+                uint32_t inTileLoopIdx = static_cast<uint32_t>(loopIdx % loopsPerTile);
+                MatrixCoord loopOffset(tileIdx, inTileLoopIdx * maxChunkLen);
                 uint64_t gmSrcOffset = computeLayoutSrc.GetOffset(blockOffset + loopOffset);
-                uint32_t actualDataNum = COMPUTE_LENGTH;
-                if (tileLen - inTileLoopIdx * COMPUTE_LENGTH < COMPUTE_LENGTH) {
-                    actualDataNum = tileLen - inTileLoopIdx * COMPUTE_LENGTH;
+                uint32_t actualDataNum = maxChunkLen;
+                if (tileLen - inTileLoopIdx * maxChunkLen < maxChunkLen) {
+                    actualDataNum = tileLen - inTileLoopIdx * maxChunkLen;
                 }
 
                 AscendC::WaitFlag<AscendC::HardEvent::MTE3_MTE2>(eventIds[bufferIndex]);
                 ComputeLayout srcLayout = computeLayoutSrc.GetTileLayout(MatrixCoord(1, actualDataNum));
                 ComputeLayout ubLayout = ComputeLayout{1, actualDataNum};
                 ComputeLayout dstLayout = ComputeLayout(
-                    CeilDiv(actualDataNum, computeLayoutDst.shape(2)), computeLayoutDst.shape(2),
-                    computeLayoutDst.stride(3));
+                    1U + (actualDataNum - 1U) / blockCols, computeLayoutDst.shape(2), computeLayoutDst.stride(3));
 
                 copyGm2Ub(inputBuffer[bufferIndex], src[gmSrcOffset], ubLayout, srcLayout);
                 AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE3>(eventIds[bufferIndex]);
@@ -497,10 +536,20 @@ public:
             }
         } else {
             // Handle multiple tile each loop.
-            uint32_t tilesPerLoop = COMPUTE_LENGTH / roundTileLen;
-            coreLoops = (tilesPerAiv + tilesPerLoop - 1) / tilesPerLoop;
-            for (uint32_t loopIdx = 0; loopIdx < coreLoops; ++loopIdx) {
-                uint32_t tileIdx = loopIdx * tilesPerLoop;
+            uint32_t tilesPerLoop = (COMPUTE_LENGTH - maxRowRead) / roundTileLen + 1U;
+            if (tilesPerLoop > 4095U) {
+                tilesPerLoop = 4095U;
+            }
+            int64_t srcStride = computeLayoutSrc.stride(0);
+            constexpr uint64_t maxGapElems = std::numeric_limits<uint32_t>::max() / sizeof(Element);
+            if ((srcStride < static_cast<int64_t>(tileLen)) ||
+                ((srcStride > static_cast<int64_t>(tileLen)) &&
+                 (static_cast<uint64_t>(srcStride - static_cast<int64_t>(tileLen)) > maxGapElems))) {
+                tilesPerLoop = 1U;
+            }
+            coreLoops = (tilesPerAiv == 0U) ? 0ULL : (static_cast<uint64_t>(tilesPerAiv) - 1U) / tilesPerLoop + 1U;
+            for (uint64_t loopIdx = 0; loopIdx < coreLoops; ++loopIdx) {
+                uint32_t tileIdx = static_cast<uint32_t>(loopIdx) * tilesPerLoop;
                 MatrixCoord tileOffset(tileIdx, 0);
                 uint64_t gmSrcOffset = computeLayoutSrc.GetOffset(blockOffset + tileOffset);
                 uint32_t actualTilesNum = tilesPerLoop;
@@ -512,7 +561,7 @@ public:
                 ComputeLayout srcLayout = computeLayoutSrc.GetTileLayout(MatrixCoord(actualTilesNum, tileLen));
                 ComputeLayout ubLayout = ComputeLayout{actualTilesNum, tileLen, roundTileLen};
                 ComputeLayout dstLayout = ComputeLayout{
-                    CeilDiv(tileLen, computeLayoutDst.shape(2)), computeLayoutDst.shape(2), computeLayoutDst.stride(3)};
+                    1U + (tileLen - 1U) / blockCols, computeLayoutDst.shape(2), computeLayoutDst.stride(3)};
 
                 copyGm2Ub(inputBuffer[bufferIndex], src[gmSrcOffset], ubLayout, srcLayout);
                 AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE3>(eventIds[bufferIndex]);
@@ -541,7 +590,12 @@ private:
     AscendC::LocalTensor<Element> inputBuffer[BUFFER_NUM];
     AscendC::TEventID eventIds[BUFFER_NUM] = {EVENT_ID0, EVENT_ID1};
     uint32_t bufferIndex{0};
-    static_assert(BUFFER_NUM * COMPUTE_LENGTH * sizeof(Element) <= ArchTag::UB_SIZE, "Excedding the UB space!");
+    static_assert(
+        static_cast<uint64_t>(BUFFER_NUM) * COMPUTE_LENGTH <= ArchTag::UB_SIZE / sizeof(Element),
+        "Excedding the UB space!");
+    static_assert(
+        (ELE_NUM_PER_C0 > 0U) && (COMPUTE_LENGTH >= ELE_NUM_PER_C0) && ((COMPUTE_LENGTH % ELE_NUM_PER_C0) == 0U),
+        "COMPUTE_LENGTH must be a positive multiple of C0 elements.");
     static_assert(
         std::is_same_v<LayoutIn, layout::RowMajor> || std::is_same_v<LayoutIn, layout::ColumnMajor>,
         "Unsported layout for PaddingMatrixBlockNd!");
