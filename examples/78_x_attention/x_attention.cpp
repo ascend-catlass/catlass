@@ -139,12 +139,24 @@ static void Release(aclrtStream stream, uint32_t deviceId)
     ACL_CHECK(aclFinalize());
 }
 
+using CombineScaleInputType = Catlass::Gemm::GemmType<float, Catlass::layout::RowMajor>;
+using CombineScaleOutputType = Catlass::Gemm::GemmType<half, Catlass::layout::RowMajor>;
+using CombineScaleEpilogue = Catlass::Epilogue::Block::BlockEpilogue<
+    Catlass::Epilogue::EpilogueAtlasA2CombineScale, CombineScaleOutputType, CombineScaleInputType>;
+using CombineScaleKernelForHost = CombineScaleKernel<CombineScaleEpilogue>;
+
 static bool Run(const Options& options)
 {
     aclrtStream stream{nullptr};
     ACL_CHECK(aclInit(nullptr));
     ACL_CHECK(aclrtSetDevice(options.deviceId));
     ACL_CHECK(aclrtCreateStream(&stream));
+    if (!CombineScaleKernelForHost::CanImplement(options.embeddingSize)) {
+        cerr << "[ERROR] x_attention requires embeddingSize aligned to " << CombineScaleEpilogue::FLOAT_BLOCK_SIZE
+             << ", got " << options.embeddingSize << '\n';
+        Release(stream, options.deviceId);
+        return false;
+    }
 
     uint32_t coreNum = platform_ascendc::PlatformAscendCManager::GetInstance()->GetCoreNumAic();
     bool sharedPaged = options.cacheMode == 0;

@@ -29,10 +29,21 @@ void CheckAcl(aclError status, const char* operation)
     }
 }
 
+using CombineScaleInputType = Catlass::Gemm::GemmType<float, Catlass::layout::RowMajor>;
+using CombineScaleOutputType = Catlass::Gemm::GemmType<half, Catlass::layout::RowMajor>;
+using CombineScaleEpilogue = Catlass::Epilogue::Block::BlockEpilogue<
+    Catlass::Epilogue::EpilogueAtlasA2CombineScale, CombineScaleOutputType, CombineScaleInputType>;
+using CombineScaleKernelForHost = CombineScaleKernel<CombineScaleEpilogue>;
+
 } // namespace
 
 void PrepareXAttention(const uint32_t blockNum, XAttentionParams& params)
 {
+    if (!CombineScaleKernelForHost::CanImplement(params.embeddingSize)) {
+        throw std::invalid_argument(
+            "x_attention requires embeddingSize aligned to " + std::to_string(CombineScaleEpilogue::FLOAT_BLOCK_SIZE));
+    }
+
     XAttentionTiling::Context context;
     context.batch = params.batch;
     context.beamSize = params.beamSize;

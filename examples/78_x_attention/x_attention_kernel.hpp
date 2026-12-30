@@ -782,6 +782,12 @@ public:
     using ElementOutput = typename EpilogueCombineScale::ElementOutput;
     using ElementInput = typename EpilogueCombineScale::ElementInput;
 
+    // The combine column width must stay aligned for the epilogue; host checks it before launch.
+    CATLASS_HOST_DEVICE static constexpr bool CanImplement(uint32_t embeddingSize)
+    {
+        return EpilogueCombineScale::CanImplement(embeddingSize) == Status::kSuccess;
+    }
+
     CATLASS_DEVICE
     CombineScaleKernel(__gm__ XAttentionTilingData* tilingDataPtr) : faTilingData(tilingDataPtr)
     {}

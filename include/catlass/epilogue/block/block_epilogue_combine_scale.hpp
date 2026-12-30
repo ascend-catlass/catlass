@@ -17,6 +17,7 @@
 #include "catlass/epilogue/tile/tile_copy.hpp"
 #include "catlass/gemm_coord.hpp"
 #include "catlass/matrix_coord.hpp"
+#include "catlass/status.hpp"
 
 namespace Catlass::Epilogue::Block {
 
@@ -43,6 +44,16 @@ public:
     static constexpr uint32_t ATTENTION_TEMP_OFFSET = 2 * ATTENTION_TEMP_PINGPONG_OFFSET; // 64k
     static constexpr uint32_t ATTEN_OUT_OFFSET = 128 * 1024;
     static constexpr uint32_t SOFTMAX_BROAD_SIZE = 8;
+
+    CATLASS_HOST_DEVICE
+    static constexpr Status CanImplement(uint32_t columnNum)
+    {
+        if (columnNum % FLOAT_BLOCK_SIZE != 0) {
+            return Status::kInvalid;
+        }
+        return Status::kSuccess;
+    }
+
     CATLASS_DEVICE
     BlockEpilogue(Arch::Resource<ArchTag>& resource)
     {
@@ -107,6 +118,9 @@ public:
         // 1. 计算分块参数
         uint32_t rowNum = actualBlockShape.row();
         uint32_t columnNum = actualBlockShape.column();
+        if (columnNum == 0) {
+            return;
+        }
         uint32_t columnNumRound = RoundUp(columnNum, FLOAT_BLOCK_SIZE);
         uint32_t subBlockIdx = AscendC::GetSubBlockIdx();
         uint32_t subBlockNum = AscendC::GetSubBlockNum();
