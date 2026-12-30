@@ -337,12 +337,12 @@ static int Run(Options const& options)
         options.dilationD, options.dilationH, options.dilationW, options.padFront, options.padFront, options.padTop,
         options.padTop, options.padLeft, options.padLeft);
 
-    using DispatchPolicy = Conv::ConvPingpong<Arch::Ascend950, 2, 2, 2, 2, 1, false>;
+    using DispatchPolicy = Conv::ConvPingpong<Arch::Ascend950, 2, 2, 2, 2, 1, false, false>;
     using TileCopy = Conv::Tile::WgradTileCopyTla<Arch::Ascend950, Element>;
     using TileMmad = Gemm::Tile::TileMmadTla<Arch::Ascend950, Element, layout::nZ>;
     using BlockWgrad = Conv::Block::BlockConv3dWgradTla<
         DispatchPolicy, StaticTiling::DyL1Tile, StaticTiling::XL1Tile, StaticTiling::ChunkTile, StaticTiling::L0Tile,
-        Element, TileCopy, TileMmad, StaticTiling::TAP_TILE>;
+        Element, Element, TileCopy, TileMmad, StaticTiling::TAP_TILE>;
     using Kernel = Conv::Kernel::BasicConv3dWgradTla<BlockWgrad, Conv::Block::Wgrad3dBlockScheduler>;
     using Device = Conv::Device::DeviceConv<Kernel>;
 

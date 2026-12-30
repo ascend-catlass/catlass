@@ -1834,6 +1834,27 @@ constexpr uint32_t WGRAD_FIELD_MAX_U16 = 65535u;
 /// software -- so it keeps the 8-bit bound.
 constexpr uint32_t WGRAD_LOAD3D_MAX_STRIDE_HW = 63u;
 
+/// Long FP32 dot products lose low bits when contributions of opposite sign cancel.
+/// Keep independent partials for a compensated reduction. Bound both the number
+/// of passes over the partials and their total storage (64 MiB).
+constexpr uint32_t WgradPartialCount(uint64_t reduction, uint64_t elements, uint32_t splitk)
+{
+    constexpr uint64_t LONG_REDUCTION = 65536;
+    constexpr uint64_t TARGET_K = 128;
+    constexpr uint64_t MAX_PARTS = 32768;
+    constexpr uint64_t MAX_ELEMENTS = (64 * 1024 * 1024) / sizeof(float);
+    if (reduction < LONG_REDUCTION || elements == 0) {
+        return 1;
+    }
+    uint64_t const capacity = MAX_ELEMENTS / elements;
+    uint64_t const limit = capacity < MAX_PARTS ? capacity : MAX_PARTS;
+    if (limit < splitk || limit < 2) {
+        return 1;
+    }
+    uint64_t const parts = (reduction - 1) / TARGET_K + 1;
+    return static_cast<uint32_t>(parts < splitk ? splitk : (parts < limit ? parts : limit));
+}
+
 /// True when every conv2d wgrad attribute fits the fields the tile descriptors write.
 CATLASS_HOST_DEVICE constexpr bool Wgrad2dFieldsFitHardware(Conv2dWgradParams const& p)
 {

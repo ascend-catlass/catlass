@@ -42,6 +42,7 @@ class BasicConvWgradTla {
 public:
     using BlockWgrad = BlockWgrad_;
     using ArchTag = typename BlockWgrad::ArchTag;
+    using DispatchPolicy = typename BlockWgrad::DispatchPolicy;
     using ElementInput = typename BlockWgrad::ElementInput;
     using ElementAccumulator = typename BlockWgrad::ElementAccumulator;
 
@@ -53,9 +54,9 @@ public:
     using LayoutX = typename BlockWgrad::LayoutX;
     using LayoutDw = typename BlockWgrad::LayoutDw;
 
-    /// Public output dtype: the operand dtype, published by an AIV cast of the
-    /// finished FP32 accumulator.
-    using ElementOutput = ElementInput;
+    /// Public output dtype: selected by the block and published by an AIV cast
+    /// of the finished FP32 accumulator.
+    using ElementOutput = typename BlockWgrad::ElementOutput;
     using OutputCast = Epilogue::Block::BlockEpilogueLinearCast<ArchTag, ElementAccumulator, ElementOutput>;
 
     using BlockScheduler = BlockScheduler_;
@@ -79,6 +80,7 @@ public:
         LayoutDw layoutDwAccum;
         GM_ADDR ptrDw;
         uint32_t splitkFactor;
+        uint32_t partials;
     };
 
     /// User-facing arguments.  Everything geometry-shaped is derived from the
@@ -95,6 +97,12 @@ public:
         uint32_t splitkFactor{1};
     };
 
+    static uint32_t PartialCount(Problem const& p, uint32_t splitk)
+    {
+        uint32_t const partials = WgradPartialCount(p.kSize(), OutputElements(p), splitk);
+        return DispatchPolicy::enableHighPrecision ? partials : 1u;
+    }
+
     /// Problem-only precheck: everything a launch depends on except the buffers.
     static bool CanImplement(Problem const& p, uint32_t splitkFactor)
     {
@@ -104,7 +112,8 @@ public:
         if (!BlockWgrad::CanImplementProblem(p)) {
             return false;
         }
-        auto scheduler = BlockScheduler::template Make<BlockWgrad>(p, splitkFactor);
+        uint32_t const partials = PartialCount(p, splitkFactor);
+        auto scheduler = BlockScheduler::template Make<BlockWgrad>(p, partials > 1 ? partials : splitkFactor);
         if (!scheduler.TaskSpaceFits()) {
             return false;
         }
@@ -136,7 +145,7 @@ public:
         }
 
         uint64_t const elements = OutputElements(args.problem);
-        uint64_t const accumulatorBytes = elements * sizeof(ElementAccumulator);
+        uint64_t const accumulatorBytes = GetWorkspaceSize(args);
         uint64_t const outputBytes = elements * sizeof(ElementOutput);
 
         auto const workspaceBegin = reinterpret_cast<uintptr_t>(workspace);
@@ -152,7 +161,7 @@ public:
     }
 
     /// Elements of the public gradWeight: the published run is exactly this many
-    /// elements.  The FP32 accumulator and the workspace share this extent.
+    /// elements. Each FP32 partial has the same extent.
     CATLASS_HOST_DEVICE
     static uint64_t OutputElements(Problem const& p)
     {
@@ -166,10 +175,10 @@ public:
 
     static size_t GetWorkspaceSize(const Arguments& args)
     {
-        // The split-K reduction accumulates into an FP32 buffer.  Owning it here
-        // keeps the kernel inside the CATLASS workspace contract: a caller
-        // allocates exactly these bytes and passes them to Initialize().
-        uint64_t const bytes = AccumulatorElements(args.problem) * sizeof(ElementAccumulator);
+        // Each partition owns a full FP32 plane on the compensated path.
+        // The first plane also holds the final result for accumulator-only calls.
+        uint64_t const bytes = AccumulatorElements(args.problem) * sizeof(ElementAccumulator) *
+                               PartialCount(args.problem, args.splitkFactor);
         return static_cast<size_t>(bytes);
     }
 
@@ -197,7 +206,8 @@ public:
         params.layoutX = BlockWgrad::MakeLayoutX(p);
         params.layoutDwAccum = BlockWgrad::MakeLayoutDw(p);
         params.ptrDw = args.ptrDw;
-        params.splitkFactor = args.splitkFactor;
+        params.partials = PartialCount(p, args.splitkFactor);
+        params.splitkFactor = params.partials > 1 ? params.partials : args.splitkFactor;
         return params;
     }
 
@@ -226,7 +236,6 @@ public:
 
         auto tensorDy = tla::MakeTensor(gmDy, params.layoutDy, Arch::PositionGM{});
         auto tensorX = tla::MakeTensor(gmX, params.layoutX, Arch::PositionGM{});
-        auto tensorDwAccum = tla::MakeTensor(gmDwAccum, params.layoutDwAccum, Arch::PositionGM{});
 
         BlockWgrad blockWgrad(resource_, problem);
 
@@ -234,13 +243,16 @@ public:
         uint32_t const phases = scheduler.IsPartitioned() ? 2u : 1u;
 
         for (uint32_t phase = 0; phase < phases; ++phase) {
-            if (phase == 1) {
+            if (phase == 1 && params.partials == 1) {
                 AscendC::CrossCoreWaitFlag<0, PIPE_FIX>(PHASE_FLAG_ID);
             }
             uint32_t const tasks = scheduler.GetTaskCount(phase);
             for (uint64_t taskIdx = AscendC::GetBlockIdx(); taskIdx < tasks; taskIdx += AscendC::GetBlockNum()) {
                 TaskCoord const task = scheduler.GetBlockCoord(static_cast<uint32_t>(taskIdx), phase);
-                bool const atomicWriteback = phase != 0;
+                bool const atomicWriteback = phase != 0 && params.partials == 1;
+                uint64_t const plane = params.partials > 1 ? task.partition : 0;
+                auto tensorDwAccum = tla::MakeTensor(
+                    gmDwAccum[plane * OutputElements(problem)], params.layoutDwAccum, Arch::PositionGM{});
                 uint32_t const mBegin = task.mIdx * BlockWgrad::BASE_M;
                 uint32_t const mCount =
                     (mBegin + BlockWgrad::BASE_M <= problem.cout) ? BlockWgrad::BASE_M : (problem.cout - mBegin);
@@ -258,9 +270,9 @@ public:
                     BlockWgrad::MakeBlockParams(problem, params.filterParams, task, atomicWriteback);
                 blockWgrad(tensorDyTile, tensorXTile, tensorDwTile, blockParams);
             }
-            // Every core publishes its plain stores before the atomic
-            // partitions may read-modify-write the same gradWeight elements.
-            if (phases == 2 && phase == 0) {
+            // Only the shared accumulator needs ordering between the plain
+            // store and the atomic additions.
+            if (phases == 2 && phase == 0 && params.partials == 1) {
                 AscendC::CrossCoreSetFlag<0, PIPE_FIX>(PHASE_FLAG_ID);
             }
         }
@@ -270,6 +282,74 @@ public:
         AscendC::SetAtomicNone();
         AscendC::PipeBarrier<PIPE_ALL>();
         AscendC::CrossCoreSetFlag<0x2, PIPE_FIX>(CAST_FLAG_ID);
+    }
+
+    /// Sum planes in partition order. Kahan compensation retains the rounding
+    /// residual of each addition when large opposite-signed partials cancel.
+    /// The dispatch policy keeps this optional because the ordinary FP32 add is
+    /// the default path.
+    CATLASS_DEVICE static void ReducePartials(
+        Arch::Resource<ArchTag>& resource, AscendC::GlobalTensor<float> accum, uint64_t elements, uint32_t partials)
+    {
+        constexpr uint32_t TILE = 512;
+        auto sum = resource.ubBuf.template GetBufferByByte<float>(0);
+        AscendC::LocalTensor<float> term[2] = {
+            resource.ubBuf.template GetBufferByByte<float>(2 * TILE * sizeof(float)),
+            resource.ubBuf.template GetBufferByByte<float>(3 * TILE * sizeof(float))};
+        uint32_t const cores = AscendC::GetBlockNum() * AscendC::GetSubBlockNum();
+        if constexpr (DispatchPolicy::enableHighPrecision) {
+            auto correction = resource.ubBuf.template GetBufferByByte<float>(TILE * sizeof(float));
+            AscendC::LocalTensor<float> next[2] = {
+                resource.ubBuf.template GetBufferByByte<float>(4 * TILE * sizeof(float)),
+                resource.ubBuf.template GetBufferByByte<float>(5 * TILE * sizeof(float))};
+            uint32_t nextBuffer = 0;
+            for (uint64_t offset = uint64_t(AscendC::GetBlockIdx()) * TILE; offset < elements; offset += cores * TILE) {
+                uint32_t const count = elements - offset < TILE ? static_cast<uint32_t>(elements - offset) : TILE;
+                AscendC::DataCopyExtParams copy{1, static_cast<uint32_t>(count * sizeof(float)), 0, 0, 0};
+                AscendC::DataCopyPadExtParams<float> pad{false, 0, 0, 0};
+                AscendC::Duplicate(sum, 0.0f, count);
+                AscendC::Duplicate(correction, 0.0f, count);
+                for (uint32_t part = 0; part < partials; ++part) {
+                    uint32_t const termBuffer = part & 1;
+                    uint32_t const outputBuffer = nextBuffer;
+                    AscendC::DataCopyPad(term[termBuffer], accum[part * elements + offset], copy, pad);
+                    AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
+                    AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
+                    AscendC::Sub(term[termBuffer], term[termBuffer], correction, count);
+                    AscendC::Add(next[outputBuffer], sum, term[termBuffer], count);
+                    AscendC::Sub(correction, next[outputBuffer], sum, count);
+                    AscendC::Sub(correction, correction, term[termBuffer], count);
+                    sum = next[outputBuffer];
+                    nextBuffer ^= 1;
+                    AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
+                    AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
+                }
+                AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+                AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+                AscendC::DataCopyPad(accum[offset], sum, copy);
+                AscendC::PipeBarrier<PIPE_ALL>();
+            }
+        } else {
+            for (uint64_t offset = uint64_t(AscendC::GetBlockIdx()) * TILE; offset < elements; offset += cores * TILE) {
+                uint32_t const count = elements - offset < TILE ? static_cast<uint32_t>(elements - offset) : TILE;
+                AscendC::DataCopyExtParams copy{1, static_cast<uint32_t>(count * sizeof(float)), 0, 0, 0};
+                AscendC::DataCopyPadExtParams<float> pad{false, 0, 0, 0};
+                AscendC::Duplicate(sum, 0.0f, count);
+                for (uint32_t part = 0; part < partials; ++part) {
+                    uint32_t const buffer = part & 1;
+                    AscendC::DataCopyPad(term[buffer], accum[part * elements + offset], copy, pad);
+                    AscendC::SetFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
+                    AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(EVENT_ID0);
+                    AscendC::Add(sum, sum, term[buffer], count);
+                    AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
+                    AscendC::WaitFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
+                }
+                AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+                AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
+                AscendC::DataCopyPad(accum[offset], sum, copy);
+                AscendC::PipeBarrier<PIPE_ALL>();
+            }
+        }
     }
 
     /// AIV side: publish the finished FP32 accumulator in the operand dtype.
@@ -283,12 +363,15 @@ public:
         Catlass::Arch::CrossCoreFlag flagAicFinishCast(CAST_FLAG_ID);
         Catlass::Arch::CrossCoreWaitFlag(flagAicFinishCast);
         Catlass::Arch::CrossCoreBarrier<0x0, PIPE_MTE3>();
+        AscendC::GlobalTensor<ElementAccumulator> gmAccum;
+        gmAccum.SetGlobalBuffer(reinterpret_cast<__gm__ ElementAccumulator*>(params.ptrDwAccum));
+        if (params.partials > 1) {
+            ReducePartials(resource_, gmAccum, OutputElements(params.problem), params.partials);
+            Catlass::Arch::CrossCoreBarrier<0x0, PIPE_MTE3>();
+        }
         if (params.ptrDw == nullptr) {
             return;
         }
-
-        AscendC::GlobalTensor<ElementAccumulator> gmAccum;
-        gmAccum.SetGlobalBuffer(reinterpret_cast<__gm__ ElementAccumulator*>(params.ptrDwAccum));
         AscendC::GlobalTensor<ElementOutput> gmOutput;
         gmOutput.SetGlobalBuffer(reinterpret_cast<__gm__ ElementOutput*>(params.ptrDw));
 
@@ -372,8 +455,11 @@ template <class BlockWgrad, class BlockScheduler>
 aclError BasicConvWgradTla<BlockWgrad, BlockScheduler>::LaunchMemSet(Params const& params, aclrtStream stream)
 {
     using MemSetKernel = WgradMemSetKernel<ArchTag, ElementAccumulator>;
-    typename MemSetKernel::Params clear{
-        params.ptrDwAccum, static_cast<uint64_t>(AccumulatorElements(params.problem)) * sizeof(ElementAccumulator)};
+    // Every partial owns a full plane, and a plane whose partition contributes no
+    // chunk is never written by the wgrad kernel, so all of them are cleared.
+    uint64_t const bytes =
+        static_cast<uint64_t>(AccumulatorElements(params.problem)) * sizeof(ElementAccumulator) * params.partials;
+    typename MemSetKernel::Params clear{params.ptrDwAccum, bytes};
     Catlass::KernelAdapter<MemSetKernel><<<1, nullptr, stream>>>(clear);
     return ACL_SUCCESS;
 }

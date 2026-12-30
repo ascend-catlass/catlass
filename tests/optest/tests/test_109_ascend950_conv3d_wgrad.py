@@ -7,6 +7,7 @@
 # BUT NOT LIMITED TO NON-INFRINGEMENT, MERCHANTABILITY, OR FITNESS FOR A PARTICULAR PURPOSE. See LICENSE in the root of
 # the software repository for the full text of the License.
 
+import numpy as np
 import pytest
 import torch
 import torch.nn.functional as F
@@ -93,6 +94,23 @@ def test_ascend950_conv3d_wgrad(
             zero_slices = torch.cat(
                 (actual[..., 0, :, :].flatten(), actual[..., kernel[0] - 1, :, :].flatten()))
             assert torch.allclose(zero_slices, torch.zeros_like(zero_slices), atol=1e-3)
+
+
+@only_on_3510
+@pytest.mark.parametrize("seed,shape,dtype,splitk", [
+    (298, (7, 2, 255, 255, 8), torch.float16, 1),
+    (1475, (3, 2, 255, 4, 1024), torch.bfloat16, 3),
+])
+def test_ascend950_conv3d_wgrad_long_reduction(seed, shape, dtype, splitk):
+    # Match ATK's input order and initial FP16 quantization, including for BF16.
+    rng = np.random.RandomState(seed)
+    dy = torch.from_numpy(rng.uniform(-5, 5, shape).astype(np.float16)).to(dtype)
+    x = torch.from_numpy(rng.uniform(-5, 5, shape).astype(np.float16)).to(dtype)
+    # A 1x1x1 filter reduces the spatial dot products over the batch.
+    golden = (dy.flatten(2).double() @ x.flatten(2).double().transpose(1, 2)).sum(0)
+    actual = torch_catlass.ascend950_conv3d_wgrad(
+        dy.npu(), x.npu(), (1, 1, 1), splitk=splitk, enable_high_prec=True)
+    check_precision(actual[:, :, 0, 0, 0], golden)
 
 
 @only_on_3510

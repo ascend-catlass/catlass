@@ -11,7 +11,8 @@ import torch
 
 
 def ascend950_conv2d_wgrad(grad_output, input, kernel_size, stride=(1, 1),
-                              padding=(0, 0), dilation=(1, 1), splitk=1, identity=False):
+                              padding=(0, 0), dilation=(1, 1), splitk=1, identity=False,
+                              enable_high_prec=False):
     """Native contiguous Conv2D gradWeight, groups=1, FP16/BF16 output.
 
     Uses a fixed compiled tile. splitk is explicit; identity selects the 2D
@@ -19,4 +20,4 @@ def ascend950_conv2d_wgrad(grad_output, input, kernel_size, stride=(1, 1),
     """
     return torch.ops.catlass.ascend950_conv2d_wgrad(
         grad_output, input, list(kernel_size), list(stride), list(padding),
-        list(dilation), splitk, identity)
+        list(dilation), splitk, identity, enable_high_prec)

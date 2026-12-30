@@ -32,9 +32,10 @@ namespace Catlass::Conv::Block {
 ///
 /// A block derives from it, so the names its own body spells have to be re-bound
 /// there: a dependent base class is not searched by unqualified lookup.
-template <class ElementInput_>
+template <class ElementInput_, class ElementOutput_>
 struct Wgrad3dBlockApi {
     using ElementInput = ElementInput_;
+    using ElementOutput = ElementOutput_;
     using ElementAccumulator = float;
     using Problem = Conv3dWgradParams;
     using TaskCoord = Wgrad3dTaskCoord;
@@ -128,13 +129,14 @@ struct Wgrad3dTiling {
 /// folded block group, and the H/W filter tap group along N.
 template <
     class DispatchPolicy_, class DyL1TileShape_, class XL1TileShape_, class ChunkShape_, class L0TileShape_,
-    class ElementInput_, class TileCopy_, uint32_t TapTile_ = 0u>
-struct Wgrad3dWindowGeometry : public Wgrad3dBlockApi<ElementInput_> {
-    using Api = Wgrad3dBlockApi<ElementInput_>;
+    class ElementInput_, class ElementOutput_, class TileCopy_, uint32_t TapTile_ = 0u>
+struct Wgrad3dWindowGeometry : public Wgrad3dBlockApi<ElementInput_, ElementOutput_> {
+    using Api = Wgrad3dBlockApi<ElementInput_, ElementOutput_>;
 
 public:
     /// Re-bound from the dependent base, which unqualified lookup does not search.
     using ElementInput = typename Api::ElementInput;
+    using ElementOutput = typename Api::ElementOutput;
     using ElementAccumulator = typename Api::ElementAccumulator;
     using Problem = typename Api::Problem;
     using TaskCoord = typename Api::TaskCoord;
@@ -442,22 +444,28 @@ public:
 };
 
 template <
-    class ArchTag, uint32_t L1A, uint32_t L1B, uint32_t L0A, uint32_t L0B, uint32_t L0C, bool Unit, class Tiling,
-    class Element, class TileCopy, class TileMmad>
-struct BlockConvWgradTla<ConvPingpong<ArchTag, L1A, L1B, L0A, L0B, L0C, Unit>, Tiling, Element, TileCopy, TileMmad>
+    class ArchTag, uint32_t L1A, uint32_t L1B, uint32_t L0A, uint32_t L0B, uint32_t L0C, bool Unit, bool HighPrecision,
+    class Tiling, class ElementInput, class ElementOutput, class TileCopy, class TileMmad>
+struct BlockConvWgradTla<
+    ConvPingpong<ArchTag, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>, Tiling, ElementInput, ElementOutput, TileCopy,
+    TileMmad>
     : public BlockConvWgradWindowTla<
           Wgrad3dWindowGeometry<
-              ConvPingpong<ArchTag, L1A, L1B, L0A, L0B, L0C, Unit>, typename Tiling::DyL1Tile, typename Tiling::XL1Tile,
-              typename Tiling::ChunkTile, typename Tiling::L0Tile, Element, TileCopy, Tiling::TAP_TILE>,
-          ConvPingpong<ArchTag, L1A, L1B, L0A, L0B, L0C, Unit>, typename Tiling::DyL1Tile, typename Tiling::XL1Tile,
-          typename Tiling::L0Tile, Element, TileCopy, TileMmad, Tiling::TAP_TILE> {
+              ConvPingpong<ArchTag, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>, typename Tiling::DyL1Tile,
+              typename Tiling::XL1Tile, typename Tiling::ChunkTile, typename Tiling::L0Tile, ElementInput,
+              ElementOutput, TileCopy, Tiling::TAP_TILE>,
+          ConvPingpong<ArchTag, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>, typename Tiling::DyL1Tile,
+          typename Tiling::XL1Tile, typename Tiling::L0Tile, ElementInput, ElementOutput, TileCopy, TileMmad,
+          Tiling::TAP_TILE> {
     static_assert(Tiling::RANK == 3, "the 3d wgrad instance requires a 3d tiling bundle");
     using Base = BlockConvWgradWindowTla<
         Wgrad3dWindowGeometry<
-            ConvPingpong<ArchTag, L1A, L1B, L0A, L0B, L0C, Unit>, typename Tiling::DyL1Tile, typename Tiling::XL1Tile,
-            typename Tiling::ChunkTile, typename Tiling::L0Tile, Element, TileCopy, Tiling::TAP_TILE>,
-        ConvPingpong<ArchTag, L1A, L1B, L0A, L0B, L0C, Unit>, typename Tiling::DyL1Tile, typename Tiling::XL1Tile,
-        typename Tiling::L0Tile, Element, TileCopy, TileMmad, Tiling::TAP_TILE>;
+            ConvPingpong<ArchTag, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>, typename Tiling::DyL1Tile,
+            typename Tiling::XL1Tile, typename Tiling::ChunkTile, typename Tiling::L0Tile, ElementInput, ElementOutput,
+            TileCopy, Tiling::TAP_TILE>,
+        ConvPingpong<ArchTag, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>, typename Tiling::DyL1Tile,
+        typename Tiling::XL1Tile, typename Tiling::L0Tile, ElementInput, ElementOutput, TileCopy, TileMmad,
+        Tiling::TAP_TILE>;
 
 public:
     using Base::Base;

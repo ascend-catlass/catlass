@@ -60,6 +60,7 @@ struct ConvParams : public PrebuiltParams {
 struct ConvWgradTParams {
     aclDataType inputDataType = ACL_FLOAT16;
     bool identity = false;
+    bool enableHighPrec = false;
 };
 
 /** Runtime inputs for native NCHW/NCDHW weight gradients, groups=1. */

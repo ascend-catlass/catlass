@@ -332,12 +332,12 @@ static int Run(Options const& options)
         options.kw, options.strideH, options.strideW, options.dilationH, options.dilationW, options.padTop,
         options.padTop, options.padLeft, options.padLeft);
 
-    using DispatchPolicy =
-        Conv::Conv2dWgradPingpong<Arch::Ascend950, StaticTiling::MODE, 2, 2, 2, StaticTiling::L0B_STAGES, 1, false>;
+    using DispatchPolicy = Conv::Conv2dWgradPingpong<
+        Arch::Ascend950, StaticTiling::MODE, 2, 2, 2, StaticTiling::L0B_STAGES, 1, false, false>;
     using TileCopy = Conv::Tile::WgradTileCopyTla<Arch::Ascend950, Element>;
     using TileMmad = Gemm::Tile::TileMmadTla<Arch::Ascend950, Element, layout::nZ>;
     using BlockWgrad = Conv::Block::BlockConv2dWgradTla<
-        DispatchPolicy, StaticTiling::DyL1Tile, StaticTiling::XL1Tile, StaticTiling::L0Tile, Element, TileCopy,
+        DispatchPolicy, StaticTiling::DyL1Tile, StaticTiling::XL1Tile, StaticTiling::L0Tile, Element, Element, TileCopy,
         TileMmad>;
     using Kernel = Conv::Kernel::BasicConv2dWgradTla<BlockWgrad, Conv::Block::Wgrad2dBlockScheduler>;
     using Device = Conv::Device::DeviceConv<Kernel>;

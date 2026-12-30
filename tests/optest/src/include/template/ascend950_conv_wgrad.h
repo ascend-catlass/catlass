@@ -26,7 +26,7 @@ struct Ascend950ConvWgradOp {
     static at::Tensor Run(
         const at::Tensor& gradOutput, const at::Tensor& input, const std::vector<int64_t>& kernelSize,
         const std::vector<int64_t>& stride, const std::vector<int64_t>& padding, const std::vector<int64_t>& dilation,
-        int64_t splitk, bool identity)
+        int64_t splitk, bool identity, bool enable_high_prec = false)
     {
         TORCH_CHECK(input.device().type() == c10::DeviceType::PrivateUse1, "input must be on NPU");
         TORCH_CHECK(gradOutput.device() == input.device(), "input and gradOutput must be on the same NPU");
@@ -87,10 +87,16 @@ struct Ascend950ConvWgradOp {
             }
         }
         auto output = at_npu::native::empty_with_format(shape, input.options(), ACL_FORMAT_ND);
-        auto accumulator = at_npu::native::empty_with_format(shape, input.options().dtype(at::kFloat), ACL_FORMAT_ND);
+        uint32_t const partials = enable_high_prec ? Catlass::WgradPartialCount(
+                                                         gradOutput.numel() / gradOutput.size(1), output.numel(),
+                                                         static_cast<uint32_t>(splitk)) :
+                                                     1u;
+        auto accumulator = at_npu::native::empty_with_format(
+            {partials, output.numel()}, input.options().dtype(at::kFloat), ACL_FORMAT_ND);
         CatlassKernel::ConvWgradParams params;
         params.tparams.inputDataType = TorchDtypeToAclDtype(input.scalar_type());
         params.tparams.identity = identity;
+        params.tparams.enableHighPrec = enable_high_prec;
         params.inputShape.assign(input.sizes().begin(), input.sizes().end());
         params.gradOutputShape.assign(gradOutput.sizes().begin(), gradOutput.sizes().end());
         params.kernelSize.assign(kernelSize.begin(), kernelSize.end());

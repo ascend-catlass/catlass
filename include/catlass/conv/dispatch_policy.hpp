@@ -82,7 +82,7 @@ struct ConvAtlasA2Pingpong : public ConvAtlasA2 {
 
 template <
     class ArchTag_, uint32_t L1A_STAGES_, uint32_t L1B_STAGES_, uint32_t L0A_STAGES_, uint32_t L0B_STAGES_,
-    uint32_t L0C_STAGES_, bool ENABLE_UNIT_FLAG_>
+    uint32_t L0C_STAGES_, bool ENABLE_UNIT_FLAG_, bool ENABLE_HIGH_PRECISION_ = false>
 struct ConvPingpong : public ConvBase<ArchTag_, false> {
     static constexpr uint32_t L1A_STAGES = L1A_STAGES_;
     static constexpr uint32_t L1B_STAGES = L1B_STAGES_;
@@ -90,6 +90,7 @@ struct ConvPingpong : public ConvBase<ArchTag_, false> {
     static constexpr uint32_t L0B_STAGES = L0B_STAGES_;
     static constexpr uint32_t L0C_STAGES = L0C_STAGES_;
     static constexpr bool ENABLE_UNIT_FLAG = ENABLE_UNIT_FLAG_;
+    static constexpr bool enableHighPrecision = ENABLE_HIGH_PRECISION_;
 };
 
 /// Conv3D-specific policy facade.  Stage counts and event topology remain
@@ -99,10 +100,10 @@ struct ConvPingpong : public ConvBase<ArchTag_, false> {
 template <
     class ArchTag_, Conv3dDataflowMode DATAFLOW_MODE_, Conv3dResidencyPolicy RESIDENCY_POLICY_, uint32_t L1A_STAGES_,
     uint32_t L1B_STAGES_, uint32_t L0A_STAGES_, uint32_t L0B_STAGES_, uint32_t L0C_STAGES_, bool ENABLE_UNIT_FLAG_,
-    ConvIterateOrder ITERATE_ORDER_ = ConvIterateOrder::Auto>
-struct Conv3dDispatchPolicy
-    : public ConvPingpong<
-          ArchTag_, L1A_STAGES_, L1B_STAGES_, L0A_STAGES_, L0B_STAGES_, L0C_STAGES_, ENABLE_UNIT_FLAG_> {
+    ConvIterateOrder ITERATE_ORDER_ = ConvIterateOrder::Auto, bool ENABLE_HIGH_PRECISION_ = false>
+struct Conv3dDispatchPolicy : public ConvPingpong<
+                                  ArchTag_, L1A_STAGES_, L1B_STAGES_, L0A_STAGES_, L0B_STAGES_, L0C_STAGES_,
+                                  ENABLE_UNIT_FLAG_, ENABLE_HIGH_PRECISION_> {
     static constexpr ConvIterateOrder ITERATE_ORDER = ITERATE_ORDER_;
     static constexpr Conv3dDataflowMode DATAFLOW_MODE = DATAFLOW_MODE_;
     static constexpr Conv3dResidencyPolicy RESIDENCY_POLICY = RESIDENCY_POLICY_;
@@ -120,10 +121,11 @@ enum class Conv2dWgradComputeMode : uint8_t
 /// advertise a pipeline configuration that its Block does not execute.
 template <
     class ArchTag_, Conv2dWgradComputeMode ComputeMode_, uint32_t L1A_STAGES_, uint32_t L1B_STAGES_,
-    uint32_t L0A_STAGES_, uint32_t L0B_STAGES_, uint32_t L0C_STAGES_, bool ENABLE_UNIT_FLAG_>
-struct Conv2dWgradPingpong
-    : public ConvPingpong<
-          ArchTag_, L1A_STAGES_, L1B_STAGES_, L0A_STAGES_, L0B_STAGES_, L0C_STAGES_, ENABLE_UNIT_FLAG_> {
+    uint32_t L0A_STAGES_, uint32_t L0B_STAGES_, uint32_t L0C_STAGES_, bool ENABLE_UNIT_FLAG_,
+    bool ENABLE_HIGH_PRECISION_ = false>
+struct Conv2dWgradPingpong : public ConvPingpong<
+                                 ArchTag_, L1A_STAGES_, L1B_STAGES_, L0A_STAGES_, L0B_STAGES_, L0C_STAGES_,
+                                 ENABLE_UNIT_FLAG_, ENABLE_HIGH_PRECISION_> {
     static constexpr Conv2dWgradComputeMode COMPUTE_MODE = ComputeMode_;
 };
 

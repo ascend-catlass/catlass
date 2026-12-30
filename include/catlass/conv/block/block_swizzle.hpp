@@ -584,9 +584,8 @@ struct Conv2dIdentityBlockSwizzle {
 // It is cut into reduction chunks (a contiguous pixel run for the 1x1 identity
 // path, an output rectangle for the window path) that never cross a batch, and
 // each chunk is staged once per N tile.  Partitioning the chunk list into
-// `splitk` partitions is the reduction split-K: partition 0 stores its
-// gradWeight tiles plainly, the later partitions atomic-add on top of it, so
-// the accumulator must be zeroed (and the plain phase completed) first.
+// `splitk` partitions lets the kernel either add into one accumulator or
+// store independent FP32 partials for the final vector reduction.
 //
 // N tiling: the identity path cuts the flat [cout][cin] gradWeight into baseN
 // channel runs; the window path cuts it into (C0 channel block) x (tap group)
@@ -608,6 +607,7 @@ struct Wgrad2dTaskCoord {
     uint32_t rows{0};         // window: output rows in the chunk
     uint32_t colBegin{0};     // window: first output column of the chunk
     uint32_t cols{0};         // window: output columns in the chunk
+    uint32_t partition{0};
 };
 
 /// One wgrad3d task: m tile, n tile and (dout, ho, wo) reduction chunk.
@@ -628,6 +628,7 @@ struct Wgrad3dTaskCoord {
     uint32_t rows{0};
     uint32_t colBegin{0};
     uint32_t cols{0};
+    uint32_t partition{0};
 };
 
 /// Split of the reduction chunk list into `splitk` partitions, as the task walk
@@ -655,8 +656,9 @@ CATLASS_HOST_DEVICE constexpr WgradChunkSpace MakeWgradChunkSpace(
     // zero-shaped problems before a launch, so this only keeps the division
     // defined for a default-constructed scheduler.
     uint32_t const wanted = splitk ? splitk : 1u;
-    space.parts = wanted < space.chunks ? wanted : space.chunks;
-    space.perPart = CeilDiv<uint32_t>(space.chunks, space.parts);
+    space.parts = space.chunks == 0 ? 1u : (wanted < space.chunks ? wanted : space.chunks);
+    // The rounding addition can exceed UINT32_MAX even for a valid chunk list.
+    space.perPart = static_cast<uint32_t>(CeilDiv<uint64_t>(space.chunks, space.parts));
     return space;
 }
 
@@ -760,10 +762,8 @@ public:
         return mTiles_ * nTiles_;
     }
 
-    /// Phase 0 runs reduction partition 0, which stores its partial sum plainly.
-    /// Every later phase runs the remaining partitions, which add atomically
-    /// into the same accumulator tiles; they run after partition 0 has written
-    /// them, so a plain store followed by atomic adds is well defined.
+    /// Phase 0 covers partition 0. Phase 1 covers the remaining partitions,
+    /// using either atomic adds or separate FP32 planes selected by the kernel.
     CATLASS_DEVICE uint32_t GetTaskCount(uint32_t phase) const
     {
         if (!IsPartitioned()) {
@@ -776,16 +776,15 @@ public:
     CATLASS_DEVICE Wgrad2dTaskCoord GetBlockCoord(uint32_t index, uint32_t phase) const
     {
         Wgrad2dTaskCoord task;
-        uint32_t partition = 0;
         if (IsPartitioned() && phase != 0) {
-            partition = 1u + index / GetTileCount();
+            task.partition = 1u + index / GetTileCount();
             index %= GetTileCount();
         }
         // n varies fastest so the dY tile of one m stays hot in L2 while the
         // reduction-axis loads walk the channel blocks of that m.
         task.nIdx = index % nTiles_;
         task.mIdx = index / nTiles_;
-        PartChunkRange(partition, task.kBegin, task.kCount);
+        PartChunkRange(task.partition, task.kBegin, task.kCount);
         if (identity_) {
             task.channelBegin = task.nIdx * baseN_;
             uint32_t const remain = problem_.cin - task.channelBegin;
@@ -917,9 +916,8 @@ public:
         return mTiles_ * nTiles_;
     }
 
-    /// Phase 0 runs reduction partition 0, which stores its partial sum plainly.
-    /// Every later phase runs the remaining partitions, which add atomically
-    /// into the same accumulator tiles after partition 0 has written them.
+    /// Phase 0 covers partition 0. Phase 1 covers the remaining partitions,
+    /// using either atomic adds or separate FP32 planes selected by the kernel.
     CATLASS_DEVICE uint32_t GetTaskCount(uint32_t phase) const
     {
         if (!IsPartitioned()) {
@@ -932,9 +930,8 @@ public:
     CATLASS_DEVICE Wgrad3dTaskCoord GetBlockCoord(uint32_t index, uint32_t phase) const
     {
         Wgrad3dTaskCoord task;
-        uint32_t partition = 0;
         if (IsPartitioned() && phase != 0) {
-            partition = 1u + index / GetTileCount();
+            task.partition = 1u + index / GetTileCount();
             index %= GetTileCount();
         }
         task.mIdx = index % mTiles_;
@@ -952,7 +949,7 @@ public:
         task.tapBegin = dk * hwTaps + groupTapBegin;
         task.tapCount = (groupTapBegin + tapTile_ <= hwTaps) ? tapTile_ : (hwTaps - groupTapBegin);
         task.depthTap = dk;
-        PartChunkRange(partition, task.kBegin, task.kCount);
+        PartChunkRange(task.partition, task.kBegin, task.kCount);
         return task;
     }
 

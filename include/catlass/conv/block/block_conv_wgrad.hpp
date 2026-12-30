@@ -28,7 +28,7 @@ struct WgradDependentFalse : std::false_type {};
 
 /// Registry: each rank/mode combination is one partial specialization in the
 /// matching 2d/3d header.  An unknown dispatch policy fails at compile time.
-template <class DispatchPolicy, class Tiling, class Element, class TileCopy, class TileMmad>
+template <class DispatchPolicy, class Tiling, class ElementInput, class ElementOutput, class TileCopy, class TileMmad>
 struct BlockConvWgradTla {
     static_assert(
         WgradDependentFalse<DispatchPolicy>::value,
@@ -45,16 +45,18 @@ namespace Catlass::Conv::Block {
 /// Public 2d name: the tiling bundle carries only the three tile shapes the
 /// caller already passes; the dispatch policy selects Identity1x1 vs WholeWindow.
 template <
-    class DispatchPolicy, class DyL1Tile, class XL1Tile, class L0Tile, class Element, class TileCopy, class TileMmad>
-using BlockConv2dWgradTla =
-    BlockConvWgradTla<DispatchPolicy, Wgrad2dTiling<DyL1Tile, XL1Tile, L0Tile>, Element, TileCopy, TileMmad>;
+    class DispatchPolicy, class DyL1Tile, class XL1Tile, class L0Tile, class ElementInput, class ElementOutput,
+    class TileCopy, class TileMmad>
+using BlockConv2dWgradTla = BlockConvWgradTla<
+    DispatchPolicy, Wgrad2dTiling<DyL1Tile, XL1Tile, L0Tile>, ElementInput, ElementOutput, TileCopy, TileMmad>;
 
 /// Public 3d name: the depth chunk and the tap override live in the tiling.
 template <
-    class DispatchPolicy, class DyL1Tile, class XL1Tile, class ChunkTile, class L0Tile, class Element, class TileCopy,
-    class TileMmad, uint32_t TapTile>
+    class DispatchPolicy, class DyL1Tile, class XL1Tile, class ChunkTile, class L0Tile, class ElementInput,
+    class ElementOutput, class TileCopy, class TileMmad, uint32_t TapTile>
 using BlockConv3dWgradTla = BlockConvWgradTla<
-    DispatchPolicy, Wgrad3dTiling<DyL1Tile, XL1Tile, ChunkTile, L0Tile, TapTile>, Element, TileCopy, TileMmad>;
+    DispatchPolicy, Wgrad3dTiling<DyL1Tile, XL1Tile, ChunkTile, L0Tile, TapTile>, ElementInput, ElementOutput, TileCopy,
+    TileMmad>;
 
 } // namespace Catlass::Conv::Block
 

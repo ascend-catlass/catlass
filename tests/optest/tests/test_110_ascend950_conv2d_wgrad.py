@@ -64,6 +64,22 @@ def test_ascend950_conv2d_wgrad(kind, dtype):
 
 
 @only_on_3510
+@pytest.mark.parametrize("identity", [False, True])
+def test_ascend950_conv2d_wgrad_long_reduction(identity):
+    # A single long FP32 sum loses the unit contribution between +2**25
+    # and -2**25. The last pixel also exercises a partial reduction chunk.
+    x = torch.ones((1, 1, 1, 65537), dtype=torch.float16)
+    dy = torch.zeros_like(x)
+    dy[..., :16384] = 2048
+    dy[..., 16384] = 1
+    dy[..., 32768:49152] = -2048
+    dy[..., -1] = 2
+    actual = torch_catlass.ascend950_conv2d_wgrad(
+        dy.npu(), x.npu(), (1, 1), identity=identity, enable_high_prec=True)
+    assert actual.item() == 3
+
+
+@only_on_3510
 def test_ascend950_conv2d_wgrad_rejects_invalid_inputs():
     device = torch.device("npu", torch.npu.current_device())
     input = torch.ones((1, 17, 9, 11), dtype=torch.float16, device=device)

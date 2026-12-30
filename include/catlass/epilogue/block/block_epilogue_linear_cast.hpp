@@ -38,8 +38,9 @@ public:
         std::is_same_v<ElementInput, float>,
         "the linear cast publishes a 32-bit accumulator; ElementInput must be float");
     static_assert(
-        std::is_same_v<ElementOutput, half> || std::is_same_v<ElementOutput, bfloat16_t>,
-        "the linear cast publishes a half or bfloat16 tensor; ElementOutput must be half or bfloat16_t");
+        std::is_same_v<ElementOutput, float> || std::is_same_v<ElementOutput, half> ||
+            std::is_same_v<ElementOutput, bfloat16_t>,
+        "the linear cast publishes a float, half or bfloat16 tensor");
 
     /// Elements per tile.  4096 FP32 elements are 16 KiB in and 8 KiB out per stage, so the
     /// two stages together use 48 KiB of the UB.
@@ -147,7 +148,11 @@ private:
         uint64_t const offset = tile * TILE_ELEMENTS;
         AscendC::WaitFlag<AscendC::HardEvent::MTE2_V>(stage);
         uint32_t const castCount = (count + CAST_GRANULARITY - 1) / CAST_GRANULARITY * CAST_GRANULARITY;
-        AscendC::Cast(outputUb_[stage], inputUb_[stage], CAST_MODE, castCount);
+        if constexpr (!std::is_same_v<ElementOutput, ElementInput>) {
+            AscendC::Cast(outputUb_[stage], inputUb_[stage], CAST_MODE, castCount);
+        } else {
+            AscendC::DataCopy(outputUb_[stage], inputUb_[stage], castCount);
+        }
         AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(stage);
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(stage);
         if (count == TILE_ELEMENTS) {

@@ -230,11 +230,12 @@ CATLASS_DEVICE void WgradWindowStore(
 /// rank's half of that interface, which the geometry itself derives from.
 template <
     class Geometry_, class DispatchPolicy_, class DyL1TileShape_, class XL1TileShape_, class L0TileShape_,
-    class ElementInput_, class TileCopy_, class TileMmad_, uint32_t TapTile_>
+    class ElementInput_, class ElementOutput_, class TileCopy_, class TileMmad_, uint32_t TapTile_>
 class BlockConvWgradWindowTla : public Geometry_ {
 public:
     /// Re-bound from the dependent base, which unqualified lookup does not search.
     using ElementInput = typename Geometry_::ElementInput;
+    using ElementOutput = typename Geometry_::ElementOutput;
     using ElementAccumulator = typename Geometry_::ElementAccumulator;
     using Problem = typename Geometry_::Problem;
     using TaskCoord = typename Geometry_::TaskCoord;

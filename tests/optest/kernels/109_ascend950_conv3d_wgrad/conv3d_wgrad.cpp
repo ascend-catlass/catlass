@@ -66,15 +66,15 @@ struct Tiling {
 
 /// Static configuration of one wgrad instance, shared by the launch and the
 /// host-side CanImplement query so both agree on the geometry the instance walks.
-template <class Element, bool LargeStride, bool LargeTap, bool MultiTap>
+template <class Element, bool LargeStride, bool LargeTap, bool MultiTap, bool HighPrec>
 struct Config {
     using StaticTiling = Tiling<LargeStride, LargeTap, MultiTap>;
-    using DispatchPolicy = Conv::ConvPingpong<Arch::Ascend950, 2, 2, 2, StaticTiling::L0B_STAGES, 1, false>;
+    using DispatchPolicy = Conv::ConvPingpong<Arch::Ascend950, 2, 2, 2, StaticTiling::L0B_STAGES, 1, false, HighPrec>;
     using TileCopy = Conv::Tile::WgradTileCopyTla<Arch::Ascend950, Element>;
     using TileMmad = Gemm::Tile::TileMmadTla<Arch::Ascend950, Element, layout::nZ>;
     using BlockWgrad = Conv::Block::BlockConv3dWgradTla<
         DispatchPolicy, typename StaticTiling::DyL1Tile, typename StaticTiling::XL1Tile,
-        typename StaticTiling::ChunkTile, typename StaticTiling::L0Tile, Element, TileCopy, TileMmad,
+        typename StaticTiling::ChunkTile, typename StaticTiling::L0Tile, Element, Element, TileCopy, TileMmad,
         StaticTiling::TAP_TILE>;
     using Kernel = Conv::Kernel::BasicConv3dWgradTla<BlockWgrad, Conv::Block::Wgrad3dBlockScheduler>;
     using Device = Conv::Device::DeviceConv<Kernel>;
@@ -90,20 +90,20 @@ Conv3dWgradParams MakeProblem(const ConvWgradParams& p)
         p.padding.at(1), p.padding.at(2), p.padding.at(2));
 }
 
-template <class Element, bool LargeStride, bool LargeTap, bool MultiTap>
+template <class Element, bool LargeStride, bool LargeTap, bool MultiTap, bool HighPrec>
 bool CanLaunch(Conv3dWgradParams const& problem, uint32_t splitk)
 {
-    return Config<Element, LargeStride, LargeTap, MultiTap>::Kernel::CanImplement(problem, splitk);
+    return Config<Element, LargeStride, LargeTap, MultiTap, HighPrec>::Kernel::CanImplement(problem, splitk);
 }
 
 /// Returns false when the static instance cannot implement the problem, so the
 /// caller can fall back to another instance instead of failing the whole op.
-template <class Element, bool LargeStride, bool LargeTap, bool MultiTap>
+template <class Element, bool LargeStride, bool LargeTap, bool MultiTap, bool HighPrec>
 bool TryLaunch(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
 {
     Conv3dWgradParams problem = MakeProblem(p);
-    using Kernel = typename Config<Element, LargeStride, LargeTap, MultiTap>::Kernel;
-    using Device = typename Config<Element, LargeStride, LargeTap, MultiTap>::Device;
+    using Kernel = typename Config<Element, LargeStride, LargeTap, MultiTap, HighPrec>::Kernel;
+    using Device = typename Config<Element, LargeStride, LargeTap, MultiTap, HighPrec>::Device;
 
     if (coreNum == 0 || p.accumulator == nullptr) {
         throw std::invalid_argument("Wgrad requires a core count and a reduction workspace");
@@ -131,40 +131,50 @@ bool TryLaunch(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
     return true;
 }
 
-template <class Element>
-void Dispatch(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
+template <class Element, bool HighPrec>
+bool CanDispatch(Conv3dWgradParams const& problem, uint32_t splitk)
+{
+    return CanLaunch<Element, false, false, false, HighPrec>(problem, splitk) ||
+           CanLaunch<Element, false, true, false, HighPrec>(problem, splitk) ||
+           CanLaunch<Element, false, false, true, HighPrec>(problem, splitk) ||
+           CanLaunch<Element, true, false, false, HighPrec>(problem, splitk);
+}
+
+template <class Element, bool HighPrec>
+bool TryDispatch(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
 {
     // Geometry order, not a performance search: the default instance covers up
     // to 9 taps, LargeTap covers 10..121 taps, MultiTap covers unpadded filters
     // above 121 taps with one channel block, and the narrow instance covers a
     // large H/W stride.  CanImplement rejects each instance outside its range.
-    if (TryLaunch<Element, false, false, false>(coreNum, stream, p)) {
-        return;
-    } else if (TryLaunch<Element, false, true, false>(coreNum, stream, p)) {
-        return;
-    } else if (TryLaunch<Element, false, false, true>(coreNum, stream, p)) {
-        return;
-    } else if (TryLaunch<Element, true, false, false>(coreNum, stream, p)) {
-        return;
+    return TryLaunch<Element, false, false, false, HighPrec>(coreNum, stream, p) ||
+           TryLaunch<Element, false, true, false, HighPrec>(coreNum, stream, p) ||
+           TryLaunch<Element, false, false, true, HighPrec>(coreNum, stream, p) ||
+           TryLaunch<Element, true, false, false, HighPrec>(coreNum, stream, p);
+}
+
+template <class Element>
+void Dispatch(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
+{
+    bool const launched = p.tparams.enableHighPrec ? TryDispatch<Element, true>(coreNum, stream, p) :
+                                                     TryDispatch<Element, false>(coreNum, stream, p);
+    if (!launched) {
+        throw std::invalid_argument("Wgrad static configuration cannot implement this problem");
     }
-    throw std::invalid_argument("Wgrad static configuration cannot implement this problem");
 }
 } // namespace
 
 bool CanImplementAscend950Conv3dWgrad(const ConvWgradParams& params)
 {
     Conv3dWgradParams const problem = MakeProblem(params);
+    bool const highPrec = params.tparams.enableHighPrec;
     if (params.tparams.inputDataType == ACL_FLOAT16) {
-        return CanLaunch<half, false, false, false>(problem, params.splitk) ||
-               CanLaunch<half, false, true, false>(problem, params.splitk) ||
-               CanLaunch<half, false, false, true>(problem, params.splitk) ||
-               CanLaunch<half, true, false, false>(problem, params.splitk);
+        return highPrec ? CanDispatch<half, true>(problem, params.splitk) :
+                          CanDispatch<half, false>(problem, params.splitk);
     }
     if (params.tparams.inputDataType == ACL_BF16) {
-        return CanLaunch<bfloat16_t, false, false, false>(problem, params.splitk) ||
-               CanLaunch<bfloat16_t, false, true, false>(problem, params.splitk) ||
-               CanLaunch<bfloat16_t, false, false, true>(problem, params.splitk) ||
-               CanLaunch<bfloat16_t, true, false, false>(problem, params.splitk);
+        return highPrec ? CanDispatch<bfloat16_t, true>(problem, params.splitk) :
+                          CanDispatch<bfloat16_t, false>(problem, params.splitk);
     }
     return false;
 }

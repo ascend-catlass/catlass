@@ -56,9 +56,10 @@ CATLASS_HOST_DEVICE uint32_t Wgrad2dIdentityPixels(Conv2dWgradParams const& prob
 ///
 /// A block derives from it, so the names its own body spells have to be re-bound
 /// there: a dependent base class is not searched by unqualified lookup.
-template <class ElementInput_>
+template <class ElementInput_, class ElementOutput_>
 struct Wgrad2dBlockApi {
     using ElementInput = ElementInput_;
+    using ElementOutput = ElementOutput_;
     using ElementAccumulator = float;
     using Problem = Conv2dWgradParams;
     using TaskCoord = Wgrad2dTaskCoord;
@@ -135,13 +136,14 @@ struct Wgrad2dBlockApi {
 
 template <
     class DispatchPolicy_, class DyL1TileShape_, class XL1TileShape_, class L0TileShape_, class ElementInput_,
-    class TileCopy_, class TileMmad_>
-class BlockConv2dWgradIdentityTla : public Wgrad2dBlockApi<ElementInput_> {
-    using Api = Wgrad2dBlockApi<ElementInput_>;
+    class ElementOutput_, class TileCopy_, class TileMmad_>
+class BlockConv2dWgradIdentityTla : public Wgrad2dBlockApi<ElementInput_, ElementOutput_> {
+    using Api = Wgrad2dBlockApi<ElementInput_, ElementOutput_>;
 
 public:
     /// Re-bound from the dependent base, which unqualified lookup does not search.
     using ElementInput = typename Api::ElementInput;
+    using ElementOutput = typename Api::ElementOutput;
     using ElementAccumulator = typename Api::ElementAccumulator;
     using Problem = typename Api::Problem;
     using TaskCoord = typename Api::TaskCoord;
@@ -544,13 +546,14 @@ private:
 /// accumulator per C0 channel block, and a filter tap group along N.
 template <
     class DispatchPolicy_, class DyL1TileShape_, class XL1TileShape_, class L0TileShape_, class ElementInput_,
-    class TileCopy_>
-struct Wgrad2dWindowGeometry : public Wgrad2dBlockApi<ElementInput_> {
-    using Api = Wgrad2dBlockApi<ElementInput_>;
+    class ElementOutput_, class TileCopy_>
+struct Wgrad2dWindowGeometry : public Wgrad2dBlockApi<ElementInput_, ElementOutput_> {
+    using Api = Wgrad2dBlockApi<ElementInput_, ElementOutput_>;
 
 public:
     /// Re-bound from the dependent base, which unqualified lookup does not search.
     using ElementInput = typename Api::ElementInput;
+    using ElementOutput = typename Api::ElementOutput;
     using ElementAccumulator = typename Api::ElementAccumulator;
     using Problem = typename Api::Problem;
     using TaskCoord = typename Api::TaskCoord;
@@ -855,18 +858,21 @@ struct Wgrad2dTiling {
 };
 
 template <
-    class ArchTag, uint32_t L1A, uint32_t L1B, uint32_t L0A, uint32_t L0B, uint32_t L0C, bool Unit, class Tiling,
-    class Element, class TileCopy, class TileMmad>
+    class ArchTag, uint32_t L1A, uint32_t L1B, uint32_t L0A, uint32_t L0B, uint32_t L0C, bool Unit, bool HighPrecision,
+    class Tiling, class ElementInput, class ElementOutput, class TileCopy, class TileMmad>
 struct BlockConvWgradTla<
-    Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::Identity1x1, L1A, L1B, L0A, L0B, L0C, Unit>, Tiling, Element,
-    TileCopy, TileMmad>
+    Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::Identity1x1, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>,
+    Tiling, ElementInput, ElementOutput, TileCopy, TileMmad>
     : public BlockConv2dWgradIdentityTla<
-          Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::Identity1x1, L1A, L1B, L0A, L0B, L0C, Unit>,
-          typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, Element, TileCopy, TileMmad> {
+          Conv2dWgradPingpong<
+              ArchTag, Conv2dWgradComputeMode::Identity1x1, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>,
+          typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, ElementInput, ElementOutput,
+          TileCopy, TileMmad> {
     static_assert(Tiling::RANK == 2, "the 2d wgrad identity instance requires a 2d tiling bundle");
     using Base = BlockConv2dWgradIdentityTla<
-        Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::Identity1x1, L1A, L1B, L0A, L0B, L0C, Unit>,
-        typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, Element, TileCopy, TileMmad>;
+        Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::Identity1x1, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>,
+        typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, ElementInput, ElementOutput,
+        TileCopy, TileMmad>;
 
 public:
     static constexpr Wgrad2dComputeMode MODE = Wgrad2dComputeMode::Identity1x1;
@@ -875,26 +881,31 @@ public:
 };
 
 template <
-    class ArchTag, uint32_t L1A, uint32_t L1B, uint32_t L0A, uint32_t L0B, uint32_t L0C, bool Unit, class Tiling,
-    class Element, class TileCopy, class TileMmad>
+    class ArchTag, uint32_t L1A, uint32_t L1B, uint32_t L0A, uint32_t L0B, uint32_t L0C, bool Unit, bool HighPrecision,
+    class Tiling, class ElementInput, class ElementOutput, class TileCopy, class TileMmad>
 struct BlockConvWgradTla<
-    Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::WholeWindow, L1A, L1B, L0A, L0B, L0C, Unit>, Tiling, Element,
-    TileCopy, TileMmad>
+    Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::WholeWindow, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>,
+    Tiling, ElementInput, ElementOutput, TileCopy, TileMmad>
     : public BlockConvWgradWindowTla<
           Wgrad2dWindowGeometry<
-              Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::WholeWindow, L1A, L1B, L0A, L0B, L0C, Unit>,
-              typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, Element, TileCopy>,
-          Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::WholeWindow, L1A, L1B, L0A, L0B, L0C, Unit>,
-          typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, Element, TileCopy, TileMmad,
-          Tiling::TAP_TILE> {
+              Conv2dWgradPingpong<
+                  ArchTag, Conv2dWgradComputeMode::WholeWindow, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>,
+              typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, ElementInput, ElementOutput,
+              TileCopy>,
+          Conv2dWgradPingpong<
+              ArchTag, Conv2dWgradComputeMode::WholeWindow, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>,
+          typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, ElementInput, ElementOutput,
+          TileCopy, TileMmad, Tiling::TAP_TILE> {
     static_assert(Tiling::RANK == 2, "the 2d wgrad window instance requires a 2d tiling bundle");
     using Base = BlockConvWgradWindowTla<
         Wgrad2dWindowGeometry<
-            Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::WholeWindow, L1A, L1B, L0A, L0B, L0C, Unit>,
-            typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, Element, TileCopy>,
-        Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::WholeWindow, L1A, L1B, L0A, L0B, L0C, Unit>,
-        typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, Element, TileCopy, TileMmad,
-        Tiling::TAP_TILE>;
+            Conv2dWgradPingpong<
+                ArchTag, Conv2dWgradComputeMode::WholeWindow, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>,
+            typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, ElementInput, ElementOutput,
+            TileCopy>,
+        Conv2dWgradPingpong<ArchTag, Conv2dWgradComputeMode::WholeWindow, L1A, L1B, L0A, L0B, L0C, Unit, HighPrecision>,
+        typename Tiling::DyL1Tile, typename Tiling::XL1Tile, typename Tiling::L0Tile, ElementInput, ElementOutput,
+        TileCopy, TileMmad, Tiling::TAP_TILE>;
 
 public:
     static constexpr Wgrad2dComputeMode MODE = Wgrad2dComputeMode::WholeWindow;
