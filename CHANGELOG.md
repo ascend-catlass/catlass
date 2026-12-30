@@ -2,6 +2,51 @@
 
 ## CATLASS 2.X
 
+### CATLASS 2.4.0
+
+#### CATLASS Python
+
+- 关键特性
+  - **通算融合**：原生集成分布式通信模块 `catlass.tla_dist`，与 CATLASS Python 共享编译器与构建体系，支持在同一 Kernel 内表达计算与通信融合。
+    - **按需构建与统一编译**：新增 `--enable-dist` 分布式构建选项（默认关闭），由 `tla.compile()` 自动检测通信算子、注入通信 Pass 并构建和缓存设备侧 SHMEM Bitcode。
+    - **分布式通信接口**：在 `catlass.tla_dist` 中新增分布式通信接口，覆盖 PE 与 Team 查询、标量读写与条件等待、`MTE`/`UDMA`/`RDMA` 分块异步读写（`get_nbi` / `put_nbi`）、SIMT 线程/Warp/Block 级协作搬运、`UDMA` 批量提交与 ordering/fence，以及远端对称内存视图 `tla_dist.get_peer_tensor`。
+    - **同步与资源冲突保护**：编译器自动记录通信操作占用的流水事件号，并在后续事件分配时避让冲突；根据执行模式与通信方式校验 UB 工作区及事件号参数；含通信算子的 Kernel 禁止与 `auto_sync="v0"` 同时使用。
+  - **SIMD**：
+    - 新增双 VL（`tla.arch.VLx2`）支持，全面扩展 `Int64` 与 `UInt64` 寄存器搬运和矢量计算，覆盖对齐与非对齐 Load/Store、`tla.gather` / `tla.scatter` 索引、算术、复合计算、归约、填充、索引、比较选择、重排、逻辑移位与压缩展开，以及单 VL `Int32`、`Float32` 与双 VL `Int64` 之间的双向类型转换，支持的方向和参数组合见 [API 表](https://gitcode.com/cann/catlass/blob/v2.4.0/python/tla_dsl/docs/zh/api/language/simd/type_conversion.md)。
+    - 新增 `ComplexFloat16` 与 `ComplexFloat32` 复数类型，支持多路径 `tla.copy` 数据搬运、单/双 VL 对齐与非对齐寄存器 Load/Store，以及复数逐元素算术与求模。
+    - 为六类 `LoadParams` / `StoreParams` 新增可选 `addr_mode` 参数，支持 SIMD 线性 UB 视图的仿射字节寻址；扩展 `tla.gather` 按块离散读取，新增向量对数与取整计算；`tla.copy` 新增 `zNSmallC0` / `nZSmallC0` 布局、无 scale FP4 搬运、L1 到 UB 与 BiasTable 搬运，以及 L0C 到 GM 的 `zN` 写回与 L0C 到 UB 的 `NZ` 写回。
+    - 支持 C1V2 MIX Kernel 内的 AIC 与 AIV 间 SSBuf 标量通信；`PIPE_S` 标量区域新增 GM 原子操作 `tla.arch.atomic_cas`、`atomic_max` 与 `atomic_min`。
+  - **SIMT**：新增逐线程原子操作（`tla.arch.atomic_cas`、`atomic_sub`、`atomic_max`、`atomic_exch` 与 `atomic_or`）以及三角与反三角、双曲、指数对数、取整、乘加取余和浮点判定等常用数学函数；`tla.range` 新增 `unroll` 与 `unroll_full` 循环展开提示。
+  - **框架能力**：进程内集成 `hivmc` 设备编译（直接将 `lowered.mlir` 编译为 `kernel.o`），移除对外部 `hivmc-a5` 子进程的依赖；新增私有寄存器数组 `tla.make_rmem_tensor`。
+- 更多样例（Ascend 950 Python 样例新增与增强）
+  - [TorchNPU NPUGraph（ACLGraph）图模式示例](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/dsl_tutorials/npu_graph/README.md)：演示将多算子依赖链捕获为固定形状图并复用回放。
+  - [Block Sparse Attention](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/tla/kernel/attention/block_sparse_attention/README.md)：实现 `MXFP8` 块稀疏注意力推理，支持 BNSD 布局、E8M0 scale、块掩码及变长输入。
+  - [Flash Attention Score Grad Batch Invariant](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/tla/kernel/attention/flash_attention_score_grad_batch_invariant/README.md) 与 [Log Softmax Batch Invariant](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/tla/kernel/vec/log_softmax_batch_invariant/README.md)：分别实现满足 batch 一致性的 Flash Attention 反向训练与 `log_softmax` 正反向纯 Vector 计算。
+  - [Soft Sync All AIV](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/dsl_tutorials/advanced_impl/soft_sync_all_aiv/soft_sync_all_aiv.py)：演示基于软件方式实现全 AIV 核同步的进阶教程样例。
+  - [Mixed Quant Sparse Flash MLA](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/tla/kernel/attention/mixed_quant_sparse_flash_mla/README.md)：扩展支持宽 M SWA 与平面窗口页面。
+- 文档资料
+  - 更新 CATLASS Python 中英文文档首页导读；将 [数据搬运参考](https://gitcode.com/cann/catlass/blob/v2.4.0/python/tla_dsl/docs/zh/api/language/data_movement/index.md) 拆分为入口索引页与按搬运路径划分的子页（中英文同步），并对照源码修正接口契约与构建指南。
+- Bugfix&优化
+  - 修复多进程并发编译同一 Kernel 时的共享缓存写冲突问题，改为先在独立临时目录编译产物，再通过文件锁与原子替换写入缓存。
+  - 修复地址空间映射遗漏、`update_mask` 动态尾块剩余计数下溢、连续 UB 指针转换编译错误、标量常量转换精度异常及静态 `const_expr` 分支变量状态初始化错误。
+  - 降低 Host 侧 Kernel 启动开销，优化非对齐写回长度计算、GM 标量写回地址生成及 AIV `ceil_div` 计算；修复部分 Python 样例在数据类型、形状或设备变化时的缓存误复用问题。
+
+#### CATLASS C++
+
+- 关键特性
+  - 面向 Ascend 950 扩展 Conv（Tile / Block / Kernel）与注意力、MambaSSD（Tile / Block / Kernel / Epilogue）分层模板组件，并配套样例与 `tests/optest` PyTorch 精度用例。
+  - 在 v2.3.0 基础支持之上，完善新代际平台扩展样例适配（覆盖 `48`、`60`、`71`、`80`、`82`、`83`、`84` 号样例），适配 CV 1:1 配比、L0C 到 UB 搬运、跨核同步与 MX ScaleB 地址换算。
+- 更多样例
+  - 新增 Ascend 950 卷积样例：[`Conv3D`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/106_ascend950_conv3d/README.md)、[`Conv3D Wgrad`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/109_ascend950_conv3d_wgrad/README.md)、[`Conv2D Wgrad`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/110_ascend950_conv2d_wgrad/README.md)、[`Conv3D Dgrad`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/111_ascend950_conv3d_dgrad/README.md) 与 [`Conv2D Dgrad`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/112_ascend950_conv2d_dgrad/README.md)，支持 FP16/BF16 输入输出、FP32 累加与 stride/padding/dilation，权重梯度计算支持 Split-K。
+  - 新增 Ascend 950 注意力与 MambaSSD 样例：[`HSTU Backward`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/104_ascend950_hstu_backward/README.md)、[`FMHA Backward`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/105_ascend950_fmha_backward/README.md)、[`MLA`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/107_ascend950_mla/README.md)（支持固定配置的分页 KV 缓存解码及 FlashDecoding 归并）与 [`MambaSSD`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/108_ascend950_mamba_ssd/README.md)。
+- 文档资料
+  - 更新首页 README、性能评估文档与 Docker 快速开始指南；批量对齐 40+ 个 Atlas A2/A3 与 Ascend 950 样例的 `CanImplement`、Host 参数校验及中英文 README，并新增 `76_trmm`、`84_ascend950_syrk` 等既有样例的英文文档。
+- Bugfix&优化
+  - 修复 `BlockSchedulerAswt` 分组尾块重复调度与重复写 GM、`CopyL0CToGmSparseTla` 子视图源步长错误与 `KernelSparseMatmul` 非对齐尾块 GM 越界读写；修复 Conv3D 输出通道数非对齐时 bias 读取越界，以及 `GemvAiv` 的事件同步冲突、非对齐搬运越界与 32 位 GM 偏移溢出。
+  - 修复 `TileCastFp8ToFp16Dequant` 将 FP8 E4M3FN NaN 编码误解码为有限值、`TileSwigluAndMxQuant` FP32 到 E4M3 量化溢出未饱和产生异常 NaN，以及 `TileCastInt4ToInt8` 宽 tile UB 容量越界与 int8 `ENABLE_UNIT_FLAG` 路径挂死风险。
+  - 修复 `Weight4BitnZ::MakeLayout` 未对齐 TLA `C0=32`、`VectorLayout` UB 形状取整、2201 Conv2D TLA 单点尾块精度、Padding Split-K 冗余 workspace 及新代际 `CFG_NZ_UB` 编译报错；完善 `TileBroadcastInplaceByRow` 尾块与非对齐列宽支持。
+  - 修复 `tile_matmul_permute`、`rescale_o_FD` 与 `basic_syrk_symmetric_tla` 的 32 位全局内存偏移溢出（改为 64 位计算）。
+
 ### CATLASS 2.3.0
 
 #### CATLASS Python

@@ -2,6 +2,51 @@
 
 ## CATLASS 2.X
 
+### CATLASS 2.4.0
+
+#### CATLASS Python
+
+- Key Features
+  - **Compute-Communication Fusion**: Natively integrates the distributed communication module `catlass.tla_dist`, sharing the compiler and build infrastructure with CATLASS Python so compute and communication operations can be authored in a single kernel.
+    - **On-Demand Build & Unified Compilation**: Adds the opt-in `--enable-dist` build option (disabled by default). `tla.compile()` automatically detects communication operations, injects communication passes, and builds and caches device-side SHMEM bitcode.
+    - **Distributed Communication APIs**: Adds distributed communication APIs in `catlass.tla_dist`, covering PE and Team queries, scalar remote reads/writes and conditional waits, `MTE`/`UDMA`/`RDMA` block async transfers (`get_nbi` / `put_nbi`), SIMT thread/warp/block cooperative transfers, batched scalar `UDMA` submission with ordering/fence, and remote symmetric memory views via `tla_dist.get_peer_tensor`.
+    - **Synchronization & Resource Conflict Protection**: The compiler automatically tracks pipeline event IDs occupied by communication ops and avoids collisions during subsequent event allocation, validates UB workspace and event ID parameters according to the execution mode and communication transport, and disallows `auto_sync="v0"` for kernels containing communication ops.
+  - **SIMD**:
+    - Adds double-VL (`tla.arch.VLx2`) support across `Int64` and `UInt64` register transfers and vector compute, covering aligned and unaligned Load/Store, `tla.gather` / `tla.scatter` indexing, arithmetic, compound compute, reductions, fill, indexing, compare/select, rearrangement, bitwise/shift, and pack/unpack, along with bidirectional type conversions between single-VL `Int32`/`Float32` and double-VL `Int64`; supported directions and parameter combinations are listed in the [API table](https://gitcode.com/cann/catlass/blob/v2.4.0/python/tla_dsl/docs/en/api/language/simd/type_conversion.md).
+    - Adds `ComplexFloat16` and `ComplexFloat32` complex types supporting multi-route `tla.copy` data movement, single- and double-VL aligned and unaligned register Load/Store, and elementwise complex arithmetic and magnitude.
+    - Adds an optional `addr_mode` parameter across all six `LoadParams` / `StoreParams` classes for affine byte addressing on linear UB views in SIMD mode; extends `tla.gather` with block gather and adds vector logarithms and rounding; extends `tla.copy` with `zNSmallC0` / `nZSmallC0` layouts, unscaled FP4 transfers, L1-to-UB and L1-to-BiasTable transfers, plus L0C-to-GM `zN` and L0C-to-UB `NZ` writebacks.
+    - Supports SSBuf scalar communication between AIC and AIV in C1V2 MIX kernels; adds `PIPE_S` scalar GM atomics `tla.arch.atomic_cas`, `atomic_max`, and `atomic_min`.
+  - **SIMT**: Adds per-thread atomics (`tla.arch.atomic_cas`, `atomic_sub`, `atomic_max`, `atomic_exch`, and `atomic_or`) and common math functions (trig/inverse-trig, hyperbolic, exp/log, rounding, FMA/remainder, and FP classification); adds `unroll` and `unroll_full` loop unrolling hints to `tla.range`.
+  - **Framework Capabilities**: Integrates in-process `hivmc` device compilation (compiling `lowered.mlir` directly to `kernel.o`), removing the external `hivmc-a5` subprocess dependency; adds private register arrays via `tla.make_rmem_tensor`.
+- More Examples (New and Enhanced Ascend 950 Python Examples)
+  - [TorchNPU NPUGraph (ACLGraph) Example](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/dsl_tutorials/npu_graph/README_en.md): Demonstrates fixed-shape graph capture and replay across multi-operator dependency chains.
+  - [Block Sparse Attention](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/tla/kernel/attention/block_sparse_attention/README.md): Implements `MXFP8` block-sparse attention inference supporting the BNSD layout, E8M0 scales, block masks, and variable-length inputs.
+  - [Flash Attention Score Grad Batch Invariant](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/tla/kernel/attention/flash_attention_score_grad_batch_invariant/README.md) and [Log Softmax Batch Invariant](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/tla/kernel/vec/log_softmax_batch_invariant/README.md): Implement batch-invariant Flash Attention backward and pure-Vector `log_softmax` forward/backward kernels, respectively.
+  - [Soft Sync All AIV](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/dsl_tutorials/advanced_impl/soft_sync_all_aiv/soft_sync_all_aiv.py): Advanced tutorial demonstrating software-based all-AIV synchronization.
+  - [Mixed Quant Sparse Flash MLA](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/python/tla_dsl/tla/kernel/attention/mixed_quant_sparse_flash_mla/README.md): Extended with wide-M SWA and planar window pages.
+- Documentation
+  - Updated the bilingual CATLASS Python homepage guide; split the [Data Movement Reference](https://gitcode.com/cann/catlass/blob/v2.4.0/python/tla_dsl/docs/en/api/language/data_movement/index.md) into an index and per-route subpages (Chinese and English), and aligned API contracts and build guides with the source.
+- Bug Fixes & Optimizations
+  - Fixed shared compile cache write conflicts when multiple processes compile the same kernel concurrently by building artifacts in an isolated temporary directory and writing them to the cache via file locking and atomic replacement.
+  - Fixed missing address-space mappings, `update_mask` remaining-count underflow on dynamic tails, compilation errors in contiguous UB pointer casts, incorrect scalar constant cast precision, and variable state initialization errors in static `const_expr` branches.
+  - Reduced host-side kernel launch overhead, and optimized unaligned store length calculation, GM scalar store address generation, and AIV `ceil_div` computation; fixed incorrect cache reuse in selected Python examples when data types, shapes, or devices change.
+
+#### CATLASS C++
+
+- Key Features
+  - Extended Ascend 950 Conv (Tile / Block / Kernel) and Attention / MambaSSD (Tile / Block / Kernel / Epilogue) layered template components with matching examples and `tests/optest` PyTorch accuracy tests.
+  - Building on v2.3.0 foundations, extended next-generation platform support across examples `48`, `60`, `71`, `80`, `82`, `83`, and `84`, adapting CV 1:1 core ratios, L0C-to-UB transfers, cross-core synchronization, and MX ScaleB addressing.
+- More Examples
+  - Added Ascend 950 convolution examples: [`Conv3D`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/106_ascend950_conv3d/README_en.md), [`Conv3D Wgrad`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/109_ascend950_conv3d_wgrad/README_en.md), [`Conv2D Wgrad`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/110_ascend950_conv2d_wgrad/README_en.md), [`Conv3D Dgrad`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/111_ascend950_conv3d_dgrad/README_en.md), and [`Conv2D Dgrad`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/112_ascend950_conv2d_dgrad/README_en.md), supporting FP16/BF16 I/O, FP32 accumulation, stride/padding/dilation, and Split-K for weight gradient computation.
+  - Added Ascend 950 attention and MambaSSD examples: [`HSTU Backward`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/104_ascend950_hstu_backward/README_en.md), [`FMHA Backward`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/105_ascend950_fmha_backward/README_en.md), [`MLA`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/107_ascend950_mla/README_en.md) (paged KV-cache decoding with fixed configuration and FlashDecoding reduction), and [`MambaSSD`](https://gitcode.com/cann/catlass/blob/v2.4.0/examples/108_ascend950_mamba_ssd/README_en.md).
+- Documentation
+  - Updated the root README, performance evaluation guides, and Docker quick-start guides; aligned `CanImplement`, host argument checks, and bilingual READMEs across 40+ Atlas A2/A3 and Ascend 950 examples, and added English READMEs for existing examples such as `76_trmm` and `84_ascend950_syrk`.
+- Bug Fixes & Optimizations
+  - Fixed duplicate tail-split scheduling and duplicate GM writes in `BlockSchedulerAswt`, wrong sub-view `srcStride` in `CopyL0CToGmSparseTla`, and unaligned tail GM OOB access in `KernelSparseMatmul`; fixed out-of-bounds Conv3D bias reads for unaligned output channel counts, and event synchronization conflicts, out-of-bounds unaligned copies, and 32-bit GM offset overflows in `GemvAiv`.
+  - Fixed `TileCastFp8ToFp16Dequant` decoding FP8 E4M3FN NaNs as finite values, fixed `TileSwigluAndMxQuant` FP32-to-E4M3 overflow emitting NaNs instead of saturating, and guarded `TileCastInt4ToInt8` wide-tile UB capacity and int8 `ENABLE_UNIT_FLAG` hang paths.
+  - Aligned `Weight4BitnZ::MakeLayout` with TLA `C0=32`, fixed `VectorLayout` UB shape rounding, 2201 Conv2D TLA single-point tail precision, redundant padding Split-K workspace, and `CFG_NZ_UB` compile errors on the next-generation platform; added tail and unaligned-width support to `TileBroadcastInplaceByRow`.
+  - Fixed 32-bit global memory offset overflows in `tile_matmul_permute`, `rescale_o_FD`, and `basic_syrk_symmetric_tla` by switching to 64-bit calculations.
+
 ### CATLASS 2.3.0
 
 #### CATLASS Python
