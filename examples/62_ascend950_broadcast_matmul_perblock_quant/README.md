@@ -89,7 +89,7 @@ python3 gen_data_compare.py [batchCount] [m] [n] [k] [deviceId]
     python3 gen_data_compare.py 1024 128 128 128 0
     ```
 
-3. 执行结果如下，说明样例执行成功，精度通过：
+3. 执行结果示例如下，脚本退出码为 0 且输出 精度指标比较结果：Compare success 时，表示精度比对通过。
 
     ```text
     ------ 生成测试数据 ------
