@@ -622,6 +622,10 @@ protected:
         LayoutFmapInL1 layout;
         uint32_t hiLoad = 0;
         uint32_t l1W = 0;
+        // Physical spatial extent of one C1 plane. Load3D rounds M to a
+        // 16-point fractal, and the stage also contains the initialized guard
+        // window consumed by its read-ahead path.
+        uint32_t storageM = 0;
         uint8_t padList[PAD_SIZE] = {0};
         bool allPad = false;
     };
@@ -1589,7 +1593,8 @@ protected:
         uint32_t firstPlane = kAL1Iter * PLANES_PER_AL1;
         uint32_t remainingPlanes = conv3dParams.kdcin1() - firstPlane;
         uint32_t currentPlanes = remainingPlanes < PLANES_PER_AL1 ? remainingPlanes : PLANES_PER_AL1;
-        uint32_t planeElements = tiledParams.patchH * tiledParams.patchW * conv3dParams.cin0();
+        const uint32_t storageM = CeilDiv(tiledParams.patchH * tiledParams.patchW, 16U) * 16U;
+        uint32_t planeElements = storageM * conv3dParams.cin0();
         bool hasValidFmap = false;
         for (uint32_t plane = 0; plane < currentPlanes; ++plane) {
             uint32_t kd = (firstPlane + plane) / conv3dParams.cin1();
@@ -1603,6 +1608,7 @@ protected:
         // 全 padding 分段跳过 Load3D/MMAD，缓冲描述与流水事件仍需更新。
         if (!hasValidFmap) {
             al1State.allPad = true;
+            al1State.storageM = storageM;
             al1State.layout = LayoutFmapInL1::MakeLayout(
                 1, 1, currentPlanes, tiledParams.patchH, tiledParams.patchW, conv3dParams.cin0());
             al1State.hiLoad = tiledParams.patchH;
@@ -1610,7 +1616,19 @@ protected:
             for (uint32_t i = 0; i < PAD_SIZE; ++i) {
                 al1State.padList[i] = tiledParams.padList[i];
             }
-
+            const uint32_t stageElements = tilePlan.al1StageBytes / sizeof(ElementFmap);
+            const uint32_t validElements = currentPlanes * planeElements;
+            if (stageElements > validElements) {
+                // LOAD3D may read the aligned physical tail after the logical
+                // payload. Initialize only that guard so the copied payload is
+                // left untouched.
+                AscendC::InitConstValueParams<ElementFmap> guardParams;
+                guardParams.repeatTimes = 1;
+                guardParams.blockNum = (stageElements - validElements) * sizeof(ElementFmap) / BYTE_PER_C0;
+                guardParams.dstGap = 0;
+                guardParams.initValue = 0;
+                InitConstValue(l1ATensorList[l1ListId][validElements], guardParams);
+            }
             return;
         }
 
@@ -1649,11 +1667,11 @@ protected:
                         tiledParams.inputH * conv3dParams.wi() + tiledParams.inputW};
                     CopyInputToL1(
                         l1Plane, gmBatchFmap[layoutFmap.GetOffset(gmOffset)], tiledParams.patchH, tiledParams.patchW,
-                        actualChannels, channelPlanes, depthSlices, tiledParams.patchH * tiledParams.patchW);
+                        actualChannels, channelPlanes, depthSlices, storageM);
                 } else {
                     CopyInputToL1(
                         l1Plane, gmBatchFmap, tiledParams.patchH, tiledParams.patchW, actualChannels, channelPlanes, 1,
-                        tiledParams.patchH * tiledParams.patchW, Conv::Tile::Conv3dL1Source::Zero);
+                        storageM, Conv::Tile::Conv3dL1Source::Zero);
                 }
                 plane += depthSlices * channelPlanes;
             }
@@ -1674,12 +1692,25 @@ protected:
                 } else {
                     AscendC::InitConstValueParams<ElementFmap> zeroParams;
                     zeroParams.repeatTimes = 1;
-                    zeroParams.blockNum = tiledParams.patchH * tiledParams.patchW;
+                    zeroParams.blockNum = storageM;
                     zeroParams.dstGap = 0;
                     zeroParams.initValue = 0;
                     InitConstValue(l1Plane, zeroParams);
                 }
             }
+        }
+        const uint32_t stageElements = tilePlan.al1StageBytes / sizeof(ElementFmap);
+        const uint32_t validElements = currentPlanes * planeElements;
+        if (stageElements > validElements) {
+            // LOAD3D may read the aligned physical tail after the logical
+            // payload. Initialize only that guard so the copied payload is
+            // left untouched.
+            AscendC::InitConstValueParams<ElementFmap> guardParams;
+            guardParams.repeatTimes = 1;
+            guardParams.blockNum = (stageElements - validElements) * sizeof(ElementFmap) / BYTE_PER_C0;
+            guardParams.dstGap = 0;
+            guardParams.initValue = 0;
+            InitConstValue(l1ATensorList[l1ListId][validElements], guardParams);
         }
         al1State.allPad = false;
 
@@ -1687,6 +1718,7 @@ protected:
             1, 1, currentPlanes, tiledParams.patchH, tiledParams.patchW, conv3dParams.cin0());
         al1State.hiLoad = tiledParams.patchH;
         al1State.l1W = tiledParams.patchW;
+        al1State.storageM = storageM;
         for (uint32_t i = 0; i < PAD_SIZE; ++i) {
             al1State.padList[i] = tiledParams.padList[i];
         }
@@ -1775,9 +1807,8 @@ protected:
             tla::Int<16>{});
         auto aSrcLayout = tla::MakeLayout(
             aSrcShape, tla::MakeStride(
-                           int64_t(0), int64_t(al1State.layout.orgShape(2)) * al1State.hiLoad * al1State.l1W * 16,
-                           int64_t(al1State.hiLoad) * al1State.l1W * 16, int64_t(al1State.l1W) * 16, tla::Int<16>{},
-                           tla::Int<1>{}));
+                           int64_t(0), int64_t(al1State.layout.orgShape(2)) * al1State.storageM * 16,
+                           int64_t(al1State.storageM) * 16, int64_t(al1State.l1W) * 16, tla::Int<16>{}, tla::Int<1>{}));
         auto aDstLayout = tla::MakeLayout(
             aDstStorage.shape(), aDstStorage.stride(),
             tla::MakeShape(tileParams.l0ActualM == 0 ? tileParams.l0CurrentM : tileParams.l0ActualM, currentKL0));

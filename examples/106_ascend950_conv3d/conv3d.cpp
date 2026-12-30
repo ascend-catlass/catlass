@@ -145,13 +145,19 @@ public:
             const uint64_t rows =
                 Min(CeilDiv(uint64_t(plan.mAL1) + problem.wo() - 1, uint64_t(problem.wo())), uint64_t(problem.ho()));
             const uint64_t height = Min((rows - 1) * problem.sH() + problem.dilatedKernelH(), uint64_t(problem.hi()));
-            aBytesPerPlane = height * problem.wi() * problem.cin0() * sizeof(ElementFmap);
+            // LoadDataWithStride may read a physical guard window after the logical M tail.
+            constexpr uint64_t load3dPhysicalM = 128;
+            aBytesPerPlane =
+                CeilDiv(height * problem.wi(), uint64_t{16}) * load3dPhysicalM * problem.cin0() * sizeof(ElementFmap);
         } else {
             const uint64_t height =
                 Min(uint64_t(Core::hoTile - 1) * problem.sH() + problem.dilatedKernelH(), uint64_t(problem.hi()));
             const uint64_t width =
                 Min(uint64_t(Core::woTile - 1) * problem.sW() + problem.dilatedKernelW(), uint64_t(problem.wi()));
-            aBytesPerPlane = height * width * problem.cin0() * sizeof(ElementFmap);
+            // Keep the same physical guard reservation for the HW planner.
+            constexpr uint64_t load3dPhysicalM = 128;
+            aBytesPerPlane =
+                CeilDiv(height * width, uint64_t{16}) * load3dPhysicalM * problem.cin0() * sizeof(ElementFmap);
         }
         using ArchTag = Arch::Ascend950;
         const uint64_t fullBias =
