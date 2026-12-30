@@ -356,15 +356,33 @@ public:
     BlockEpilogue(Arch::Resource<ArchTag>& resource, Params const& params) : params(params)
     {
         // UB layout: ubC(half) + ubSrc(float) + ubCompute(float) + ubD(half) + ubBias(half) + ubBiasF32(float)
+        // When ElementD is float there is no cast after SiLU, so ubCompute aliases ubD to
+        // ensure the final result is written to the buffer consumed by CopyUbToGmD.
+        constexpr bool needCast = !std::is_same_v<ElementC, ElementCompute>;
+        constexpr bool needSeparateCompute = !std::is_same_v<ElementCompute, ElementD>;
         ubC = resource.ubBuf.template GetBufferByByte<ElementC>(0);
-        ubSrc = resource.ubBuf.template GetBufferByByte<float>(COMPUTE_LENGTH * sizeof(ElementC));
-        ubCompute = resource.ubBuf.template GetBufferByByte<float>(COMPUTE_LENGTH * (sizeof(ElementC) + sizeof(float)));
+        if constexpr (needCast) {
+            ubSrc = resource.ubBuf.template GetBufferByByte<float>(COMPUTE_LENGTH * sizeof(ElementC));
+        } else {
+            ubSrc = ubC;
+        }
         ubD = resource.ubBuf.template GetBufferByByte<ElementD>(
             COMPUTE_LENGTH * (sizeof(ElementC) + sizeof(float) + sizeof(float)));
+        if constexpr (needSeparateCompute) {
+            ubCompute =
+                resource.ubBuf.template GetBufferByByte<float>(COMPUTE_LENGTH * (sizeof(ElementC) + sizeof(float)));
+        } else {
+            ubCompute = ubD;
+        }
         ubBiasBuf = resource.ubBuf.template GetBufferByByte<ElementC>(
             COMPUTE_LENGTH * (sizeof(ElementC) + sizeof(float) + sizeof(float) + sizeof(ElementD)));
-        ubBiasF32 = resource.ubBuf.template GetBufferByByte<float>(
-            COMPUTE_LENGTH * (sizeof(ElementC) + sizeof(float) + sizeof(float) + sizeof(ElementD) + sizeof(ElementC)));
+        if constexpr (needCast) {
+            ubBiasF32 = resource.ubBuf.template GetBufferByByte<float>(
+                COMPUTE_LENGTH *
+                (sizeof(ElementC) + sizeof(float) + sizeof(float) + sizeof(ElementD) + sizeof(ElementC)));
+        } else {
+            ubBiasF32 = ubBiasBuf;
+        }
         AscendC::SetFlag<AscendC::HardEvent::V_MTE2>(EVENT_ID0);
         AscendC::SetFlag<AscendC::HardEvent::MTE3_V>(EVENT_ID0);
     }
@@ -433,7 +451,9 @@ public:
 
             // conv结果提前cast至float：bias加法与SiLU均在float精度下进行，
             // 消除原"half加法舍入后再cast"链路中bias加法引入的中间舍入
-            AscendC::Cast(ubSrc, ubC, AscendC::RoundMode::CAST_NONE, actualLen);
+            if constexpr (!std::is_same_v<ElementC, ElementCompute>) {
+                AscendC::Cast(ubSrc, ubC, AscendC::RoundMode::CAST_NONE, actualLen);
+            }
 
             // === BiasAdd: add per-channel bias ===
             using namespace AscendC;
@@ -464,7 +484,9 @@ public:
                 // Step 3: Add bias，加法在float精度下完成（和仅在终输出处舍入一次）
                 // bias cast至float后与ubSrc（conv的float值）相加：half在float中可精确表示，
                 // float加法不引入中间舍入
-                Cast(ubBiasF32, ubBiasBuf, AscendC::RoundMode::CAST_NONE, ubRows * c0);
+                if constexpr (!std::is_same_v<ElementC, ElementCompute>) {
+                    Cast(ubBiasF32, ubBiasBuf, AscendC::RoundMode::CAST_NONE, ubRows * c0);
+                }
                 for (uint32_t r = 0; r < ubRows; ++r) {
                     uint32_t elemsThisRow = (r == ubRows - 1) ? (actualLen - r * c0) : c0;
                     if (elemsThisRow > c0)

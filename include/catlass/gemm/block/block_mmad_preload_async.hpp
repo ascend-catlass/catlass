@@ -84,6 +84,7 @@ public:
     // Check L1TileShape
     static_assert(
         (L1A_TILE_SIZE + L1B_TILE_SIZE) * L1_STAGES <= ArchTag::L1_SIZE, "L1TileShape exceeding the L1 space!");
+    static_assert(PRELOAD_STAGES > 0 && PRELOAD_STAGES <= L1_STAGES, "Require 0 < PRELOAD_STAGES <= L1_STAGES");
 
     // Check L0TileShape
     static_assert(L0A_TILE_SIZE * L0A_STAGES <= ArchTag::L0A_SIZE, "L0TileShape exceeding the L0A space!");
