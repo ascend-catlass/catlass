@@ -23,6 +23,7 @@ Usage:
     python3 tests/tools/get_test_example_case_list.py --difflist changes.txt
 """
 
+import argparse
 import os
 import re
 import sys
@@ -151,21 +152,19 @@ def get_test_example_case_list(changed_files):
 
 def main(argv=None):
     """CLI entry: read the difflist and print affected example names."""
-    argv = argv if argv is not None else sys.argv[1:]
-    difflist_path = None
-    i = 0
-    while i < len(argv):
-        a = argv[i]
-        if a in ("--difflist", "-d") and i + 1 < len(argv):
-            difflist_path = argv[i + 1]
-            i += 2
-        elif not a.startswith("-"):
-            difflist_path = a
-            i += 1
-        else:
-            i += 1
+    parser = argparse.ArgumentParser(
+        description="Print the CATLASS examples affected by a changed-file list.",
+        allow_abbrev=False,
+    )
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--difflist", "-d", help="Path to the changed-file list")
+    sources.add_argument("changes_file", nargs="?", help="Path to the changed-file list")
+    args = parser.parse_args(argv)
+    difflist_path = args.difflist if args.difflist is not None else args.changes_file
+    if difflist_path == "":
+        parser.error("the changed-file list path must not be empty")
 
-    if difflist_path:
+    if difflist_path is not None:
         with open(difflist_path, "r", encoding="utf-8", errors="replace") as f:
             changed_files = [ln.strip() for ln in f if ln.strip()]
     else:
