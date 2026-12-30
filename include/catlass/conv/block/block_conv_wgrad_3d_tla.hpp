@@ -163,8 +163,8 @@ public:
             (static_cast<uint32_t>(XL1TileShape_::N) / Catlass::C0_NUM_PER_FRACTAL);
     /// Channel blocks one MMAD covers.  `L0TileShape::N` is a multiple of the
     /// tap-tile width only in the fused instantiation, and that is the whole
-    /// difference between the two forms: fused stages one Load3D walk per K part
-    /// and issues one (M x blocks * taps * 16) MMAD instead of one per block.
+    /// difference between the two forms: fused loads all channel blocks together
+    /// and issues one (M x blocks * taps * 16) MMAD per K part.
     static constexpr uint32_t FUSED_BLOCKS =
         (static_cast<uint32_t>(L0TileShape_::N) > TAP_TILE * Catlass::C0_NUM_PER_FRACTAL) ?
             (static_cast<uint32_t>(L0TileShape_::N) / (TAP_TILE * Catlass::C0_NUM_PER_FRACTAL)) :

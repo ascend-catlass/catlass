@@ -202,7 +202,7 @@ public:
     }
 
     CATLASS_DEVICE
-    BasicConvWgradTla()
+    BasicConvWgradTla() : cast_(resource_)
     {}
 
     template <int32_t CORE_TYPE = g_coreType>
@@ -228,8 +228,7 @@ public:
         auto tensorX = tla::MakeTensor(gmX, params.layoutX, Arch::PositionGM{});
         auto tensorDwAccum = tla::MakeTensor(gmDwAccum, params.layoutDwAccum, Arch::PositionGM{});
 
-        Arch::Resource<ArchTag> resource;
-        BlockWgrad blockWgrad(resource, problem);
+        BlockWgrad blockWgrad(resource_, problem);
 
         auto scheduler = BlockScheduler::template Make<BlockWgrad>(problem, params.splitkFactor);
         uint32_t const phases = scheduler.IsPartitioned() ? 2u : 1u;
@@ -293,43 +292,59 @@ public:
         AscendC::GlobalTensor<ElementOutput> gmOutput;
         gmOutput.SetGlobalBuffer(reinterpret_cast<__gm__ ElementOutput*>(params.ptrDw));
 
-        Arch::Resource<ArchTag> castResource;
-        OutputCast cast(castResource);
-        cast(gmOutput, gmAccum, OutputElements(params.problem));
+        cast_(gmOutput, gmAccum, OutputElements(params.problem));
 
         AscendC::PipeBarrier<PIPE_ALL>();
     }
+
+private:
+    /// The whole local memory of this core, and the AIV cast that takes its UB
+    /// staging from it.  Both are built here so every allocation happens before
+    /// the operator body runs.
+    Arch::Resource<ArchTag> resource_;
+    OutputCast cast_;
 };
 
-/// Clear the FP32 split-K accumulator before the wgrad launch.
+/// Clear the split-K accumulator before the wgrad launch.
 ///
 /// The accumulator is device memory, so a host memset is not a valid
 /// initialisation.  This tiny AIV kernel is launched on the same stream ahead of
 /// the wgrad kernel and fills the whole workspace with zero using one reusable
-/// UB block; DataCopyPad handles the non-32-Byte tail.
+/// UB block; DataCopyPad handles the non-32-Byte tail.  `Element` is the
+/// accumulator dtype and `ArchTag` selects the local memory the block comes from.
+template <class ArchTag_, class Element_>
 class WgradMemSetKernel {
 public:
+    using ArchTag = ArchTag_;
+    using Element = Element_;
+
+    static constexpr uint32_t CHUNK = 8192;
+
     struct Params {
         GM_ADDR ptr;
         uint64_t bytes;
     };
 
+    CATLASS_DEVICE
+    WgradMemSetKernel()
+    {
+        ub_ = resource.ubBuf.template GetBufferByByte<Element>(0);
+    }
+
     template <int32_t CORE_TYPE = g_coreType>
     CATLASS_DEVICE void operator()(Params const& params);
 
     template <>
+    CATLASS_DEVICE void operator()<AscendC::AIC>(Params const& params)
+    {}
+
+    template <>
     CATLASS_DEVICE void operator()<AscendC::AIV>(Params const& params)
     {
-        if (params.ptr == nullptr || params.bytes < sizeof(float)) {
+        if (params.ptr == nullptr || params.bytes < sizeof(Element)) {
             return;
         }
 
-        using Element = float;
-        using ArchTag = Arch::Ascend950;
-        constexpr uint32_t CHUNK = 8192;
-
-        Arch::Resource<ArchTag> resource;
-        auto ub = resource.ubBuf.template GetBufferByByte<Element>(0);
         AscendC::GlobalTensor<Element> gm;
         gm.SetGlobalBuffer(reinterpret_cast<__gm__ Element*>(params.ptr));
 
@@ -339,21 +354,27 @@ public:
         for (uint64_t offset = uint64_t(block) * CHUNK; offset < total; offset += uint64_t(blocks) * CHUNK) {
             uint64_t const left = total - offset;
             uint32_t const count = static_cast<uint32_t>(left < CHUNK ? left : CHUNK);
-            AscendC::Duplicate(ub, Element(0), count);
+            AscendC::Duplicate(ub_, Element(0), count);
             AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
             AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
             AscendC::DataCopyExtParams copyParams(1, static_cast<uint32_t>(count * sizeof(Element)), 0, 0, 0);
-            AscendC::DataCopyPad(gm[offset], ub, copyParams);
+            AscendC::DataCopyPad(gm[offset], ub_, copyParams);
         }
     }
+
+private:
+    /// The UB block is taken once, when the kernel object is built.
+    Arch::Resource<ArchTag> resource;
+    AscendC::LocalTensor<Element> ub_;
 };
 
 template <class BlockWgrad, class BlockScheduler>
 aclError BasicConvWgradTla<BlockWgrad, BlockScheduler>::LaunchMemSet(Params const& params, aclrtStream stream)
 {
-    WgradMemSetKernel::Params clear{
+    using MemSetKernel = WgradMemSetKernel<ArchTag, ElementAccumulator>;
+    typename MemSetKernel::Params clear{
         params.ptrDwAccum, static_cast<uint64_t>(AccumulatorElements(params.problem)) * sizeof(ElementAccumulator)};
-    Catlass::KernelAdapter<WgradMemSetKernel><<<1, nullptr, stream>>>(clear);
+    Catlass::KernelAdapter<MemSetKernel><<<1, nullptr, stream>>>(clear);
     return ACL_SUCCESS;
 }
 

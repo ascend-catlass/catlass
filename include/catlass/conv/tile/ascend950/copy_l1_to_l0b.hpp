@@ -84,12 +84,8 @@ struct CopyL1ToL0BTla {
 
 /// L1 -> L0B of one weight-gradient X tile.
 ///
-/// The X side of the reduction is one Load3D walk of the staged CI1HWC0 map: the
-/// descriptor's K axis is the im2col axis (filter tap x C0 lane) and its M axis
-/// is the pixel axis of the staged window, which is why the reduction's two
-/// staging forms differ only in the filter geometry they hand over.  `Dense`
-/// selects the 1x1 form (unit filter, no padding: the K axis is the pixel run
-/// itself), the windowed form walks the filter at the requested tap offset.
+/// Load3D walks the staged CI1HWC0 map along the im2col lanes (K) and pixels (M).
+/// Dense selects the 1x1 form with a unit filter and no padding.
 template <class ArchTag, bool Dense>
 struct CopyL1ToL0BWgrad {
     template <class TensorDst, class TensorSrc, class FilterParams>
@@ -116,15 +112,10 @@ struct CopyL1ToL0BWgrad {
         loadDataParams.padList[3] = 0;
         loadDataParams.l1H = static_cast<uint16_t>(l1H);
         loadDataParams.l1W = static_cast<uint16_t>(l1W);
-        // The hardware walks the L1 map as a [C][H][W] channel-first volume, so it
-        // has to be told the whole channel count of the staged map: the K axis above
-        // it is a walk over (tap, channel-group) lanes, and kStartPt selects which
-        // lane the request starts from.
+        // Restrict the Load3D walk to the channel blocks in this source tile.
         loadDataParams.channelSize = static_cast<uint16_t>(cin1 * ELE_PER_C0);
         loadDataParams.kExtension = static_cast<uint16_t>(kExtent);
-        loadDataParams.mExtension = static_cast<uint16_t>(mExtent);
         loadDataParams.kStartPt = static_cast<uint16_t>(kStartPt);
-        loadDataParams.mStartPt = static_cast<uint16_t>(mStartPt);
         loadDataParams.strideW = 1;
         loadDataParams.strideH = 1;
         loadDataParams.filterW = 1;
@@ -134,19 +125,28 @@ struct CopyL1ToL0BWgrad {
         loadDataParams.enTranspose = false;
         loadDataParams.enSmallK = false;
         loadDataParams.padValue = ElementSrc(0);
-        if constexpr (!Dense) {
-            wgrad::SetLoad3dWindowFields(loadDataParams, filterParams, padList);
-        } else {
-            (void)filterParams;
-            (void)padList;
-        }
-
-        uint16_t const dstGroups = static_cast<uint16_t>(CeilDiv<C0_NUM_PER_FRACTAL>(kExtent));
-        AscendC::SetLoadDataRepeatWithStride({0, 1, 0, dstGroups});
 
         auto const dstOffset = dstTensor.layout()(dstTensor.coord());
         auto const srcOffset = srcTensor.layout()(srcTensor.coord());
-        AscendC::LoadDataWithStride(dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], loadDataParams);
+        if constexpr (Dense) {
+            loadDataParams.mStartPt = static_cast<uint16_t>(mStartPt);
+            loadDataParams.mExtension = static_cast<uint16_t>(mExtent);
+            uint16_t const dstGroups = static_cast<uint16_t>(CeilDiv<C0_NUM_PER_FRACTAL>(kExtent));
+            AscendC::SetLoadDataRepeatWithStride({0, 1, 0, dstGroups});
+            AscendC::LoadDataWithStride(dstTensor.data()[dstOffset], srcTensor.data()[srcOffset], loadDataParams);
+        } else {
+            wgrad::SetLoad3dWindowFields(loadDataParams, filterParams, padList);
+            // Each nZ fractal row holds all tap/channel groups contiguously. Use unit stride
+            // within a row and advance to the next row using the physical L0B pitch.
+            AscendC::SetLoadDataRepeatWithStride({0, 1, 0, 1});
+            auto const rowStride = tla::get<0, 1>(dstTensor.stride());
+            for (uint32_t m = 0, row = 0; m < mExtent; m += C0_NUM_PER_FRACTAL, ++row) {
+                loadDataParams.mStartPt = static_cast<uint16_t>(mStartPt + m);
+                loadDataParams.mExtension = static_cast<uint16_t>(Min(mExtent - m, C0_NUM_PER_FRACTAL));
+                AscendC::LoadDataWithStride(
+                    dstTensor.data()[dstOffset + row * rowStride], srcTensor.data()[srcOffset], loadDataParams);
+            }
+        }
     }
 };
 

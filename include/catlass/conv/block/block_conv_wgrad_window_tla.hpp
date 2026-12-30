@@ -155,7 +155,7 @@ struct WgradWindowChunk {
 
 /// Lane plan of one task's accumulator groups, the only state the shared fixpipe
 /// store needs.  `folded` means one group spans every channel block of the task
-/// (one Load3D walk and one wide accumulator); otherwise every group is one
+/// (one wide accumulator); otherwise every group is one
 /// channel block that owns `lanesPerBlock` lanes of an `nGroupAligned`-wide tile.
 struct WgradWindowStorePlan {
     uint32_t mCount{0};
@@ -377,7 +377,7 @@ private:
         // them; the store and the MMAD read the same plan.
         uint32_t const groups = folded ? 1u : channelBlocks;
         uint32_t const tapStart = Geometry::TapStart(task, hwTaps);
-        uint32_t const hwK16 = hwTaps * MMAD_N;
+        uint32_t const kStart = tapStart * MMAD_N;
         uint32_t const kPartMax = L0TileShape::K;
         uint32_t const slotCount = task.kCount;
 
@@ -450,7 +450,8 @@ private:
             uint32_t const kParts = Geometry::ChunkKParts(cur, kPartMax);
             for (uint32_t kp = 0; kp < kParts; ++kp) {
                 uint32_t const kPartStart = kp * kPartMax;
-                uint32_t const kPart = WgradAlign16((kp + 1 < kParts) ? kPartMax : (cur.kPixels - kPartStart));
+                // TLA aligns the physical fractals. Load3D and MMAD need the logical pixel count.
+                uint32_t const kPart = (kp + 1 < kParts) ? kPartMax : (cur.kPixels - kPartStart);
                 uint8_t const l0Buf = static_cast<uint8_t>(kp & 1u);
 
                 auto tensorL0A = tla::MakeTensor(
@@ -472,17 +473,17 @@ private:
                     uint32_t const blockBegin = folded ? 0u : g;
                     uint32_t const blocksHere = folded ? channelBlocks : 1u;
                     uint32_t const laneWidth = folded ? blocksHere * lanesPerBlock : nGroupAligned;
-                    uint32_t const kStart = folded ? tapStart * MMAD_N : blockBegin * hwK16 + tapStart * MMAD_N;
+                    // Select the channel group in L1 so Load3D's K offset only selects filter taps.
+                    auto tileL1X = GetTile(
+                        tensorL1X, tla::MakeCoord(0u, blockBegin, 0u, 0u, 0u),
+                        tla::MakeShape(1u, blocksHere, cur.validRows, cur.validCols, MMAD_N));
                     uint8_t const bBuf = static_cast<uint8_t>((kp * groups + g) % L0B_BUFFERS);
                     uint16_t const bEvent = static_cast<uint16_t>(EVENT_ID2 + bBuf);
                     auto tensorL0B = tla::MakeTensor(
                         l0B_[bBuf * (kPartMax * L0B_WIDTH)],
                         tla::MakeLayout<ElementInput, layout::nZ>(kPart, laneWidth), Arch::PositionL0B{});
                     AscendC::WaitFlag<AscendC::HardEvent::M_MTE1>(bEvent);
-                    // Block `blockBegin` of the staged map: the staging laid the
-                    // channel blocks one after the other, so block b starts one
-                    // im2col period late, and a folded group is one walk.
-                    CopyL1ToL0B<DENSE_L0B>{}(tensorL0B, tensorL1X, params.filterParams, cur.pads, kStart, kPartStart);
+                    CopyL1ToL0B<DENSE_L0B>{}(tensorL0B, tileL1X, params.filterParams, cur.pads, kStart, kPartStart);
                     // The MTE1 -> M handshake has a single flag register, so every
                     // group shares EVENT_ID0; the issue is serialised anyway.
                     AscendC::SetFlag<AscendC::HardEvent::MTE1_M>(EVENT_ID0);

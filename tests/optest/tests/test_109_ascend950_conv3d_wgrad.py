@@ -38,6 +38,11 @@ CASES = [
         torch.float16, (3, 3, 3), (1, 1, 1), (0, 1, 1), (1, 1, 1), (1, 32, 4, 9, 11), 1, False,
         id="fp16_folded_cin32",
     ),
+    # The 2 x 54 window spans multiple K parts. The last column band is one pixel wide.
+    pytest.param(
+        torch.bfloat16, (3, 3, 3), (1, 1, 1), (1, 1, 1), (1, 1, 1), (1, 17, 3, 5, 55), 1, False,
+        id="bf16_multi_k_tail",
+    ),
     pytest.param(
         torch.float16, (3, 3, 3), (1, 1, 1), (1, 0, 0), (1, 1, 1), (1, 17, 1, 5, 5), 1, True,
         id="fp16_depth_padding",
