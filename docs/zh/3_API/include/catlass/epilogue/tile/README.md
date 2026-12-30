@@ -45,6 +45,7 @@ Epilogue 的 tile 层 API 作为 epilogue block 层的模板参数，一般需�
 | :-------------------------------------------------- | :----- | :----------------- | :--------------------------- |
 | [tile_cast](./tile_cast.md)                         | 非 TLA | Atlas A2, Ascend 950 | 类型转换（Cast）             |
 | [tile_pertoken_dequant](./tile_pertoken_dequant.md) | TLA    | Ascend 950          | Per-Token 反量化（int32→fp） |
+| [tile_perblock_quant](./tile_perblock_quant.md)     | TLA    | Ascend 950          | Per-Block E4M3 量化（bf16→float8_e4m3_t + fp32 scale） |
 
 ### Swizzle
 

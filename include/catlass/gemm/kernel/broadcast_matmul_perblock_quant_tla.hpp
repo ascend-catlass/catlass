@@ -245,11 +245,14 @@ public:
         AscendC::LocalTensor<ElementC> ubC;
         AscendC::LocalTensor<ElementDst> ubDst;
         AscendC::LocalTensor<ElementScale> ubScale;
+        const uint32_t strideC = params.problemShape.m() * params.problemShape.n();
         size_t ubOffset = 0;
         ubC = resource.ubBuf.template GetBufferByByte<ElementC>(ubOffset);
-        ubOffset += params.strideC * sizeof(ElementC);
+        // The quant tile moves whole vectors, so keep one vector of slack behind each UB block and
+        // start every buffer at a BYTE_PER_BLK aligned offset.
+        ubOffset += RoundUp(strideC * sizeof(ElementC) + BlockEpilogue::VL_SIZE * sizeof(ElementC), BYTE_PER_BLK);
         ubDst = resource.ubBuf.template GetBufferByByte<ElementDst>(ubOffset);
-        ubOffset += params.strideC * sizeof(ElementDst);
+        ubOffset += RoundUp(strideC * sizeof(ElementDst) + BlockEpilogue::VL_SIZE * sizeof(ElementDst), BYTE_PER_BLK);
         ubScale = resource.ubBuf.template GetBufferByByte<ElementScale>(ubOffset);
 
         const uint32_t aiCoreNum = AscendC::GetBlockNum();

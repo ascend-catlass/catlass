@@ -102,7 +102,15 @@ public:
         auto tensorDst = tla::MakeTensor(gmDst, params.layoutDst, Arch::PositionGM{});
         AscendC::SetFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
         AscendC::WaitFlag<AscendC::HardEvent::V_MTE3>(EVENT_ID0);
-        copyUbToGmDst(tensorDst, tensorUbDst);
+        // The UB block is packed to columns elements per row, and MTE3 steps the UB source in
+        // BYTE_PER_BLK units, so rows can only be walked one by one when the row length itself is
+        // BYTE_PER_BLK aligned; otherwise Compact has to consume every row exactly.
+        const uint32_t columns = tla::get<1>(params.layoutDst.originShape());
+        if (columns * sizeof(ElementDst) % BYTE_PER_BLK != 0) {
+            copyUbToGmDst(tensorDst, tensorUbDst, tla::Bool<true>{});
+        } else {
+            copyUbToGmDst(tensorDst, tensorUbDst);
+        }
     }
 
 private:

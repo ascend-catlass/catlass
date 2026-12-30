@@ -45,6 +45,7 @@ The tile-layer API of the epilogue acts as a template parameter for the epilogue
 | :------ | :------ | :------ | :------ |
 | [tile_cast](./tile_cast.md) | Non-TLA| Atlas A2, Ascend 950 | Type conversion (Cast)|
 | [tile_pertoken_dequant](./tile_pertoken_dequant.md) | TLA | Ascend 950 | Per-token dequantization (int32 → fp)|
+| [tile_perblock_quant](./tile_perblock_quant.md) | TLA | Ascend 950 | Per-block E4M3 quantization (bf16 → float8_e4m3_t + fp32 scale)|
 
 ### Swizzle
 
