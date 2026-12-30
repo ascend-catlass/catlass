@@ -108,7 +108,13 @@ public:
         int64_t qPostBlockOuterTotal = (qPostBlockTotal + qPostBaseNum - 1) / qPostBaseNum;
 
         qPostTailNum = qPostTailNumTmp == 0 ? qPostBaseNum : qPostTailNumTmp;
-        qPostBlockFactor = (qPostBlockOuterTotal + params.coreNum - 1) / params.coreNum;
+
+        int64_t aivBlockNum =
+            static_cast<int64_t>(AscendC::GetBlockNum()) * static_cast<int64_t>(AscendC::GetSubBlockNum());
+        int64_t coreNum = params.coreNum < aivBlockNum ? params.coreNum : aivBlockNum;
+        coreNum = coreNum > 0 ? coreNum : 1;
+
+        qPostBlockFactor = (qPostBlockOuterTotal + coreNum - 1) / coreNum;
 
         // dkv
         kvPostBaseNum = qPostBaseNum;
@@ -118,7 +124,7 @@ public:
         int64_t kvPostBlockOuterTotal = (kvPostBlockTotal + kvPostBaseNum - 1) / kvPostBaseNum;
 
         kvPostTailNum = kvPostTailNumTmp == 0 ? kvPostBaseNum : kvPostTailNumTmp;
-        kvPostBlockFactor = (kvPostBlockOuterTotal + params.coreNum - 1) / params.coreNum;
+        kvPostBlockFactor = (kvPostBlockOuterTotal + coreNum - 1) / coreNum;
 
         pipe->InitBuffer(inBuffer, ubBaseSize * 2);
         pipe->InitBuffer(outBuffer, ubBaseSize);

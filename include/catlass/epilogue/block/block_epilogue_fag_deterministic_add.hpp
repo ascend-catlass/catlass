@@ -387,7 +387,11 @@ public:
 
         coreNum = static_cast<uint32_t>(params.coreNum);
         cubeCoreNum = coreNum / 2;
+        uint32_t aivBlockNum = AscendC::GetBlockNum() * AscendC::GetSubBlockNum();
+        uint32_t maxVecBlockNum = aivBlockNum / 3;
         vecBlockNum = coreNum / 3;
+        vecBlockNum = vecBlockNum < maxVecBlockNum ? vecBlockNum : maxVecBlockNum;
+        coreNum = coreNum < aivBlockNum ? coreNum : aivBlockNum;
 
         b = params.batch;
         n2 = params.kvHeadNum;

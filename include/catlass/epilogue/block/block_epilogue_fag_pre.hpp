@@ -62,14 +62,23 @@ public:
         pipe = pipe_in;
 
         // compute tiling params
-        qPreBlockFactor = (params.qSize + params.coreNum - 1) / params.coreNum;
-        qPreBlockTotal = (params.qSize + qPreBlockFactor - 1) / qPreBlockFactor;
-        int64_t qPreTailNumTmp = params.qSize % qPreBlockFactor;
+        int64_t aivBlockNum =
+            static_cast<int64_t>(AscendC::GetBlockNum()) * static_cast<int64_t>(AscendC::GetSubBlockNum());
+        int64_t coreNum = params.coreNum < aivBlockNum ? params.coreNum : aivBlockNum;
+        coreNum = coreNum > 0 ? coreNum : 1;
+        int64_t qSize = params.qSize > 0 ? params.qSize : 0;
+        int64_t kvSize = params.kvSize > 0 ? params.kvSize : 0;
+
+        qPreBlockFactor = (qSize + coreNum - 1) / coreNum;
+        qPreBlockFactor = qPreBlockFactor > 0 ? qPreBlockFactor : 1;
+        qPreBlockTotal = (qSize + qPreBlockFactor - 1) / qPreBlockFactor;
+        int64_t qPreTailNumTmp = qSize % qPreBlockFactor;
         qPreBlockTail = qPreTailNumTmp == 0 ? qPreBlockFactor : qPreTailNumTmp;
 
-        kvPreBlockFactor = (params.kvSize + params.coreNum - 1) / params.coreNum;
-        kvPreBlockTotal = (params.kvSize + kvPreBlockFactor - 1) / kvPreBlockFactor;
-        int64_t kvPreTailNumTmp = params.kvSize % kvPreBlockFactor;
+        kvPreBlockFactor = (kvSize + coreNum - 1) / coreNum;
+        kvPreBlockFactor = kvPreBlockFactor > 0 ? kvPreBlockFactor : 1;
+        kvPreBlockTotal = (kvSize + kvPreBlockFactor - 1) / kvPreBlockFactor;
+        int64_t kvPreTailNumTmp = kvSize % kvPreBlockFactor;
         kvPreBlockTail = kvPreTailNumTmp == 0 ? kvPreBlockFactor : kvPreTailNumTmp;
 
         dqWorkSpaceGm.SetGlobalBuffer((__gm__ float*)workspace + params.dqWorkSpaceOffset / sizeof(float));

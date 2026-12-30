@@ -451,6 +451,9 @@ public:
         s1 = params.qSeqlen;
         s2 = params.kvSeqlen;
         uint32_t coreNum = static_cast<uint32_t>(params.coreNum);
+        uint32_t aivBlockNum = AscendC::GetBlockNum() * AscendC::GetSubBlockNum();
+        coreNum = coreNum < aivBlockNum ? coreNum : aivBlockNum;
+        coreNum = coreNum > 0 ? coreNum : 1;
         dAlign = (headdim + 15) / 16 * 16;
 
         // 计算 buffer 大小
