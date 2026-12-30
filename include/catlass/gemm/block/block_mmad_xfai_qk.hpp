@@ -133,11 +133,18 @@ public:
         }
     }
 
+    // The caller must ensure 0 < l1NDynamic <= blockSize before starting the QK pipeline.
+    // Otherwise this call returns without writing S to gC. The caller must not signal
+    // that S is ready in this case.
     __aicore__ inline void operator()(
         AscendC::GlobalTensor<ElementA> gA, AscendC::GlobalTensor<ElementB> gB, AscendC::GlobalTensor<ElementC> gC,
         AscendC::GlobalTensor<int32_t> gBlockTable, LayoutA layoutA, LayoutB layoutB, LayoutC layoutC,
         GemmCoord actualOriShape, uint32_t nIdx, uint32_t nLoop, uint32_t blockSize, uint32_t strideKV)
     {
+        if (l1NDynamic == 0 || blockSize < l1NDynamic) {
+            return;
+        }
+
         uint32_t rowNum = actualOriShape[0];
         uint32_t stackSeqTile = actualOriShape[1];
         uint32_t embed = actualOriShape[2];
