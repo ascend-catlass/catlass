@@ -79,7 +79,7 @@ public:
         return wideOffsets || shape.sW() > UINT8_MAX || shape.sH() > UINT8_MAX || shape.dW() > UINT8_MAX ||
                shape.dH() > UINT8_MAX || shape.padleft() > UINT8_MAX || shape.padtop() > UINT8_MAX ||
                shape.padhead() > UINT8_MAX || shape.kh() > maxFilter || shape.kw() > maxFilter ||
-               shape.padleft() >= shape.dilatedKernelW() || SplitK(shape);
+               shape.padleft() >= shape.dilatedKernelW() || SplitK(shape) || !BlockConv::FitsInL1(shape);
     }
 
     template <class Params>

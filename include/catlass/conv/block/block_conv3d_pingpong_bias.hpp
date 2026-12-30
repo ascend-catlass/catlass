@@ -99,6 +99,29 @@ public:
     static_assert(L0A_STAGES == 2, "L0A PingPong must be 2!");
     static_assert(L0B_STAGES == 2, "L0B PingPong must be 2!");
 
+    // Use the same full-width window for dispatch and for the L1 buffer offsets.
+    CATLASS_HOST_DEVICE
+    static uint64_t FmapL1Bytes(Conv3dParams const& shape)
+    {
+        const uint64_t hoMax = FmapL1TileShape::mAL1 / shape.wo() + 2;
+        const uint64_t hiMax = (hoMax - 1) * shape.sH() + shape.dilatedKernelH();
+        const uint64_t rows = hiMax > shape.hi() ? shape.hi() : hiMax;
+        return rows * shape.wi() * shape.cin0() * FmapL1TileShape::Kd * FmapL1TileShape::Ci1 * sizeof(ElementFmap);
+    }
+
+    CATLASS_HOST_DEVICE
+    static uint64_t FilterL1Bytes(Conv3dParams const& shape)
+    {
+        return uint64_t(shape.kh()) * shape.kw() * shape.cin0() * FilterL1TileShape::Kd * FilterL1TileShape::Ci1 *
+               FilterL1TileShape::nBL1 * sizeof(ElementFilter);
+    }
+
+    CATLASS_HOST_DEVICE
+    static bool FitsInL1(Conv3dParams const& shape)
+    {
+        return FmapL1Bytes(shape) * L1A_STAGES + FilterL1Bytes(shape) * L1B_STAGES + BIAS_BUF_SIZE < ArchTag::L1_SIZE;
+    }
+
     ///// Construct 进行initBuffer
     CATLASS_DEVICE
     BlockConv(Arch::Resource<ArchTag>& resource, Conv3dParams const& conv3dParams_, uint32_t l1BufAddrStart = 0)
@@ -107,13 +130,8 @@ public:
         copyL1ToL0A = CopyL1ToL0A::MakeCopyL1ToL0A(
             conv3dParams.sW(), conv3dParams.sH(), conv3dParams.kw(), conv3dParams.kh(), conv3dParams.dW(),
             conv3dParams.dH());
-        uint64_t bl1Spacesize = FilterL1TileShape::Kd * FilterL1TileShape::Ci1 * conv3dParams.khkwcin0() *
-                                FilterL1TileShape::nBL1 * sizeof(ElementFilter);
-        uint64_t hoAL1Max = FmapL1TileShape::mAL1 / conv3dParams.wo() + 2;
-        uint64_t hiAL1Max = (hoAL1Max - 1) * conv3dParams.sH() + conv3dParams.dilatedKernelH();
-        hiAL1Max = hiAL1Max > conv3dParams.hi() ? conv3dParams.hi() : hiAL1Max;
-        uint64_t al1Spacesize =
-            FmapL1TileShape::Kd * FmapL1TileShape::Ci1 * hiAL1Max * conv3dParams.wicin0() * sizeof(ElementFmap);
+        const uint64_t al1Spacesize = FmapL1Bytes(conv3dParams);
+        const uint64_t bl1Spacesize = FilterL1Bytes(conv3dParams);
 
         for (uint32_t i = 0; i < L0A_STAGES; i++) {
             l0ATensorList[i] = resource.l0ABuf.template GetBufferByByte<ElementFmap>(L0A_PINGPONG_BUF_SIZE * i);
