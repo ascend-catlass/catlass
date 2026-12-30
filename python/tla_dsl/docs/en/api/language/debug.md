@@ -249,6 +249,26 @@ Description:
 
 Start a trace interval on the selected pipe. An all-pipe barrier precedes and follows the start marker.
 
+Open `basic_mixed.py` and find the `basic_mixed` function. Inside `with tla.cube():`, add the markers around `tla.mmad` as shown below.
+
+```python
+tla.trace_start(tla.pipes.CUBE, 2)
+tla.mmad(l0_c, l0_a, l0_b, init_c=True)
+tla.trace_end(tla.pipes.CUBE, 2)
+```
+
+Run the command below from the CATLASS repository root. Enable `PipeTimeline` when collecting with msProf (`msprof op` / `msopprof`). To profile another operator, use the path to its script with trace markers and set `--kernel-name` to the function decorated with `@tla.kernel`.
+
+```bash
+msopprof --aic-metrics=PipeTimeline --kernel-name=basic_mixed --application="python examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed.py"
+```
+
+After collection, an `OPPROF_` performance data directory is generated under `--output` or the current directory, containing `trace.json` and `visualize_data.bin`. Import the artifacts into MindStudio Insight to view the Pipe Timeline, which shows each pipe on its own track. See the [msOpProf User Guide](https://gitcode.com/Ascend/msopprof/blob/master/docs/en/user_guide/msopprof_user_guide.md) for collection parameters, output directory layout, and interface instructions, and [Performance Tuning](../../kernel_development/evaluation/performance_tools.md) for general single-operator collection parameters.
+
+Pair start and end markers by the same `apid`, core, and pipe. The Pipe Timeline is sampling-based; even when all cores are enabled, it shows data for only 6 cores. High marker count or density can cause lost marker data, so reduce the marker count or density.
+
+CATLASS Python supports only Ascend 950PR&950DT series products and requires CANN `>=9.2.0`. See [Environment Preparation](../../dsl_development/build_guide/environment.md).
+
 Prototype:
 
 ```python

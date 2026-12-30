@@ -218,6 +218,26 @@ with tla.vector():
 
 在指定流水线上开始一个跟踪区间。起始标记前后各有一个全流水线屏障。
 
+打开 `basic_mixed.py`，找到 `basic_mixed` 函数。按下面的代码在 `with tla.cube():` 内的 `tla.mmad` 前后插入跟踪标记。
+
+```python
+tla.trace_start(tla.pipes.CUBE, 2)
+tla.mmad(l0_c, l0_a, l0_b, init_c=True)
+tla.trace_end(tla.pipes.CUBE, 2)
+```
+
+在 CATLASS 仓库根目录执行下面的采集命令。使用 msProf（`msprof op` / `msopprof`）采集时，启用 `PipeTimeline` 指标。采集其他算子时，换成已插入标记的脚本路径，并将 `--kernel-name` 设为该脚本中由 `@tla.kernel` 装饰的函数名。
+
+```bash
+msopprof --aic-metrics=PipeTimeline --kernel-name=basic_mixed --application="python examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed.py"
+```
+
+采集结束后，在 `--output` 指定目录或当前目录下生成 `OPPROF_` 开头的性能数据目录，其中包含 `trace.json` 和 `visualize_data.bin`。将产物导入 MindStudio Insight 查看 Pipe 流水图，各流水线按轨道展示。采集参数、产物目录和界面说明见[msOpProf模式用户指南](https://gitcode.com/Ascend/msopprof/blob/master/docs/zh/user_guide/msopprof_user_guide.md)，单算子采集的通用参数见[性能调优](../../kernel_development/evaluation/performance_tools.md)。
+
+读取结果时按同一 `apid`、同一核和同一流水线配对起始与结束标记。Pipe 流水图基于采样实现，即使开启全部核，最终也只展示 6 个核的数据。打点数量或密度过高时可能出现打点数据丢失，可减少打点数量或密度。
+
+CATLASS Python 仅支持 Ascend 950PR&950DT系列产品，要求 CANN `>=9.2.0`。详见[环境准备](../../dsl_development/build_guide/environment.md)。
+
 函数原型：
 
 ```python
