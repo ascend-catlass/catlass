@@ -159,6 +159,25 @@ msprof op simulator --soc-version=${SOC_VERSION} --core-id=0 --kernel-name=basic
 CATLASS_PYTHON_PROF_INFO=1 msprof --application="python examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed.py"
 ```
 
+`CATLASS_PYTHON_PROF_INFO=1` 启用张量信息上报。张量参数的类型注解决定上报方向。省略方向时（如直接写 `tla.Tensor`），默认按 `tla.Input` 上报。
+
+- `tla.Tensor[tla.Input]` 上报为输入。
+- `tla.Tensor[tla.Output]` 上报为输出。
+- `tla.Tensor[tla.InOut]` 同时上报为输入和输出。
+- `tla.Tensor[tla.Workspace]` 标记工作区张量，其元数据不参与上报。
+
+```python
+@tla.kernel
+def kernel(
+    lhs: tla.Tensor[tla.Input],
+    rhs: tla.Tensor[tla.Input],
+    out: tla.Tensor[tla.Output],
+) -> None:
+    ...
+```
+
+上面的 `basic_mixed` 示例中 `lhs`、`rhs`、`out`、`addend` 均未标注方向，`out` 也按 Input 处理，因此仅设置 `CATLASS_PYTHON_PROF_INFO=1` 运行该示例时，`op_summary_*.csv` 中的 Output Shapes、Output Data Types、Output Formats 为 `N/A`。需要上报输出张量的元数据时，将输出参数标注为 `tla.Tensor[tla.Output]`。
+
 | 参数 | 说明 | 示例 |
 | --- | --- | --- |
 | `-h`, `--help` | 显示帮助信息并退出 | `msprof -h` |

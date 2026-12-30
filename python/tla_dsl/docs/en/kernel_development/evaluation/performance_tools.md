@@ -159,6 +159,25 @@ Run the following command from the repository root to set [`CATLASS_PYTHON_PROF_
 CATLASS_PYTHON_PROF_INFO=1 msprof --application="python examples/python/tla_dsl/tla/kernel/matmul/basic_mixed/basic_mixed.py"
 ```
 
+Set `CATLASS_PYTHON_PROF_INFO=1` to enable tensor information reporting. The type annotation of each tensor parameter determines its reporting direction. If you omit the direction, as with a bare `tla.Tensor`, reporting defaults to `tla.Input`.
+
+- `tla.Tensor[tla.Input]` reports the tensor as an input.
+- `tla.Tensor[tla.Output]` reports the tensor as an output.
+- `tla.Tensor[tla.InOut]` reports the tensor as both an input and an output.
+- `tla.Tensor[tla.Workspace]` marks a workspace tensor and excludes its metadata from reporting.
+
+```python
+@tla.kernel
+def kernel(
+    lhs: tla.Tensor[tla.Input],
+    rhs: tla.Tensor[tla.Input],
+    out: tla.Tensor[tla.Output],
+) -> None:
+    ...
+```
+
+In the `basic_mixed` example above, `lhs`, `rhs`, `out`, and `addend` are not annotated with a direction, so `out` is also treated as Input. Therefore, when that example is run with only `CATLASS_PYTHON_PROF_INFO=1` set, Output Shapes, Output Data Types, and Output Formats in `op_summary_*.csv` are `N/A`. To report output tensor metadata, annotate the output parameter as `tla.Tensor[tla.Output]`.
+
 | Parameter | Description | Example |
 | --- | --- | --- |
 | `-h`, `--help` | Show help information and exit | `msprof -h` |
