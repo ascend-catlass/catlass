@@ -16,6 +16,10 @@
 #include "tla/layout.hpp"
 #include "tla/tensor.hpp"
 
+#if __has_include("ascendc/asc_devkit_version.h")
+#include "ascendc/asc_devkit_version.h"
+#endif
+
 namespace Catlass::Epilogue::Tile {
 
 template <class ArchTag, class TensorSrc, class TensorDst>
@@ -113,15 +117,32 @@ struct CopyL12UbTla<Arch::Ascend950, TensorSrc, TensorDst> {
             static_cast<uint16_t>(dstGap));
         for (uint32_t group = 0; group < groups; ++group) {
             if (subBlockId == 0)
-                AscendC::DataCopyL1ToUB<uint8_t, 0>(destination[dstOffset], source[srcOffset], params);
+                copyToUb<0>(destination[dstOffset], source[srcOffset], params);
             else
-                AscendC::DataCopyL1ToUB<uint8_t, 1>(destination[dstOffset], source[srcOffset], params);
+                copyToUb<1>(destination[dstOffset], source[srcOffset], params);
             srcOffset += srcGroupPitch * BYTE_PER_C0;
             dstOffset += dstGroupPitch * BYTE_PER_C0;
         }
     }
 
 private:
+    template <uint8_t SubBlockId>
+    CATLASS_DEVICE static void copyToUb(
+        const AscendC::LocalTensor<uint8_t>& dst, const AscendC::LocalTensor<uint8_t>& src,
+        const AscendC::DataCopyParams& params)
+    {
+#if ASC_DEVKIT_MAJOR == 9 && ASC_DEVKIT_MINOR == 0
+        // CANN 9.0 lacks DataCopyL1ToUB. Keep the target sub-block an immediate.
+        if ASCEND_IS_AIC {
+            copy_cbuf_to_ubuf(
+                (__ubuf__ void*)dst.GetPhyAddr(), (__cbuf__ void*)src.GetPhyAddr(), static_cast<bool>(SubBlockId),
+                params.blockCount, params.blockLen, params.srcStride, params.dstStride);
+        }
+#else
+        AscendC::DataCopyL1ToUB<uint8_t, SubBlockId>(dst, src, params);
+#endif
+    }
+
     template <class Tensor>
     CATLASS_DEVICE static uint32_t pitchInBlocks(Tensor const& tensor)
     {
