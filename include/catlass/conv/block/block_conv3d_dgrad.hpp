@@ -521,6 +521,61 @@ private:
         return true;
     }
 
+    CATLASS_DEVICE static uint32_t GroupChannels(uint32_t cin1, uint32_t group)
+    {
+        const uint32_t left = cin1 - group * FmapL1TileShape::Cin1;
+        return left < FmapL1TileShape::Cin1 ? left : FmapL1TileShape::Cin1;
+    }
+
+    template <class TensorA, class TensorFmap>
+    CATLASS_DEVICE void LoadGroupA(
+        TensorA const& a, TensorFmap const& tensorFmap, uint32_t group, uint32_t channels, uint32_t aSlot, uint32_t hi,
+        uint32_t wi, uint32_t cin1Lo, uint32_t dyGod, uint32_t dyPlane)
+    {
+        AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(this->l1AEventList[aSlot]);
+        if (lift_.enabled) {
+            CopyLiftFmap(a, tensorFmap, group * FmapL1TileShape::Cin1 * kC0A, channels * kC0A);
+        } else if constexpr (DirectFilter) {
+            Catlass::Conv::Tile::CopyGmToL1View<ElementFmap, Catlass::Conv::Tile::GmToL1ViewKind::SpatialTla, true>{}(
+                a, tensorFmap, group * FmapL1TileShape::Cin1 * kC0A, channels * kC0A, dyGod, dyPlane);
+        } else {
+            CopyPackedAl1(a, tensorFmap, group, channels, hi, wi, dyGod, dyPlane, group == cin1Lo);
+        }
+        AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(this->l1AEventList[aSlot]);
+    }
+
+    template <class LayoutA, class LayoutB, class TensorFmap, class TensorFilter>
+    CATLASS_DEVICE void LoadGroup(
+        LayoutA const& layoutA, LayoutB const& layoutB, TensorFmap const& tensorFmap, TensorFilter const& tensorFilter,
+        Catlass::Conv2dCoord const& actualShape, uint32_t group, uint32_t aSlot, uint32_t bSlot, uint32_t cin1Lo,
+        uint32_t dyGod, uint32_t dyPlane)
+    {
+        const uint32_t channels = GroupChannels(actualShape.cin1(), group);
+        const uint32_t n = actualShape.cout();
+        const uint32_t area = this->filterParams.kh() * this->filterParams.kw();
+        auto a = tla::MakeTensor(this->l1ATensorList[aSlot], layoutA, Catlass::Arch::PositionL1{});
+        auto b = tla::MakeTensor(this->l1BTensorList[bSlot], layoutB, Catlass::Arch::PositionL1{});
+        LoadGroupA(a, tensorFmap, group, channels, aSlot, actualShape.h(), actualShape.w(), cin1Lo, dyGod, dyPlane);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(this->l1BEventList[bSlot]);
+        if (lift_.enabled && lift_.compact) {
+            Catlass::Conv::Block::DgradLiftFilterCopy<ElementFilter>{}.Compact(
+                this->l1BTensorList[bSlot], tensorFilter, lift_.filterPlane,
+                uint32_t(tla::get<3>(tensorFilter.coord())), n,
+                FilterL1TileShape::Cin1 * area * RoundUp(FilterL1TileShape::Cout, kC0B) * kC0B);
+        } else if constexpr (DirectFilter) {
+            CopyDirectBl1(tensorFilter, bSlot, group * FmapL1TileShape::Cin1 * kC0B, channels * kC0B, n);
+        } else {
+            const uint32_t start = lift_.enabled || RawNcdhwA || group != cin1Lo ? group * FilterL1TileShape::Cin1 : 0u;
+            const auto filter = GetTile(
+                tensorFilter, tla::MakeCoord(start, 0, 0, 0, 0),
+                tla::MakeShape(
+                    channels, uint32_t(this->filterParams.kh()), uint32_t(this->filterParams.kw()), n, kC0B));
+            if (ShouldLoadFilter(filter, bSlot))
+                this->copyGmToL1B(b, filter);
+        }
+        AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(this->l1BEventList[bSlot]);
+    }
+
 public:
     template <class TensorDst, class TensorFmap>
     CATLASS_DEVICE void CopyPackedAl1(
@@ -608,57 +663,18 @@ public:
         }
         if (firstJ)
             AscendC::WaitFlag<AscendC::HardEvent::FIX_M>(EVENT_ID0);
-        auto groupChannels = [&](uint32_t group) __aicore__ {
-            const uint32_t left = actualShape.cin1() - group * FmapL1TileShape::Cin1;
-            return left < FmapL1TileShape::Cin1 ? left : FmapL1TileShape::Cin1;
-        };
-        auto loadGroup = [&](uint32_t group, uint32_t aSlot, uint32_t bSlot) __aicore__ {
-            const uint32_t channels = groupChannels(group);
-            auto a = tla::MakeTensor(this->l1ATensorList[aSlot], layoutA, Catlass::Arch::PositionL1{});
-            auto b = tla::MakeTensor(this->l1BTensorList[bSlot], layoutB, Catlass::Arch::PositionL1{});
-            auto loadA = [&]() __aicore__ {
-                AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(this->l1AEventList[aSlot]);
-                if (lift_.enabled) {
-                    CopyLiftFmap(a, tensorFmap, group * FmapL1TileShape::Cin1 * kC0A, channels * kC0A);
-                } else if constexpr (DirectFilter) {
-                    Catlass::Conv::Tile::CopyGmToL1View<
-                        ElementFmap, Catlass::Conv::Tile::GmToL1ViewKind::SpatialTla, true>{}(
-                        a, tensorFmap, group * FmapL1TileShape::Cin1 * kC0A, channels * kC0A, dyGod, dyPlane);
-                } else {
-                    CopyPackedAl1(a, tensorFmap, group, channels, hi, wi, dyGod, dyPlane, group == cin1Lo);
-                }
-                AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(this->l1AEventList[aSlot]);
-            };
-            loadA();
-            AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(this->l1BEventList[bSlot]);
-            if (lift_.enabled && lift_.compact) {
-                Catlass::Conv::Block::DgradLiftFilterCopy<ElementFilter>{}.Compact(
-                    this->l1BTensorList[bSlot], tensorFilter, lift_.filterPlane,
-                    uint32_t(tla::get<3>(tensorFilter.coord())), n,
-                    FilterL1TileShape::Cin1 * area * RoundUp(FilterL1TileShape::Cout, kC0B) * kC0B);
-            } else if constexpr (DirectFilter) {
-                CopyDirectBl1(tensorFilter, bSlot, group * FmapL1TileShape::Cin1 * kC0B, channels * kC0B, n);
-            } else {
-                const uint32_t start =
-                    lift_.enabled || RawNcdhwA || group != cin1Lo ? group * FilterL1TileShape::Cin1 : 0u;
-                const auto filter = GetTile(
-                    tensorFilter, tla::MakeCoord(start, 0, 0, 0, 0),
-                    tla::MakeShape(
-                        channels, uint32_t(this->filterParams.kh()), uint32_t(this->filterParams.kw()), n, kC0B));
-                if (ShouldLoadFilter(filter, bSlot))
-                    this->copyGmToL1B(b, filter);
-            }
-            AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(this->l1BEventList[bSlot]);
-        };
         static_assert(Base::L1A_STAGES >= 2 && Base::L1B_STAGES >= 2);
         if (cin1Lo < cin1Hi)
-            loadGroup(cin1Lo, this->l1AListId, this->l1BListId);
+            LoadGroup(
+                layoutA, layoutB, tensorFmap, tensorFilter, actualShape, cin1Lo, this->l1AListId, this->l1BListId,
+                cin1Lo, dyGod, dyPlane);
         for (uint32_t channelTile = cin1Lo; channelTile < cin1Hi; ++channelTile) {
             if (channelTile + 1 < cin1Hi)
-                loadGroup(
-                    channelTile + 1, (this->l1AListId + 1) % Base::L1A_STAGES,
-                    (this->l1BListId + 1) % Base::L1B_STAGES);
-            const uint32_t channels = groupChannels(channelTile);
+                LoadGroup(
+                    layoutA, layoutB, tensorFmap, tensorFilter, actualShape, channelTile + 1,
+                    (this->l1AListId + 1) % Base::L1A_STAGES, (this->l1BListId + 1) % Base::L1B_STAGES, cin1Lo, dyGod,
+                    dyPlane);
+            const uint32_t channels = GroupChannels(actualShape.cin1(), channelTile);
             auto tensorA = tla::MakeTensor(this->l1ATensorList[this->l1AListId], layoutA, Catlass::Arch::PositionL1{});
             auto tensorB = tla::MakeTensor(this->l1BTensorList[this->l1BListId], layoutB, Catlass::Arch::PositionL1{});
             uint32_t parts = CeilDiv(channels * area * kC0A, kBaseK);
@@ -830,6 +846,52 @@ struct GeneralDgradCube {
         const uint64_t base = x * a.stride;
         return base < a.padding ? tap * a.dilation - (a.padding - base) : base - a.padding + tap * a.dilation;
     }
+    template <class TensorL1A, class TensorL1B, class TensorL0A, class TensorL0B, class TensorL0C>
+    CATLASS_DEVICE void Multiply(
+        TensorL1A& l1a, TensorL1B& l1b, TensorL0A& a, TensorL0B& b, TensorL0C& c, AscendC::GlobalTensor<Element>& dy,
+        AscendC::GlobalTensor<Element>& weight, Detail::GeneralDgrad::Geometry const& p,
+        Detail::GeneralDgrad::WorkItem const& item, uint64_t cig, uint64_t cog, uint64_t outputSpatial, uint64_t taps,
+        uint64_t ys, uint64_t tap, uint64_t coBegin, uint32_t coCount, uint32_t& buffered, bool& init,
+        uint32_t first = 0, uint32_t count = 1)
+    {
+        const uint64_t ciBegin = item.ciBegin, group = item.group, batch = item.batch;
+        const uint32_t ciCount = item.ciCount;
+        const uint64_t co = group * cog + coBegin;
+        if constexpr (Rows == 1) {
+            CopyInput{}.CopyGmToL1(
+                l1a.data(), l1b.data(), dy, weight, (batch * p.cout + co) * outputSpatial + ys,
+                (p.transposed ? ((group * cig + ciBegin) * cog + coBegin) : (co * cig + ciBegin)) * taps + tap,
+                outputSpatial, taps, p.transposed ? cog : cig, coCount, ciCount, p.transposed);
+        } else {
+            // A and B occupy adjacent L1 slices. Initialize all tap slots once per MMAD batch.
+            if (buffered == 0)
+                Tile::CopyGmToL1View<Element>::Clear(l1a.data(), MatrixRows * MatrixK + MatrixK * Columns);
+            Tile::CopyGmToL1View<Element, Catlass::Conv::Tile::GmToL1ViewKind::Lattice, Rows, Reduction>{}(
+                l1a.data()[buffered * MatrixRows * Reduction], dy, (batch * p.cout + co) * outputSpatial + ys,
+                outputSpatial, coCount, first, count, uint32_t(p.axis[2].stride), false);
+            if (coCount) {
+                Tile::CopyGmToL1View<Element>{}(
+                    l1b.data()[buffered * Reduction * 16], weight[(co * cig + ciBegin) * taps + tap],
+                    {coCount, ciCount, 1, cig * taps, taps, 16, MatrixK, 1, 0});
+            }
+        }
+        if (++buffered != Slots)
+            return;
+        AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(0);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE2_MTE1>(0);
+        Gemm::Tile::TileCopyTla<ArchTag, TensorL1A, TensorL0A>{}(a, l1a);
+        Gemm::Tile::TileCopyTla<ArchTag, TensorL1B, TensorL0B>{}(b, l1b);
+        AscendC::SetFlag<AscendC::HardEvent::MTE1_M>(0);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE1_M>(0);
+        Gemm::Tile::TileMmadTla<ArchTag, Element, layout::zN>{}(
+            c, a, b, MatrixRows, Columns, MatrixK, init, uint8_t(0));
+        init = false;
+        AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(0);
+        AscendC::WaitFlag<AscendC::HardEvent::M_MTE1>(0);
+        AscendC::SetFlag<AscendC::HardEvent::MTE1_MTE2>(0);
+        AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(0);
+        buffered = 0;
+    }
     template <class Params>
     CATLASS_DEVICE void operator()(Params const& params, Resource& resource, Detail::GeneralDgrad::WorkItem const& item)
     {
@@ -866,44 +928,6 @@ struct GeneralDgradCube {
         dx.SetGlobalBuffer((__gm__ Element*)params.output);
         bool init = true;
         uint32_t buffered = 0;
-        auto multiply = [&](uint64_t ys, uint64_t tap, uint64_t coBegin, uint32_t coCount, uint32_t first = 0,
-                            uint32_t count = 1) __aicore__ {
-            const uint64_t co = group * cog + coBegin;
-            if constexpr (Rows == 1) {
-                CopyInput{}.CopyGmToL1(
-                    l1a.data(), l1b.data(), dy, weight, (batch * p.cout + co) * outputSpatial + ys,
-                    (p.transposed ? ((group * cig + ciBegin) * cog + coBegin) : (co * cig + ciBegin)) * taps + tap,
-                    outputSpatial, taps, p.transposed ? cog : cig, coCount, ciCount, p.transposed);
-            } else {
-                // A and B occupy adjacent L1 slices. Initialize all tap slots once per MMAD batch.
-                if (buffered == 0)
-                    Tile::CopyGmToL1View<Element>::Clear(l1a.data(), MatrixRows * MatrixK + MatrixK * Columns);
-                Tile::CopyGmToL1View<Element, Catlass::Conv::Tile::GmToL1ViewKind::Lattice, Rows, Reduction>{}(
-                    l1a.data()[buffered * MatrixRows * Reduction], dy, (batch * p.cout + co) * outputSpatial + ys,
-                    outputSpatial, coCount, first, count, uint32_t(w.stride), false);
-                if (coCount) {
-                    Tile::CopyGmToL1View<Element>{}(
-                        l1b.data()[buffered * Reduction * 16], weight[(co * cig + ciBegin) * taps + tap],
-                        {coCount, ciCount, 1, cig * taps, taps, 16, MatrixK, 1, 0});
-                }
-            }
-            if (++buffered != Slots)
-                return;
-            AscendC::SetFlag<AscendC::HardEvent::MTE2_MTE1>(0);
-            AscendC::WaitFlag<AscendC::HardEvent::MTE2_MTE1>(0);
-            Gemm::Tile::TileCopyTla<ArchTag, decltype(l1a), decltype(a)>{}(a, l1a);
-            Gemm::Tile::TileCopyTla<ArchTag, decltype(l1b), decltype(b)>{}(b, l1b);
-            AscendC::SetFlag<AscendC::HardEvent::MTE1_M>(0);
-            AscendC::WaitFlag<AscendC::HardEvent::MTE1_M>(0);
-            Gemm::Tile::TileMmadTla<ArchTag, Element, layout::zN>{}(
-                c, a, b, MatrixRows, Columns, MatrixK, init, uint8_t(0));
-            init = false;
-            AscendC::SetFlag<AscendC::HardEvent::M_MTE1>(0);
-            AscendC::WaitFlag<AscendC::HardEvent::M_MTE1>(0);
-            AscendC::SetFlag<AscendC::HardEvent::MTE1_MTE2>(0);
-            AscendC::WaitFlag<AscendC::HardEvent::MTE1_MTE2>(0);
-            buffered = 0;
-        };
         for (uint64_t td = dr.first; td < dr.end; td += dr.step) {
             const uint64_t od = OutputCoordinate(d, coords[0], td, p.transposed);
             for (uint64_t th = hr.first; th < hr.end; th += hr.step) {
@@ -927,16 +951,18 @@ struct GeneralDgradCube {
                         count = bound.count;
                     }
                     for (uint64_t co = 0; co < cog; co += Reduction) {
-                        multiply(
+                        Multiply(
+                            l1a, l1b, a, b, c, dy, weight, p, item, cig, cog, outputSpatial, taps,
                             (od * h.output + oh) * w.output + ow, (td * h.kernel + th) * w.kernel + tw, co,
-                            uint32_t(cog - co < Reduction ? cog - co : Reduction), first, count);
+                            uint32_t(cog - co < Reduction ? cog - co : Reduction), buffered, init, first, count);
                     }
                 }
             }
         }
         if (buffered != 0 || init) {
             do {
-                multiply(0, 0, 0, 0);
+                Multiply(
+                    l1a, l1b, a, b, c, dy, weight, p, item, cig, cog, outputSpatial, taps, 0, 0, 0, 0, buffered, init);
             } while (buffered != 0);
         }
         AscendC::SetFlag<AscendC::HardEvent::M_FIX>(0);

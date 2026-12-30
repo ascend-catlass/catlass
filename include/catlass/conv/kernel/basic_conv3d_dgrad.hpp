@@ -305,24 +305,57 @@ public:
 
 namespace Catlass::Conv::Kernel::Layout::DgradPlaneTransport {
 using Block::DgradPlaneTransport::CopyTask;
-template <
-    uint32_t Bytes, class Element = uint16_t, bool UseTaskRatio = true, bool Expanded = false, class TensorDst,
-    class TensorSrc, class MakeTask>
-CATLASS_DEVICE void ForEachTransformTask(
-    TensorDst& dst, TensorSrc& src, uint64_t tasks, MakeTask makeTask, uint32_t bufferBytes = Bytes)
+
+// Task index distance between two tasks a core owns.
+template <bool UseTaskRatio = true>
+CATLASS_DEVICE uint64_t TransformTaskStep()
 {
-    const uint64_t step = uint64_t(AscendC::GetBlockNum()) * (UseTaskRatio ? AscendC::GetTaskRation() : 1);
-    if (!step)
-        return;
-    Block::Conv3dDgrad::TransformCopyBlock<Element, Bytes, Expanded> copy(
-        reinterpret_cast<GM_ADDR>(const_cast<__gm__ Element*>(src.GetPhyAddr())),
-        reinterpret_cast<GM_ADDR>(const_cast<__gm__ Element*>(dst.GetPhyAddr())), bufferBytes);
-    for (uint64_t index = AscendC::GetBlockIdx(); index < tasks; index += step)
-        copy(makeTask(index));
+    return uint64_t(AscendC::GetBlockNum()) * (UseTaskRatio ? AscendC::GetTaskRation() : 1);
 }
+
+// One queued block per core; its caller prepares every CopyTask and hands it in.
+template <class TensorDst, class TensorSrc, uint32_t Bytes, class Element = uint16_t, bool Expanded = false>
+struct TransformTaskQueue {
+    Block::Conv3dDgrad::TransformCopyBlock<Element, Bytes, Expanded> copy;
+    CATLASS_DEVICE TransformTaskQueue(TensorDst& dst, TensorSrc& src, uint32_t bufferBytes = Bytes)
+        : copy(
+              reinterpret_cast<GM_ADDR>(const_cast<__gm__ Element*>(src.GetPhyAddr())),
+              reinterpret_cast<GM_ADDR>(const_cast<__gm__ Element*>(dst.GetPhyAddr())), bufferBytes)
+    {}
+    CATLASS_DEVICE void operator()(CopyTask const& task)
+    {
+        copy(task);
+    }
+};
 
 // Both OIDHW orientations use the same C0-by-C0 DMA descriptor. Padding
 // belongs to the transfer; channel tails no longer need scalar GM reads.
+template <bool Ordinary>
+CATLASS_DEVICE CopyTask MakeFilterTransformTask(
+    uint64_t task, uint32_t inputBlocks, uint32_t outputBlocks, uint32_t inputChannels, uint32_t outputChannels,
+    uint32_t area, uint32_t volume)
+{
+    const uint32_t output = task % outputBlocks * 16;
+    const uint64_t outer = task / outputBlocks;
+    const uint32_t tap = outer % area + outer / (area * inputBlocks) * area;
+    const uint32_t input = outer / area % inputBlocks * 16;
+    const uint32_t rows = inputChannels - input < 16 ? inputChannels - input : 16;
+    const uint32_t columns = outputChannels - output < 16 ? outputChannels - output : 16;
+    const uint64_t source = Ordinary ? (uint64_t(input) * outputChannels + output) * volume + (volume - 1 - tap) :
+                                       (uint64_t(output) * inputChannels + input) * volume + tap;
+    CopyTask copy{
+        source,
+        task * 256,
+        Ordinary ? uint64_t(outputChannels) * volume : volume,
+        Ordinary ? volume : uint64_t(inputChannels) * volume,
+        rows,
+        columns,
+        16,
+        512};
+    copy.rightPadColumns = 16 - columns;
+    return copy;
+}
+
 template <bool Ordinary, class TensorDst, class TensorSrc>
 CATLASS_DEVICE void RunConv3dDgradFilterTransform(
     TensorDst& dst, TensorSrc& src, uint32_t outputChannels, uint32_t inputChannels, uint32_t kernelD, uint32_t kernelH,
@@ -333,27 +366,38 @@ CATLASS_DEVICE void RunConv3dDgradFilterTransform(
     const uint32_t area = kernelH * kernelW;
     const uint32_t volume = kernelD * area;
     const uint64_t tasks = uint64_t(inputBlocks) * outputBlocks * volume;
-    ForEachTransformTask<512>(dst, src, tasks, [=](uint64_t task) __aicore__ {
-        const uint32_t output = task % outputBlocks * 16;
-        const uint64_t outer = task / outputBlocks;
-        const uint32_t tap = outer % area + outer / (area * inputBlocks) * area;
-        const uint32_t input = outer / area % inputBlocks * 16;
-        const uint32_t rows = inputChannels - input < 16 ? inputChannels - input : 16;
-        const uint32_t columns = outputChannels - output < 16 ? outputChannels - output : 16;
-        const uint64_t source = Ordinary ? (uint64_t(input) * outputChannels + output) * volume + (volume - 1 - tap) :
-                                           (uint64_t(output) * inputChannels + input) * volume + tap;
-        CopyTask copy{
-            source,
-            task * 256,
-            Ordinary ? uint64_t(outputChannels) * volume : volume,
-            Ordinary ? volume : uint64_t(inputChannels) * volume,
-            rows,
-            columns,
-            16,
-            512};
-        copy.rightPadColumns = 16 - columns;
-        return copy;
-    });
+    const uint64_t step = TransformTaskStep();
+    if (!step)
+        return;
+    TransformTaskQueue<TensorDst, TensorSrc, 512> queue(dst, src);
+    for (uint64_t index = AscendC::GetBlockIdx(); index < tasks; index += step)
+        queue(MakeFilterTransformTask<Ordinary>(
+            index, inputBlocks, outputBlocks, inputChannels, outputChannels, area, volume));
+}
+
+template <class Contract, uint32_t SourceChannels>
+CATLASS_DEVICE CopyTask MakeFmapPackTask(
+    uint64_t task, uint32_t channels, uint32_t depth, uint32_t spatial, uint32_t channelBlocks, uint32_t spatialTiles)
+{
+    const uint32_t begin = task % spatialTiles * Contract::SpatialChunk;
+    const uint32_t outer = task / spatialTiles;
+    const uint32_t c1 = outer % channelBlocks;
+    const uint32_t d = outer / channelBlocks % depth;
+    const uint32_t n = outer / channelBlocks / depth;
+    const uint32_t count = spatial - begin < Contract::SpatialChunk ? spatial - begin : Contract::SpatialChunk;
+    const uint64_t source = ((uint64_t(n) * channels + c1 * SourceChannels) * depth + d) * spatial + begin;
+    const uint64_t destination = (((uint64_t(n) * depth + d) * channelBlocks + c1) * spatial + begin) * Contract::C0;
+    const uint32_t rows =
+        channels - c1 * SourceChannels < SourceChannels ? channels - c1 * SourceChannels : SourceChannels;
+    return CopyTask{
+        source,
+        destination,
+        uint64_t(depth) * spatial,
+        1,
+        rows,
+        count,
+        Contract::C0,
+        uint32_t(count * Contract::C0 * sizeof(uint16_t))};
 }
 
 template <
@@ -374,28 +418,12 @@ CATLASS_DEVICE void RunConv3dDgradFmapPackImpl(
                                                      (spatial + Contract::SpatialChunk - 1) / Contract::SpatialChunk;
     const uint32_t channelBlocks = (channels + SourceChannels - 1) / SourceChannels;
     const uint64_t tasks = uint64_t(batch) * depth * channelBlocks * spatialTiles;
-    ForEachTransformTask<bytes>(dst, src, tasks, [=](uint64_t task) __aicore__ {
-        const uint32_t begin = task % spatialTiles * Contract::SpatialChunk;
-        const uint32_t outer = task / spatialTiles;
-        const uint32_t c1 = outer % channelBlocks;
-        const uint32_t d = outer / channelBlocks % depth;
-        const uint32_t n = outer / channelBlocks / depth;
-        const uint32_t count = spatial - begin < Contract::SpatialChunk ? spatial - begin : Contract::SpatialChunk;
-        const uint64_t source = ((uint64_t(n) * channels + c1 * SourceChannels) * depth + d) * spatial + begin;
-        const uint64_t destination =
-            (((uint64_t(n) * depth + d) * channelBlocks + c1) * spatial + begin) * Contract::C0;
-        const uint32_t rows =
-            channels - c1 * SourceChannels < SourceChannels ? channels - c1 * SourceChannels : SourceChannels;
-        return CopyTask{
-            source,
-            destination,
-            uint64_t(depth) * spatial,
-            1,
-            rows,
-            count,
-            Contract::C0,
-            uint32_t(count * Contract::C0 * sizeof(uint16_t))};
-    });
+    const uint64_t step = TransformTaskStep();
+    if (!step)
+        return;
+    TransformTaskQueue<TensorDst, TensorSrc, bytes> queue(dst, src);
+    for (uint64_t index = AscendC::GetBlockIdx(); index < tasks; index += step)
+        queue(MakeFmapPackTask<Contract, SourceChannels>(index, channels, depth, spatial, channelBlocks, spatialTiles));
 }
 
 } // namespace Catlass::Conv::Kernel::Layout::DgradPlaneTransport
@@ -461,48 +489,59 @@ public:
         const uint32_t heightTiles = CeilDiv(expandedHeight, heightTile);
         const uint32_t channelBlocks = CeilDiv(channels, 16u), widthTiles = CeilDiv(expandedWidth, 256u);
         const uint64_t tasks = uint64_t(batch) * expandedDepth * channelBlocks * heightTiles * widthTiles;
-        DgradPlaneTransport::ForEachTransformTask<bufferBytes, uint16_t, true, true>(
-            dst, src, tasks, [=](uint64_t task) __aicore__ {
-                const uint32_t column = task % widthTiles * 256;
-                uint64_t outer = task / widthTiles;
-                const uint32_t h = outer % heightTiles * heightTile;
-                outer /= heightTiles;
-                const uint32_t c1 = outer % channelBlocks;
-                outer /= channelBlocks;
-                const uint32_t d = outer % expandedDepth, n = outer / expandedDepth;
-                const uint32_t count = Min(expandedWidth - column, 256u);
-                const uint32_t rowCount = Min(expandedHeight - h, heightTile);
-                const uint32_t gap = (strideWidth - column % strideWidth) % strideWidth;
-                const uint32_t rowGap = (strideHeight - h % strideHeight) % strideHeight;
-                const bool live = d % strideDepth == 0 && d / strideDepth < sourceDepth && rowGap < rowCount &&
-                                  (h + rowGap) / strideHeight < sourceHeight && gap < count &&
-                                  (column + gap) / strideWidth < sourceWidth;
-                const uint32_t columns =
-                    live ? Min(sourceWidth - (column + gap) / strideWidth, 1 + (count - gap - 1) / strideWidth) : 0;
-                const uint32_t planes =
-                    live ? Min(sourceHeight - (h + rowGap) / strideHeight, 1 + (rowCount - rowGap - 1) / strideHeight) :
-                           0;
-                DgradPlaneTransport::CopyTask copy{
-                    live ? ((uint64_t(n) * channels + c1 * 16) * sourceDepth + d / strideDepth) * sourceHeight *
-                                   sourceWidth +
-                               uint64_t((h + rowGap) / strideHeight) * sourceWidth + (column + gap) / strideWidth :
-                           0,
-                    ((((uint64_t(n) * expandedDepth + d) * channelBlocks + c1) * expandedHeight + h) * expandedWidth +
-                     column) *
-                        16,
-                    uint64_t(sourceDepth) * sourceHeight * sourceWidth,
-                    1,
-                    live ? Min(channels - c1 * 16, 16u) : 0,
-                    columns,
-                    16,
-                    rowCount * count * 32};
-                copy.destinationColumnStride = columns > 1 ? strideWidth * 16 : 16;
-                copy.destinationBegin = live ? (rowGap * expandedWidth + gap) * 16 : 0;
-                copy.planes = planes;
-                copy.sourcePlaneStride = sourceWidth;
-                copy.destinationPlaneStride = strideHeight * expandedWidth * 16;
-                return copy;
-            });
+        const uint64_t step = DgradPlaneTransport::TransformTaskStep();
+        if (!step)
+            return;
+        DgradPlaneTransport::TransformTaskQueue<TensorDst, TensorSrc, bufferBytes, uint16_t, true> queue(dst, src);
+        for (uint64_t index = AscendC::GetBlockIdx(); index < tasks; index += step)
+            queue(MakeExpandedFmapTask(
+                index, channels, sourceDepth, sourceHeight, sourceWidth, expandedDepth, expandedHeight, expandedWidth,
+                strideDepth, strideHeight, strideWidth, heightTile, heightTiles, channelBlocks, widthTiles));
+    }
+
+private:
+    CATLASS_DEVICE static DgradPlaneTransport::CopyTask MakeExpandedFmapTask(
+        uint64_t task, uint32_t channels, uint32_t sourceDepth, uint32_t sourceHeight, uint32_t sourceWidth,
+        uint32_t expandedDepth, uint32_t expandedHeight, uint32_t expandedWidth, uint32_t strideDepth,
+        uint32_t strideHeight, uint32_t strideWidth, uint32_t heightTile, uint32_t heightTiles, uint32_t channelBlocks,
+        uint32_t widthTiles)
+    {
+        const uint32_t column = task % widthTiles * 256;
+        uint64_t outer = task / widthTiles;
+        const uint32_t h = outer % heightTiles * heightTile;
+        outer /= heightTiles;
+        const uint32_t c1 = outer % channelBlocks;
+        outer /= channelBlocks;
+        const uint32_t d = outer % expandedDepth, n = outer / expandedDepth;
+        const uint32_t count = Min(expandedWidth - column, 256u);
+        const uint32_t rowCount = Min(expandedHeight - h, heightTile);
+        const uint32_t gap = (strideWidth - column % strideWidth) % strideWidth;
+        const uint32_t rowGap = (strideHeight - h % strideHeight) % strideHeight;
+        const bool live = d % strideDepth == 0 && d / strideDepth < sourceDepth && rowGap < rowCount &&
+                          (h + rowGap) / strideHeight < sourceHeight && gap < count &&
+                          (column + gap) / strideWidth < sourceWidth;
+        const uint32_t columns =
+            live ? Min(sourceWidth - (column + gap) / strideWidth, 1 + (count - gap - 1) / strideWidth) : 0;
+        const uint32_t planes =
+            live ? Min(sourceHeight - (h + rowGap) / strideHeight, 1 + (rowCount - rowGap - 1) / strideHeight) : 0;
+        DgradPlaneTransport::CopyTask copy{
+            live ? ((uint64_t(n) * channels + c1 * 16) * sourceDepth + d / strideDepth) * sourceHeight * sourceWidth +
+                       uint64_t((h + rowGap) / strideHeight) * sourceWidth + (column + gap) / strideWidth :
+                   0,
+            ((((uint64_t(n) * expandedDepth + d) * channelBlocks + c1) * expandedHeight + h) * expandedWidth + column) *
+                16,
+            uint64_t(sourceDepth) * sourceHeight * sourceWidth,
+            1,
+            live ? Min(channels - c1 * 16, 16u) : 0,
+            columns,
+            16,
+            rowCount * count * 32};
+        copy.destinationColumnStride = columns > 1 ? strideWidth * 16 : 16;
+        copy.destinationBegin = live ? (rowGap * expandedWidth + gap) * 16 : 0;
+        copy.planes = planes;
+        copy.sourcePlaneStride = sourceWidth;
+        copy.destinationPlaneStride = strideHeight * expandedWidth * 16;
+        return copy;
     }
 };
 
