@@ -90,8 +90,12 @@ TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToRowMajorTestNoSplit)
     AscendC::LocalTensor<ElementDst> ubDst;
 
     setShape<ElementDst>();
+    const uint32_t dstRowStride = RoundUp(_dst_col, ELE_NUM_PER_BLK);
     auto layoutSrc = tla::MakeLayoutL0C(_row, _col);
-    auto layoutDst = tla::MakeLayout<ElementDst, LayoutDstTag>(_dst_row, _dst_col);
+    auto layoutDst = tla::MakeLayout(
+        tla::MakeShape(_dst_row, _dst_col),
+        tla::MakeStride(static_cast<int64_t>(dstRowStride), tla::Int<1>{}),
+        tla::MakeShape(_dst_row, _dst_col));
     L0CToUb950TensorSrc<ElementAccumulator, LayoutSrc> tensorL0C(l0cSrc, layoutSrc);
     L0CToUb950TensorDst<ElementDst, LayoutDst> tensorUb(ubDst, layoutDst);
 
@@ -112,7 +116,7 @@ TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToRowMajorTestNoSplit)
     ASSERT_EQ(fixpipeArg->nSize, RoundUp(_col, ELE_NUM_PER_BLK));
     ASSERT_EQ(fixpipeArg->mSize, _row);
     ASSERT_EQ(fixpipeArg->srcStride, _row_round);
-    ASSERT_EQ(fixpipeArg->dstStride, _col);
+    ASSERT_EQ(fixpipeArg->dstStride, dstRowStride);
     ASSERT_EQ(fixpipeArg->quantPre, quantPre);
     ASSERT_EQ(fixpipeArg->reluEn, _0);
     ASSERT_EQ(fixpipeArg->unitFlag, unitFlag);
@@ -135,8 +139,12 @@ TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToRowMajorTestSplitM)
     AscendC::LocalTensor<ElementDst> ubDst;
 
     setShape<ElementDst>();
+    const uint32_t dstRowStride = RoundUp(_dst_col, ELE_NUM_PER_BLK);
     auto layoutSrc = tla::MakeLayoutL0C(_row, _col);
-    auto layoutDst = tla::MakeLayout<ElementDst, LayoutDstTag>(_dst_row, _dst_col);
+    auto layoutDst = tla::MakeLayout(
+        tla::MakeShape(_dst_row, _dst_col),
+        tla::MakeStride(static_cast<int64_t>(dstRowStride), tla::Int<1>{}),
+        tla::MakeShape(_dst_row, _dst_col));
     L0CToUb950TensorSrc<ElementAccumulator, LayoutSrc> tensorL0C(l0cSrc, layoutSrc);
     L0CToUb950TensorDst<ElementDst, LayoutDst> tensorUb(ubDst, layoutDst);
 
@@ -153,8 +161,212 @@ TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToRowMajorTestSplitM)
     ASSERT_EQ(fixpipeArg->nSize, RoundUp(_col, ELE_NUM_PER_BLK));
     ASSERT_EQ(fixpipeArg->mSize, RoundUp(_row, 2));
     ASSERT_EQ(fixpipeArg->srcStride, _row_round);
-    ASSERT_EQ(fixpipeArg->dstStride, _col);
+    ASSERT_EQ(fixpipeArg->dstStride, dstRowStride);
     ASSERT_EQ(fixpipeArg->dualDstCtl, 1);
+}
+
+// Data-path: L0C → RowMajor (UB)
+// Element-type: no-except (float → float)
+// Speciality: NoSplit with an explicitly padded row stride larger than the minimum alignment
+TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToRowMajorTestPaddedStride)
+{
+    using ElementAccumulator = float;
+    using ElementDst = float;
+    using LayoutSrc = detail::LayoutL0C;
+    using LayoutDstTag = layout::RowMajor;
+    using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
+    constexpr uint32_t ELE_NUM_PER_BLK = BYTE_PER_BLK / sizeof(ElementDst);
+    constexpr auto quantPre = CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst,
+        ScaleGranularity::NO_QUANT>::VALUE;
+
+    AscendC::LocalTensor<ElementAccumulator> l0cSrc;
+    AscendC::LocalTensor<ElementDst> ubDst;
+
+    setShape<ElementDst>();
+    const uint32_t dstRowStride = RoundUp(_dst_col, ELE_NUM_PER_BLK) + ELE_NUM_PER_BLK;
+    auto layoutSrc = tla::MakeLayoutL0C(_row, _col);
+    auto layoutDst = tla::MakeLayout(
+        tla::MakeShape(_dst_row, _dst_col),
+        tla::MakeStride(static_cast<int64_t>(dstRowStride), tla::Int<1>{}),
+        tla::MakeShape(_dst_row, _dst_col));
+    L0CToUb950TensorSrc<ElementAccumulator, LayoutSrc> tensorL0C(l0cSrc, layoutSrc);
+    L0CToUb950TensorDst<ElementDst, LayoutDst> tensorUb(ubDst, layoutDst);
+
+    CopyL0CToUBTla<Arch::Ascend950, decltype(tensorL0C), decltype(tensorUb)> copyL0CToUb;
+    const uint8_t unitFlag = 0;
+    copyL0CToUb(tensorUb, tensorL0C, unitFlag);
+
+    auto logs = AscendCCallLogger::Instance().GetLogs();
+    ASSERT_EQ(logs.size(), 1);
+
+    const auto& logFixpipe = logs[0];
+    BaseCheck<ElementDst, ElementAccumulator>(logFixpipe);
+
+    ASSERT_EQ(logFixpipe.GetArgsAt(0).GetInstAddr(), _0);
+    ASSERT_EQ(logFixpipe.GetArgsAt(1).GetInstAddr(), _0);
+
+    const auto* fixpipeArg = logFixpipe.GetArgsAt(2).Value<AscendC::FixpipeParamsC310<AscendC::CO2Layout::ROW_MAJOR>>();
+    ASSERT_EQ(fixpipeArg->nSize, RoundUp(_col, ELE_NUM_PER_BLK));
+    ASSERT_EQ(fixpipeArg->mSize, _row);
+    ASSERT_EQ(fixpipeArg->srcStride, _row_round);
+    ASSERT_EQ(fixpipeArg->dstStride, dstRowStride);
+    ASSERT_EQ(fixpipeArg->quantPre, quantPre);
+    ASSERT_EQ(fixpipeArg->reluEn, _0);
+    ASSERT_EQ(fixpipeArg->unitFlag, unitFlag);
+    ASSERT_EQ(fixpipeArg->dualDstCtl, _0);
+}
+
+// Data-path: L0C → RowMajor (UB)
+// Element-type: no-except (float → float)
+// Speciality: NoSplit subBlockId overload keeps origin N and forwards a padded row stride
+TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToRowMajorTestNoSplitSubBlockId)
+{
+    using ElementAccumulator = float;
+    using ElementDst = float;
+    using LayoutSrc = detail::LayoutL0C;
+    using LayoutDstTag = layout::RowMajor;
+    using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
+    constexpr uint32_t ELE_NUM_PER_BLK = BYTE_PER_BLK / sizeof(ElementDst);
+    constexpr auto quantPre = CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst,
+        ScaleGranularity::NO_QUANT>::VALUE;
+
+    AscendC::LocalTensor<ElementAccumulator> l0cSrc;
+    AscendC::LocalTensor<ElementDst> ubDst;
+
+    setShape<ElementDst>();
+    const uint32_t dstRowStride = RoundUp(_dst_col, ELE_NUM_PER_BLK);
+    auto layoutSrc = tla::MakeLayoutL0C(_row, _col);
+    auto layoutDst = tla::MakeLayout(
+        tla::MakeShape(_dst_row, _dst_col),
+        tla::MakeStride(static_cast<int64_t>(dstRowStride), tla::Int<1>{}),
+        tla::MakeShape(_dst_row, _dst_col));
+    L0CToUb950TensorSrc<ElementAccumulator, LayoutSrc> tensorL0C(l0cSrc, layoutSrc);
+    L0CToUb950TensorDst<ElementDst, LayoutDst> tensorUb(ubDst, layoutDst);
+
+    CopyL0CToUBTla<Arch::Ascend950, decltype(tensorL0C), decltype(tensorUb)> copyL0CToUb;
+    const uint8_t unitFlag = 0;
+    copyL0CToUb(tensorUb, tensorL0C, true, unitFlag);
+
+    auto logs = AscendCCallLogger::Instance().GetLogs();
+    ASSERT_EQ(logs.size(), 1);
+
+    const auto& logFixpipe = logs[0];
+    BaseCheck<ElementDst, ElementAccumulator>(logFixpipe);
+    const auto* fixpipeArg = logFixpipe.GetArgsAt(2).Value<AscendC::FixpipeParamsC310<AscendC::CO2Layout::ROW_MAJOR>>();
+    ASSERT_EQ(fixpipeArg->nSize, _col);
+    ASSERT_EQ(fixpipeArg->mSize, _row);
+    ASSERT_EQ(fixpipeArg->srcStride, _row_round);
+    ASSERT_EQ(fixpipeArg->dstStride, dstRowStride);
+    ASSERT_EQ(fixpipeArg->quantPre, quantPre);
+    ASSERT_EQ(fixpipeArg->unitFlag, unitFlag);
+    ASSERT_EQ(fixpipeArg->dualDstCtl, _0);
+    ASSERT_EQ(fixpipeArg->subBlockId, true);
+}
+
+// Data-path: L0C → ColumnMajor (UB)
+// Element-type: no-except (float → float)
+// Speciality: NoSplit with a padded leading stride (mSize and dstStride are block-aligned)
+TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToColumnMajorTestNoSplit)
+{
+    using ElementAccumulator = float;
+    using ElementDst = float;
+    using LayoutSrc = detail::LayoutL0C;
+    using LayoutDstTag = layout::ColumnMajor;
+    using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
+    constexpr uint32_t ELE_NUM_PER_BLK = BYTE_PER_BLK / sizeof(ElementDst);
+    constexpr auto fixpipeFmt = AscendC::CO2Layout::COLUMN_MAJOR;
+    constexpr auto quantPre = CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst,
+        ScaleGranularity::NO_QUANT>::VALUE;
+
+    AscendC::LocalTensor<ElementAccumulator> l0cSrc;
+    AscendC::LocalTensor<ElementDst> ubDst;
+
+    setShape<ElementDst>();
+    const uint32_t dstColStride = RoundUp(_dst_row, ELE_NUM_PER_BLK);
+    auto layoutSrc = tla::MakeLayoutL0C(_row, _col);
+    auto layoutDst = tla::MakeLayout(
+        tla::MakeShape(_dst_row, _dst_col),
+        tla::MakeStride(tla::Int<1>{}, static_cast<int64_t>(dstColStride)),
+        tla::MakeShape(_dst_row, _dst_col));
+    L0CToUb950TensorSrc<ElementAccumulator, LayoutSrc> tensorL0C(l0cSrc, layoutSrc);
+    L0CToUb950TensorDst<ElementDst, LayoutDst> tensorUb(ubDst, layoutDst);
+
+    CopyL0CToUBTla<Arch::Ascend950, decltype(tensorL0C), decltype(tensorUb)> copyL0CToUb;
+    const uint8_t unitFlag = 0;
+    copyL0CToUb(tensorUb, tensorL0C, unitFlag);
+
+    auto logs = AscendCCallLogger::Instance().GetLogs();
+    ASSERT_EQ(logs.size(), 1);
+
+    const auto& logFixpipe = logs[0];
+    BaseCheck<ElementDst, ElementAccumulator>(logFixpipe);
+
+    ASSERT_EQ(logFixpipe.GetArgsAt(0).GetInstAddr(), _0);
+    ASSERT_EQ(logFixpipe.GetArgsAt(1).GetInstAddr(), _0);
+
+    const auto* fixpipeCfg = logFixpipe.GetArgsTAt(2).Value<AscendC::FixpipeConfig>();
+    ASSERT_EQ(fixpipeCfg->format, fixpipeFmt);
+    ASSERT_TRUE(fixpipeCfg->isToUB);
+
+    const auto* fixpipeArg =
+        logFixpipe.GetArgsAt(2).Value<AscendC::FixpipeParamsC310<AscendC::CO2Layout::COLUMN_MAJOR>>();
+    ASSERT_EQ(fixpipeArg->nSize, _col);
+    ASSERT_EQ(fixpipeArg->mSize, RoundUp(_row, ELE_NUM_PER_BLK));
+    ASSERT_EQ(fixpipeArg->srcStride, _row_round);
+    ASSERT_EQ(fixpipeArg->dstStride, dstColStride);
+    ASSERT_EQ(fixpipeArg->quantPre, quantPre);
+    ASSERT_EQ(fixpipeArg->reluEn, _0);
+    ASSERT_EQ(fixpipeArg->unitFlag, unitFlag);
+    ASSERT_EQ(fixpipeArg->dualDstCtl, _0);
+    ASSERT_EQ(fixpipeArg->params.dnNum, _1);
+    ASSERT_EQ(fixpipeArg->params.srcNzMatrixStride, _0);
+    ASSERT_EQ(fixpipeArg->params.dstDnMatrixStride, _0);
+    ASSERT_EQ(fixpipeArg->params.srcNzC0Stride, _1);
+}
+
+// Data-path: L0C → RowMajor (UB)
+// Element-type: float → half
+// Speciality: NoSplit uses the FP16 16-element / 32 Byte stride alignment
+TEST_P(TileCopyL0CToUbTlaAscend950Test, L0CToRowMajorTestNoSplitHalf)
+{
+    using ElementAccumulator = float;
+    using ElementDst = half;
+    using LayoutSrc = detail::LayoutL0C;
+    using LayoutDstTag = layout::RowMajor;
+    using LayoutDst = detail::TagToLayout_t<ElementDst, LayoutDstTag>;
+    constexpr uint32_t ELE_NUM_PER_BLK = BYTE_PER_BLK / sizeof(ElementDst);
+    constexpr auto quantPre = CopyL0CToDstQuantMode<Arch::Ascend950, ElementAccumulator, ElementDst,
+        ScaleGranularity::NO_QUANT>::VALUE;
+
+    AscendC::LocalTensor<ElementAccumulator> l0cSrc;
+    AscendC::LocalTensor<ElementDst> ubDst;
+
+    setShape<ElementDst>();
+    const uint32_t dstRowStride = RoundUp(_dst_col, ELE_NUM_PER_BLK);
+    auto layoutSrc = tla::MakeLayoutL0C(_row, _col);
+    auto layoutDst = tla::MakeLayout(
+        tla::MakeShape(_dst_row, _dst_col),
+        tla::MakeStride(static_cast<int64_t>(dstRowStride), tla::Int<1>{}),
+        tla::MakeShape(_dst_row, _dst_col));
+    L0CToUb950TensorSrc<ElementAccumulator, LayoutSrc> tensorL0C(l0cSrc, layoutSrc);
+    L0CToUb950TensorDst<ElementDst, LayoutDst> tensorUb(ubDst, layoutDst);
+
+    CopyL0CToUBTla<Arch::Ascend950, decltype(tensorL0C), decltype(tensorUb)> copyL0CToUb;
+    const uint8_t unitFlag = 0;
+    copyL0CToUb(tensorUb, tensorL0C, unitFlag);
+
+    auto logs = AscendCCallLogger::Instance().GetLogs();
+    ASSERT_EQ(logs.size(), 1);
+
+    const auto& logFixpipe = logs[0];
+    BaseCheck<ElementDst, ElementAccumulator>(logFixpipe);
+    const auto* fixpipeArg = logFixpipe.GetArgsAt(2).Value<AscendC::FixpipeParamsC310<AscendC::CO2Layout::ROW_MAJOR>>();
+    ASSERT_EQ(fixpipeArg->nSize, RoundUp(_col, ELE_NUM_PER_BLK));
+    ASSERT_EQ(fixpipeArg->mSize, _row);
+    ASSERT_EQ(fixpipeArg->srcStride, _row_round);
+    ASSERT_EQ(fixpipeArg->dstStride, dstRowStride);
+    ASSERT_EQ(fixpipeArg->quantPre, quantPre);
+    ASSERT_EQ(fixpipeArg->dualDstCtl, _0);
 }
 
 // Data-path: L0C → RowMajor (UB)
@@ -272,7 +484,8 @@ INSTANTIATE_TEST_SUITE_P(
     TileCopyL0CToUbTlaAscend950Test,
     ::testing::Values(
         TestMatrixShape{128U, 256U},
-        TestMatrixShape{65U, 127U}
+        TestMatrixShape{65U, 127U},
+        TestMatrixShape{65U, 20U}
     )
 );
 
