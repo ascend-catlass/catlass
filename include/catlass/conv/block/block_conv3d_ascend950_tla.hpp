@@ -1761,9 +1761,6 @@ protected:
             auto dst = tla::MakeTensor(l1BTensorList[l1ListId], dstLayout, Arch::PositionL1{});
             typename TileCopy_::template CopyGmToL1B<decltype(src), decltype(dst)>{}(dst, src);
         } else {
-            Conv3dFracZ3dCoord gmTileFilterOffset{
-                iterParams.kBL1Iter * tilePlan.bKPlanes * conv3dParams.khkw(), iterParams.nBL1Iter * tilePlan.nBL1};
-            auto gmTileFiler = filterGm[layoutFilter.GetOffset(gmTileFilterOffset)];
             static_assert(DEPENDENT_FALSE<TileCopy_>, "This Conv3D copy policy requires fixed NCDHW tiles.");
         }
     }

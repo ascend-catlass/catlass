@@ -101,7 +101,19 @@ TEST(MatrixLayoutTest, SpecializedLayouts)
     EXPECT_EQ(filter.orgShape(3), 5u);
     EXPECT_EQ(filter.shape(0), 5u);
     EXPECT_EQ(filter.shape(2), 4u);
-    EXPECT_EQ(filter.GetOffset(Conv3dFracZ3dCoord(2, 1)), 2 * filter.stride(3) + filter.stride(1));
+    EXPECT_EQ(filter.GetOffset(Conv3dFracZ3dCoord(2, 1)), 140);
+
+    auto filterTile = filter.GetTileLayout(MakeCoord(4u, 2u, 2u, 2u));
+    EXPECT_EQ(filterTile.shape(0), 2u);
+    EXPECT_EQ(filterTile.shape(1), 4u);
+    EXPECT_EQ(filterTile.shape(2), 2u);
+    EXPECT_EQ(filterTile.shape(3), 2u);
+    const Conv3dFracZ3dCoord origin(1, 1);
+    const Conv3dFracZ3dCoord local(2, 1);
+    EXPECT_EQ(
+        filterTile.GetOffset(local),
+        filter.GetOffset(Conv3dFracZ3dCoord(origin.kdc1khkw() + local.kdc1khkw(), origin.n1() + local.n1())) -
+            filter.GetOffset(origin));
 }
 
 TEST(MatrixLayoutTest, Weight4BitnZMakeLayoutUsesC0Of32)

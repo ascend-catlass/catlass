@@ -11,9 +11,12 @@
 #ifndef CATLASS_CONV_BLOCK_BLOCK_CONV3D_PINGPONG_BIAS_HPP
 #define CATLASS_CONV_BLOCK_BLOCK_CONV3D_PINGPONG_BIAS_HPP
 
+#include <type_traits>
+
 #include "catlass/catlass.hpp"
 #include "catlass/arch/resource.hpp"
 #include "catlass/coord.hpp"
+#include "catlass/layout/matrix.hpp"
 #include "catlass/conv_coord.hpp"
 #include "catlass/conv/dispatch_policy.hpp"
 #include "catlass/gemm/helper.hpp"
@@ -833,9 +836,14 @@ protected:
         uint32_t currentKBL1 = iterParams.kBL1Iter == iterParams.maxKBL1Iter ?
                                    iterParams.kBL1Tail :
                                    FilterL1TileShape::Kd * FilterL1TileShape::Ci1 * conv3dParams.khkwcin0();
+        uint32_t filterN1Coord = iterParams.nBL1Iter * FilterL1TileShape::nBL1;
+        if constexpr (std::is_same_v<LayoutFilter, layout::KDC1KHKWN1N0C0>) {
+            static_assert(
+                FilterL1TileShape::nBL1 % Conv3dParams::N0 == 0, "FilterL1TileShape::nBL1 must be a multiple of N0");
+            filterN1Coord /= conv3dParams.n0();
+        }
         Conv3dFracZ3dCoord gmTileFilterOffset{
-            iterParams.kBL1Iter * FilterL1TileShape::Kd * FilterL1TileShape::Ci1 * conv3dParams.khkw(),
-            iterParams.nBL1Iter * FilterL1TileShape::nBL1};
+            iterParams.kBL1Iter * FilterL1TileShape::Kd * FilterL1TileShape::Ci1 * conv3dParams.khkw(), filterN1Coord};
         auto layoutTileFilter = layoutFilter;
         auto gmTileFiler = filterGm[layoutTileFilter.GetOffset(gmTileFilterOffset)];
         layoutFilterInL1 = LayoutFilterInL1::template MakeLayout<ElementFilter>(currentKBL1, currentNBL1);

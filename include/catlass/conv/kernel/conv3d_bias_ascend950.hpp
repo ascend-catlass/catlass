@@ -197,7 +197,11 @@ private:
                 uint32_t outputHwStart = dimStart.h() * params.problemShape.wo() + dimStart.w();
 
                 Conv3d6HdCoord offsetFmap{dimStart.n(), 0, 0, 0};
-                Conv3dFracZ3dCoord offsetFilter{0, dimStart.c1() * params.problemShape.cout0()};
+                const uint32_t filterElementOffset = dimStart.c1() * params.problemShape.cout0();
+                const uint32_t filterN1Coord = std::is_same_v<LayoutFilter, layout::KDC1KHKWN1N0C0> ?
+                                                   filterElementOffset / params.problemShape.n0() :
+                                                   filterElementOffset;
+                Conv3dFracZ3dCoord offsetFilter{0, filterN1Coord};
                 Conv3d6HdCoord offsetOut{dimStart.n(), dimStart.d(), dimStart.c1(), outputHwStart};
 
                 bool hasNextWorkItem = workItemIdx + 1 < workRegionSize;

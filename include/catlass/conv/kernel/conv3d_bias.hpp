@@ -12,6 +12,7 @@
 #define CATLASS_CONV_KERNEL_CONV3D_BIAS_HPP
 
 #include <stdexcept>
+#include <type_traits>
 
 #include "catlass/catlass.hpp"
 #include "catlass/arch/resource.hpp"
@@ -19,6 +20,7 @@
 #include "catlass/coord.hpp"
 #include "catlass/conv/block/block_conv3d_gather.hpp"
 #include "catlass/matrix_coord.hpp"
+#include "catlass/layout/matrix.hpp"
 
 namespace Catlass::Conv::Kernel {
 
@@ -182,7 +184,11 @@ public:
 
             // Compute initial location in logical coordinates
             Conv3d6HdCoord offsetFmap{dimStartCoord.n(), diIdxStart, 0, hiwiIdxStart};
-            Conv3dFracZ3dCoord offsetFilter{0, dimStartCoord.c1() * params.problemShape.cout0()};
+            uint32_t filterN1Coord = dimStartCoord.c1() * params.problemShape.cout0();
+            if constexpr (std::is_same_v<LayoutFilter, layout::KDC1KHKWN1N0C0>) {
+                filterN1Coord /= params.problemShape.n0();
+            }
+            Conv3dFracZ3dCoord offsetFilter{0, filterN1Coord};
             Conv3d6HdCoord offsetOut{dimStartCoord.n(), dimStartCoord.d(), dimStartCoord.c1(), dimStartCoord.hw()};
             Conv3d6HdCoord actualIdxStartFmap{0, dimStartCoord.d() * params.problemShape.sD(), 0, dimStartCoord.hw()};
 

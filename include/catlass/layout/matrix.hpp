@@ -1743,7 +1743,7 @@ public:
     CATLASS_HOST_DEVICE
     LongIndex GetOffset(Conv3dFracZ3dCoord const& coord) const
     {
-        return LongIndex(coord.kdc1khkw()) * stride_[3] + LongIndex(coord.n1()) * stride_[1];
+        return LongIndex(coord.kdc1khkw()) * stride_[3] + LongIndex(coord.n1()) * stride_[2];
     }
 
     /// Returns the layout of a tile.
@@ -1751,18 +1751,12 @@ public:
     KDC1KHKWN1N0C0 GetTileLayout(OrgShape const& tileOriShape) const
     {
         Shape tileShape = MakeCoord(
-            shape(0),        /// C0
+            tileOriShape[3], /// C0
             tileOriShape[0], /// Kd*C1*Kh*Kw
-            shape(2),        /// N0
+            tileOriShape[2], /// N0
             tileOriShape[1]  /// N1
         );
-        Stride tileStride = MakeCoord(
-            stride(0),                                     /// TileStrideC0
-            stride(2) * tileOriShape[1] * tileOriShape[2], /// TileStrideDC1HW
-            (LongIndex)shape(0),                           /// TileStrideN0
-            stride(2) * tileOriShape[2]                    /// TileStrideN1
-        );
-        return KDC1KHKWN1N0C0(tileOriShape, tileShape, tileStride);
+        return KDC1KHKWN1N0C0(tileOriShape, tileShape, stride_);
     }
 
     /// Returns the origin shape of the layout
