@@ -26,7 +26,7 @@ struct Ascend950ConvWgradOp {
     static at::Tensor Run(
         const at::Tensor& gradOutput, const at::Tensor& input, const std::vector<int64_t>& kernelSize,
         const std::vector<int64_t>& stride, const std::vector<int64_t>& padding, const std::vector<int64_t>& dilation,
-        int64_t splitk, bool identity, bool enable_high_prec = false)
+        int64_t splitk, bool identity, bool enable_high_prec, const c10::ScalarType& outDType)
     {
         TORCH_CHECK(input.device().type() == c10::DeviceType::PrivateUse1, "input must be on NPU");
         TORCH_CHECK(gradOutput.device() == input.device(), "input and gradOutput must be on the same NPU");
@@ -35,6 +35,9 @@ struct Ascend950ConvWgradOp {
             input.scalar_type() == at::kHalf || input.scalar_type() == at::kBFloat16,
             "Wgrad supports float16 and bfloat16 only");
         TORCH_CHECK(gradOutput.scalar_type() == input.scalar_type(), "input and gradOutput dtype must match");
+        TORCH_CHECK(
+            outDType == at::kFloat || outDType == input.scalar_type(),
+            "Wgrad outDType must be float32 or the operand dtype");
         TORCH_CHECK(input.is_contiguous() && gradOutput.is_contiguous(), "Wgrad requires contiguous tensors");
         for (const auto* tensor : {&input, &gradOutput}) {
             auto format = at_npu::native::get_npu_format(*tensor);
@@ -86,7 +89,7 @@ struct Ascend950ConvWgradOp {
                     "Identity Wgrad requires a dense 1x1 convolution");
             }
         }
-        auto output = at_npu::native::empty_with_format(shape, input.options(), ACL_FORMAT_ND);
+        auto output = at_npu::native::empty_with_format(shape, input.options().dtype(outDType), ACL_FORMAT_ND);
         uint32_t const partials = enable_high_prec ? Catlass::WgradPartialCount(
                                                          gradOutput.numel() / gradOutput.size(1), output.numel(),
                                                          static_cast<uint32_t>(splitk)) :
@@ -95,6 +98,7 @@ struct Ascend950ConvWgradOp {
             {partials, output.numel()}, input.options().dtype(at::kFloat), ACL_FORMAT_ND);
         CatlassKernel::ConvWgradParams params;
         params.tparams.inputDataType = TorchDtypeToAclDtype(input.scalar_type());
+        params.tparams.outputDataType = TorchDtypeToAclDtype(outDType);
         params.tparams.identity = identity;
         params.tparams.enableHighPrec = enable_high_prec;
         params.inputShape.assign(input.sizes().begin(), input.sizes().end());

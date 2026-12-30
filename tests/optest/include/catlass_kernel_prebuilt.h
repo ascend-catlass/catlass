@@ -59,6 +59,7 @@ struct ConvParams : public PrebuiltParams {
 
 struct ConvWgradTParams {
     aclDataType inputDataType = ACL_FLOAT16;
+    aclDataType outputDataType = ACL_FLOAT16; ///< Output tensor element type.
     bool identity = false;
     bool enableHighPrec = false;
 };

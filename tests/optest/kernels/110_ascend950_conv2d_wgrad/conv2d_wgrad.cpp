@@ -47,7 +47,7 @@ struct Tiling {
 
 /// Static configuration of one wgrad instance, shared by the launch and the
 /// host-side CanImplement query so both agree on the geometry the instance walks.
-template <class Element, bool Identity, bool LargeStride, bool HighPrec>
+template <class Element, class ElementOutput, bool Identity, bool LargeStride, bool HighPrec>
 struct Config {
     using StaticTiling = Tiling<Identity, LargeStride>;
     using DispatchPolicy = Conv::Conv2dWgradPingpong<
@@ -58,7 +58,7 @@ struct Config {
     using TileMmad = Gemm::Tile::TileMmadTla<Arch::Ascend950, Element, layout::nZ>;
     using BlockWgrad = Conv::Block::BlockConv2dWgradTla<
         DispatchPolicy, typename StaticTiling::DyL1Tile, typename StaticTiling::XL1Tile, typename StaticTiling::L0Tile,
-        Element, Element, TileCopy, TileMmad>;
+        Element, ElementOutput, TileCopy, TileMmad>;
     using Kernel = Conv::Kernel::BasicConv2dWgradTla<BlockWgrad, Conv::Block::Wgrad2dBlockScheduler>;
     using Device = Conv::Device::DeviceConv<Kernel>;
 };
@@ -72,20 +72,20 @@ Conv2dWgradParams MakeProblem(const ConvWgradParams& p)
         p.padding.at(1));
 }
 
-template <class Element, bool Identity, bool LargeStride, bool HighPrec>
+template <class Element, class ElementOutput, bool Identity, bool LargeStride, bool HighPrec>
 bool CanLaunch(Conv2dWgradParams const& problem, uint32_t splitk)
 {
-    return Config<Element, Identity, LargeStride, HighPrec>::Kernel::CanImplement(problem, splitk);
+    return Config<Element, ElementOutput, Identity, LargeStride, HighPrec>::Kernel::CanImplement(problem, splitk);
 }
 
 /// Returns false when the static instance cannot implement the problem, so the
 /// caller can fall back to another instance instead of failing the whole op.
-template <class Element, bool Identity, bool LargeStride, bool HighPrec>
+template <class Element, class ElementOutput, bool Identity, bool LargeStride, bool HighPrec>
 bool TryLaunch(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
 {
     Conv2dWgradParams problem = MakeProblem(p);
-    using Kernel = typename Config<Element, Identity, LargeStride, HighPrec>::Kernel;
-    using Device = typename Config<Element, Identity, LargeStride, HighPrec>::Device;
+    using Kernel = typename Config<Element, ElementOutput, Identity, LargeStride, HighPrec>::Kernel;
+    using Device = typename Config<Element, ElementOutput, Identity, LargeStride, HighPrec>::Device;
 
     if (coreNum == 0 || p.accumulator == nullptr) {
         throw std::invalid_argument("Wgrad requires a core count and a reduction workspace");
@@ -113,32 +113,64 @@ bool TryLaunch(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
     return true;
 }
 
-template <class Element, bool HighPrec>
+template <class Element, class ElementOutput, bool HighPrec>
 bool CanDispatch(Conv2dWgradParams const& problem, bool identity, uint32_t splitk)
 {
     if (identity) {
-        return CanLaunch<Element, true, false, HighPrec>(problem, splitk);
+        return CanLaunch<Element, ElementOutput, true, false, HighPrec>(problem, splitk);
     }
-    return CanLaunch<Element, false, false, HighPrec>(problem, splitk) ||
-           CanLaunch<Element, false, true, HighPrec>(problem, splitk);
+    return CanLaunch<Element, ElementOutput, false, false, HighPrec>(problem, splitk) ||
+           CanLaunch<Element, ElementOutput, false, true, HighPrec>(problem, splitk);
 }
 
-template <class Element, bool HighPrec>
+template <class Element, class ElementOutput, bool HighPrec>
 bool TryDispatch(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
 {
     if (p.tparams.identity) {
-        return TryLaunch<Element, true, false, HighPrec>(coreNum, stream, p);
+        return TryLaunch<Element, ElementOutput, true, false, HighPrec>(coreNum, stream, p);
     }
-    return TryLaunch<Element, false, false, HighPrec>(coreNum, stream, p) ||
-           TryLaunch<Element, false, true, HighPrec>(coreNum, stream, p);
+    return TryLaunch<Element, ElementOutput, false, false, HighPrec>(coreNum, stream, p) ||
+           TryLaunch<Element, ElementOutput, false, true, HighPrec>(coreNum, stream, p);
+}
+
+/// The published gradWeight is either the FP32 accumulator or the operand dtype;
+/// every other combination has no instance.
+bool SupportedOutput(aclDataType inputType, aclDataType outputType)
+{
+    return outputType == ACL_FLOAT || outputType == inputType;
+}
+
+template <class Element>
+bool CanDispatchOutput(Conv2dWgradParams const& problem, aclDataType outputType, bool identity, bool highPrec,
+                       uint32_t splitk)
+{
+    if (outputType == ACL_FLOAT) {
+        return highPrec ? CanDispatch<Element, float, true>(problem, identity, splitk) :
+                          CanDispatch<Element, float, false>(problem, identity, splitk);
+    }
+    return highPrec ? CanDispatch<Element, Element, true>(problem, identity, splitk) :
+                      CanDispatch<Element, Element, false>(problem, identity, splitk);
+}
+
+template <class Element>
+bool TryDispatchOutput(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
+{
+    bool const highPrec = p.tparams.enableHighPrec;
+    if (p.tparams.outputDataType == ACL_FLOAT) {
+        return highPrec ? TryDispatch<Element, float, true>(coreNum, stream, p) :
+                          TryDispatch<Element, float, false>(coreNum, stream, p);
+    }
+    return highPrec ? TryDispatch<Element, Element, true>(coreNum, stream, p) :
+                      TryDispatch<Element, Element, false>(coreNum, stream, p);
 }
 
 template <class Element>
 void Dispatch(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
 {
-    bool const launched = p.tparams.enableHighPrec ? TryDispatch<Element, true>(coreNum, stream, p) :
-                                                     TryDispatch<Element, false>(coreNum, stream, p);
-    if (!launched) {
+    if (!SupportedOutput(p.tparams.inputDataType, p.tparams.outputDataType)) {
+        throw std::invalid_argument("Wgrad publishes float32 or the operand dtype only");
+    }
+    if (!TryDispatchOutput<Element>(coreNum, stream, p)) {
         throw std::invalid_argument("Wgrad static configuration cannot implement this problem");
     }
 }
@@ -147,14 +179,18 @@ void Dispatch(uint32_t coreNum, aclrtStream stream, const ConvWgradParams& p)
 bool CanImplementAscend950Conv2dWgrad(const ConvWgradParams& params)
 {
     Conv2dWgradParams const problem = MakeProblem(params);
-    bool const highPrec = params.tparams.enableHighPrec;
+    if (!SupportedOutput(params.tparams.inputDataType, params.tparams.outputDataType)) {
+        return false;
+    }
     if (params.tparams.inputDataType == ACL_FLOAT16) {
-        return highPrec ? CanDispatch<half, true>(problem, params.tparams.identity, params.splitk) :
-                          CanDispatch<half, false>(problem, params.tparams.identity, params.splitk);
+        return CanDispatchOutput<half>(
+            problem, params.tparams.outputDataType, params.tparams.identity, params.tparams.enableHighPrec,
+            params.splitk);
     }
     if (params.tparams.inputDataType == ACL_BF16) {
-        return highPrec ? CanDispatch<bfloat16_t, true>(problem, params.tparams.identity, params.splitk) :
-                          CanDispatch<bfloat16_t, false>(problem, params.tparams.identity, params.splitk);
+        return CanDispatchOutput<bfloat16_t>(
+            problem, params.tparams.outputDataType, params.tparams.identity, params.tparams.enableHighPrec,
+            params.splitk);
     }
     return false;
 }
