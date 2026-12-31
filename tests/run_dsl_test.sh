@@ -57,6 +57,7 @@
 # examples/python/tla_dsl/tla/kernel/matmul/multi_core_splitk_matmul (multi_core_splitk_matmul.py,
 # tail_multi_core_splitk_matmul.py).
 # examples/python/tla_dsl/tla/kernel/matmul/basic_mmad_streamk (basic_mmad_streamk.py).
+# examples/python/tla_dsl/tla/kernel/matmul/load_balance_matmul (load_balance_matmul.py).
 # examples/python/tla_dsl/tla/kernel/matmul/mx_mmad (mx_matmul.py: microscaling
 # matmul, optional 1 x N fp32 bias staged GM -> L1 -> biasbuf, consumed by the first
 # mmad_mx of each block; fp8 and fp4 operand formats).
@@ -172,6 +173,7 @@ U64_SCALAR_OPS_REL="tests/end_to_end/u64_scalar_ops.py"
 UNSQUEEZE_OP_REL="tests/end_to_end/unsqueeze_op.py"
 UNSQUEEZE_RESTORE_OP_REL="tests/end_to_end/unsqueeze_restore_op.py"
 STREAMK_OPS_REL="tla/kernel/matmul/basic_mmad_streamk/basic_mmad_streamk.py"
+LOAD_BALANCE_MATMUL_REL="tla/kernel/matmul/load_balance_matmul/load_balance_matmul.py"
 GROUPED_MATMUL_SLICEM_REL="tla/kernel/gmm/grouped_matmul_slice_m/grouped_matmul_slice_m.py"
 BATCHED_MATMUL_REL="tla/kernel/matmul/batched_matmul/batched_matmul.py"
 FLASH_ATTENTION_INFER_REL="tla/kernel/attention/flash_attention_infer/flash_attention_infer.py"
@@ -292,6 +294,7 @@ Run end-to-end validation for:
   - dsl_tutorials/vector_simt_ops/basic_vadd_simt (basic_vadd_simt.py: SIMT thread-block add)
   - multi_core_splitk_matmul (multi_core_splitk_matmul.py: using split-k strategy for workload balancing)
   - basic_mmad_streamk (basic_mmad_streamk.py: streamK workload balancing)
+  - load_balance_matmul (load_balance_matmul.py: edge balancing and final-round M/N splitting)
   - batched_matmul (batched_matmul.py)
   - grouped_matmul_slice_m (grouped_matmul_slice_m.py)
   - cast_multi (cast_multi.py)
@@ -679,6 +682,10 @@ if [[ ! -f "${EXAMPLES_DIR}/${TAIL_MULTI_CORE_SPLITK_REL}" ]]; then
 fi
 if [[ ! -f "${EXAMPLES_DIR}/${STREAMK_OPS_REL}" ]]; then
     echo "error: missing ${STREAMK_OPS_REL} under ${EXAMPLES_DIR}" >&2
+    exit 1
+fi
+if [[ ! -f "${EXAMPLES_DIR}/${LOAD_BALANCE_MATMUL_REL}" ]]; then
+    echo "error: missing ${LOAD_BALANCE_MATMUL_REL} under ${EXAMPLES_DIR}" >&2
     exit 1
 fi
 if [[ ! -f "${EXAMPLES_DIR}/${BATCHED_MATMUL_REL}" ]]; then

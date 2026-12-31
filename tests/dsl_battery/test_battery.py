@@ -1212,6 +1212,20 @@ def _cases(device: int) -> Iterator[tuple[str, list[list[str]]]]:
             [["tla/kernel/matmul/basic_mmad_streamk/basic_mmad_streamk.py", "--m", m, "--n", n, "--k", k, *dev]],
         )
 
+    # --- load_balance_matmul: cover edge balancing, tail splitting, and row/col layouts ---
+    for m, n, k, dtype, layout_a, layout_b in (
+        ("992", "768", "513", "f16", "row", "row"),
+        ("15", "127", "513", "bf16", "col", "col"),
+    ):
+        yield (
+            f"load-balance-matmul-{dtype}-{layout_a}-{layout_b}-{m}x{n}x{k}",
+            [[
+                "tla/kernel/matmul/load_balance_matmul/load_balance_matmul.py",
+                "--m", m, "--n", n, "--k", k, "--dtype", dtype,
+                "--layout-a", layout_a, "--layout-b", layout_b, *dev,
+            ]],
+        )
+
     # --- batched_matmul ---
     for b, m, n, k in BATCH_SHAPES:
         yield (

@@ -10,6 +10,7 @@
 | [`basic_mixed/`](matmul/basic_mixed/README.md) | Cube + Vector 混合流水，含 mutex、fixpipe NZ→DN、store zN 与 UB→L1 等变体。 |
 | [`basic_mmad_epilogue/`](matmul/basic_mmad_epilogue/README.md) | 矩阵乘后处理融合：add、bias、leaky_relu、sigmoid、silu、tanh。 |
 | [`basic_mmad_streamk/`](matmul/basic_mmad_streamk/README.md) | StreamK 调度矩阵乘：常规 tile 全 K 计算，尾轮 tile 多核切 K 归约。 |
+| [`load_balance_matmul/`](matmul/load_balance_matmul/README.md) | 调整边缘分块大小，沿 M、N 方向拆分尾轮任务，提供四种调度模式的负载均衡矩阵乘。 |
 | [`basic_syrk/`](matmul/basic_syrk/README.md) | 计算输入矩阵与其转置的乘积（SYRK）。 |
 | [`batched_matmul/`](matmul/batched_matmul/README.md) | 批量矩阵乘。 |
 | [`mm_batch_invariant/`](matmul/mm_batch_invariant/README.md) | 满足 batch 一致性的二维矩阵乘，对齐 `torch.mm`。 |
