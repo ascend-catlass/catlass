@@ -167,7 +167,7 @@ static bool Run(const Options& options)
 
     ACL_CHECK(aclrtSynchronizeStream(stream));
 
-    std::vector<half> hostC(lenC);
+    std::vector<fp16_t> hostC(lenC);
     ACL_CHECK(aclrtMemcpy(hostC.data(), sizeC, deviceC, sizeC, ACL_MEMCPY_DEVICE_TO_HOST));
 
     std::vector<float> hostGolden(lenC);
