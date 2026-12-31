@@ -146,7 +146,6 @@ start from the [Synchronization Guide](../kernel_development/core_concepts/sync.
 | [`tla_dist.signal_wait`](language/distribution/amo.md#tla_dist.signal_wait) | Read a local signal word and block until the comparison is true, returning the observed value. | Kernel / Vector; the wait object is a local GM signal word. |
 | [`tla_dist.wait_op`](language/distribution/amo.md#tla_dist.wait_op) | Read a local signal word and block until the explicit comparison is true. | Kernel / Vector; call only in the scalar region of `tla.vector()`. |
 | [`tla_dist.wait`](language/distribution/amo.md#tla_dist.wait) | Wait until a local signal word differs from the specified value. | Kernel / Vector; call only in the scalar region of `tla.vector()`. |
-| [`tla_dist.params.SignalParams`](language/distribution/amo.md#signalparams) | Describe the UB workspace and event ID used by signal operations. | Keep these resources non-overlapping across calls on one AIV. |
 
 ### Collective Synchronization
 
@@ -154,7 +153,6 @@ start from the [Synchronization Guide](../kernel_development/core_concepts/sync.
 | --- | --- | --- |
 | [`tla_dist.sync`](language/distribution/collective.md#tla_dist.sync), [`tla_dist.sync_all`](language/distribution/collective.md#tla_dist.sync_all) | Wait for arrival within a team or across all PEs. | Kernel / Vector; arrival synchronization does not drain outstanding transfers. |
 | [`tla_dist.barrier`](language/distribution/collective.md#tla_dist.barrier), [`tla_dist.barrier_all`](language/distribution/collective.md#tla_dist.barrier_all) | Drain the selected transport, then wait for arrival within a team or across all PEs. | Kernel / Vector; `auto` or `rdma` requires a UB workspace and event ID, while MTE uses `sync`. |
-| [`tla_dist.params.SyncParams`](language/distribution/collective.md#syncparams) | Select the collective transport, UB workspace, and event ID. | `mte` may omit resources; `auto` and `rdma` require explicit resources. |
 
 ### PE Queries and Completion Waits
 
@@ -179,4 +177,3 @@ start from the [Synchronization Guide](../kernel_development/core_concepts/sync.
 | [`tla_dist.put_nbi`](language/distribution/rma.md#tla_dist.put_nbi), [`tla_dist.get_nbi`](language/distribution/rma.md#tla_dist.get_nbi) | Submit non-blocking tile transfers. | Kernel / Vector or SIMT; UDMA/RDMA requires `quiet` before queue or data reuse. |
 | [`tla_dist.put_warp`](language/distribution/rma.md#tla_dist.put_warp), [`tla_dist.get_warp`](language/distribution/rma.md#tla_dist.get_warp), [`tla_dist.put_block`](language/distribution/rma.md#tla_dist.put_block), [`tla_dist.get_block`](language/distribution/rma.md#tla_dist.get_block) | Execute blocking MTE transfers in SIMT warp or block scope. | Kernel / Vector / SIMT; participating threads must execute consistently. |
 | [`tla_dist.put_nbi_warp`](language/distribution/rma.md#tla_dist.put_nbi_warp), [`tla_dist.get_nbi_warp`](language/distribution/rma.md#tla_dist.get_nbi_warp), [`tla_dist.put_nbi_block`](language/distribution/rma.md#tla_dist.put_nbi_block), [`tla_dist.get_nbi_block`](language/distribution/rma.md#tla_dist.get_nbi_block) | Submit non-blocking MTE or UDMA transfers in SIMT warp or block scope. | Kernel / Vector / SIMT; participating threads must execute consistently, and UDMA pairs with `quiet_warp` or `quiet_block`. |
-| [`tla_dist.params.MTERemoteCopyParams`](language/distribution/rma.md#mteremotecopyparams), [`tla_dist.params.UDMARemoteCopyParams`](language/distribution/rma.md#udmaremotecopyparams), [`tla_dist.params.RDMARemoteCopyParams`](language/distribution/rma.md#rdmaremotecopyparams) | Describe transport workspaces, event IDs, QPs, and submission policy. | Parameters must match the API, call scope, and transport type. |

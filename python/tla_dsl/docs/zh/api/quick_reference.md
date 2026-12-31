@@ -153,7 +153,6 @@ nav_order: 5
 | [`tla_dist.signal_wait`](language/distribution/amo.md#tla_dist.signal_wait) | 读取本地信号字并阻塞等待比较条件成立，返回观察到的值。 | Kernel / Vector；等待对象是本地 GM 信号字。 |
 | [`tla_dist.wait_op`](language/distribution/amo.md#tla_dist.wait_op) | 按显式比较条件读取本地信号字并阻塞等待。 | Kernel / Vector；只能在 `tla.vector()` 的标量区域调用。 |
 | [`tla_dist.wait`](language/distribution/amo.md#tla_dist.wait) | 等待本地信号字离开指定值。 | Kernel / Vector；只能在 `tla.vector()` 的标量区域调用。 |
-| [`tla_dist.params.SignalParams`](language/distribution/amo.md#signalparams) | 描述信号操作使用的 UB 工作区和事件号。 | 由 `signal_op` 使用，资源需在同一 AIV 的调用间保持不重叠。 |
 
 ### 集合同步
 
@@ -161,7 +160,6 @@ nav_order: 5
 | --- | --- | --- |
 | [`tla_dist.sync`](language/distribution/collective.md#tla_dist.sync)、[`tla_dist.sync_all`](language/distribution/collective.md#tla_dist.sync_all) | 等待 team 内或全部 PE 到达同步点。 | Kernel / Vector；只同步到达，不排空未完成传输。 |
 | [`tla_dist.barrier`](language/distribution/collective.md#tla_dist.barrier)、[`tla_dist.barrier_all`](language/distribution/collective.md#tla_dist.barrier_all) | 排空指定传输后，再等待 team 或全部 PE 到达。 | Kernel / Vector；`auto` 或 `rdma` 需要 UB 工作区和事件号，MTE 使用 `sync`。 |
-| [`tla_dist.params.SyncParams`](language/distribution/collective.md#syncparams) | 指定 collective 使用的 transport、UB 工作区和事件号。 | `mte` 可省略资源，`auto`/`rdma` 需要显式资源。 |
 
 ### PE 查询与完成等待
 
@@ -186,4 +184,3 @@ nav_order: 5
 | [`tla_dist.put_nbi`](language/distribution/rma.md#tla_dist.put_nbi)、[`tla_dist.get_nbi`](language/distribution/rma.md#tla_dist.get_nbi) | 提交非阻塞 tile 搬运。 | Kernel / Vector 或 SIMT；UDMA/RDMA 在复用队列或数据前需要 `quiet`。 |
 | [`tla_dist.put_warp`](language/distribution/rma.md#tla_dist.put_warp)、[`tla_dist.get_warp`](language/distribution/rma.md#tla_dist.get_warp)、[`tla_dist.put_block`](language/distribution/rma.md#tla_dist.put_block)、[`tla_dist.get_block`](language/distribution/rma.md#tla_dist.get_block) | 在 SIMT warp 或 block 作用域执行阻塞式 MTE 搬运。 | Kernel / Vector / SIMT；参与线程必须一致执行。 |
 | [`tla_dist.put_nbi_warp`](language/distribution/rma.md#tla_dist.put_nbi_warp)、[`tla_dist.get_nbi_warp`](language/distribution/rma.md#tla_dist.get_nbi_warp)、[`tla_dist.put_nbi_block`](language/distribution/rma.md#tla_dist.put_nbi_block)、[`tla_dist.get_nbi_block`](language/distribution/rma.md#tla_dist.get_nbi_block) | 在 SIMT warp 或 block 作用域提交非阻塞 MTE 或 UDMA 搬运。 | Kernel / Vector / SIMT；参与线程必须一致执行，UDMA 需配合 `quiet_warp` 或 `quiet_block`。 |
-| [`tla_dist.params.MTERemoteCopyParams`](language/distribution/rma.md#mteremotecopyparams)、[`tla_dist.params.UDMARemoteCopyParams`](language/distribution/rma.md#udmaremotecopyparams)、[`tla_dist.params.RDMARemoteCopyParams`](language/distribution/rma.md#rdmaremotecopyparams) | 描述各传输方式的工作区、事件号、QP 和提交策略。 | 参数必须与 API、调用区域和传输类型匹配。 |
