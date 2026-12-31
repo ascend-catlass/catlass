@@ -12,7 +12,6 @@
 
 import os
 import sys
-import torch
 import numpy as np
 from enum import Enum
 
@@ -64,7 +63,7 @@ class OpParam:
 
 # 生成一个mXn的矩阵，其中的值介于low和high之间
 def gen_rand(msize, nsize, low, high):
-    return low + (high - low) * torch.rand((msize, nsize), dtype=torch.float32)
+    return low + (high - low) * np.random.rand(msize, nsize).astype(np.float32)
 
 
 # 生成一个row x col的二维数组，数值介于-8到7之间

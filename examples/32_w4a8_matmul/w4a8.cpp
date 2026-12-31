@@ -76,16 +76,25 @@ static bool Run(Options const& options)
     void* hostA = nullptr;
     ACL_CHECK(aclrtMallocHost(&hostA, sizeA));
     std::string inputA_path = "../../examples/32_w4a8_matmul/data/inputA.dat";
-    ReadFile(inputA_path, hostA, sizeA);
+    bool readOk = ReadFile(inputA_path, hostA, sizeA);
 
     void* hostB = nullptr;
     ACL_CHECK(aclrtMallocHost(&hostB, sizeB));
     std::string inputB_path = "../../examples/32_w4a8_matmul/data/inputB.dat";
-    ReadFile(inputB_path, hostB, sizeB);
+    readOk &= ReadFile(inputB_path, hostB, sizeB);
 
     std::vector<float> hExpected(lenC);
     std::string expected_path = "../../examples/32_w4a8_matmul/data/expected.dat";
-    ReadFile(expected_path, hExpected.data(), goldenSize);
+    readOk &= ReadFile(expected_path, hExpected.data(), goldenSize);
+    if (!readOk) {
+        std::cerr << "Failed to read input data from ../../examples/32_w4a8_matmul/data" << std::endl;
+        ACL_CHECK(aclrtFreeHost(hostA));
+        ACL_CHECK(aclrtFreeHost(hostB));
+        ACL_CHECK(aclrtDestroyStream(stream));
+        ACL_CHECK(aclrtResetDevice(options.deviceId));
+        ACL_CHECK(aclFinalize());
+        return false;
+    }
 
     using ElementA = int8_t;
     using ElementPrologueB = AscendC::int4b_t;
@@ -133,6 +142,9 @@ static bool Run(Options const& options)
     using BlockMmad =
         Gemm::Block::BlockMmad<DispatchPolicy, L1TileShape, L0TileShape, AType, BType, CType, void, TileCopy>;
 
+    size_t sizeWorkspace = 0;
+    uint8_t* deviceWorkspace = nullptr;
+
     if (options.problemShape.m() > options.problemShape.n()) {
         using BlockScheduler = typename Gemm::Block::GemmIdentityBlockSwizzle<3, 0>;
         using BlockEpilogue = void;
@@ -157,8 +169,7 @@ static bool Run(Options const& options)
             return false;
         }
 
-        size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
-        uint8_t* deviceWorkspace = nullptr;
+        sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         if (sizeWorkspace > 0) {
             ACL_CHECK(
                 aclrtMalloc(reinterpret_cast<void**>(&deviceWorkspace), sizeWorkspace, ACL_MEM_MALLOC_HUGE_FIRST));
@@ -166,9 +177,6 @@ static bool Run(Options const& options)
 
         matmulOp.Initialize(arguments, deviceWorkspace);
         matmulOp(stream, aicoreNum, hardwareSyncAddr);
-        if (sizeWorkspace > 0) {
-            ACL_CHECK(aclrtFree(deviceWorkspace));
-        }
     } else {
         using BlockScheduler = typename Gemm::Block::GemmIdentityBlockSwizzle<3, 1>;
         using BlockEpilogue = void;
@@ -192,8 +200,7 @@ static bool Run(Options const& options)
             return false;
         }
 
-        size_t sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
-        uint8_t* deviceWorkspace = nullptr;
+        sizeWorkspace = matmulOp.GetWorkspaceSize(arguments);
         if (sizeWorkspace > 0) {
             ACL_CHECK(
                 aclrtMalloc(reinterpret_cast<void**>(&deviceWorkspace), sizeWorkspace, ACL_MEM_MALLOC_HUGE_FIRST));
@@ -201,12 +208,12 @@ static bool Run(Options const& options)
 
         matmulOp.Initialize(arguments, deviceWorkspace);
         matmulOp(stream, aicoreNum, hardwareSyncAddr);
-        if (sizeWorkspace > 0) {
-            ACL_CHECK(aclrtFree(deviceWorkspace));
-        }
     }
 
     ACL_CHECK(aclrtSynchronizeStream(stream));
+    if (deviceWorkspace != nullptr) {
+        ACL_CHECK(aclrtFree(deviceWorkspace));
+    }
 
     ACL_CHECK(aclrtFree(deviceA));
     ACL_CHECK(aclrtFree(deviceB));
